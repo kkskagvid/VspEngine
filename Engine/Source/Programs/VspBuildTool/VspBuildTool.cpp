@@ -26,11 +26,15 @@
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <string>
+#include <vector>
 
 #if VSP_PLATFORM_WINDOWS
 	#define WIN32_LEAN_AND_MEAN
 	#include <Windows.h>
 #endif
+
+#include "BuildToolPathConfiguration.h"
 
 using int8   = int8_t;
 using int32  = int32_t;
@@ -46,13 +50,14 @@ using uint64 = uint64_t;
 static constexpr uint32 k_nMaxPathLength = 1024;
 static constexpr uint32 k_nMaxCommandLineLength = 8192;
 static constexpr wchar_t k_cPathSeparator = L'\\';
-static constexpr const wchar_t* k_sSolutionFileName = L"VspEngine.slnx";
-static constexpr const wchar_t* k_sDotNetRuntimeName = L"runtime10.0.10";
 
-// The engine resolves the C# runtime relative to the executable directory:
-//   <exeDir>\..\..\..\Binaries\dotnet\runtime10.0.10
-static constexpr const wchar_t* k_sDotNetRuntimeRelativePath =
-	L"..\\..\\..\\Binaries\\dotnet\\runtime10.0.10";
+// WHERE this tool looks comes from the path configuration (VspPaths.json), not
+// from literals: the solution name, the C# runtime source, vswhere and MSBuild
+// and the staging lists are all members of it (see
+// BuildToolPathConfiguration.h). The constants below are the two names the tool
+// needs before it can READ that file.
+static constexpr const wchar_t* k_sPathConfigurationFileName = L"VspPaths.json";
+static constexpr const wchar_t* k_sRepositoryConfigDirectory = L"Config";
 
 // -------------------------------------------------------------------------
 // Options
@@ -60,12 +65,13 @@ static constexpr const wchar_t* k_sDotNetRuntimeRelativePath =
 
 struct BuildToolOptions
 {
-	wchar_t sRootPath[k_nMaxPathLength] = {};        // Repository root (VspEngine.slnx lives here).
+	wchar_t sRootPath[k_nMaxPathLength] = {};        // Repository root (the path configuration lives here).
 	wchar_t sOutputDirectory[k_nMaxPathLength] = {}; // Run directory to stage into.
 	wchar_t sConfiguration[32] = L"Debug";
 	wchar_t sPlatform[32] = L"x64";
 	wchar_t sMSBuildPath[k_nMaxPathLength] = {};     // Explicit MSBuild.exe override.
 	wchar_t sRuntimeSource[k_nMaxPathLength] = {};   // Explicit dotnet runtime source dir.
+	std::wstring sPathConfigurationFile;             // Explicit VspPaths.json; empty = search for it.
 	bool bBuildFirst = false;                        // Invoke MSBuild before staging.
 	bool bCleanRunDirectory = false;                 // Delete the run directory first.
 	bool bListOnly = false;                          // Print the plan without writing.
@@ -593,33 +599,74 @@ static bool FindMSBuildExecutable(wchar_t* pOutPath, uint32 uCapacity, const Bui
 	}
 #endif
 
-	// 3. vswhere (Visual Studio installer location service).
+	// 3. vswhere (Visual Studio installer location service). WHERE it lives is
+	//    configuration ("Program Files (x86)" + the configured relative path).
 #if VSP_PLATFORM_WINDOWS
 	{
-		const wchar_t* kVswherePath =
-			L"C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe";
-		if (FileExists(kVswherePath))
-		{
-			const wchar_t* kVswhereArguments =
-				L"-latest -products * -requires Microsoft.Component.MSBuild -property installationPath";
-			wchar_t sInstallationRoot[k_nMaxPathLength] = {};
-			const int32 nExitCode = RunProcessCapturingOutput(
-				kVswherePath, kVswhereArguments, nullptr, sInstallationRoot, k_nMaxPathLength);
-			if (nExitCode == 0 && sInstallationRoot[0] != L'\0')
-			{
-				// Strip the trailing newline vswhere appends.
-				size_t nLength = wcslen(sInstallationRoot);
-				while (nLength > 0 &&
-					(sInstallationRoot[nLength - 1] == L'\n' || sInstallationRoot[nLength - 1] == L'\r'))
-				{
-					sInstallationRoot[--nLength] = L'\0';
-				}
+		const BuildToolPathConfiguration& paths = BuildToolPathConfiguration::Get();
 
-				// Fall through to the known paths when the joined path does
-				// not exist: a stale vswhere result must not hide a working
-				// installation.
-				if (JoinPath(pOutPath, uCapacity, sInstallationRoot,
-					L"MSBuild\\Current\\Bin\\MSBuild.exe") &&
+		wchar_t sProgramFilesX86[k_nMaxPathLength] = {};
+		if (::GetEnvironmentVariableW(L"ProgramFiles(x86)", sProgramFilesX86, k_nMaxPathLength) > 0)
+		{
+			wchar_t sVswherePath[k_nMaxPathLength] = {};
+			if (JoinPath(sVswherePath, k_nMaxPathLength, sProgramFilesX86,
+					paths.GetVswhereRelativePath().c_str()) &&
+				FileExists(sVswherePath))
+			{
+				const wchar_t* kVswhereArguments =
+					L"-latest -products * -requires Microsoft.Component.MSBuild -property installationPath";
+				wchar_t sInstallationRoot[k_nMaxPathLength] = {};
+				const int32 nExitCode = RunProcessCapturingOutput(
+					sVswherePath, kVswhereArguments, nullptr, sInstallationRoot, k_nMaxPathLength);
+				if (nExitCode == 0 && sInstallationRoot[0] != L'\0')
+				{
+					// Strip the trailing newline vswhere appends.
+					size_t nLength = wcslen(sInstallationRoot);
+					while (nLength > 0 &&
+						(sInstallationRoot[nLength - 1] == L'\n' || sInstallationRoot[nLength - 1] == L'\r'))
+					{
+						sInstallationRoot[--nLength] = L'\0';
+					}
+
+					// The MSBuild location INSIDE an installation is configured too:
+					// the tail of the first configured candidate.
+					const std::vector<std::wstring>& msbuildRelativePaths = paths.GetMSBuildRelativePaths();
+					if (!msbuildRelativePaths.empty())
+					{
+						// "…\18\Community\MSBuild\Current\Bin\MSBuild.exe" -> the four
+						// components below the installation root.
+						const std::wstring& sRelativePath = msbuildRelativePaths.front();
+						const size_t nInstallationOffset = sRelativePath.find(L"MSBuild");
+						const std::wstring sTail = (nInstallationOffset == std::wstring::npos)
+							? std::wstring(L"MSBuild\\Current\\Bin\\MSBuild.exe")
+							: sRelativePath.substr(nInstallationOffset);
+
+						// Fall through to the known paths when the joined path does
+						// not exist: a stale vswhere result must not hide a working
+						// installation.
+						if (JoinPath(pOutPath, uCapacity, sInstallationRoot, sTail.c_str()) &&
+							FileExists(pOutPath))
+						{
+							return true;
+						}
+					}
+				}
+			}
+		}
+	}
+#endif
+
+	// 4. The installations the configuration names, under "Program Files".
+#if VSP_PLATFORM_WINDOWS
+	{
+		const BuildToolPathConfiguration& paths = BuildToolPathConfiguration::Get();
+
+		wchar_t sProgramFiles[k_nMaxPathLength] = {};
+		if (::GetEnvironmentVariableW(L"ProgramFiles", sProgramFiles, k_nMaxPathLength) > 0)
+		{
+			for (const std::wstring& sRelativePath : paths.GetMSBuildRelativePaths())
+			{
+				if (JoinPath(pOutPath, uCapacity, sProgramFiles, sRelativePath.c_str()) &&
 					FileExists(pOutPath))
 				{
 					return true;
@@ -629,36 +676,20 @@ static bool FindMSBuildExecutable(wchar_t* pOutPath, uint32 uCapacity, const Bui
 	}
 #endif
 
-	// 4. Known installation paths.
-	static const wchar_t* const k_sKnownMSBuildPaths[] =
-	{
-		L"C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\MSBuild\\Current\\Bin\\MSBuild.exe",
-		L"C:\\Program Files\\Microsoft Visual Studio\\18\\Professional\\MSBuild\\Current\\Bin\\MSBuild.exe",
-		L"C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\MSBuild\\Current\\Bin\\MSBuild.exe",
-		L"C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\MSBuild\\Current\\Bin\\MSBuild.exe",
-		L"C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\MSBuild\\Current\\Bin\\MSBuild.exe",
-		L"C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise\\MSBuild\\Current\\Bin\\MSBuild.exe",
-	};
-	for (const wchar_t* pCandidate : k_sKnownMSBuildPaths)
-	{
-		if (FileExists(pCandidate))
-		{
-			wcscpy_s(pOutPath, uCapacity, pCandidate);
-			return true;
-		}
-	}
-
 	return false;
 }
 
 // Invokes MSBuild on the solution. Returns true when the build succeeded.
 static bool InvokeMSBuild(const wchar_t* pMSBuildPath, const BuildToolOptions& options)
 {
+	// Which solution is built is configuration (VspPaths.json), not a literal.
+	const std::wstring& sSolutionFileName = BuildToolPathConfiguration::Get().GetSolutionFileName();
+
 	wchar_t sCommandLine[k_nMaxCommandLineLength] = {};
 	swprintf_s(sCommandLine, k_nMaxCommandLineLength,
 		L"\"%ls\" %ls /restore /p:Configuration=%ls /p:Platform=%ls /v:m /nologo",
 		pMSBuildPath,
-		k_sSolutionFileName,
+		sSolutionFileName.c_str(),
 		options.sConfiguration,
 		options.sPlatform);
 
@@ -737,10 +768,26 @@ static bool ResolveStageFileSource(
 // required file was copied (missing optional files are warnings).
 static bool StageRuntimeFiles(const BuildToolOptions& options)
 {
+	const BuildToolPathConfiguration& paths = BuildToolPathConfiguration::Get();
+
 	wchar_t sBinariesDirectory[k_nMaxPathLength] = {};
-	swprintf_s(sBinariesDirectory, k_nMaxPathLength,
-		L"%ls\\Engine\\Intermediate\\Binaries\\%ls_%ls",
-		options.sRootPath, options.sConfiguration, options.sPlatform);
+	swprintf_s(sBinariesDirectory, k_nMaxPathLength, L"%ls\\%ls_%ls",
+		paths.GetBinariesRelativePath().c_str(), options.sConfiguration, options.sPlatform);
+
+	// The files the tool always stages, plus the ones the CONFIGURATION adds
+	// (the runtime configuration and the path configuration itself among them).
+	std::vector<StageFileEntry> stageFiles;
+	std::vector<std::wstring> configuredNames;   // Owns the names the entries point at.
+	configuredNames.reserve(paths.GetStagedFiles().size());
+	for (uint32 uIndex = 0; uIndex < k_nStageFileCount; ++uIndex)
+	{
+		stageFiles.push_back(k_sStageFiles[uIndex]);
+	}
+	for (const BuildToolPathConfiguration::StageEntry& entry : paths.GetStagedFiles())
+	{
+		configuredNames.push_back(entry.Name);
+		stageFiles.push_back(StageFileEntry{ configuredNames.back().c_str(), entry.SourceRelativePath.c_str() });
+	}
 
 	uint32 uCopiedCount = 0;
 	uint32 uUpToDateCount = 0;
@@ -751,10 +798,8 @@ static bool StageRuntimeFiles(const BuildToolOptions& options)
 	PrintLine(L"  run directory : %ls", options.sOutputDirectory);
 	PrintLine(L"  source        : %ls", sBinariesDirectory);
 
-	for (uint32 uIndex = 0; uIndex < k_nStageFileCount; ++uIndex)
+	for (const StageFileEntry& entry : stageFiles)
 	{
-		const StageFileEntry& entry = k_sStageFiles[uIndex];
-
 		wchar_t sSourcePath[k_nMaxPathLength] = {};
 		const bool bHasSource = ResolveStageFileSource(
 			options, sBinariesDirectory, entry, sSourcePath, k_nMaxPathLength);
@@ -811,11 +856,16 @@ static bool StageRuntimeFiles(const BuildToolOptions& options)
 // false on failure.
 static bool EnsureDotNetRuntime(const BuildToolOptions& options, bool bListOnly)
 {
-	// <output>\..\..\..\Binaries\dotnet\runtime10.0.10
-	// (Join and resolve use separate buffers: GetFullPathNameW must not
-	// receive overlapping input/output buffers.)
+	const BuildToolPathConfiguration& paths = BuildToolPathConfiguration::Get();
+
+	// WHERE the engine looks for the runtime is configured as a path relative to
+	// the RUN DIRECTORY (the engine resolves it from the executable directory), so
+	// that is what the stager resolves it against too. The default points three
+	// levels above a run directory inside the build tree; for a self-contained run
+	// directory the configuration names a location inside it instead.
 	wchar_t sJoinedPath[k_nMaxPathLength] = {};
-	if (!JoinPath(sJoinedPath, k_nMaxPathLength, options.sOutputDirectory, k_sDotNetRuntimeRelativePath))
+	if (!JoinPath(sJoinedPath, k_nMaxPathLength, options.sOutputDirectory,
+		paths.GetRuntimeStagedRelativePath().c_str()))
 	{
 		PrintError(L"runtime path does not fit into the path buffer.");
 		return false;
@@ -836,7 +886,9 @@ static bool EnsureDotNetRuntime(const BuildToolOptions& options, bool bListOnly)
 		return true;
 	}
 
-	// Resolve the runtime source.
+	// Resolve the runtime source: the configured candidates were resolved against
+	// the repository root when the configuration was read, so they are absolute
+	// here and the first one that exists wins.
 	wchar_t sRuntimeSource[k_nMaxPathLength] = {};
 	if (options.sRuntimeSource[0] != L'\0')
 	{
@@ -844,24 +896,19 @@ static bool EnsureDotNetRuntime(const BuildToolOptions& options, bool bListOnly)
 	}
 	else
 	{
-		// The runtime tree ships in one of two layouts, so probe both before
-		// giving up: the flat "runtime10.0.10" directory and the versioned
-		// "runtime\10.0.10" one.
-		wchar_t sFlatCandidate[k_nMaxPathLength] = {};
-		swprintf_s(sFlatCandidate, k_nMaxPathLength, L"%ls\\Engine\\Binaries\\dotnet\\%ls",
-			options.sRootPath, k_sDotNetRuntimeName);
-
-		wchar_t sVersionedCandidate[k_nMaxPathLength] = {};
-		swprintf_s(sVersionedCandidate, k_nMaxPathLength, L"%ls\\Engine\\Binaries\\dotnet\\runtime\\10.0.10",
-			options.sRootPath);
-
-		if (DirectoryExists(sFlatCandidate))
+		for (const std::wstring& sCandidatePath : paths.GetRuntimeSourceRelativePaths())
 		{
-			wcscpy_s(sRuntimeSource, k_nMaxPathLength, sFlatCandidate);
+			if (DirectoryExists(sCandidatePath.c_str()))
+			{
+				wcscpy_s(sRuntimeSource, k_nMaxPathLength, sCandidatePath.c_str());
+				break;
+			}
 		}
-		else
+
+		if (sRuntimeSource[0] == L'\0' && !paths.GetRuntimeSourceRelativePaths().empty())
 		{
-			wcscpy_s(sRuntimeSource, k_nMaxPathLength, sVersionedCandidate);
+			// Nothing matched: name the place the configuration would have used.
+			wcscpy_s(sRuntimeSource, k_nMaxPathLength, paths.GetRuntimeSourceRelativePaths().front().c_str());
 		}
 	}
 
@@ -894,10 +941,12 @@ static bool EnsureDotNetRuntime(const BuildToolOptions& options, bool bListOnly)
 // executable the engine loads it from.
 static bool StageShaderAssets(const BuildToolOptions& options)
 {
+	const BuildToolPathConfiguration& paths = BuildToolPathConfiguration::Get();
+
 	wchar_t sShaderSourceDirectory[k_nMaxPathLength] = {};
 	swprintf_s(sShaderSourceDirectory, k_nMaxPathLength,
-		L"%ls\\Engine\\Intermediate\\Binaries\\%ls_%ls\\Shaders",
-		options.sRootPath, options.sConfiguration, options.sPlatform);
+		L"%ls\\%ls_%ls\\Shaders",
+		paths.GetBinariesRelativePath().c_str(), options.sConfiguration, options.sPlatform);
 
 	wchar_t sShaderOutputDirectory[k_nMaxPathLength] = {};
 	if (!JoinPath(sShaderOutputDirectory, k_nMaxPathLength, options.sOutputDirectory, L"Shaders"))
@@ -937,13 +986,66 @@ static bool StageShaderAssets(const BuildToolOptions& options)
 	return bAllSucceeded;
 }
 
+// Stages the asset directories the configuration names into the run directory,
+// each under the name it is given there: a game's parameters, its UI layouts and
+// its translation catalogs are staged by this step, so the list of them is data
+// rather than a target in every project file.
+static bool StageConfiguredDirectories(const BuildToolOptions& options)
+{
+	const BuildToolPathConfiguration& paths = BuildToolPathConfiguration::Get();
+	if (paths.GetStagedDirectories().empty())
+	{
+		return true;
+	}
+
+	PrintLine(L"Staging asset directories:");
+	bool bAllSucceeded = true;
+
+	for (const BuildToolPathConfiguration::StageEntry& entry : paths.GetStagedDirectories())
+	{
+		const std::wstring sSourceDirectory =
+			BuildToolPathConfiguration::JoinWithRepositoryRoot(options.sRootPath, entry.SourceRelativePath);
+
+		wchar_t sOutputDirectory[k_nMaxPathLength] = {};
+		if (!JoinPath(sOutputDirectory, k_nMaxPathLength, options.sOutputDirectory, entry.Name.c_str()))
+		{
+			PrintError(L"the output path of '%ls' does not fit into the path buffer.", entry.Name.c_str());
+			bAllSucceeded = false;
+			continue;
+		}
+
+		if (!DirectoryExists(sSourceDirectory.c_str()))
+		{
+			// A project that ships no layouts has none to stage; it is not a
+			// failure, and the engine reports a missing file when one is asked for.
+			PrintLine(L"  %ls: no source directory at %ls; skipped.", entry.Name.c_str(), sSourceDirectory.c_str());
+			continue;
+		}
+
+		if (!EnsureDirectoryExists(sOutputDirectory))
+		{
+			PrintError(L"failed to create '%ls'.", sOutputDirectory);
+			bAllSucceeded = false;
+			continue;
+		}
+
+		const uint32 uCopiedCount =
+			CopyDirectoryTree(sSourceDirectory.c_str(), sOutputDirectory, options.bVerbose, bAllSucceeded);
+		PrintLine(L"  %ls: %d file(s) copied.", entry.Name.c_str(), uCopiedCount);
+	}
+
+	return bAllSucceeded;
+}
+
 // Prints the whole staging plan without writing anything.
 static void PrintStagingPlan(const BuildToolOptions& options)
 {
+	const BuildToolPathConfiguration& paths = BuildToolPathConfiguration::Get();
+
 	wchar_t sBinariesDirectory[k_nMaxPathLength] = {};
 	swprintf_s(sBinariesDirectory, k_nMaxPathLength,
-		L"%ls\\Engine\\Intermediate\\Binaries\\%ls_%ls",
-		options.sRootPath, options.sConfiguration, options.sPlatform);
+		L"%ls\\%ls_%ls",
+		paths.GetBinariesRelativePath().c_str(), options.sConfiguration, options.sPlatform);
 
 	PrintLine(L"VspBuildTool staging plan (no files written):");
 	PrintLine(L"  repository    : %ls", options.sRootPath);
@@ -961,7 +1063,17 @@ static void PrintStagingPlan(const BuildToolOptions& options)
 		PrintLine(L"  [%ls] %ls", bHasSource ? L"stage" : L"skip ", entry.pFileName);
 	}
 
-	PrintLine(L"  [stage] Engine\\Intermediate\\Binaries\\<config>_<platform>\\Shaders -> Shaders\\");
+	// The files and directories the configuration adds.
+	for (const BuildToolPathConfiguration::StageEntry& entry : paths.GetStagedFiles())
+	{
+		PrintLine(L"  [stage] %ls", entry.Name.c_str());
+	}
+	for (const BuildToolPathConfiguration::StageEntry& entry : paths.GetStagedDirectories())
+	{
+		PrintLine(L"  [stage] %ls\\ -> %ls\\", entry.SourceRelativePath.c_str(), entry.Name.c_str());
+	}
+
+	PrintLine(L"  [stage] %ls\\<config>_<platform>\\Shaders -> Shaders\\", paths.GetBinariesRelativePath().c_str());
 	EnsureDotNetRuntime(options, true);
 }
 
@@ -979,12 +1091,13 @@ static void PrintUsage()
 		L"Options:\n"
 		L"  --config <Debug|Release>   Configuration to stage (default: Debug).\n"
 		L"  --platform <x64>           Platform to stage (default: x64).\n"
-		L"  --build                    Invoke MSBuild on VspEngine.slnx first.\n"
+		L"  --build                    Invoke MSBuild on the configured solution first.\n"
 		L"  --msbuild <path>           Explicit MSBuild.exe path (with --build).\n"
 		L"  --root <dir>               Repository root (default: derived from the exe).\n"
 		L"  --output <dir>             Run directory to stage into.\n"
-		L"                             (default: <root>\\Engine\\Intermediate\\Binaries\\<config>_<platform>)\n"
-		L"  --runtime-source <dir>     Source directory of the C# runtime (runtime10.0.10).\n"
+		L"                             (default: the configured binaries directory)\n"
+		L"  --runtime-source <dir>     Source directory of the C# runtime.\n"
+		L"  --paths <file>             The path configuration this run reads (VspPaths.json).\n"
 		L"  --clean                    Delete the run directory before staging.\n"
 		L"  --list                     Print the staging plan only (no writes).\n"
 		L"  --verbose                  Log every copied file.\n"
@@ -1056,12 +1169,17 @@ static bool ParseCommandLineOptions(int32 nArgumentCount, wchar_t** pArguments, 
 		{
 			wcscpy_s(outOptions.sRuntimeSource, k_nMaxPathLength, pValue);
 		}
+		else if ((pValue = ReadValueAfter(pArgument, L"--paths=")) != nullptr)
+		{
+			outOptions.sPathConfigurationFile = pValue;
+		}
 		else if (WideTextEqualsIgnoreCase(pArgument, L"--config") ||
 			WideTextEqualsIgnoreCase(pArgument, L"--platform") ||
 			WideTextEqualsIgnoreCase(pArgument, L"--msbuild") ||
 			WideTextEqualsIgnoreCase(pArgument, L"--root") ||
 			WideTextEqualsIgnoreCase(pArgument, L"--output") ||
-			WideTextEqualsIgnoreCase(pArgument, L"--runtime-source"))
+			WideTextEqualsIgnoreCase(pArgument, L"--runtime-source") ||
+			WideTextEqualsIgnoreCase(pArgument, L"--paths"))
 		{
 			if (nIndex + 1 >= nArgumentCount)
 			{
@@ -1094,6 +1212,10 @@ static bool ParseCommandLineOptions(int32 nArgumentCount, wchar_t** pArguments, 
 			{
 				wcscpy_s(outOptions.sRuntimeSource, k_nMaxPathLength, pSpaceValue);
 			}
+			else if (WideTextEqualsIgnoreCase(pArgument, L"--paths"))
+			{
+				outOptions.sPathConfigurationFile = pSpaceValue;
+			}
 		}
 		else
 		{
@@ -1118,21 +1240,57 @@ static bool ParseCommandLineOptions(int32 nArgumentCount, wchar_t** pArguments, 
 	return true;
 }
 
-// Determines the repository root: the explicit option wins, then the
-// executable's own location (four levels up from the binaries directory),
-// then the current working directory. Returns false when no candidate holds
-// the solution file.
+// Determines the repository root. The marker is the repository LAYOUT: the path
+// configuration ([Config]\VspPaths.json) with both source trees ("Engine" and
+// "Assembly") next to it. Requiring all three is what tells the repository root
+// apart from a directory that merely carries a configuration file of its own.
+// The explicit --root option wins, then the executable's own location (walked
+// up), then the current working directory.
 static bool DetermineRepositoryRoot(BuildToolOptions& outOptions)
 {
+	// The configuration directory and file name are the two names the tool needs
+	// before it can read the configuration.
+	const wchar_t* pConfigRelativePath = k_sRepositoryConfigDirectory;
+	const wchar_t* pConfigFileName = k_sPathConfigurationFileName;
+
+	// The repository root is the directory that holds the path configuration AND
+	// both source trees next to it. Requiring all three is what tells it apart from
+	// a directory that merely carries a configuration file of its own.
+	auto HoldsRepositoryLayout = [pConfigRelativePath, pConfigFileName](const wchar_t* pDirectory) -> bool
+	{
+		if (pDirectory == nullptr || pDirectory[0] == L'\0')
+		{
+			return false;
+		}
+
+		wchar_t sConfigPath[k_nMaxPathLength] = {};
+		wchar_t sConfigFilePath[k_nMaxPathLength] = {};
+		bool bHasConfigurationFile =
+			JoinPath(sConfigPath, k_nMaxPathLength, pDirectory, pConfigRelativePath) &&
+			JoinPath(sConfigFilePath, k_nMaxPathLength, sConfigPath, pConfigFileName) &&
+			FileExists(sConfigFilePath);
+		if (!bHasConfigurationFile)
+		{
+			return false;
+		}
+
+		wchar_t sEngineDirectory[k_nMaxPathLength] = {};
+		wchar_t sAssemblyDirectory[k_nMaxPathLength] = {};
+		const bool bHasEngineDirectory =
+			JoinPath(sEngineDirectory, k_nMaxPathLength, pDirectory, L"Engine") && DirectoryExists(sEngineDirectory);
+		const bool bHasAssemblyDirectory =
+			JoinPath(sAssemblyDirectory, k_nMaxPathLength, pDirectory, L"Assembly") && DirectoryExists(sAssemblyDirectory);
+		return bHasEngineDirectory && bHasAssemblyDirectory;
+	};
+
 	if (outOptions.sRootPath[0] != L'\0')
 	{
-		wchar_t sSolutionPath[k_nMaxPathLength] = {};
-		JoinPath(sSolutionPath, k_nMaxPathLength, outOptions.sRootPath, k_sSolutionFileName);
-		if (FileExists(sSolutionPath))
+		if (HoldsRepositoryLayout(outOptions.sRootPath))
 		{
 			return true;
 		}
-		PrintError(L"--root '%ls' does not contain %ls.", outOptions.sRootPath, k_sSolutionFileName);
+		PrintError(L"--root '%ls' does not hold %ls\\%ls next to the Engine and Assembly source trees.",
+			outOptions.sRootPath, pConfigRelativePath, pConfigFileName);
 		return false;
 	}
 
@@ -1156,9 +1314,7 @@ static bool DetermineRepositoryRoot(BuildToolOptions& outOptions)
 			}
 		}
 
-		wchar_t sSolutionPath[k_nMaxPathLength] = {};
-		JoinPath(sSolutionPath, k_nMaxPathLength, sCandidateRoot, k_sSolutionFileName);
-		if (FileExists(sSolutionPath))
+		if (HoldsRepositoryLayout(sCandidateRoot))
 		{
 			wcscpy_s(outOptions.sRootPath, k_nMaxPathLength, sCandidateRoot);
 			return true;
@@ -1175,19 +1331,14 @@ static bool DetermineRepositoryRoot(BuildToolOptions& outOptions)
 #if VSP_PLATFORM_WINDOWS
 	::GetCurrentDirectoryW(k_nMaxPathLength, sWorkingDirectory);
 #endif
-	if (sWorkingDirectory[0] != L'\0')
+	if (HoldsRepositoryLayout(sWorkingDirectory))
 	{
-		wchar_t sSolutionPath[k_nMaxPathLength] = {};
-		JoinPath(sSolutionPath, k_nMaxPathLength, sWorkingDirectory, k_sSolutionFileName);
-		if (FileExists(sSolutionPath))
-		{
-			wcscpy_s(outOptions.sRootPath, k_nMaxPathLength, sWorkingDirectory);
-			return true;
-		}
+		wcscpy_s(outOptions.sRootPath, k_nMaxPathLength, sWorkingDirectory);
+		return true;
 	}
 
-	PrintError(L"could not locate the repository root (no %ls found); pass --root <dir>.",
-		k_sSolutionFileName);
+	PrintError(L"could not locate the repository root (no %ls\\%ls found); pass --root <dir>.",
+		pConfigRelativePath, pConfigFileName);
 	return false;
 }
 
@@ -1214,19 +1365,30 @@ int wmain(int nArgumentCount, wchar_t** pArguments)
 		return 1;
 	}
 
-	// Resolve the output directory (default: the canonical binaries dir).
+	// WHERE the tool looks is configuration, not code, so the path file is read
+	// before anything else is resolved: the solution, the runtime source, the
+	// staging lists and the run directory all come out of it.
+	BuildToolPathConfiguration::Get().Load(options.sPathConfigurationFile, options.sRootPath);
+
+	// Resolve the output directory (default: the configured binaries directory).
+	// It is made ABSOLUTE before anything else uses it: the runtime location is
+	// expressed relative to the run directory, and folding a relative run directory
+	// into a path that climbs out of it would resolve against the working
+	// directory instead.
 	if (options.sOutputDirectory[0] == L'\0')
 	{
-		swprintf_s(options.sOutputDirectory, k_nMaxPathLength,
-			L"%ls\\Engine\\Intermediate\\Binaries\\%ls_%ls",
-			options.sRootPath, options.sConfiguration, options.sPlatform);
+		wchar_t sDefaultOutput[k_nMaxPathLength] = {};
+		swprintf_s(sDefaultOutput, k_nMaxPathLength,
+			L"%ls\\%ls\\%ls_%ls",
+			options.sRootPath,
+			BuildToolPathConfiguration::Get().GetBinariesSubdirectory().c_str(),
+			options.sConfiguration, options.sPlatform);
+		wcscpy_s(options.sOutputDirectory, k_nMaxPathLength, sDefaultOutput);
 	}
-	else
-	{
-		wchar_t sResolvedOutput[k_nMaxPathLength] = {};
-		ResolveFullPath(sResolvedOutput, k_nMaxPathLength, options.sOutputDirectory);
-		wcscpy_s(options.sOutputDirectory, k_nMaxPathLength, sResolvedOutput);
-	}
+
+	wchar_t sResolvedOutput[k_nMaxPathLength] = {};
+	ResolveFullPath(sResolvedOutput, k_nMaxPathLength, options.sOutputDirectory);
+	wcscpy_s(options.sOutputDirectory, k_nMaxPathLength, sResolvedOutput);
 
 	if (options.bListOnly)
 	{
@@ -1272,6 +1434,14 @@ int wmain(int nArgumentCount, wchar_t** pArguments)
 	if (!StageShaderAssets(options))
 	{
 		PrintError(L"shader asset staging failed.");
+		return 1;
+	}
+
+	// 4b. Stage the asset directories the configuration names (the game's
+	//     parameters, layouts and translation catalogs among them).
+	if (!StageConfiguredDirectories(options))
+	{
+		PrintError(L"asset directory staging failed.");
 		return 1;
 	}
 

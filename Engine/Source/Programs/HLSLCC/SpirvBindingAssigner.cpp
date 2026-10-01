@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include "ShaderSourceInjector.h"
 #include "SpirvReflectionReader.h"
 
 namespace Hlslcc
@@ -26,10 +27,10 @@ namespace Hlslcc
 
 		// Where each kind starts inside that set. The numbers MUST match
 		// VspCore/Graphics/ShaderBindings.h: the engine's set has ONE binding per
-		// kind, and a shader that happens to declare no resource of some kind
-		// must not shift the kinds that follow it. A shader that declares only a
-		// sampled image therefore still reads it at the engine's sampled-image
-		// binding instead of at binding 0.
+		// resource the engine provides, and a shader that happens to declare no
+		// resource of some kind must not shift the kinds that follow it. A shader
+		// that declares only a sampled image therefore still reads it at the
+		// engine's sampled-image binding instead of at binding 0.
 		struct KindBindingBase
 		{
 			ShaderResourceKind eKind;
@@ -38,9 +39,9 @@ namespace Hlslcc
 
 		const KindBindingBase k_KindBindingBases[] =
 		{
-			{ ShaderResourceKind::UniformBuffer, 0 },   // k_nCameraUniformBuffer
-			{ ShaderResourceKind::SampledImage,  1 },   // k_nBindlessTextures
-			{ ShaderResourceKind::Sampler,       2 },   // k_nBindlessSampler
+			{ ShaderResourceKind::UniformBuffer, 0 },   // k_nCameraUniformBuffer / k_nDrawConstantBuffer
+			{ ShaderResourceKind::SampledImage,  2 },   // k_nBindlessTextures
+			{ ShaderResourceKind::Sampler,       3 },   // k_nBindlessSampler
 		};
 		constexpr uint32_t k_nKindBindingBaseCount = sizeof(k_KindBindingBases) / sizeof(k_KindBindingBases[0]);
 
@@ -57,6 +58,12 @@ namespace Hlslcc
 			}
 			return -1;
 		}
+
+		// The per-draw block the engine reserves a binding for. The camera block
+		// is the one the vocabulary spells VSP_CONSTANT_BUFFER(Camera), and it is
+		// the FIRST uniform block of a Pass - which is what tells the two apart.
+		constexpr uint32_t k_nCameraBlockBinding = 0;
+		constexpr uint32_t k_nDrawBlockBinding = 1;
 
 		// One resource of the pass: what it is, what it is called and every place
 		// the module(s) describe it.
@@ -165,6 +172,41 @@ namespace Hlslcc
 			if (nBindingBase < 0)
 			{
 				continue;   // A kind the engine does not number keeps its binding.
+			}
+
+			// The engine binds the camera block from the frame and the per-draw
+			// block from the draw, so a Pass may declare ONE uniform block of each
+			// - and the camera block is the one the vocabulary spells
+			// VSP_CONSTANT_BUFFER(Camera).
+			if (k_eKindOrder[uKindIndex] == ShaderResourceKind::UniformBuffer)
+			{
+				uint32_t uDrawBlockCount = 0;
+				for (PassResource& passResource : passResources)
+				{
+					if (passResource.eKind != ShaderResourceKind::UniformBuffer)
+					{
+						continue;
+					}
+
+					if (std::strcmp(passResource.Name, k_sCameraBlockName) == 0)
+					{
+						passResource.uBinding = k_nCameraBlockBinding;
+					}
+					else
+					{
+						passResource.uBinding = k_nDrawBlockBinding;
+						++uDrawBlockCount;
+					}
+				}
+
+				if (uDrawBlockCount > 1)
+				{
+					outErrorText = "the pass declares " + std::to_string(uDrawBlockCount) +
+						" per-draw constant buffers; the engine binds ONE per draw, so a Pass may "
+						"declare at most one block besides VSP_CONSTANT_BUFFER(Camera)";
+					return HlslccResult::FailReflection;
+				}
+				continue;
 			}
 
 			uint32_t uKindBinding = static_cast<uint32_t>(nBindingBase);

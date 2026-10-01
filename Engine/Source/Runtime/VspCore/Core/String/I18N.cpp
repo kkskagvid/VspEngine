@@ -8,6 +8,8 @@
 #include <unicode/unistr.h>
 
 #include "Common/PlatformMisc.h"
+#include "Common/VspPathBuilder.h"
+#include "Common/VspPaths.h"
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "Core/EngineServices.h"
 #include "Core/Json/JsonReader.h"
@@ -354,7 +356,7 @@ namespace Vsp
 
 	// The path of the catalog file for one locale: ICU's canonical name first
 	// ("zh_CN.json"), then the same name with dashes ("zh-CN.json"). Empty when
-	// neither exists.
+	// neither exists. The extension is configuration (Common/VspPaths.h).
 	VspString I18N::FindCatalogFilePath(const VspString& sDirectoryPathUtf8, const icu::Locale& Locale)
 	{
 		const VspString sCanonicalCode(Locale.getName());
@@ -370,10 +372,11 @@ namespace Vsp
 			}
 		}
 
+		const VspString& sFileExtension = VspPaths::Get().GetLocaleFileExtension();
 		const VspString sCandidates[2] =
 		{
-			sDirectoryPathUtf8 + "\\" + sCanonicalCode + ".json",
-			sDirectoryPathUtf8 + "\\" + sDashedCode + ".json",
+			VspPathBuilder(sDirectoryPathUtf8).ToPathWith(sCanonicalCode + sFileExtension),
+			VspPathBuilder(sDirectoryPathUtf8).ToPathWith(sDashedCode + sFileExtension),
 		};
 
 		for (const VspString& sCandidatePath : sCandidates)
@@ -388,7 +391,9 @@ namespace Vsp
 
 	VspString I18N::GetDefaultCatalogDirectoryPath()
 	{
-		return PlatformMisc::GetExecutableDirectoryPath() + "\\Locales";
+		// The directory's NAME is configuration, not code: VspPaths resolves it
+		// against the executable directory (see Common/VspPaths.h).
+		return VspPaths::Get().ResolveLocaleDirectory();
 	}
 
 	bool I18N::LoadCatalogFile(const VspString& sFilePathUtf8)

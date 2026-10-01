@@ -332,25 +332,6 @@ namespace Vsp
 		}
 	}
 
-	void GraphicsSystem::PipelineBuilderSetPushConstantByteCount(
-		RhiPipelineBuilderHandle uBuilder,
-		uint32 uPushConstantByteCount)
-	{
-		PipelineBuilderEntry* pEntry = FindPipelineBuilder(uBuilder);
-		if (pEntry == nullptr)
-		{
-			return;
-		}
-
-		if (uPushConstantByteCount > k_nMaxPushConstantByteCount)
-		{
-			LOG_ERROR(kLogTag, "PipelineBuilderSetPushConstantByteCount: {} bytes exceed the {} byte limit.",
-				uPushConstantByteCount, k_nMaxPushConstantByteCount);
-			return;
-		}
-		pEntry->State.uPushConstantByteCount = uPushConstantByteCount;
-	}
-
 	// The FRAME of the engine - when it starts, what accumulates in it, when it
 	// ends - is owned by GameEngine (Core/Engine.h): the graphics system
 	// owns the recorded command list of that frame (RenderCore) and the backend

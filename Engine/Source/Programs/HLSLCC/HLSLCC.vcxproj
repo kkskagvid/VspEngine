@@ -165,36 +165,16 @@ xcopy /Y /D /Q "$(SolutionDir)Engine\Shaders\Builtin\Vsp\*.hlsl" "$(OutDir)Built
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="CommandLine.cpp" />
-    <ClCompile Include="Compiler.cpp" />
-    <ClCompile Include="DxcCompilerApi.cpp" />
-    <ClCompile Include="FilePathUtility.cpp" />
+    <!--
+      HLSLCC.exe is the command line front end; every part of the compiler itself
+      lives in HLSLCCLib and is LINKED in, so a source file is compiled exactly
+      once. Compiling the same .cpp here as well would give the executable its own
+      object for it, which a change to the library would then not reach.
+    -->
     <ClCompile Include="HLSLCC.cpp" />
-    <ClCompile Include="Result.cpp" />
-    <ClCompile Include="ShaderDefinition.cpp" />
-    <ClCompile Include="ShaderOutputWriter.cpp" />
-    <ClCompile Include="ShaderReflection.cpp" />
-    <ClCompile Include="ShaderSourceInjector.cpp" />
-    <ClCompile Include="SpirvBindingAssigner.cpp" />
-    <ClCompile Include="SpirvReflectionReader.cpp" />
-    <ClCompile Include="VsfoWriter.cpp" />
-    <ClCompile Include="VspShaderFile.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="CommandLine.h" />
-    <ClInclude Include="Compiler.h" />
-    <ClInclude Include="DxcCompilerApi.h" />
-    <ClInclude Include="FilePathUtility.h" />
-    <ClInclude Include="ShaderDefinition.h" />
-    <ClInclude Include="Result.h" />
-    <ClInclude Include="ShaderOutputWriter.h" />
-    <ClInclude Include="ShaderReflection.h" />
-    <ClInclude Include="ShaderSourceInjector.h" />
-    <ClInclude Include="SpirvBindingAssigner.h" />
-    <ClInclude Include="SpirvReflectionReader.h" />
     <ClInclude Include="VsfoFormat.h" />
-    <ClInclude Include="VspShaderFile.h" />
-    <ClInclude Include="VsfoWriter.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="HLSLCCLib.vcxproj">

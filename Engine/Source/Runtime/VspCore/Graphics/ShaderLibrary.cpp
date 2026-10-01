@@ -4,6 +4,8 @@
 
 #include "Classes/Scene.h"
 #include "Common/PlatformMisc.h"
+#include "Common/VspPathBuilder.h"
+#include "Common/VspPaths.h"
 #include "Core/EngineServices.h"
 #include "Core/Json/JsonReader.h"
 #include "Core/Logging/Log.h"
@@ -19,10 +21,10 @@ namespace Vsp
 	// Binding check
 	// -------------------------------------------------------------------------
 	// The engine owns the descriptor set (see Graphics/ShaderBindings.h): each
-	// resource kind has exactly one binding, and HLSLCC numbers a shader's
-	// resources to match. A shader that asks for a binding the engine does not
-	// provide cannot be drawn with, so it is rejected here, by name, instead of
-	// failing later inside the driver.
+	// resource the engine provides has exactly one binding, and HLSLCC numbers a
+	// shader's resources to match. A shader that asks for a binding the engine
+	// does not provide cannot be drawn with, so it is rejected here, by name,
+	// instead of failing later inside the driver.
 	// -------------------------------------------------------------------------
 	static bool ValidateStageBindings(
 		const VspString& sShaderName,
@@ -39,9 +41,28 @@ namespace Vsp
 			uint32 uExpectedBinding = 0;
 			switch (resource.eKind)
 			{
-			case ShaderResourceKind::UniformBuffer: uExpectedBinding = ShaderBindings::k_nCameraUniformBuffer; break;
-			case ShaderResourceKind::SampledImage:  uExpectedBinding = ShaderBindings::k_nBindlessTextures;   break;
-			case ShaderResourceKind::Sampler:       uExpectedBinding = ShaderBindings::k_nBindlessSampler;    break;
+			case ShaderResourceKind::UniformBuffer:
+				// A uniform block is either the frame's camera block (binding 0,
+				// the one the Pass opens with VSP_CONSTANT_BUFFER(Camera)) or the
+				// draw's own block (binding 1). HLSLCC puts each where it belongs,
+				// and a block at any OTHER binding is one the engine never binds.
+				if (resource.uDescriptorSet != ShaderBindings::k_nDescriptorSet ||
+					(resource.uBinding != ShaderBindings::k_nCameraUniformBuffer &&
+						resource.uBinding != ShaderBindings::k_nDrawConstantBuffer))
+				{
+					snprintf(sMessage, sizeof(sMessage),
+						"the shader '%s' reads the uniform block '%s' in its %s stage at set %u binding %u, "
+						"but the engine provides the camera block at binding %u and the per-draw block at binding %u",
+						sShaderName.GetData(), resource.Name, pStageName,
+						resource.uDescriptorSet, resource.uBinding,
+						ShaderBindings::k_nCameraUniformBuffer, ShaderBindings::k_nDrawConstantBuffer);
+					outErrorText = sMessage;
+					return false;
+				}
+				continue;
+
+			case ShaderResourceKind::SampledImage:  uExpectedBinding = ShaderBindings::k_nBindlessTextures; break;
+			case ShaderResourceKind::Sampler:       uExpectedBinding = ShaderBindings::k_nBindlessSampler;  break;
 			default:
 				snprintf(sMessage, sizeof(sMessage),
 					"the shader '%s' reads '%s' (%s) in its %s stage, which the engine cannot provide",
@@ -62,6 +83,38 @@ namespace Vsp
 				return false;
 			}
 		}
+
+		// ---- The blocks themselves ----
+		// Every uniform block a stage declares has to fit the ONE range the engine
+		// binds a block with, because the camera block and the per-draw block of
+		// every pipeline share it.
+		for (uint32 uBlockIndex = 0; uBlockIndex < stage.uConstantBufferCount; ++uBlockIndex)
+		{
+			const Shader::ConstantBufferBinding& block = stage.ConstantBuffers[uBlockIndex];
+			if (block.uBinding != ShaderBindings::k_nCameraUniformBuffer &&
+				block.uBinding != ShaderBindings::k_nDrawConstantBuffer)
+			{
+				snprintf(sMessage, sizeof(sMessage),
+					"the shader '%s' declares the uniform block '%s' in its %s stage at binding %u, "
+					"but the engine binds a block at %u (the camera) and at %u (the draw)",
+					sShaderName.GetData(), block.Name, pStageName, block.uBinding,
+					ShaderBindings::k_nCameraUniformBuffer, ShaderBindings::k_nDrawConstantBuffer);
+				outErrorText = sMessage;
+				return false;
+			}
+
+			if (block.uByteSize > ShaderBindings::k_nDrawConstantBufferByteSize)
+			{
+				snprintf(sMessage, sizeof(sMessage),
+					"the shader '%s' declares the uniform block '%s' in its %s stage with %u byte(s), "
+					"more than the %u bytes the engine binds a block with",
+					sShaderName.GetData(), block.Name, pStageName, block.uByteSize,
+					ShaderBindings::k_nDrawConstantBufferByteSize);
+				outErrorText = sMessage;
+				return false;
+			}
+		}
+
 		return true;
 	}
 
@@ -75,7 +128,9 @@ namespace Vsp
 
 	void ShaderLibrary::UseDefaultShaderDirectory()
 	{
-		m_sShaderDirectory = PlatformMisc::GetExecutableDirectoryPath() + "\\Shaders";
+		// The directory's NAME is configuration, not code: VspPaths resolves it
+		// against the executable directory (see Common/VspPaths.h).
+		m_sShaderDirectory = VspPaths::Get().ResolveShaderDirectory();
 	}
 
 	const ShaderLibrary::Entry* ShaderLibrary::FindEntry(const VspString& sShaderName) const
@@ -144,8 +199,10 @@ namespace Vsp
 
 		// The shader is ONE file: the container HLSLCC wrote, holding every
 		// module of every kept variant together with its reflection. The engine
-		// reads nothing else, so a game ships a single asset per shader.
-		const VspString sContainerPath = m_sShaderDirectory + "\\" + sShaderName + Vsfo::k_sFileExtension;
+		// reads nothing else, so a game ships a single asset per shader. Its
+		// directory and its extension are configuration (Common/VspPaths.h).
+		const VspString sContainerPath = VspPathBuilder(m_sShaderDirectory)
+			.ToPathWith(sShaderName + VspPaths::Get().GetShaderContainerFileExtension());
 
 		ShaderContainer container;
 		if (!container.Load(sContainerPath, outErrorText))
@@ -288,8 +345,7 @@ namespace Vsp
 
 			stage.uInputCount = pEntry->uInputCount;
 			stage.uOutputCount = pEntry->uOutputCount;
-			stage.uPushConstantByteSize = pEntry->uPushConstantByteSize;
-			stage.uPushConstantMemberCount = pEntry->uPushConstantMemberCount;
+			stage.uLargestConstantBufferByteSize = pEntry->uLargestConstantBufferByteSize;
 
 			stage.SpirvWords.assign(pEntry->pSpirvWords, pEntry->pSpirvWords + pEntry->uSpirvWordCount);
 			if (stage.SpirvWords[0] != 0x07230203u)
@@ -318,6 +374,30 @@ namespace Vsp
 					snprintf(sMessage, sizeof(sMessage),
 						"the shader '%s' declares more than %u resources in its %s stage",
 						sShaderName.GetData(), Shader::k_nMaxStageResourceCount, pEntry->StageName);
+					outErrorText = sMessage;
+					return k_nInvalidObjectHandle;
+				}
+			}
+
+			// The uniform blocks the stage declares: which binding each lives at
+			// and how big it is, which is what a pipeline sizes its own block
+			// against.
+			for (uint32 uBlockIndex = 0; uBlockIndex < pEntry->uConstantBufferCount; ++uBlockIndex)
+			{
+				const Vsfo::ConstantBuffer& containerBlock = pEntry->pConstantBuffers[uBlockIndex];
+
+				Shader::ConstantBufferBinding block;
+				strncpy_s(block.Name, sizeof(block.Name), containerBlock.Name, _TRUNCATE);
+				block.uBinding = containerBlock.uBinding;
+				block.uByteSize = containerBlock.uByteSize;
+				block.uMemberCount = containerBlock.uMemberCount;
+
+				if (!stage.AddConstantBuffer(block))
+				{
+					char sMessage[256] = {};
+					snprintf(sMessage, sizeof(sMessage),
+						"the shader '%s' declares more than %u uniform blocks in its %s stage",
+						sShaderName.GetData(), Shader::k_nMaxStageConstantBufferCount, pEntry->StageName);
 					outErrorText = sMessage;
 					return k_nInvalidObjectHandle;
 				}

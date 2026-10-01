@@ -38,6 +38,7 @@ namespace Vsp
 		static constexpr uint32 k_nMaxEntryPointNameLength = 64;
 		static constexpr uint32 k_nMaxVariantKeyLength = 128;
 		static constexpr uint32 k_nMaxStageResourceCount = 8;
+		static constexpr uint32 k_nMaxStageConstantBufferCount = 4;
 		static constexpr uint32 k_nMaxResourceNameLength = 64;
 
 		// What a keyword group does with its unused variants (see HLSLCC's
@@ -91,8 +92,20 @@ namespace Vsp
 			uint32 uDescriptorCount = 1;
 		};
 
+		// One uniform block the compiled stage declares: the name the shader gave
+		// it, the binding the engine assigned it, and how big the block is - the
+		// number the pipeline checks the block it fills against.
+		struct ConstantBufferBinding
+		{
+			char Name[k_nMaxResourceNameLength] = {};
+			uint32 uBinding = 0;
+			uint32 uByteSize = 0;
+			uint32 uMemberCount = 0;
+		};
+
 		// One compiled stage: the SPIR-V module, its entry point, the resources it
-		// reads and the reflection summary the pipeline checks itself against.
+		// reads, the uniform blocks it declares and the reflection summary the
+		// pipeline checks itself against.
 		struct StageModule
 		{
 			char EntryPointName[k_nMaxEntryPointNameLength] = {};
@@ -100,9 +113,10 @@ namespace Vsp
 			uint32 uInputCount = 0;
 			uint32 uOutputCount = 0;
 			uint32 uResourceCount = 0;
-			uint32 uPushConstantMemberCount = 0;
-			uint32 uPushConstantByteSize = 0;
+			uint32 uConstantBufferCount = 0;
+			uint32 uLargestConstantBufferByteSize = 0;
 			ResourceBinding Resources[k_nMaxStageResourceCount];
+			ConstantBufferBinding ConstantBuffers[k_nMaxStageConstantBufferCount];
 
 			bool IsValid() const { return SpirvWords.size() >= 5; }
 			uint32 GetSpirvByteCount() const { return static_cast<uint32>(SpirvWords.size() * sizeof(uint32)); }
@@ -110,8 +124,15 @@ namespace Vsp
 			// Adds one resource; the stage keeps at most k_nMaxStageResourceCount.
 			bool AddResource(const ResourceBinding& resource);
 
+			// Adds one uniform block; the stage keeps at most
+			// k_nMaxStageConstantBufferCount of them.
+			bool AddConstantBuffer(const ConstantBufferBinding& constantBuffer);
+
 			// Resource the stage reads under a binding, or null.
 			const ResourceBinding* FindResource(uint32 uDescriptorSet, uint32 uBinding) const;
+
+			// Uniform block the stage declares under a binding, or null.
+			const ConstantBufferBinding* FindConstantBuffer(uint32 uBinding) const;
 		};
 
 		struct PassModule

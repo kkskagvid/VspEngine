@@ -40,6 +40,16 @@ namespace Vsp
 		// probes that locate the shipped .NET runtime.
 		static bool DoesFileExist(const VspString& sFilePath);
 
+		// True when the path addresses an existing directory. Used by the search
+		// that walks up from the executable looking for its configuration file.
+		static bool DoesDirectoryExist(const VspString& sDirectoryPath);
+
+		// The directory that contains the given path ("C:\a\b.txt" -> "C:\a");
+		// empty when the path has no directory part to walk up to. It is a plain
+		// text operation on purpose: it is what lets a search walk up from the
+		// executable without asking the file system whether each step exists.
+		static VspString GetParentDirectoryPath(const VspString& sPath);
+
 		// Opens a file for BINARY READING, or returns nullptr (with a log line
 		// when the path is unusable). The spelling of the call is the platform's
 		// business - fopen_s is MSVC/Annex K only - so every reader in the engine

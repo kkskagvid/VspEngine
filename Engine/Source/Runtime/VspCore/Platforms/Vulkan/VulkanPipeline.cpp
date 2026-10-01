@@ -111,26 +111,16 @@ namespace Vsp
 
 		const VkDevice device = context.GetDevice();
 
-		// Push constants: one shared range covering both shader stages. Vulkan
-		// requires a 4-byte aligned, non-empty range.
-		VkDeviceSize nPushConstantByteSize = state.uPushConstantByteCount;
-		if (nPushConstantByteSize < sizeof(uint32))
-		{
-			nPushConstantByteSize = sizeof(uint32);
-		}
-		nPushConstantByteSize = (nPushConstantByteSize + 3u) & ~static_cast<VkDeviceSize>(3u);
-
-		VkPushConstantRange pushConstantRange = {};
-		pushConstantRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-		pushConstantRange.offset = 0;
-		pushConstantRange.size = static_cast<uint32>(nPushConstantByteSize);
-
+		// The pipeline layout has ONE descriptor set - the engine's (see
+		// Graphics/ShaderBindings.h) - and NO push-constant range: a draw carries
+		// its constants in the per-draw uniform buffer the set binds with a
+		// dynamic offset.
 		VkPipelineLayoutCreateInfo layoutCreateInfo = {};
 		layoutCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 		layoutCreateInfo.setLayoutCount = 1;
 		layoutCreateInfo.pSetLayouts = &descriptorSetLayout;
-		layoutCreateInfo.pushConstantRangeCount = 1;
-		layoutCreateInfo.pPushConstantRanges = &pushConstantRange;
+		layoutCreateInfo.pushConstantRangeCount = 0;
+		layoutCreateInfo.pPushConstantRanges = nullptr;
 
 		if (vkCreatePipelineLayout(device, &layoutCreateInfo, nullptr, &m_VkPipelineLayout) != VK_SUCCESS)
 		{

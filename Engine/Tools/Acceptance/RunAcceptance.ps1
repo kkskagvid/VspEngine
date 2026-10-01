@@ -556,6 +556,10 @@ if (-not (Test-Path $containerPath)) {
 # into the record. The record itself starts 24 bytes (the reflection header) plus
 # one 84-byte variable per input and output into the entry's reflection record -
 # NOT at the first occurrence of the name, which is the module's debug info.
+#
+# The camera block is a UNIFORM BLOCK, not a resource: a block record is a
+# 64-byte name, the binding, the byte size and its member count, and the blocks
+# follow the resources of the same record.
 $containerBytes = [System.IO.File]::ReadAllBytes($containerPath)
 $indexOffset = [System.BitConverter]::ToUInt32($containerBytes, 16)
 $entryCount = [System.BitConverter]::ToUInt32($containerBytes, 12)
@@ -570,13 +574,22 @@ for ($entryIndex = 0; $entryIndex -lt $entryCount; $entryIndex++) {
     $reflectionOffset = [System.BitConverter]::ToUInt32($containerBytes, $entryOffset + 20)
     $inputCount = [System.BitConverter]::ToUInt32($containerBytes, $entryOffset + 28)
     $outputCount = [System.BitConverter]::ToUInt32($containerBytes, $entryOffset + 32)
-    $candidateOffset = $dataOffset + $reflectionOffset + 24 + (($inputCount + $outputCount) * 84)
+    $resourceCount = [System.BitConverter]::ToUInt32($containerBytes, $entryOffset + 36)
+    $constantBufferCount = [System.BitConverter]::ToUInt32($containerBytes, $entryOffset + 40)
 
-    # The engine's per-frame camera block is the one the shader opens with
-    # VSP_CONSTANT_BUFFER(Camera), which declares the cbuffer "VspCamera"; the
-    # binding lives 72 bytes into the resource record.
-    $name = [System.Text.Encoding]::UTF8.GetString($containerBytes, $candidateOffset, 64).Split([char]0)[0]
-    if ($name -eq "VspCamera") { $bindingOffset = $candidateOffset + 72; break }
+    $blockBase = $dataOffset + $reflectionOffset + 24 +
+        (($inputCount + $outputCount) * 84) + ($resourceCount * 84)
+
+    for ($blockIndex = 0; $blockIndex -lt $constantBufferCount; $blockIndex++) {
+        $blockOffset = $blockBase + ($blockIndex * 76)
+
+        # The engine's per-frame camera block is the one the shader opens with
+        # VSP_CONSTANT_BUFFER(Camera), which declares the cbuffer "VspCamera"; the
+        # binding lives 64 bytes into the block record.
+        $name = [System.Text.Encoding]::UTF8.GetString($containerBytes, $blockOffset, 64).Split([char]0)[0]
+        if ($name -eq "VspCamera") { $bindingOffset = $blockOffset + 64; break }
+    }
+    if ($bindingOffset -ge 0) { break }
 }
 
 if ($bindingOffset -lt 0) {
@@ -592,7 +605,7 @@ Copy-Item $containerPath $backupPath -Force
 try {
     Start-Process -FilePath (Join-Path $runDirectory "Launch.exe") -ArgumentList @("--silent", "--frames=20", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory -Wait | Out-Null
     $badLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
-    $rejection = Select-String -Path $badLog.FullName -Pattern "but the engine provides it at set 0 binding 0"
+    $rejection = Select-String -Path $badLog.FullName -Pattern "declares the uniform block 'VspCamera' .* at binding 5"
 }
 finally {
     Move-Item $backupPath $containerPath -Force

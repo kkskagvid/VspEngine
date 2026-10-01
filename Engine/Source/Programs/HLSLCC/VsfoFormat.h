@@ -14,9 +14,9 @@
 //   +----------------+  Vsfo::Header
 //   |    Header      |  where the three sections are, how many entries exist
 //   +----------------+
-//   |  Index table   |  Vsfo::IndexEntry[EntryCount]: WHICH STAGE a module
-//   |                |  belongs to, HOW BIG it is, WHERE it sits and what its
-//   |                |  reflection summarises to
+//   |  Index table   |  Vsfo::IndexEntry[]  WHICH STAGE a module belongs to, HOW
+//   |                |  BIG it is, WHERE it sits and WHAT its reflection
+//   |                |  summarises to (inputs, outputs, resources, uniform blocks)
 //   +----------------+
 //   |  Data segment  |  the SPIR-V modules and, behind each of them, its full
 //   |                |  reflection record (Vsfo::ReflectionHeader + arrays)
@@ -42,7 +42,11 @@ namespace Vsfo
 
 	// Bumped whenever the layout below changes incompatibly. A reader refuses a
 	// container it does not know.
-	inline constexpr uint32_t k_nVersion = 1;
+	//
+	// Version 2: the reflection record describes the uniform BLOCKS a stage
+	// declares (Vsfo::ConstantBuffer + their members) instead of one push-constant
+	// block, which is what the engine binds for a draw.
+	inline constexpr uint32_t k_nVersion = 2;
 
 	// Stage a module belongs to. The values are the stage indices of the engine
 	// and of SPIR-V's execution models for a graphics pipeline.
@@ -61,7 +65,8 @@ namespace Vsfo
 	// Limits the reflection record of one stage is written with.
 	inline constexpr uint32_t k_nMaxVariableCount = 32;
 	inline constexpr uint32_t k_nMaxResourceCount = 32;
-	inline constexpr uint32_t k_nMaxPushConstantMemberCount = 32;
+	inline constexpr uint32_t k_nMaxConstantBufferCount = 8;
+	inline constexpr uint32_t k_nMaxConstantBufferMemberCount = 32;
 
 	// Start of the file: where every section is and how many modules exist.
 	struct Header
@@ -107,9 +112,9 @@ namespace Vsfo
 		uint32_t uInputCount;
 		uint32_t uOutputCount;
 		uint32_t uResourceCount;
-		uint32_t uPushConstantMemberCount;
-		uint32_t uPushConstantByteSize;
-		uint32_t uReserved;
+		uint32_t uConstantBufferCount;
+		uint32_t uConstantBufferMemberCount;
+		uint32_t uLargestConstantBufferByteSize;
 
 		// Identification, so a container is readable without its metadata.
 		char StageName[k_nStageNameLength];            // "vertex" / "fragment"
@@ -121,15 +126,19 @@ namespace Vsfo
 	// Start of one stage's reflection record. The arrays follow it in this
 	// order, each holding exactly the count from the header:
 	//   Variable[InputCount], Variable[OutputCount],
-	//   Resource[ResourceCount], PushConstantMember[PushConstantMemberCount]
+	//   Resource[ResourceCount], ConstantBuffer[ConstantBufferCount],
+	//   ConstantBufferMember[ConstantBufferMemberCount]
+	//
+	// The blocks own the members in declaration order: the first block's members
+	// come first, then the second block's, and so on.
 	struct ReflectionHeader
 	{
 		uint32_t uInputCount;
 		uint32_t uOutputCount;
 		uint32_t uResourceCount;
-		uint32_t uPushConstantMemberCount;
-		uint32_t uPushConstantByteSize;
-		uint32_t uReserved;
+		uint32_t uConstantBufferCount;
+		uint32_t uConstantBufferMemberCount;
+		uint32_t uLargestConstantBufferByteSize;
 	};
 
 	// One interface variable of a stage (an input or an output).
@@ -155,8 +164,19 @@ namespace Vsfo
 		uint32_t uElementByteSize;
 	};
 
-	// One member of the push-constant block.
-	struct PushConstantMember
+	// One uniform block the stage declares: where the engine binds it and how
+	// many of the stage's members belong to it.
+	struct ConstantBuffer
+	{
+		char Name[k_nVariableNameLength];
+		uint32_t uBinding;
+		uint32_t uByteSize;
+		uint32_t uMemberCount;
+	};
+
+	// One member of a uniform block. The name says "constant buffer": the engine
+	// has no push constants, so this is the only block layout a shader has.
+	struct ConstantBufferMember
 	{
 		char Name[k_nVariableNameLength];
 		uint32_t uByteOffset;
@@ -168,7 +188,8 @@ namespace Vsfo
 	static_assert(sizeof(ReflectionHeader) == 24, "a reflection header is 24 bytes");
 	static_assert(sizeof(Variable) == 84, "a reflection variable is 84 bytes");
 	static_assert(sizeof(Resource) == 84, "a reflection resource is 84 bytes");
-	static_assert(sizeof(PushConstantMember) == 72, "a push-constant member is 72 bytes");
+	static_assert(sizeof(ConstantBuffer) == 76, "a constant buffer is 76 bytes");
+	static_assert(sizeof(ConstantBufferMember) == 72, "a constant buffer member is 72 bytes");
 
 	// Aligns a byte offset up to the alignment a section needs (4 bytes: enough
 	// for every field of the format and for a SPIR-V module).

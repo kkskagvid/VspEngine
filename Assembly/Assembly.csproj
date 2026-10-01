@@ -84,4 +84,22 @@
               ContinueOnError="true" />
     </Target>
 
+    <!--
+      The game owns its PROJECT PARAMETERS too. Nothing about the project is
+      hardcoded in the assembly: which shader the scene is drawn with, the light,
+      the ground, the camera and the cube the script drives are members of
+      Config\DemoProject.json, which the game reads through the engine's own JSON
+      reader. The build stages the file next to the executable, exactly like the
+      compiled shaders, the layouts and the translation catalogs.
+    -->
+    <Target Name="CopyGameConfig" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+        <ItemGroup>
+            <GameConfigFiles Include="$(MSBuildProjectDirectory)\Config\*.json" />
+        </ItemGroup>
+        <Copy SourceFiles="@(GameConfigFiles)"
+              DestinationFolder="$(EngineIntermediateRoot)\Binaries\$(Configuration)_$(Platform)\Config"
+              SkipUnchangedFiles="true"
+              ContinueOnError="true" />
+    </Target>
+
 </Project>

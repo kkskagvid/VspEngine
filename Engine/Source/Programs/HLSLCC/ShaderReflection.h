@@ -71,7 +71,8 @@ namespace Hlslcc
 	static constexpr uint32_t k_nMaxShaderInputCount = 32;
 	static constexpr uint32_t k_nMaxShaderOutputCount = 32;
 	static constexpr uint32_t k_nMaxShaderResourceCount = 32;
-	static constexpr uint32_t k_nMaxShaderPushConstantMemberCount = 32;
+	static constexpr uint32_t k_nMaxShaderConstantBufferCount = 8;
+	static constexpr uint32_t k_nMaxShaderConstantBufferMemberCount = 32;
 
 	struct ShaderVariable
 	{
@@ -94,12 +95,35 @@ namespace Hlslcc
 		uint32_t uElementByteSize = 0;
 	};
 
-	// One member of the push-constant block.
-	struct ShaderPushConstantMember
+	// One member of a uniform block.
+	struct ShaderConstantBufferMember
 	{
 		char Name[k_nMaxShaderVariableNameLength] = {};
 		uint32_t uByteOffset = 0;
 		uint32_t uByteSize = 0;
+	};
+
+	// -------------------------------------------------------------------------
+	// One uniform block the stage declares
+	// -------------------------------------------------------------------------
+	// The engine has no push constants: every block a shader declares is a
+	// uniform buffer, and the engine decides which binding it lives at (see
+	// VspCore/Graphics/ShaderBindings.h). The engine numbers them the way the
+	// vocabulary reads:
+	//
+	//   VSP_CONSTANT_BUFFER(Camera)  the per-frame camera block, binding 0
+	//   every other name             the per-draw block of one draw, binding 1
+	//
+	// so a Pass declares at most one block of each. The block's members are kept
+	// in the stage's flat ConstantBufferMembers array, the first uMemberCount of
+	// them belonging to this block, in declaration order.
+	// -------------------------------------------------------------------------
+	struct ShaderConstantBuffer
+	{
+		char Name[k_nMaxShaderVariableNameLength] = {};
+		uint32_t uBinding = 0;
+		uint32_t uByteSize = 0;
+		uint32_t uMemberCount = 0;
 	};
 
 	// -------------------------------------------------------------------------
@@ -115,10 +139,22 @@ namespace Hlslcc
 	// -------------------------------------------------------------------------
 	static constexpr uint32_t k_nNoDecorationWordIndex = 0xFFFFFFFFu;
 
+	// Storage class of a descriptor variable. A uniform block (a cbuffer in the
+	// HLSL the shader writes) is a Uniform; a bindless texture or a sampler is a
+	// UniformConstant; a storage buffer is a StorageBuffer.
+	enum class SpirvStorageClass : int32_t
+	{
+		Unknown = 0,
+		UniformConstant = 1,
+		Uniform = 2,
+		StorageBuffer = 3,
+	};
+
 	struct SpirvResourceVariable
 	{
 		uint32_t uVariableId = 0;
 		ShaderResourceKind eKind = ShaderResourceKind::Unknown;
+		SpirvStorageClass eStorageClass = SpirvStorageClass::Unknown;
 
 		// Name of the variable. Two stages that declare the same resource share it,
 		// which is what lets one binding number serve the whole pass.
@@ -139,13 +175,21 @@ namespace Hlslcc
 		uint32_t uInputCount = 0;
 		uint32_t uOutputCount = 0;
 		uint32_t uResourceCount = 0;
-		uint32_t uPushConstantMemberCount = 0;
-		uint32_t uPushConstantByteSize = 0;
+
+		// The uniform blocks the stage declares, and every member of all of them
+		// (the first block owns the first uMemberCount of them, and so on).
+		uint32_t uConstantBufferCount = 0;
+		uint32_t uConstantBufferMemberCount = 0;
+
+		// Size of the largest uniform block the stage declares: the number the
+		// engine compares with the range it binds for one draw.
+		uint32_t uLargestConstantBufferByteSize = 0;
 
 		ShaderVariable Inputs[k_nMaxShaderInputCount];
 		ShaderVariable Outputs[k_nMaxShaderOutputCount];
 		ShaderResourceBinding Resources[k_nMaxShaderResourceCount];
-		ShaderPushConstantMember PushConstantMembers[k_nMaxShaderPushConstantMemberCount];
+		ShaderConstantBuffer ConstantBuffers[k_nMaxShaderConstantBufferCount];
+		ShaderConstantBufferMember ConstantBufferMembers[k_nMaxShaderConstantBufferMemberCount];
 	};
 
 	// Number of uint32 values a reflection summary occupies when it is handed
@@ -154,7 +198,7 @@ namespace Hlslcc
 
 	// Fills pOutValues with the summary counters in this order:
 	//   [0] input count, [1] output count, [2] resource count,
-	//   [3] push-constant member count, [4] push-constant byte size,
+	//   [3] uniform-block count, [4] largest uniform-block byte size,
 	//   [5] reserved (0).
 	void BuildReflectionSummary(const ShaderStageReflection& reflection, uint32_t* pOutValues);
 }

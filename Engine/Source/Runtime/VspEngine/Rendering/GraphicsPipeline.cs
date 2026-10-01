@@ -144,13 +144,6 @@ namespace VspEngine.Rendering
 			return this;
 		}
 
-		/// <summary>Size in bytes of the push-constant block draws may set.</summary>
-		public GraphicsPipelineBuilder SetPushConstantByteCount(uint pushConstantByteCount)
-		{
-			RhiApi.VspRhi_PipelineBuilderSetPushConstantByteCount(nativeHandle, pushConstantByteCount);
-			return this;
-		}
-
 		/// <summary>
 		/// Creates the pipeline from the assembled state and releases the
 		/// builder. Returns null when the backend refused the state (the reason

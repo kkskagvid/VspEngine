@@ -27,9 +27,6 @@ namespace Vsp
 	class RUNTIME_API TextSystem
 	{
 	public:
-		// Font files are looked up here first, next to the executable.
-		static constexpr const char* k_pDefaultFontDirectoryName = "Fonts";
-
 		static TextSystem& Get();
 
 		// Loads one font file and prepares it at the given pixel size. Returns
@@ -40,10 +37,11 @@ namespace Vsp
 		// the font handle (0 on failure).
 		uint32 CreateFontFromMemory(const void* pFontData, size_t nByteCount, float fPixelSize);
 
-		// Loads the interface font: the first font file found in
-		// "<executable directory>/Fonts", and when that directory holds none,
-		// the first well-known system font that exists. Returns the font handle
-		// (0 when no font could be loaded at all, which a UI must handle).
+		// Loads the interface font: the first font file of the configured font
+		// directory (which one that is, and the well-known system fonts probed
+		// when it holds none, come from VspPaths - see Common/VspPaths.h). Returns
+		// the font handle (0 when no font could be loaded at all, which a UI must
+		// handle).
 		uint32 CreateDefaultFont(float fPixelSize);
 
 		// Releases one font. Returns false when the handle does not address a

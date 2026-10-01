@@ -166,7 +166,8 @@ namespace Vsp
 		if (indexEntry.uInputCount > Vsfo::k_nMaxVariableCount ||
 			indexEntry.uOutputCount > Vsfo::k_nMaxVariableCount ||
 			indexEntry.uResourceCount > Vsfo::k_nMaxResourceCount ||
-			indexEntry.uPushConstantMemberCount > Vsfo::k_nMaxPushConstantMemberCount)
+			indexEntry.uConstantBufferCount > Vsfo::k_nMaxConstantBufferCount ||
+			indexEntry.uConstantBufferMemberCount > Vsfo::k_nMaxConstantBufferMemberCount)
 		{
 			outErrorText = "the reflection of the " + VspString(indexEntry.StageName) +
 				" module of variant " + VspFormat::Format("{}", indexEntry.uVariantIndex) +
@@ -199,8 +200,9 @@ namespace Vsp
 		if (reflectionHeader.uInputCount != indexEntry.uInputCount ||
 			reflectionHeader.uOutputCount != indexEntry.uOutputCount ||
 			reflectionHeader.uResourceCount != indexEntry.uResourceCount ||
-			reflectionHeader.uPushConstantMemberCount != indexEntry.uPushConstantMemberCount ||
-			reflectionHeader.uPushConstantByteSize != indexEntry.uPushConstantByteSize)
+			reflectionHeader.uConstantBufferCount != indexEntry.uConstantBufferCount ||
+			reflectionHeader.uConstantBufferMemberCount != indexEntry.uConstantBufferMemberCount ||
+			reflectionHeader.uLargestConstantBufferByteSize != indexEntry.uLargestConstantBufferByteSize)
 		{
 			outErrorText = "an index entry disagrees with the reflection record it points at";
 			return false;
@@ -208,10 +210,12 @@ namespace Vsp
 
 		const uint64 nResourcesOffset = nReflectionOffset + sizeof(Vsfo::ReflectionHeader) +
 			(static_cast<uint64>(reflectionHeader.uInputCount + reflectionHeader.uOutputCount) * sizeof(Vsfo::Variable));
-		const uint64 nPushConstantsOffset = nResourcesOffset +
+		const uint64 nConstantBuffersOffset = nResourcesOffset +
 			(static_cast<uint64>(reflectionHeader.uResourceCount) * sizeof(Vsfo::Resource));
-		const uint64 nRecordEnd = nPushConstantsOffset +
-			(static_cast<uint64>(reflectionHeader.uPushConstantMemberCount) * sizeof(Vsfo::PushConstantMember));
+		const uint64 nConstantBufferMembersOffset = nConstantBuffersOffset +
+			(static_cast<uint64>(reflectionHeader.uConstantBufferCount) * sizeof(Vsfo::ConstantBuffer));
+		const uint64 nRecordEnd = nConstantBufferMembersOffset +
+			(static_cast<uint64>(reflectionHeader.uConstantBufferMemberCount) * sizeof(Vsfo::ConstantBufferMember));
 
 		if (nRecordEnd > nReflectionOffset + indexEntry.uReflectionByteSize ||
 			nRecordEnd > nDataSegmentEnd)
@@ -236,12 +240,15 @@ namespace Vsp
 		outEntry.uInputCount = reflectionHeader.uInputCount;
 		outEntry.uOutputCount = reflectionHeader.uOutputCount;
 		outEntry.uResourceCount = reflectionHeader.uResourceCount;
-		outEntry.uPushConstantMemberCount = reflectionHeader.uPushConstantMemberCount;
-		outEntry.uPushConstantByteSize = reflectionHeader.uPushConstantByteSize;
+		outEntry.uConstantBufferCount = reflectionHeader.uConstantBufferCount;
+		outEntry.uConstantBufferMemberCount = reflectionHeader.uConstantBufferMemberCount;
+		outEntry.uLargestConstantBufferByteSize = reflectionHeader.uLargestConstantBufferByteSize;
 
 		outEntry.pResources = reinterpret_cast<const Vsfo::Resource*>(m_Bytes.data() + nResourcesOffset);
-		outEntry.pPushConstantMembers =
-			reinterpret_cast<const Vsfo::PushConstantMember*>(m_Bytes.data() + nPushConstantsOffset);
+		outEntry.pConstantBuffers =
+			reinterpret_cast<const Vsfo::ConstantBuffer*>(m_Bytes.data() + nConstantBuffersOffset);
+		outEntry.pConstantBufferMembers =
+			reinterpret_cast<const Vsfo::ConstantBufferMember*>(m_Bytes.data() + nConstantBufferMembersOffset);
 
 		return true;
 	}

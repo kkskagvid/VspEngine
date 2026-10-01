@@ -36,9 +36,6 @@ namespace Assembly.Rendering
 	/// </summary>
 	public sealed class ThirdPersonCameraRig
 	{
-		/// <summary>Default opening view: 45 degrees above the horizon.</summary>
-		public const float DefaultPitchDegrees = -45.0f;
-
 		/// <summary>
 		/// How far the camera may look up or down. The last degree at each end is
 		/// left out on purpose: at exactly straight up or straight down the view
@@ -54,13 +51,48 @@ namespace Assembly.Rendering
 		private readonly GameObject cameraObject;
 		private Vector3 targetPosition;
 
+		// Where the orbit OPENS. They are the project's, not the rig's: the demo's
+		// parameters file says how the camera starts and what "reset the view"
+		// means, and ApplyProjectParameters is what hands them over.
+		private float startYawDegrees;
+		private float startPitchDegrees;
+		private float startDistance;
+
 		private ThirdPersonCameraRig(GameObject cameraObject)
 		{
 			this.cameraObject = cameraObject;
 			YawDegrees = 0.0f;
-			PitchDegrees = DefaultPitchDegrees;
-			Distance = 6.5f;
+			PitchDegrees = startPitchDegrees;
+			Distance = startDistance;
 			targetPosition = Vector3.Zero;
+		}
+
+		/// <summary>
+		/// Applies the project parameters to every rig: where the orbit opens, how
+		/// far the wheel may take it and how the pointer turns it. Called by the
+		/// pipeline once its camera exists, so the values come from the project's
+		/// configuration file rather than from a constant written here.
+		/// </summary>
+		public static void ApplyProjectParameters(DemoProjectConfig project)
+		{
+			Active?.ApplyProjectParametersToRig(project);
+		}
+
+		private void ApplyProjectParametersToRig(DemoProjectConfig project)
+		{
+			startYawDegrees = 0.0f;
+			startPitchDegrees = project.CameraRigStartPitchDegrees;
+			startDistance = project.CameraRigStartDistance;
+
+			MouseSensitivityDegreesPerPixel = project.CameraRigMouseSensitivityDegreesPerPixel;
+			MinimumDistance = project.CameraRigMinimumDistance;
+			MaximumDistance = project.CameraRigMaximumDistance;
+			CollisionPadding = project.CameraRigCollisionPadding;
+			MinimumCollisionDistance = project.CameraRigMinimumCollisionDistance;
+
+			Distance = Clamp(startDistance, MinimumDistance, MaximumDistance);
+			PitchDegrees = Clamp(startPitchDegrees, MinimumPitchDegrees, MaximumPitchDegrees);
+			Update(0.0f);
 		}
 
 		/// <summary>Turn about the world's up axis, in degrees, wrapped to (-180, 180].</summary>
@@ -107,7 +139,6 @@ namespace Assembly.Rendering
 		/// <summary>Bounds the wheel can move the distance between.</summary>
 		public float MinimumDistance { get; set; } = 2.5f;
 		public float MaximumDistance { get; set; } = 20.0f;
-
 		/// <summary>
 		/// Whether the view is kept out of the world. On by default; a game that
 		/// wants a camera that can walk through walls turns it off.
@@ -181,14 +212,13 @@ namespace Assembly.Rendering
 		}
 
 		/// <summary>
-		/// Returns the orbit to the view the demo opens with: behind the target,
-		/// 45 degrees above it, at the standard distance.
+		/// Returns the orbit to the view the project parameters open with.
 		/// </summary>
 		public void ResetView()
 		{
-			YawDegrees = 0.0f;
-			PitchDegrees = DefaultPitchDegrees;
-			Distance = 6.5f;
+			YawDegrees = startYawDegrees;
+			PitchDegrees = startPitchDegrees;
+			Distance = Clamp(startDistance, MinimumDistance, MaximumDistance);
 			Update(0.0f);
 		}
 

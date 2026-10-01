@@ -31,10 +31,12 @@ namespace Vsp
 	static constexpr uint32 k_nMaxPipelineBuilderCount = 16;
 	static constexpr uint32 k_nMaxPipelineVertexAttributeCount = 8;
 
-	// Push constants recorded per draw command. Vulkan guarantees at least 128
-	// bytes, which is what a draw needs to carry its own world matrix; a fixed
-	// payload keeps one recorded command a plain copyable value.
-	static constexpr uint32 k_nMaxPushConstantByteCount = 128;
+	// Byte size of one recorded per-draw constant block. The engine has no push
+	// constants: a draw carries its own constants in a uniform buffer, bound with
+	// a dynamic offset, and this is the range one binding covers (it must match
+	// ShaderBindings::k_nDrawConstantBufferByteSize).
+	static constexpr uint32 k_nMaxDrawConstantByteCount = 256;
+
 	static constexpr uint32 k_nMaxRecordedCommandCount = 4096;
 
 	// Function name an entry point of a compiled shader may have. HLSL shaders
@@ -87,7 +89,7 @@ namespace Vsp
 		SetScissor = 4,
 		BindPipeline = 5,
 		BindVertexBuffer = 6,
-		PushConstants = 7,
+		SetDrawConstants = 7,
 		Draw = 8,
 		BindIndexBuffer = 9,
 		DrawIndexed = 10,
@@ -187,11 +189,6 @@ namespace Vsp
 
 		// Alpha blending (src alpha / one minus src alpha) - the 2D default.
 		bool bBlendEnabled = true;
-
-		// Size in bytes of the push-constant block every draw may set. The
-		// render pipeline states it (the shader reflection reports it), so the
-		// engine assumes no layout of its own.
-		uint32 uPushConstantByteCount = 0;
 	};
 
 	// One recorded command of a frame. A tagged value with a fixed payload, so
@@ -207,7 +204,7 @@ namespace Vsp
 		//   SetScissor      -> uValueA = x, uValueB = y, uValueC = width, uValueD = height
 		//   Draw            -> uValueA = vertex count, uValueB = first vertex
 		//   DrawIndexed     -> uValueA = index count, uValueB = first index, uValueC = first vertex
-		//   PushConstants   -> uValueA = stage flags, uValueB = byte offset, uValueC = byte count
+		//   SetDrawConstants-> uValueA = byte count
 		uint32 uValueA = 0;
 		uint32 uValueB = 0;
 		uint32 uValueC = 0;
@@ -217,7 +214,8 @@ namespace Vsp
 		//   SetViewport     -> fValue[0..3] = x, y, width, height
 		float fValue[4] = {};
 
-		// Push-constant payload (PushConstants only).
-		uint8 PushConstantBytes[k_nMaxPushConstantByteCount] = {};
+		// The per-draw constant block (SetDrawConstants only), which the backend
+		// copies into the frame's draw-constant buffer.
+		uint8 DrawConstantBytes[k_nMaxDrawConstantByteCount] = {};
 	};
 }

@@ -5,6 +5,7 @@
 #include "Core/EngineServices.h"
 #include "Core/Logging/Log.h"
 #include "Graphics/Rhi/RenderCore.h"
+#include "Graphics/ShaderBindings.h"
 
 namespace Vsp
 {
@@ -27,6 +28,8 @@ namespace Vsp
 		m_bFrameBegun = true;
 		m_bFrameEnded = false;
 		m_bCommandLimitReported = false;
+		m_bDrawConstantLimitReported = false;
+		m_uDrawConstantCount = 0;
 		m_Commands.Clear();
 	}
 
@@ -48,6 +51,8 @@ namespace Vsp
 		m_bFrameBegun = false;
 		m_bFrameEnded = false;
 		m_bCommandLimitReported = false;
+		m_bDrawConstantLimitReported = false;
+		m_uDrawConstantCount = 0;
 		m_Commands.Clear();
 	}
 
@@ -131,25 +136,34 @@ namespace Vsp
 		command.uResourceHandle = uIndexBuffer;
 	}
 
-	void RenderCore::PushConstants(uint32 uShaderStageFlags, uint32 uByteOffset, const void* pData, uint32 uByteCount)
+	void RenderCore::SetDrawConstants(const void* pData, uint32 uByteCount)
 	{
-		RhiCommand& command = AddCommand(RhiCommandType::PushConstants);
-
-		uint32 uStoredByteCount = uByteCount;
-		if (uStoredByteCount > k_nMaxPushConstantByteCount)
+		if (uByteCount == 0 || pData == nullptr)
 		{
-			LOG_WARNING(kLogTag, "Push-constant block of {} bytes exceeds the {} byte limit; it is truncated.",
-				uByteCount, k_nMaxPushConstantByteCount);
-			uStoredByteCount = k_nMaxPushConstantByteCount;
+			LOG_WARNING(kLogTag, "SetDrawConstants called with no data; the command is ignored.");
+			return;
+		}
+		if (uByteCount > k_nMaxDrawConstantByteCount)
+		{
+			LOG_ERROR(kLogTag, "A per-draw constant block of {} bytes exceeds the {} byte range the engine binds.",
+				uByteCount, k_nMaxDrawConstantByteCount);
+			return;
+		}
+		if (m_uDrawConstantCount >= ShaderBindings::k_nMaxDrawConstantBufferCount)
+		{
+			if (!m_bDrawConstantLimitReported)
+			{
+				LOG_ERROR(kLogTag, "Frame constant-block limit ({}) reached; the block of this draw is not set.",
+					ShaderBindings::k_nMaxDrawConstantBufferCount);
+				m_bDrawConstantLimitReported = true;
+			}
+			return;
 		}
 
-		command.uValueA = uShaderStageFlags;
-		command.uValueB = uByteOffset;
-		command.uValueC = uStoredByteCount;
-		if (pData != nullptr && uStoredByteCount > 0)
-		{
-			memcpy(command.PushConstantBytes, pData, uStoredByteCount);
-		}
+		RhiCommand& command = AddCommand(RhiCommandType::SetDrawConstants);
+		command.uValueA = uByteCount;
+		memcpy(command.DrawConstantBytes, pData, uByteCount);
+		++m_uDrawConstantCount;
 	}
 
 	void RenderCore::Draw(uint32 uVertexCount, uint32 uFirstVertex)

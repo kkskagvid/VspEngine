@@ -123,6 +123,11 @@ namespace Hlslcc
 			std::unordered_map<uint32_t, uint32_t> ArrayStrideByTarget;
 			std::unordered_map<uint32_t, uint32_t> MatrixStrideByTarget;
 
+			// Struct types decorated as a Block (a uniform buffer) or a
+			// BufferBlock (a storage buffer).
+			std::unordered_map<uint32_t, bool> BlockByTarget;
+			std::unordered_map<uint32_t, bool> BufferBlockByTarget;
+
 			// Member decorations, keyed by (type id, member index).
 			std::unordered_map<uint64_t, uint32_t> MemberOffset;
 			std::unordered_map<uint64_t, uint32_t> MemberMatrixStride;
@@ -331,6 +336,8 @@ namespace Hlslcc
 						case SpvDecoration::BuiltIn:       BuiltInByTarget[uTarget] = uValue; break;
 						case SpvDecoration::ArrayStride:   ArrayStrideByTarget[uTarget] = uValue; break;
 						case SpvDecoration::MatrixStride:  MatrixStrideByTarget[uTarget] = uValue; break;
+						case SpvDecoration::Block:         BlockByTarget[uTarget] = true; break;
+						case SpvDecoration::BufferBlock:   BufferBlockByTarget[uTarget] = true; break;
 						default: break;
 						}
 					}
@@ -494,6 +501,20 @@ namespace Hlslcc
 			}
 		}
 
+		// The module reader's storage classes in the shape the reflection reports
+		// them, so a caller can tell a uniform block (a cbuffer) from a storage
+		// buffer without knowing the SPIR-V numbering.
+		SpirvStorageClass ToReflectedStorageClass(SpvStorageClass eStorageClass)
+		{
+			switch (eStorageClass)
+			{
+			case SpvStorageClass::UniformConstant: return SpirvStorageClass::UniformConstant;
+			case SpvStorageClass::Uniform:         return SpirvStorageClass::Uniform;
+			case SpvStorageClass::StorageBuffer:   return SpirvStorageClass::StorageBuffer;
+			default:                               return SpirvStorageClass::Unknown;
+			}
+		}
+
 		ShaderResourceKind ModuleReader::ClassifyResourceKind(
 			uint32_t uPointeeTypeId,
 			ShaderVariableClass& outVariableClass) const
@@ -514,7 +535,9 @@ namespace Hlslcc
 				outVariableClass = ShaderVariableClass::Struct;
 				// A struct that is a Block is a uniform buffer; a BufferBlock is a
 				// storage buffer. Both are reported as the buffer they describe.
-				return ShaderResourceKind::UniformBuffer;
+				return BufferBlockByTarget.count(uPointeeTypeId) > 0
+					? ShaderResourceKind::StorageBuffer
+					: ShaderResourceKind::UniformBuffer;
 			}
 
 			case SpvOp::OpTypeSampledImage:
@@ -688,6 +711,7 @@ namespace Hlslcc
 
 			ShaderVariableClass eVariableClass = ShaderVariableClass::Unknown;
 			resource.eKind = reader.ClassifyResourceKind(uPointeeTypeId, eVariableClass);
+			resource.eStorageClass = ToReflectedStorageClass(variable.eStorageClass);
 
 			const auto setWordIterator = reader.DescriptorSetWordByTarget.find(uVariableId);
 			if (setWordIterator != reader.DescriptorSetWordByTarget.end())
@@ -765,13 +789,13 @@ namespace Hlslcc
 			return false;
 		};
 
-		// Collect the variables of each storage class once.
+		// Collect the variables of each storage class once. PushConstant is not
+		// collected at all: the engine has no push constants, so such a variable
+		// is neither reflected nor bound (and the engine rejects the module it
+		// appears in, because its block never reaches the engine's bindings).
 		std::vector<std::pair<uint32_t, const VariableRecord*>> inputVariables;
 		std::vector<std::pair<uint32_t, const VariableRecord*>> outputVariables;
 		std::vector<std::pair<uint32_t, const VariableRecord*>> resourceVariables;
-		uint32_t uPushConstantVariableId = 0;
-		uint32_t uPushConstantPointeeTypeId = 0;
-
 		for (const auto& variableEntry : reader.Variables)
 		{
 			const uint32_t uVariableId = variableEntry.first;
@@ -797,11 +821,6 @@ namespace Hlslcc
 			case SpvStorageClass::Uniform:
 			case SpvStorageClass::StorageBuffer:
 				resourceVariables.emplace_back(uVariableId, &variable);
-				break;
-
-			case SpvStorageClass::PushConstant:
-				uPushConstantVariableId = uVariableId;
-				uPushConstantPointeeTypeId = reader.ResolvePointeeType(variable.uPointerTypeId);
 				break;
 
 			default:
@@ -913,40 +932,75 @@ namespace Hlslcc
 			++outReflection.uResourceCount;
 		}
 
-		// ---- Push constants ----
-		if (uPushConstantVariableId != 0 && uPushConstantPointeeTypeId != 0)
+		// ---- The uniform blocks the stage declares ----
+		// Every cbuffer of the Pass is reported with the binding the engine gave
+		// it and the member layout the shader declares, which is what a pipeline
+		// checks the block it fills against.
+		for (const auto& variableEntry : resourceVariables)
 		{
-			const auto structIterator = reader.Types.find(uPushConstantPointeeTypeId);
-			if (structIterator != reader.Types.end() &&
-				static_cast<SpvOp>(structIterator->second.uOpcode) == SpvOp::OpTypeStruct)
+			if (outReflection.uConstantBufferCount >= k_nMaxShaderConstantBufferCount)
 			{
-				const TypeRecord& structType = structIterator->second;
-				for (uint32_t uMemberIndex = 1; uMemberIndex < structType.uOperandCount; ++uMemberIndex)
+				break;
+			}
+
+			const uint32_t uVariableId = variableEntry.first;
+			const VariableRecord& variable = *variableEntry.second;
+			if (variable.eStorageClass != SpvStorageClass::Uniform)
+			{
+				continue;   // Not a uniform block (a storage buffer, an image, a sampler).
+			}
+
+			const uint32_t uPointeeTypeId = reader.ResolvePointeeType(variable.uPointerTypeId);
+			const auto structIterator = reader.Types.find(uPointeeTypeId);
+			if (structIterator == reader.Types.end() ||
+				static_cast<SpvOp>(structIterator->second.uOpcode) != SpvOp::OpTypeStruct)
+			{
+				continue;
+			}
+
+			ShaderConstantBuffer& outBlock =
+				outReflection.ConstantBuffers[outReflection.uConstantBufferCount];
+			CopyTextToName(reader.FindName(uVariableId), outBlock.Name);
+
+			const auto bindingIterator = reader.BindingByTarget.find(uVariableId);
+			outBlock.uBinding = (bindingIterator != reader.BindingByTarget.end()) ? bindingIterator->second : 0;
+
+			const TypeRecord& structType = structIterator->second;
+			for (uint32_t uMemberIndex = 1; uMemberIndex < structType.uOperandCount; ++uMemberIndex)
+			{
+				if (outReflection.uConstantBufferMemberCount >= k_nMaxShaderConstantBufferMemberCount)
 				{
-					if (outReflection.uPushConstantMemberCount >= k_nMaxShaderPushConstantMemberCount)
-					{
-						break;
-					}
-
-					const uint32_t uMemberTypeId = structType.uOperands[uMemberIndex];
-					const uint64_t uMemberKey = ModuleReader::MakeMemberKey(uPushConstantPointeeTypeId, uMemberIndex - 1u);
-
-					ShaderPushConstantMember& outMember =
-						outReflection.PushConstantMembers[outReflection.uPushConstantMemberCount];
-					CopyTextToName(reader.MemberNames.count(uMemberKey) > 0 ? reader.MemberNames[uMemberKey] : std::string(), outMember.Name);
-
-					const auto offsetIterator = reader.MemberOffset.find(uMemberKey);
-					outMember.uByteOffset = (offsetIterator != reader.MemberOffset.end()) ? offsetIterator->second : 0;
-					outMember.uByteSize = reader.ComputeTypeByteSize(uMemberTypeId);
-
-					++outReflection.uPushConstantMemberCount;
+					break;
 				}
 
-				outReflection.uPushConstantByteSize = reader.ComputeTypeByteSize(uPushConstantPointeeTypeId);
+				const uint32_t uMemberTypeId = structType.uOperands[uMemberIndex];
+				const uint64_t uMemberKey = ModuleReader::MakeMemberKey(uPointeeTypeId, uMemberIndex - 1u);
 
-				// Vulkan requires the range to be a multiple of 4.
-				outReflection.uPushConstantByteSize = (outReflection.uPushConstantByteSize + 3u) & ~3u;
+				ShaderConstantBufferMember& outMember =
+					outReflection.ConstantBufferMembers[outReflection.uConstantBufferMemberCount];
+				CopyTextToName(
+					reader.MemberNames.count(uMemberKey) > 0 ? reader.MemberNames[uMemberKey] : std::string(),
+					outMember.Name);
+
+				const auto offsetIterator = reader.MemberOffset.find(uMemberKey);
+				outMember.uByteOffset = (offsetIterator != reader.MemberOffset.end()) ? offsetIterator->second : 0;
+				outMember.uByteSize = reader.ComputeTypeByteSize(uMemberTypeId);
+
+				++outReflection.uConstantBufferMemberCount;
+				++outBlock.uMemberCount;
 			}
+
+			// A cbuffer is a whole number of 16-byte rows, which is what makes a
+			// block byte-identical to the managed struct the pipeline fills it
+			// with - so the size the shader declares and the size the engine
+			// binds can be compared directly.
+			outBlock.uByteSize = reader.ComputeTypeByteSize(uPointeeTypeId);
+			if (outBlock.uByteSize > outReflection.uLargestConstantBufferByteSize)
+			{
+				outReflection.uLargestConstantBufferByteSize = outBlock.uByteSize;
+			}
+
+			++outReflection.uConstantBufferCount;
 		}
 
 		return HlslccResult::Success;

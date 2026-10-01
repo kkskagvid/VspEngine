@@ -20,13 +20,14 @@
 // (CommandBuffer.SetCamera), so the sky can never disagree with the scene about
 // where the camera is or which way it looks.
 //
-// NOTE: no resource names a binding. The ENGINE decides where every resource
-// lives and HLSLCC applies that decision to the compiled SPIR-V, so a shader
-// only says WHICH resource it uses, never where it sits.
+// NOTE: no resource names a binding and none is a push constant. The ENGINE
+// decides where every resource lives and HLSLCC applies that decision to the
+// compiled SPIR-V, so a shader only says WHICH resource it uses, never where it
+// sits.
 //
-// The Vulkan HLSL namespace (vk::) and the engine's attribute vocabulary
-// (VSP_LOCATION, VSP_CONSTANT_BUFFER, ...) are injected by HLSLCC before this
-// file is preprocessed, so nothing here includes them either.
+// The Vulkan HLSL namespace (vk::) and the engine's uniform-block vocabulary
+// (VSP_CONSTANT_BUFFER / VSP_CONSTANT_BUFFER_END) are injected by HLSLCC before
+// this file is preprocessed, so nothing here includes them either.
 // ---------------------------------------------------------------------------
 
 // What the vertex stage hands to the rasterizer. SV_Position is the built-in
@@ -35,11 +36,12 @@
 //
 // A fullscreen triangle has no vertex inputs at all: the three corners come
 // from the vertex index, which is why the pipeline declares no vertex
-// attributes and the draw binds no vertex buffer.
+// attributes and the draw binds no vertex buffer. Its interface is therefore
+// one semantic on the way out and the same one on the way in.
 struct SkyboxVertexOutput
 {
     float4 Position     : SV_Position;
-    VSP_LOCATION(0) float2 ClipPosition : TEXCOORD0;
+    float2 ClipPosition : TEXCOORD0;
 };
 
 // The fragment stage reads the interpolated clip position; SV_Position is not
@@ -47,14 +49,16 @@ struct SkyboxVertexOutput
 // triangle's corners.
 struct SkyboxFragmentInput
 {
-    VSP_LOCATION(0) float2 ClipPosition : TEXCOORD0;
+    float2 ClipPosition : TEXCOORD0;
 };
 
-// Per-draw constants: the engine's Sky block, which is a PUSH-CONSTANT block.
+// Per-draw constants: the engine's Sky block, the ONE uniform block this Pass
+// declares besides the camera - so the engine puts it on its per-draw binding and
+// binds it with the offset of THIS draw.
 //
 // Every member is a float4, so the block is naturally aligned and no offset is
 // written: it is six 16-byte rows, 96 bytes in total, byte-identical to the
-// managed SkyboxPushConstants struct the pipeline fills it with.
+// managed SkyDrawConstants struct the pipeline fills it with.
 //
 // Every colour here is an sRGB value the shader writes straight into the
 // back buffer, exactly like the demo's other shaders: the swapchain image is a
@@ -68,10 +72,11 @@ VSP_CONSTANT_BUFFER(Sky)
     float4 SkyShape;       // offset 80  x = zenith falloff, y = below-horizon falloff, z = glow falloff
 VSP_CONSTANT_BUFFER_END(Sky)
 
-// Per-frame camera. The ENGINE fills it from the camera the render pipeline
-// handed to the frame: its view-projection, its view, its projection, where it
-// is and the lens it was configured with. A shader declares the members it
-// reads; the ones it does not mention cost nothing.
+// Per-frame camera: a uniform buffer the ENGINE fills from the camera the render
+// pipeline handed to the frame. The block is opened with the engine's own name
+// (Camera), which is what puts it on the frame's binding rather than on the
+// draw's, and the sky's VERTEX stage declares it too so its own triangle can be
+// built without a vertex buffer.
 //
 // The matrices are column major, which is what the engine writes, so a world
 // position becomes clip space with mul(matrix, vector).
@@ -80,8 +85,6 @@ VSP_CONSTANT_BUFFER(Camera)
     column_major float4x4 ViewMatrix;
     column_major float4x4 ProjectionMatrix;
     column_major float4x4 CameraToWorldMatrix;
-    float4 CameraPosition;    // xyz = world position, w = aperture
-    float4 CameraLens;        // x = focus distance, y = near, z = far
 VSP_CONSTANT_BUFFER_END(Camera)
 
 // The builtin library brings the constants and the small vector helpers

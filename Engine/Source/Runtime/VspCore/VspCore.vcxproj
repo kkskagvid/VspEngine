@@ -36,6 +36,8 @@
     <ClInclude Include="Classes\Input.h" />
     <ClInclude Include="Common\NativeApi.h" />
     <ClInclude Include="Common\PlatformMisc.h" />
+    <ClInclude Include="Common\VspPathBuilder.h" />
+    <ClInclude Include="Common\VspPaths.h" />
     <ClInclude Include="Common\VsfoFormat.h" />
     <ClInclude Include="Core\Diagnostics\ErrorHandling.h" />
     <ClInclude Include="Core\Text\Font.h" />
@@ -137,6 +139,8 @@
     <ClCompile Include="Math\Quaternion.cpp" />
     <ClCompile Include="Platforms\Windows\DllMain.cpp" />
     <ClCompile Include="Common\PlatformMisc.cpp" />
+    <ClCompile Include="Common\VspPathBuilder.cpp" />
+    <ClCompile Include="Common\VspPaths.cpp" />
     <ClCompile Include="Platforms\Windows\WindowsWindow.cpp" />
     <ClCompile Include="Common\RuntimePCH.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
@@ -172,13 +176,13 @@
     <ClCompile Include="Scripting\MathExports.cpp" />
     <ClCompile Include="Scripting\TextExports.cpp" />
     <ClCompile Include="Scripting\NativeExports.cpp" />
+    <ClCompile Include="Scripting\PathsExports.cpp" />
     <ClCompile Include="Scripting\PhysicsExports.cpp" />
     <ClCompile Include="Scripting\AssetExports.cpp" />
     <ClCompile Include="Scripting\CameraExports.cpp" />
     <ClCompile Include="Scripting\SceneExports.cpp" />
     <ClCompile Include="Scripting\RhiExports.cpp" />
     <ClCompile Include="Scripting\ScriptEngine.cpp" />
-    <ClCompile Include="Scripting\ScriptBehaviour.cpp" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>

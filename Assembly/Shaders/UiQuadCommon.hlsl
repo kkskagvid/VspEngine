@@ -15,39 +15,45 @@
 //     coverage in the alpha channel and white in the colour channels, so the
 //     glyph takes the colour it was asked to draw with.
 //
+// THE INTERFACE IS DECLARED BY SEMANTIC: each vertex input and each value the
+// fragment stage reads carries its HLSL semantic, and the location follows from
+// it - the shader never writes one.
+//
 // NOTE: no resource names a binding - the ENGINE decides where every resource
 // lives and HLSLCC applies that decision to the compiled SPIR-V. The Vulkan HLSL
-// namespace and the engine's attribute vocabulary (VSP_LOCATION,
-// VSP_CONSTANT_BUFFER, ...) are injected by HLSLCC before this file is
+// namespace and the engine's uniform-block vocabulary (VSP_CONSTANT_BUFFER,
+// VSP_CONSTANT_BUFFER_END) are injected by HLSLCC before this file is
 // preprocessed.
 // ---------------------------------------------------------------------------
 
-// One UI vertex; the layout matches Assembly.UI (VspEngine.UI.UiVertex).
+// One UI vertex; the layout matches VspEngine.UI.UiVertex.
 struct UiVertexInput
 {
-    VSP_LOCATION(0) float2 Position : POSITION;    // already in clip space
-    VSP_LOCATION(1) float2 Uv       : TEXCOORD0;
-    VSP_LOCATION(2) float4 Color    : COLOR;
+    float2 Position : POSITION;    // already in clip space
+    float2 Uv       : TEXCOORD0;
+    float4 Color    : COLOR;
 };
 
 struct UiVertexOutput
 {
     float4 Position : SV_Position;
-    VSP_LOCATION(0) float2 Uv    : TEXCOORD0;
-    VSP_LOCATION(1) float4 Color : COLOR;
+    float2 Uv       : TEXCOORD0;
+    float4 Color    : COLOR;
 };
 
 struct UiFragmentInput
 {
-    VSP_LOCATION(0) float2 Uv    : TEXCOORD0;
-    VSP_LOCATION(1) float4 Color : COLOR;
+    float2 Uv    : TEXCOORD0;
+    float4 Color : COLOR;
 };
 
-// Per-draw constants: the engine's Ui block, which is a PUSH-CONSTANT block.
+// Per-draw constants: the engine's Ui block, the ONE uniform block this Pass
+// declares besides the camera - so the engine puts it on its per-draw binding and
+// binds it with the offset of THIS draw.
 //
 // The block is NATURALLY ALIGNED, so no offset is written: TintColor is a float4
 // at 0 and DrawParameters is a uint4 at 16, which is 32 bytes in total - exactly
-// the managed VspEngine.UI.UiPushConstants struct (a Vector4, then the bindless
+// the managed VspEngine.UI.UiDrawConstants struct (a Vector4, then the bindless
 // slot and its three padding words). A scalar that used to be packed next to the
 // colour is a COMPONENT of the uint4 now, because the engine lays a block out by
 // natural alignment:

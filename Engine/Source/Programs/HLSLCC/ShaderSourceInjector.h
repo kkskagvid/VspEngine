@@ -15,10 +15,11 @@ namespace Hlslcc
 	//   1. the VULKAN HLSL NAMESPACE - "#include <vk/spirv.h>" (plus the include
 	//      directory that holds it) makes DXC's vk:: namespace available without
 	//      the shader knowing where the compiler keeps its headers;
-	//   2. the engine's ATTRIBUTE VOCABULARY (VSP_LOCATION, VSP_BINDING, and the
-	//      VSP_CONSTANT_BUFFER(...) / VSP_CONSTANT_BUFFER_END block names) that
-	//      wraps the [[vk::...]] spelling and says which of the engine's uniform
-	//      blocks a declaration is.
+	//   2. the engine's UNIFORM-BLOCK VOCABULARY - VSP_CONSTANT_BUFFER(Name) /
+	//      VSP_CONSTANT_BUFFER_END(Name), which opens a cbuffer whose members are
+	//      read by their own names. There is no attribute shorthand besides it:
+	//      an interface variable is declared with its HLSL semantic (POSITION,
+	//      TEXCOORD0, SV_Target0, ...) and the compiler derives the location.
 	//
 	// The prologue is inserted after the file's leading preprocessor block, so a
 	// shader can still opt out with a leading
@@ -36,13 +37,18 @@ namespace Hlslcc
 	// Header providing DXC's vk:: namespace, relative to the HLSL include root.
 	static constexpr const char* k_sVulkanNamespaceHeader = "vk/spirv.h";
 
+	// Name of the cbuffer VSP_CONSTANT_BUFFER(Camera) opens. It is the ONE block
+	// the engine binds from the frame rather than from the draw, so the name is
+	// what marks it while the engine's binding rule is applied to a module.
+	static constexpr const char* k_sCameraBlockName = "VspCamera";
+
 	struct InjectionOptions
 	{
 		// Inject the Vulkan HLSL namespace (available even when the header is
 		// missing: only the #include is skipped then).
 		bool bInjectVulkanNamespace = true;
 
-		// Inject the engine attribute shorthands.
+		// Inject the engine's uniform-block vocabulary.
 		bool bInjectEngineAttributeShorthands = true;
 	};
 
@@ -82,12 +88,12 @@ namespace Hlslcc
 		static bool IsInjectionDisabled(const std::string& sSourceText);
 
 		// True when the text names a descriptor binding itself - through
-		// [[vk::binding]], a register(...) annotation or the VSP_BINDING shorthand
-		// this injector defines. Such a shader keeps its own bindings; every other
-		// shader is numbered by the engine (see SpirvBindingAssigner).
+		// [[vk::binding]] or a register(...) annotation. Such a shader keeps its
+		// own bindings; every other shader is numbered by the engine (see
+		// SpirvBindingAssigner).
 		//
 		// The text scanned is the shader's OWN source, before the prologue is
-		// injected, so the shorthand's definition is not read as a use of it.
+		// injected, so nothing the injector writes is read as a use of it.
 		static bool SourceTextSpecifiesBindings(const std::string& sSourceText);
 
 	private:

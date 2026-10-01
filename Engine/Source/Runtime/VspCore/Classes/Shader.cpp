@@ -149,6 +149,18 @@ namespace Vsp
 		return true;
 	}
 
+	bool Shader::StageModule::AddConstantBuffer(const ConstantBufferBinding& constantBuffer)
+	{
+		if (uConstantBufferCount >= k_nMaxStageConstantBufferCount)
+		{
+			return false;
+		}
+
+		ConstantBuffers[uConstantBufferCount] = constantBuffer;
+		++uConstantBufferCount;
+		return true;
+	}
+
 	const Shader::ResourceBinding* Shader::StageModule::FindResource(uint32 uDescriptorSet, uint32 uBinding) const
 	{
 		for (uint32 uResourceIndex = 0; uResourceIndex < uResourceCount; ++uResourceIndex)
@@ -161,4 +173,15 @@ namespace Vsp
 		}
 		return nullptr;
 	}
-}
+
+	const Shader::ConstantBufferBinding* Shader::StageModule::FindConstantBuffer(uint32 uBinding) const
+	{
+		for (uint32 uBlockIndex = 0; uBlockIndex < uConstantBufferCount; ++uBlockIndex)
+		{
+			if (ConstantBuffers[uBlockIndex].uBinding == uBinding)
+			{
+				return &ConstantBuffers[uBlockIndex];
+			}
+		}
+		return nullptr;
+	}}

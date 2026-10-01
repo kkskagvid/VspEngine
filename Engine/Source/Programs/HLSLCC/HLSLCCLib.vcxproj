@@ -84,6 +84,7 @@
     <ClCompile Include="Compiler.cpp" />
     <ClCompile Include="DxcCompilerApi.cpp" />
     <ClCompile Include="FilePathUtility.cpp" />
+    <ClCompile Include="PathConfiguration.cpp" />
     <ClCompile Include="ShaderDefinition.cpp" />
     <ClCompile Include="Result.cpp" />
     <ClCompile Include="ShaderOutputWriter.cpp" />
@@ -99,6 +100,7 @@
     <ClInclude Include="Compiler.h" />
     <ClInclude Include="DxcCompilerApi.h" />
     <ClInclude Include="FilePathUtility.h" />
+    <ClInclude Include="PathConfiguration.h" />
     <ClInclude Include="ShaderDefinition.h" />
     <ClInclude Include="Result.h" />
     <ClInclude Include="ShaderOutputWriter.h" />

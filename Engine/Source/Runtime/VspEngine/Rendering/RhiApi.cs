@@ -53,19 +53,6 @@ namespace VspEngine.Rendering
 	}
 
 	/// <summary>
-	/// Shader stages a recorded push-constant block addresses. The values are
-	/// the native stage bits (VK_SHADER_STAGE_*), so they cross the interop
-	/// boundary unchanged.
-	/// </summary>
-	[Flags]
-	public enum ShaderStageFlags
-	{
-		None = 0,
-		Vertex = 0x00000001,
-		Fragment = 0x00000010,
-	}
-
-	/// <summary>
 	/// Raw P/Invoke bindings of the native wrapped graphics API (VspRhi_* in
 	/// VspCore). The managed render pipeline is the only caller: it creates
 	/// device resources, assembles pipeline state and records the frame's
@@ -139,9 +126,6 @@ namespace VspEngine.Rendering
 		internal static extern void VspRhi_PipelineBuilderSetBlendEnabled(uint builder, int blendEnabled);
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-		internal static extern void VspRhi_PipelineBuilderSetPushConstantByteCount(uint builder, uint pushConstantByteCount);
-
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspRhi_PipelineBuilderBuild(uint builder);
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
@@ -184,7 +168,7 @@ namespace VspEngine.Rendering
 		internal static extern void VspRhi_CmdBindIndexBuffer(uint indexBuffer);
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-		internal static extern void VspRhi_CmdPushConstants(int shaderStageFlags, uint byteOffset, [In] byte[] data, uint byteCount);
+		internal static extern void VspRhi_CmdSetDrawConstants([In] byte[] data, uint byteCount);
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspRhi_CmdDraw(uint vertexCount, uint firstVertex);

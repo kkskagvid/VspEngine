@@ -7,6 +7,7 @@
 #include <sstream>
 
 #include "FilePathUtility.h"
+#include "PathConfiguration.h"
 #include "ShaderSourceInjector.h"
 
 #if defined(_WIN32)
@@ -272,42 +273,58 @@ namespace Hlslcc
 	{
 		outCandidatePaths.clear();
 
+		const PathConfiguration& configuration = PathConfiguration::Get();
+
 		// 1. Next to the executable: a staged run directory carries the compiler.
+		//    "Next to it" is part of the configured layout, so the copy is named by
+		//    the configuration's last candidate rather than by a literal here.
 		const std::string sExecutableDirectory = FilePathUtility::GetExecutableDirectory();
 		if (!sExecutableDirectory.empty())
 		{
-			outCandidatePaths.push_back(FilePathUtility::Combine(sExecutableDirectory, "dxcompiler.dll"));
+			const std::vector<std::string>& configuredPaths = configuration.GetCompilerBinaryPaths();
+			const std::string sBesideExecutableFileName = configuredPaths.empty()
+				? std::string("dxcompiler.dll")
+				: FilePathUtility::GetFileName(configuredPaths.back());
+			outCandidatePaths.push_back(FilePathUtility::Combine(sExecutableDirectory, sBesideExecutableFileName));
 		}
 
-		// 2. Environment overrides.
-		const std::string sDxcRoot = FilePathUtility::GetEnvironmentValue("VSP_DXC_ROOT");
-		if (!sDxcRoot.empty())
+		// 2. Environment overrides: the variables and the sub-directories of an
+		//    installation they point at are configuration too.
+		for (const std::string& sVariableName : configuration.GetDxcRootEnvironmentVariables())
 		{
-			outCandidatePaths.push_back(FilePathUtility::Combine(sDxcRoot, "bin\\dxcompiler.dll"));
+			const std::string sDxcRoot = FilePathUtility::GetEnvironmentValue(sVariableName.c_str());
+			if (sDxcRoot.empty())
+			{
+				continue;
+			}
+			for (const std::string& sSubdirectory : configuration.GetVulkanSdkBinarySubdirectories())
+			{
+				outCandidatePaths.push_back(FilePathUtility::Combine(
+					FilePathUtility::Combine(sDxcRoot, sSubdirectory), "dxcompiler.dll"));
+			}
 			outCandidatePaths.push_back(FilePathUtility::Combine(sDxcRoot, "dxcompiler.dll"));
-		}
-		const std::string sDxcRootAlternative = FilePathUtility::GetEnvironmentValue("DXC_ROOT");
-		if (!sDxcRootAlternative.empty())
-		{
-			outCandidatePaths.push_back(FilePathUtility::Combine(sDxcRootAlternative, "bin\\dxcompiler.dll"));
-			outCandidatePaths.push_back(FilePathUtility::Combine(sDxcRootAlternative, "dxcompiler.dll"));
 		}
 
 		// 3. The Vulkan SDK ships DXC in its Bin directory.
-		const std::string sVulkanSdkRoot = FilePathUtility::GetEnvironmentValue("VULKAN_SDK");
-		if (!sVulkanSdkRoot.empty())
+		for (const std::string& sVariableName : configuration.GetVulkanSdkEnvironmentVariables())
 		{
-			outCandidatePaths.push_back(FilePathUtility::Combine(sVulkanSdkRoot, "Bin\\dxcompiler.dll"));
+			const std::string sVulkanSdkRoot = FilePathUtility::GetEnvironmentValue(sVariableName.c_str());
+			if (sVulkanSdkRoot.empty())
+			{
+				continue;
+			}
+			for (const std::string& sSubdirectory : configuration.GetVulkanSdkBinarySubdirectories())
+			{
+				outCandidatePaths.push_back(FilePathUtility::Combine(
+					FilePathUtility::Combine(sVulkanSdkRoot, sSubdirectory), "dxcompiler.dll"));
+			}
 		}
 
-		// 4. The copy vendored in the repository, reached from the executable of
-		//    whichever module is asking (HLSLCC.exe or the engine).
-		if (!sExecutableDirectory.empty())
+		// 4. The copies the configuration names: the repository's vendored DXC
+		//    among them, already resolved against the executable directory.
+		for (const std::string& sConfiguredPath : configuration.GetCompilerBinaryPaths())
 		{
-			outCandidatePaths.push_back(FilePathUtility::Combine(
-				sExecutableDirectory, "..\\..\\..\\Source\\Thirdparty\\dxc\\bin\\dxcompiler.dll"));
-			outCandidatePaths.push_back(FilePathUtility::Combine(
-				sExecutableDirectory, "..\\Thirdparty\\dxc\\bin\\dxcompiler.dll"));
+			outCandidatePaths.push_back(sConfiguredPath);
 		}
 	}
 

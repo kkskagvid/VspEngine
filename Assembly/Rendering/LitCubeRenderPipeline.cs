@@ -40,50 +40,14 @@ namespace Assembly.Rendering
 	/// </summary>
 	public sealed class LitCubeRenderPipeline : RenderPipeline
 	{
-		/// <summary>Name of the compiled 3D shader this pipeline draws with.</summary>
-		public const string ShaderName = "LitCube";
-
-		/// <summary>Background the frame clears to. The sky covers it, so this is what shows where the sky is not.</summary>
-		public static readonly Color BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 1.0f);
-
-		/// <summary>
-		/// Frame the demo replaces the engine's sky at. The whole of replacing a
-		/// skybox is replacing the material (RenderSettings.Skybox), so this is the
-		/// whole of the demo's sky code - and it is here so a run can show both skies.
-		/// </summary>
-		public const long SkyReplaceFrame = 400;
-
-		/// <summary>
-		/// Direction the demo light TRAVELS: straight down, i.e. shining from
-		/// directly overhead at 90 degrees to the horizon. The top face of the
-		/// cube therefore catches the full light and the four sides catch only
-		/// the ambient fill.
-		/// </summary>
-		public static readonly Vector3 LightDirection = new Vector3(0.0f, -1.0f, 0.0f);
-
-		/// <summary>Strength of that light (1 = the surface's own colour at full).</summary>
-		public const float LightIntensity = 1.0f;
-
-		/// <summary>Colour the surfaces that face away from the light still receive.</summary>
-		public static readonly Vector3 AmbientColor = new Vector3(0.34f, 0.35f, 0.40f);
-
-		/// <summary>How fast the cube spins, in degrees per second.</summary>
-		public const float SpinDegreesPerSecond = 65.0f;
-
-		/// <summary>Field of view of the demo camera, in degrees.</summary>
-		public const float CameraFieldOfView = 55.0f;
-
-		/// <summary>Half extent of the ground plate, in world units.</summary>
-		public const float GroundHalfExtent = 8.0f;
-
-		/// <summary>
-		/// Height of the ground plate's TOP surface, in world units. It is the
-		/// height a resting body settles at, so it is also what the acceptance
-		/// test checks the cube against.
-		/// </summary>
-		public const float GroundSurfaceHeight = -0.5f;
-
 		private const uint WhiteTextureSize = 8;
+
+		// -------- Project parameters --------
+		// Every value this pipeline draws with - the shader, the light, the
+		// ambient fill, the clear colour, the ground, the camera and when the sky
+		// is replaced - comes from Config/DemoProject.json, read once here. The
+		// file is the project; this class is only what reads it.
+		private readonly DemoProjectConfig project = DemoProjectConfig.Current;
 
 		// -------- Resources the pipeline owns --------
 		private Shader? shader;
@@ -187,17 +151,18 @@ namespace Assembly.Rendering
 		}
 
 		/// <summary>
-		/// Replaces the engine's sky with a sky of the game's, once, at a known frame.
+		/// Replaces the engine's sky with a sky of the game's, once, at the frame
+		/// the project parameters name.
 		///
 		/// Nothing here touches a pass, a shader or a pipeline: a sky IS a material,
 		/// and putting a different one in RenderSettings.Skybox is the whole of
 		/// replacing it. This one is another material of the ENGINE's sky shader with
-		/// the values of a dusk; a game wanting a wholly different sky would write its
-		/// own shader and hand over a material of that instead.
+		/// the values the parameters give; a game wanting a wholly different sky
+		/// would write its own shader and hand over a material of that instead.
 		/// </summary>
 		private void ReplaceSkyMaterialWhenDue()
 		{
-			if (hasReplacedSky || Time.FrameCount < SkyReplaceFrame)
+			if (hasReplacedSky || project.SkyReplaceFrame <= 0 || Time.FrameCount < project.SkyReplaceFrame)
 			{
 				return;
 			}
@@ -211,27 +176,15 @@ namespace Assembly.Rendering
 				return;
 			}
 
-			duskSky.SetVector(SkyboxPropertyNames.ZenithColor, new Vector4(0.24f, 0.16f, 0.38f, 1.0f));
-			duskSky.SetVector(SkyboxPropertyNames.HorizonColor, new Vector4(0.95f, 0.52f, 0.28f, 1.0f));
-			duskSky.SetVector(SkyboxPropertyNames.GroundColor, new Vector4(0.30f, 0.19f, 0.22f, 1.0f));
-			duskSky.SetVector(SkyboxPropertyNames.SunColor, new Vector4(1.0f, 0.78f, 0.45f, 1.0f));
+			duskSky.SetVector(project.SkyZenithColorProperty, project.ReplacedSkyZenithColor);
+			duskSky.SetVector(project.SkyHorizonColorProperty, project.ReplacedSkyHorizonColor);
+			duskSky.SetVector(project.SkyGroundColorProperty, project.ReplacedSkyGroundColor);
+			duskSky.SetVector(project.SkySunColorProperty, project.ReplacedSkySunColor);
 
 			RenderSettings.Skybox = duskSky;
 
 			Debug.Log("LitCubeRenderPipeline: the sky was replaced at frame " + Time.FrameCount
 				+ " by putting a material of the game's in RenderSettings.Skybox.");
-		}
-
-		/// <summary>
-		/// The names the engine's sky shader gives its values. A material of another
-		/// shader has to declare the same ones for the engine to draw it.
-		/// </summary>
-		private static class SkyboxPropertyNames
-		{
-			public const string ZenithColor = "_ZenithColor";
-			public const string HorizonColor = "_HorizonColor";
-			public const string GroundColor = "_GroundColor";
-			public const string SunColor = "_SunColor";
 		}
 
 		/// <summary>
@@ -305,10 +258,10 @@ namespace Assembly.Rendering
 				return;
 			}
 
-			shader = Shader.Load(ShaderName);
+			shader = Shader.Load(project.SceneShaderName);
 			if (shader == null || !shader.IsValid)
 			{
-				FailResourceCreation("the compiled shader '" + ShaderName + "' could not be loaded");
+				FailResourceCreation("the compiled shader '" + project.SceneShaderName + "' could not be loaded");
 				return;
 			}
 
@@ -318,7 +271,7 @@ namespace Assembly.Rendering
 				FailResourceCreation("the cube material could not be created");
 				return;
 			}
-			cubeMaterial.SetVector(LitCubeMaterial.BaseColorPropertyName, Vector4.One);
+			cubeMaterial.SetVector(project.SceneBaseColorProperty, project.SceneBaseColor);
 
 			// The demo textures nothing, but the bindless array is still exercised:
 			// a white texture keeps the sampled value exact.
@@ -387,17 +340,19 @@ namespace Assembly.Rendering
 					+ softBodyFailedCheckCount + " failed check(s). " + softBodyReportText);
 			}
 
-			// The frame clears to the colour the game asks for; the engine's frame
-			// driver reads it. Setting it once is enough - it is a setting, not a
-			// command.
-			RenderSettings.BackgroundColor = BackgroundColor;
+			// The frame clears to the colour the project parameters ask for; the
+			// engine's frame driver reads it. Setting it once is enough - it is a
+			// setting, not a command.
+			RenderSettings.BackgroundColor = new Color(
+				project.BackgroundColor.X, project.BackgroundColor.Y,
+				project.BackgroundColor.Z, project.BackgroundColor.W);
 
 			resourcesReady = true;
 			Debug.LogInfo("LitCubeRenderPipeline: shader '" + shader.ShaderName + "' ready ("
 				+ shader.VariantCount + " variant(s), queue " + shader.RenderQueue + ").");
 			Debug.LogInfo("LitCubeRenderPipeline: 3D scene ready (cube spins "
-				+ SpinDegreesPerSecond + " deg/s; light shines straight down from ("
-				+ LightDirection.X + ", " + LightDirection.Y + ", " + LightDirection.Z + ")).");
+				+ project.CubeSpinDegreesPerSecond + " deg/s; light shines straight down from ("
+				+ project.LightDirection.X + ", " + project.LightDirection.Y + ", " + project.LightDirection.Z + ")).");
 			Debug.LogInfo("LitCubeRenderPipeline: the frame's sky is the engine's (RenderSettings.Skybox is "
 				+ (RenderSettings.Skybox == null ? "the engine's default" : "a material the game replaced") + ").");
 		}
@@ -405,7 +360,7 @@ namespace Assembly.Rendering
 		private bool CreateMeshes()
 		{
 			cubeMesh = DemoMesh.CreateUnitCube();
-			groundMesh = DemoMesh.CreateGroundPlane(GroundHalfExtent);
+			groundMesh = DemoMesh.CreateGroundPlane(project.GroundHalfExtent);
 
 			cubeVertexBuffer = new VertexBuffer((uint)(cubeMesh.Vertices.Length * DemoVertex.Stride));
 			cubeIndexBuffer = new IndexBuffer((uint)cubeMesh.Indices.Length);
@@ -454,7 +409,7 @@ namespace Assembly.Rendering
 				FailResourceCreation("the ground object could not be created");
 				return false;
 			}
-			groundObject.Transform.Position = new Vector3(0.0f, GroundSurfaceHeight, 0.0f);
+			groundObject.Transform.Position = new Vector3(0.0f, project.GroundSurfaceHeight, 0.0f);
 
 			groundCollider = MeshCollider.Create(groundObject);
 			if (groundCollider == null)
@@ -477,12 +432,12 @@ namespace Assembly.Rendering
 
 			// A floor does not store energy: a body that lands on it keeps the
 			// bounce its own collider asks for and no more.
-			groundCollider.Restitution = 0.0f;
-			groundCollider.Friction = 0.5f;
+			groundCollider.Restitution = project.GroundRestitution;
+			groundCollider.Friction = project.GroundFriction;
 
 			Debug.LogInfo("LitCubeRenderPipeline: ground ready (mesh collider with "
 				+ groundCollider.TriangleCount + " triangle(s) at y "
-				+ FormatFloat(GroundSurfaceHeight) + ").");
+				+ FormatFloat(project.GroundSurfaceHeight) + ").");
 			return true;
 		}
 
@@ -509,11 +464,12 @@ namespace Assembly.Rendering
 			}
 
 			camera.ProjectionMode = CameraProjectionMode.Perspective;
-			camera.FieldOfView = CameraFieldOfView;
-			camera.NearClipPlane = 0.1f;
-			camera.FarClipPlane = 200.0f;
+			camera.FieldOfView = project.CameraFieldOfView;
+			camera.NearClipPlane = project.CameraNearClipPlane;
+			camera.FarClipPlane = project.CameraFarClipPlane;
 
 			cameraRig = ThirdPersonCameraRig.Attach(cameraObject, camera);
+			ThirdPersonCameraRig.ApplyProjectParameters(project);
 			cameraRig.Update(0.0f);
 			return true;
 		}
@@ -655,9 +611,9 @@ namespace Assembly.Rendering
 			// on are the same surface by construction.
 			Matrix4x4 groundMatrix = (groundObject != null)
 				? groundObject.Transform.LocalToWorldMatrix
-				: Matrix4x4.CreateTranslation(0.0f, GroundSurfaceHeight, 0.0f);
-			LitCubePushConstants pushConstants = BuildPushConstants(groundMatrix, new Vector4(1.0f, 1.0f, 1.0f, 1.0f));
-			commandBuffer.PushConstants(PushConstantStages, in pushConstants);
+				: Matrix4x4.CreateTranslation(0.0f, project.GroundSurfaceHeight, 0.0f);
+			LitCubeDrawConstants drawConstants = BuildDrawConstants(groundMatrix, new Vector4(1.0f, 1.0f, 1.0f, 1.0f));
+			commandBuffer.SetDrawConstants(in drawConstants);
 			commandBuffer.DrawIndexed((uint)groundMesh.Indices.Length);
 		}
 
@@ -680,8 +636,8 @@ namespace Assembly.Rendering
 			// matrix - the whole scene is one mesh and one pipeline.
 			foreach (RenderDrawItem drawItem in frameDrawItems)
 			{
-				LitCubePushConstants pushConstants = BuildPushConstants(drawItem.WorldMatrix, Vector4.One);
-				commandBuffer.PushConstants(PushConstantStages, in pushConstants);
+				LitCubeDrawConstants drawConstants = BuildDrawConstants(drawItem.WorldMatrix, Vector4.One);
+				commandBuffer.SetDrawConstants(in drawConstants);
 				commandBuffer.DrawIndexed((uint)cubeMesh.Indices.Length);
 			}
 		}
@@ -706,22 +662,24 @@ namespace Assembly.Rendering
 			commandBuffer.BindIndexBuffer(cubeIndexBuffer!);
 			foreach (RenderDrawItem drawItem in frameDrawItems)
 			{
-				LitCubePushConstants pushConstants = BuildPushConstants(drawItem.WorldMatrix, new Vector4(1.0f, 0.0f, 0.0f, 1.0f));
-				commandBuffer.PushConstants(PushConstantStages, in pushConstants);
+				LitCubeDrawConstants drawConstants = BuildDrawConstants(drawItem.WorldMatrix, new Vector4(1.0f, 0.0f, 0.0f, 1.0f));
+				commandBuffer.SetDrawConstants(in drawConstants);
 				commandBuffer.DrawIndexed((uint)cubeMesh.Indices.Length);
 			}
 		}
 
-		private static readonly ShaderStageFlags PushConstantStages = ShaderStageFlags.Vertex | ShaderStageFlags.Fragment;
-
-		private static LitCubePushConstants BuildPushConstants(Matrix4x4 worldMatrix, Vector4 baseColor)
+		/// <summary>
+		/// The per-draw constant block of one draw: where the mesh is, the colour
+		/// the material says, and the light the project parameters describe.
+		/// </summary>
+		private LitCubeDrawConstants BuildDrawConstants(Matrix4x4 worldMatrix, Vector4 baseColor)
 		{
-			LitCubePushConstants pushConstants = default;
-			pushConstants.WorldMatrix = worldMatrix;
-			pushConstants.BaseColor = baseColor;
-			pushConstants.LightDirection = new Vector4(LightDirection, LightIntensity);
-			pushConstants.AmbientColor = new Vector4(AmbientColor, 0.0f);
-			return pushConstants;
+			LitCubeDrawConstants drawConstants = default;
+			drawConstants.WorldMatrix = worldMatrix;
+			drawConstants.BaseColor = baseColor;
+			drawConstants.LightDirection = new Vector4(project.LightDirection, project.LightIntensity);
+			drawConstants.AmbientColor = new Vector4(project.AmbientColor, 0.0f);
+			return drawConstants;
 		}
 
 		// -----------------------------------------------------------------
@@ -753,8 +711,6 @@ namespace Assembly.Rendering
 				return null;
 			}
 
-			int pushConstantByteCount = ResolvePushConstantByteCount(shader, variantIndex, Marshal.SizeOf<LitCubePushConstants>());
-
 			GraphicsPipeline? pipeline;
 			using (GraphicsPipelineBuilder builder = new GraphicsPipelineBuilder())
 			{
@@ -776,8 +732,7 @@ namespace Assembly.Rendering
 					.SetTopology(PrimitiveTopology.TriangleList)
 					.SetCullMode(CullMode.Back)          // a closed 3D shape culls its back faces
 					.SetDepthTest(true, true, CompareOperation.LessOrEqual)
-					.SetBlendEnabled(true)
-					.SetPushConstantByteCount((uint)pushConstantByteCount);
+					.SetBlendEnabled(true);
 
 				pipeline = builder.Build();
 			}
@@ -794,23 +749,6 @@ namespace Assembly.Rendering
 
 			pipelinesByVariant[variantIndex] = pipeline;
 			return pipeline;
-		}
-
-		/// <summary>
-		/// <summary>
-		/// Bytes of push-constant data a pipeline must be able to carry: the
-		/// LARGER of what the shader's two stages read, because one pipeline
-		/// shares one push-constant range between them. The sky is why this is a
-		/// maximum rather than one stage's answer - its vertex stage reads no
-		/// push constant at all while its fragment stage reads all 96 bytes.
-		/// </summary>
-		private static int ResolvePushConstantByteCount(Shader sourceShader, int variantIndex, int fallbackByteCount)
-		{
-			ShaderStageReflectionSummary vertexReflection = sourceShader.GetStageReflection(variantIndex, ShaderStage.Vertex);
-			ShaderStageReflectionSummary fragmentReflection = sourceShader.GetStageReflection(variantIndex, ShaderStage.Fragment);
-
-			int byteCount = (int)Math.Max(vertexReflection.PushConstantByteSize, fragmentReflection.PushConstantByteSize);
-			return byteCount > 0 ? byteCount : fallbackByteCount;
 		}
 
 		/// <summary>

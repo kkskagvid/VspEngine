@@ -139,31 +139,55 @@ namespace Hlslcc
 				outJson += "    ],\n";
 			}
 
-			outJson += "    \"pushConstants\": [";
-			if (reflection.uPushConstantMemberCount == 0)
+			outJson += "    \"constantBuffers\": [";
+			if (reflection.uConstantBufferCount == 0)
 			{
 				outJson += "],\n";
 			}
 			else
 			{
 				outJson += "\n";
-				for (uint32_t uMemberIndex = 0; uMemberIndex < reflection.uPushConstantMemberCount; ++uMemberIndex)
+
+				// The blocks own the members in the order they were declared, so
+				// the blocks are walked with a cursor into the flat member array.
+				uint32_t uMemberCursor = 0;
+				for (uint32_t uBlockIndex = 0; uBlockIndex < reflection.uConstantBufferCount; ++uBlockIndex)
 				{
-					const ShaderPushConstantMember& member = reflection.PushConstantMembers[uMemberIndex];
+					const ShaderConstantBuffer& block = reflection.ConstantBuffers[uBlockIndex];
 					std::snprintf(sNumberBuffer, sizeof(sNumberBuffer),
-						"      { \"name\": \"%s\", \"offset\": %u, \"byteSize\": %u }",
-						EscapeJsonText(member.Name).c_str(), member.uByteOffset, member.uByteSize);
+						"      { \"name\": \"%s\", \"set\": 0, \"binding\": %u, \"byteSize\": %u, \"members\": [",
+						EscapeJsonText(block.Name).c_str(), block.uBinding, block.uByteSize);
 					outJson += sNumberBuffer;
-					outJson += (uMemberIndex + 1u < reflection.uPushConstantMemberCount) ? ",\n" : "\n";
+
+					for (uint32_t uBlockMemberIndex = 0; uBlockMemberIndex < block.uMemberCount; ++uBlockMemberIndex)
+					{
+						if (uMemberCursor >= reflection.uConstantBufferMemberCount)
+						{
+							break;
+						}
+
+						const ShaderConstantBufferMember& member = reflection.ConstantBufferMembers[uMemberCursor];
+						std::snprintf(sNumberBuffer, sizeof(sNumberBuffer),
+							"%s{ \"name\": \"%s\", \"offset\": %u, \"byteSize\": %u }",
+							(uBlockMemberIndex > 0) ? ", " : "",
+							EscapeJsonText(member.Name).c_str(), member.uByteOffset, member.uByteSize);
+						outJson += sNumberBuffer;
+						++uMemberCursor;
+					}
+
+					outJson += "] }";
+					outJson += (uBlockIndex + 1u < reflection.uConstantBufferCount) ? ",\n" : "\n";
 				}
 				outJson += "    ],\n";
 			}
 
 			std::snprintf(sNumberBuffer, sizeof(sNumberBuffer),
 				"    \"inputCount\": %u,\n    \"outputCount\": %u,\n    \"resourceCount\": %u,\n"
-				"    \"pushConstantMemberCount\": %u,\n    \"pushConstantByteSize\": %u\n",
+				"    \"constantBufferCount\": %u,\n    \"constantBufferMemberCount\": %u,\n"
+				"    \"largestConstantBufferByteSize\": %u\n",
 				reflection.uInputCount, reflection.uOutputCount, reflection.uResourceCount,
-				reflection.uPushConstantMemberCount, reflection.uPushConstantByteSize);
+				reflection.uConstantBufferCount, reflection.uConstantBufferMemberCount,
+				reflection.uLargestConstantBufferByteSize);
 			outJson += sNumberBuffer;
 			outJson += "  }";
 		}
@@ -480,12 +504,14 @@ namespace Hlslcc
 					std::snprintf(sNumberBuffer, sizeof(sNumberBuffer),
 						"              \"byteCount\": %u,\n              \"inputCount\": %u,\n"
 						"              \"outputCount\": %u,\n              \"resourceCount\": %u,\n"
-						"              \"pushConstantByteSize\": %u,\n",
+						"              \"constantBufferCount\": %u,\n"
+						"              \"largestConstantBufferByteSize\": %u,\n",
 						stage.GetSpirvByteCount(),
 						stage.Reflection.uInputCount,
 						stage.Reflection.uOutputCount,
 						stage.Reflection.uResourceCount,
-						stage.Reflection.uPushConstantByteSize);
+						stage.Reflection.uConstantBufferCount,
+						stage.Reflection.uLargestConstantBufferByteSize);
 					sJson += sNumberBuffer;
 
 					// The descriptor bindings the ENGINE assigned to this stage. The
@@ -654,14 +680,15 @@ namespace Hlslcc
 					}
 
 					std::snprintf(sBuffer, sizeof(sBuffer),
-						"    %-8s entry '%s': %u SPIR-V bytes, %u inputs, %u outputs, %u resources, push constants %u bytes\n",
+						"    %-8s entry '%s': %u SPIR-V bytes, %u inputs, %u outputs, %u resources, %u constant buffer(s), largest %u bytes\n",
 						ToStageName(stage.eStage),
 						stage.EntryPointName.c_str(),
 						stage.GetSpirvByteCount(),
 						stage.Reflection.uInputCount,
 						stage.Reflection.uOutputCount,
 						stage.Reflection.uResourceCount,
-						stage.Reflection.uPushConstantByteSize);
+						stage.Reflection.uConstantBufferCount,
+						stage.Reflection.uLargestConstantBufferByteSize);
 					sSummary += sBuffer;
 
 					// Where the engine put each resource of this stage. A shader
@@ -677,6 +704,23 @@ namespace Hlslcc
 							ToResourceKindName(binding.eKind),
 							binding.uDescriptorSet,
 							binding.uBinding);
+						sSummary += sBuffer;
+					}
+
+					// Every uniform block of this stage, with the binding the
+					// engine gave it and the size the shader declares - which is
+					// what the pipeline fills.
+					for (uint32_t uBlockIndex = 0;
+						uBlockIndex < stage.Reflection.uConstantBufferCount;
+						++uBlockIndex)
+					{
+						const ShaderConstantBuffer& block = stage.Reflection.ConstantBuffers[uBlockIndex];
+						std::snprintf(sBuffer, sizeof(sBuffer),
+							"             block '%s', set 0 binding %u, %u byte(s), %u member(s)\n",
+							block.Name,
+							block.uBinding,
+							block.uByteSize,
+							block.uMemberCount);
 						sSummary += sBuffer;
 					}
 				}

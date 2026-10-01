@@ -12,10 +12,16 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 	// VulkanDescriptors
 	// -------------------------------------------------------------------------
-	// Functional unit owning the bindless descriptor machinery:
-	//   binding 0 = per-frame camera uniform buffer,
-	//   binding 1 = the 4096-slot array of sampled images,
-	//   binding 2 = the one sampler every bindless texture is read with.
+	// Functional unit owning the engine's one descriptor set:
+	//   binding 0 = per-frame camera uniform buffer (dynamic offset),
+	//   binding 1 = the per-draw constant buffer of the frame (dynamic offset),
+	//   binding 2 = the 4096-slot array of sampled images,
+	//   binding 3 = the one sampler every bindless texture is read with.
+	//
+	// Both uniform blocks are DYNAMIC: the buffer holds the block of every draw of
+	// the frame, and playback passes the offset of the block a draw reads. That is
+	// what replaced push constants - a draw still carries its own constants, but
+	// they live in a buffer the engine owns instead of in the command stream.
 	//
 	// Images and the sampler are separate descriptors because that is the layout
 	// an HLSL "Texture2D + SamplerState" pair compiles to: OpTypeImage and
@@ -23,10 +29,10 @@ namespace Vsp
 	// they read and never write a binding - HLSLCC numbers them to match this
 	// layout (see Graphics/ShaderBindings.h).
 	//
-	// Create() writes the per-frame uniform buffers; textures arrive later through
-	// WriteTextureSlot, which is what a render pipeline drives when it creates a
-	// texture through the wrapped graphics API. Bindless is the only
-	// supported implementation - there is no fallback path.
+	// Create() writes the per-frame camera buffers and the draw-constant buffers;
+	// textures arrive later through WriteTextureSlot, which is what a render
+	// pipeline drives when it creates a texture through the wrapped graphics API.
+	// Bindless is the only supported implementation - there is no fallback path.
 	// Every function logs its own errors through the Log module and never throws.
 	// -------------------------------------------------------------------------
 	class VulkanDescriptors
@@ -38,15 +44,16 @@ namespace Vsp
 		~VulkanDescriptors();
 
 		// Creates the layout, the shared sampler, the pool and uFrameCount sets
-		// (max k_nMaxDescriptorSetCount) and writes the per-frame uniform buffers.
-		// ppFrameUniformBuffers addresses uFrameCount per-frame uniform buffer
-		// pointers (one per descriptor set). Every slot of the sampled-image
-		// array starts out unwritten (the binding is partially bound), so textures
-		// can be added while the engine runs.
+		// (max k_nMaxDescriptorSetCount) and writes the per-frame camera buffer and
+		// the frame's draw-constant buffer. Both pointer arrays address uFrameCount
+		// buffers (one per descriptor set). Every slot of the sampled-image array
+		// starts out unwritten (the binding is partially bound), so textures can be
+		// added while the engine runs.
 		bool Create(
 			const VulkanContext& context,
 			uint32 uFrameCount,
-			const VulkanBuffer* const* ppFrameUniformBuffers);
+			const VulkanBuffer* const* ppFrameCameraBuffers,
+			const VulkanBuffer* const* ppFrameDrawConstantBuffers);
 
 		// Writes one texture image into the given bindless slot of every
 		// per-frame descriptor set. The caller must make sure the sets are not in

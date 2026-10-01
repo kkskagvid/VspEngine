@@ -30,9 +30,12 @@ namespace Hlslcc
 	//     -I <dir>                   extra include directory
 	//     -D <name>[=value]          preprocessor definition
 	//     --no-vulkan-namespace      do not inject the Vulkan HLSL namespace
-	//     --no-attribute-shorthands  do not inject the attribute shorthands
+	//     --no-attribute-shorthands  do not inject the VSP_CONSTANT_BUFFER
+	//                                uniform-block vocabulary
+	//     --paths <file>             the path configuration this run reads
+	//                                (VspPaths.json)
 	//     --builtin-directory <dir>  where the HLSL builtin library lives
-	//                                (default: <exe dir>\Shaders\Builtin)
+	//                                (default: from the path configuration)
 	//     --reflection-only          only write the reflection/manifest documents
 	//     --debug-info               compile unoptimised with debug information
 	//     --quiet                    only report failures
@@ -43,8 +46,13 @@ namespace Hlslcc
 		std::string ShaderFilePath;
 		std::string OutputDirectory;
 
+		// The path configuration (VspPaths.json) this run reads: it says where the
+		// DXC headers, dxcompiler.dll and the builtin library live. Empty means
+		// "search for it" (see PathConfiguration).
+		std::string PathConfigurationFile;
+
 		// Directory holding the HLSL builtin library a shader reaches with
-		// "#include <Vsp/...>". Empty means "find it next to the compiler".
+		// "#include <Vsp/...>". Empty means "take it from the path configuration".
 		std::string BuiltinDirectory;
 
 		CompileOptions CompileOptions;

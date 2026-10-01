@@ -5,6 +5,7 @@
 
 #include "DxcCompilerApi.h"
 #include "FilePathUtility.h"
+#include "PathConfiguration.h"
 #include "ShaderOutputWriter.h"
 #include "VsfoWriter.h"
 
@@ -28,9 +29,14 @@ namespace Hlslcc
 			"\n"
 			"  --output-directory <dir>   directory the .vsfo/.spv/.json files go to\n"
 			"                             (default: the directory of the shader file)\n"
+			"  --paths <file>             the engine's path configuration (VspPaths.json):\n"
+			"                             where the DXC headers, dxcompiler.dll and the\n"
+			"                             builtin library live\n"
+			"                             (default: next to this executable, or the\n"
+			"                             repository's Config/VspPaths.json)\n"
 			"  --builtin-directory <dir>  where the HLSL builtin library lives, the one\n"
 			"                             a shader includes as <Vsp/...>\n"
-			"                             (default: <exe dir>\\Builtin)\n"
+			"                             (default: from the path configuration)\n"
 			"  --used-variant <state>     keyword state the build uses; repeatable\n"
 			"                             (strippable groups keep only these states)\n"
 			"  --vertex-entry <name>      entry point for passes without a pragma\n"
@@ -41,8 +47,9 @@ namespace Hlslcc
 			"  -I <dir>                   extra include directory\n"
 			"  -D <name>[=value]          preprocessor definition\n"
 			"  --no-vulkan-namespace      keep the Vulkan HLSL namespace out of the source\n"
-			"  --no-attribute-shorthands  keep the VSP_* attribute vocabulary out of the\n"
-			"                             source (VSP_LOCATION, VSP_CONSTANT_BUFFER, ...)\n"
+			"  --no-attribute-shorthands  keep the VSP_CONSTANT_BUFFER uniform-block\n"
+			"                             vocabulary out of the source (a shader then\n"
+			"                             writes its own cbuffer blocks)\n"
 			"  --keep-explicit-bindings   keep the bindings a shader names itself instead\n"
 			"                             of letting the engine assign them\n"
 			"  --reflection-only          write only the manifest and reflection documents\n"
@@ -97,6 +104,13 @@ namespace Hlslcc
 			else if (IsOption(pArgument, "--builtin-directory"))
 			{
 				if (!ReadValue("--builtin-directory", options.BuiltinDirectory))
+				{
+					return options;
+				}
+			}
+			else if (IsOption(pArgument, "--paths"))
+			{
+				if (!ReadValue("--paths", options.PathConfigurationFile))
 				{
 					return options;
 				}
@@ -181,10 +195,13 @@ namespace Hlslcc
 		return options;
 	}
 
-	// Directory the HLSL builtin library is read from. An explicit
-	// --builtin-directory wins; otherwise the library staged next to the
-	// compiler is used, and a missing library is only an error when the shader
-	// actually includes something from it (DXC reports that include itself).
+	// Directory the HLSL builtin library is read from. That is a LAYOUT question,
+	// so the answer comes from the path configuration: the library staged next to
+	// the compiler first, then the copies the configuration names (the
+	// repository's own among them, relative to the executable directory). An
+	// explicit --builtin-directory wins over both. A missing library is only an
+	// error when the shader actually includes something from it (DXC reports that
+	// include itself).
 	std::string ResolveBuiltinDirectory(const CommandLineOptions& options, std::string& outErrorText)
 	{
 		outErrorText.clear();
@@ -199,30 +216,30 @@ namespace Hlslcc
 			return options.BuiltinDirectory;
 		}
 
+		const PathConfiguration& configuration = PathConfiguration::Get();
+
+		// 1. The library staged next to the compiler: the library belongs to the
+		//    compiler, not to the shaders it produces, so it sits in its own
+		//    directory beside the executable.
 		const std::string sExecutableDirectory = FilePathUtility::GetExecutableDirectory();
-		if (sExecutableDirectory.empty())
+		if (!sExecutableDirectory.empty())
 		{
-			return std::string();
+			const std::string sStagedDirectory = FilePathUtility::Combine(
+				sExecutableDirectory, configuration.GetBuiltinLibraryDirectoryName());
+			if (FilePathUtility::DoesDirectoryExist(sStagedDirectory))
+			{
+				return sStagedDirectory;
+			}
 		}
 
-		// The library belongs to the compiler, not to the shaders it produces, so
-		// it sits in its own directory next to the executable.
-		const std::string sStagedDirectory = FilePathUtility::Combine(sExecutableDirectory, "Builtin");
-		if (FilePathUtility::DoesDirectoryExist(sStagedDirectory))
+		// 2. The directories the configuration names: a compiler running straight
+		//    out of the build tree finds the repository's library among them.
+		for (const std::string& sConfiguredDirectory : configuration.GetBuiltinLibraryDirectories())
 		{
-			return sStagedDirectory;
-		}
-
-		// Running straight from the build tree: the library sits in the
-		// repository, three levels above the run directory.
-		const std::string sRepositoryDirectory = FilePathUtility::Combine(
-			FilePathUtility::Combine(
-				FilePathUtility::Combine(sExecutableDirectory, ".."), ".."), "..");
-		const std::string sRepositoryBuiltinDirectory =
-			FilePathUtility::Combine(FilePathUtility::Combine(sRepositoryDirectory, "Engine\\Shaders"), "Builtin");
-		if (FilePathUtility::DoesDirectoryExist(sRepositoryBuiltinDirectory))
-		{
-			return sRepositoryBuiltinDirectory;
+			if (FilePathUtility::DoesDirectoryExist(sConfiguredDirectory))
+			{
+				return sConfiguredDirectory;
+			}
 		}
 
 		return std::string();
@@ -236,6 +253,11 @@ namespace Hlslcc
 			PrintUsage();
 			return 2;
 		}
+
+		// WHERE the compiler looks is configuration, not code, so it is read
+		// before anything else is touched: the DXC headers, dxcompiler.dll and the
+		// builtin library are all located through it (see PathConfiguration).
+		PathConfiguration::Get().Load(options.PathConfigurationFile);
 
 		// The compiler is loaded before anything else so a missing dxcompiler.dll
 		// is reported as such instead of as a shader problem.

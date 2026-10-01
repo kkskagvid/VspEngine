@@ -128,6 +128,76 @@ namespace Vsp
 #endif
 	}
 
+	bool PlatformMisc::DoesDirectoryExist(const VspString& sDirectoryPath)
+	{
+		if (sDirectoryPath.IsEmpty())
+		{
+			return false;
+		}
+
+#if VSP_PLATFORM_WINDOWS
+		const DWORD nAttributes = ::GetFileAttributesW(sDirectoryPath.ToWideText().GetData());
+		return nAttributes != INVALID_FILE_ATTRIBUTES && (nAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+#else
+		LOG_ERROR(kLogTag, "DoesDirectoryExist is not implemented on this platform.");
+		return false;
+#endif
+	}
+
+	VspString PlatformMisc::GetParentDirectoryPath(const VspString& sPath)
+	{
+		const size_t nByteCount = sPath.GetByteLength();
+		if (nByteCount == 0)
+		{
+			return VspString();
+		}
+
+		// Walk back over a trailing separator first, so "C:\a\b\" and "C:\a\b"
+		// both answer "C:\a" rather than "C:\a\b".
+		size_t nIndex = nByteCount;
+		while (nIndex > 0)
+		{
+			const char cCharacter = sPath.GetData()[nIndex - 1];
+			if (cCharacter == '\\' || cCharacter == '/')
+			{
+				--nIndex;
+				continue;
+			}
+			break;
+		}
+		if (nIndex == 0)
+		{
+			return VspString();   // Nothing but separators: there is no parent.
+		}
+
+		// Then walk back to the separator in front of that name. A drive root
+		// ("C:\") and a share root ("\\server\share") keep their separator: they
+		// are where the walk stops.
+		size_t nSeparatorIndex = nIndex;
+		while (nSeparatorIndex > 0)
+		{
+			const char cCharacter = sPath.GetData()[nSeparatorIndex - 1];
+			if (cCharacter == '\\' || cCharacter == '/')
+			{
+				break;
+			}
+			--nSeparatorIndex;
+		}
+		if (nSeparatorIndex == 0)
+		{
+			return VspString();
+		}
+		if (nSeparatorIndex == 1)
+		{
+			return sPath.GetSubString(0, 1);   // A rooted path: the root itself.
+		}
+		if (nSeparatorIndex == 3 && sPath.GetData()[1] == ':')
+		{
+			return sPath.GetSubString(0, 3);   // "C:\", the root of a drive.
+		}
+		return sPath.GetSubString(0, nSeparatorIndex - 1);
+	}
+
 	// -------------------------------------------------------------------------
 	// Dynamic libraries
 	// -------------------------------------------------------------------------

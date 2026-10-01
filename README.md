@@ -73,7 +73,8 @@ things:
   (`VspRhi_*` in `Scripting/RhiExports.cpp`);
 - **a recorded command list** — `Graphics/RenderCore` collects one frame's
   commands (begin/end render pass, viewport, scissor, bind pipeline, bind vertex
-  buffer, push constants, draw) and the backend plays them back while it records
+  buffer, per-draw constants, draw) and the backend plays them back while it
+  records
   the swapchain command buffer.
 
 The C# side of that frame is `VspEngine.Rendering.RenderFrameDriver`: the host
@@ -88,7 +89,8 @@ The native layer never builds a frame on its own:
   (`VspRhi_*` in `Scripting/RhiExports.cpp`);
 - **a recorded command list** — `Graphics/RenderCore` collects one frame's
   commands (begin/end render pass, viewport, scissor, bind pipeline, bind vertex
-  buffer, push constants, draw) and the backend plays them back while it records
+  buffer, per-draw constants, draw) and the backend plays them back while it
+  records
   the swapchain command buffer.
 
 No managed code ever sees a `VkBuffer`, `VkPipeline` or `VkRenderPass`. The
@@ -170,10 +172,10 @@ that the writer in HLSLCC and the reader in VspCore both compile):
 |  Index table   |  Vsfo::IndexEntry[]  WHICH STAGE each module is, HOW BIG it is,
 |                |                      WHERE it sits and WHAT its reflection
 |                |                      summarises to (inputs, outputs, resources,
-|                |                      push-constant size)
+|                |                      uniform blocks)
 +----------------+
 |  Data segment  |  the SPIR-V modules, each followed by its reflection record
-|                |  (variables, resources with set/binding, push-constant members)
+|                |  (variables, resources with set/binding, uniform-block members)
 +----------------+
 |   Metadata     |  UTF-8 JSON: the shader's name, render queue, properties,
 |                |  keyword groups and its variants' keyword states
@@ -291,52 +293,64 @@ dependency and no runtime compile path.
 
 **The Vulkan HLSL namespace is injected automatically.** HLSLCC prepends the
 Vulkan `vk::` namespace (`#include <vk/spirv.h>`, with the include directory that
-provides it) plus the engine's own attribute vocabulary (`VSP_LOCATION`,
-`VSP_BINDING`, `VSP_INDEX`, `VSP_BUILTIN`, `VSP_INPUT_ATTACHMENT_INDEX`) in
-front of the shader's first `#include`, so a shader file contains the shader and
-nothing else. The injection is idempotent and can be switched off per file with
-`#define VSP_NO_VULKAN_NAMESPACE` or per run with `--no-vulkan-namespace`.
+provides it) plus the engine's uniform-block vocabulary (`VSP_CONSTANT_BUFFER` /
+`VSP_CONSTANT_BUFFER_END`) in front of the shader's first `#include`, so a shader
+file contains the shader and nothing else. The injection is idempotent and can be
+switched off per file with `#define VSP_NO_VULKAN_NAMESPACE` or per run with
+`--no-vulkan-namespace`.
+
+**The interface is declared by HLSL semantic.** A vertex input, a value
+interpolated to the fragment stage and a render target each carry their semantic
+(`POSITION`, `NORMAL`, `COLOR`, `TEXCOORD0`, `SV_Target0`, ...) and the compiler
+derives the location from it, so a shader never writes a location - there is no
+`VSP_LOCATION`-style shorthand.
 
 **One uniform-block vocabulary, and the engine owns the layout.** A block is opened
 with `VSP_CONSTANT_BUFFER(Name)` and closed with `VSP_CONSTANT_BUFFER_END(Name)` -
 the same shape as Unity's `CBUFFER_START(name)` / `CBUFFER_END` - and the ENGINE
-decides where that block lives, so a shader never writes `[[vk::push_constant]]`
-and never packs a member with a byte offset:
+decides where that block lives, so a shader never writes `[[vk::push_constant]]`,
+never declares one, and never packs a member with a byte offset. **The engine has
+no push constants at all**: every block a shader declares is a uniform buffer the
+engine binds, and its members are read by their own names:
 
 | Name | Where the engine puts it | How its members are read |
 | ---- | ------------------------ | ------------------------ |
 | `Camera` | the per-frame uniform buffer it binds (binding 0 of set 0) | by their own names (`ViewProjectionMatrix`) |
-| `Object` | the per-draw PUSH-CONSTANT block of a 3D draw (world matrix, material, light) | through the block's name (`VspObject.WorldMatrix`) |
-| `Material` | the per-draw push-constant block of a material-driven draw | `VspMaterial.BaseColor` |
-| `Ui` | the per-draw push-constant block of an interface draw | `VspUi.TintColor` |
-| `Sky` | the per-draw push-constant block of the sky | `VspSky.SunDirection` |
+| `Object` | the per-draw uniform buffer of a 3D draw (world matrix, material, light) | by their own names (`WorldMatrix`) |
+| `Material` | the per-draw uniform buffer of a material-driven draw | `BaseColor` |
+| `Ui` | the per-draw uniform buffer of an interface draw | `TintColor` |
+| `Sky` | the per-draw uniform buffer of the sky | `SunDirection` |
 
-The reason the two spellings differ is the platform, not taste: Vulkan's
-`push_constant` attribute applies to a global VARIABLE of struct type, so a
-push-constant name declares a struct plus the buffer it is read through, while the
-camera block is an ordinary `cbuffer`. A block is laid out by **natural
+Which block is which is decided by its NAME: the block a Pass opens with
+`VSP_CONSTANT_BUFFER(Camera)` is the frame's, every other name is the draw's. A
+Pass therefore declares at most one block besides the camera, and a Pass that
+declares two is refused by the compiler. A block is laid out by **natural
 alignment** (a `float4`/`float4x4` member is 16-byte aligned, and the block is a
 whole number of 16-byte rows), which is what makes it byte-identical to the
-managed struct a pipeline fills it with - the engine compares the size the shader
-declares with the one it reflects and refuses a container that disagrees.
+managed struct a pipeline fills it with. Every block has to fit the range the
+engine binds one with (256 bytes - what every device guarantees), which the
+engine checks while loading the shader.
 
 **The engine decides where a resource lives, the shader only names it.** A shader
 never writes `[[vk::binding]]`, `[[vk::descriptor_set]]` or `register(...)`: it
-declares the camera block, the bindless texture array and the sampler, and HLSLCC
-numbers them to match the engine's descriptor set (`VspCore/Graphics/ShaderBindings.h`):
+declares the camera block, its per-draw block, the bindless texture array and the
+sampler, and HLSLCC numbers them to match the engine's descriptor set
+(`VspCore/Graphics/ShaderBindings.h`):
 
 | Binding (set 0) | Kind | What the engine binds there | Constant |
 | --------------- | ---- | --------------------------- | -------- |
-| 0 | uniform buffer | the per-frame camera block | `k_nCameraUniformBuffer` |
-| 1 | sampled image | the 4096-slot bindless texture array | `k_nBindlessTextures` |
-| 2 | sampler | the sampler those images are read with | `k_nBindlessSampler` |
+| 0 | uniform buffer (dynamic) | the per-frame camera block | `k_nCameraUniformBuffer` |
+| 1 | uniform buffer (dynamic) | the per-draw block of the draw | `k_nDrawConstantBuffer` |
+| 2 | sampled image | the 4096-slot bindless texture array | `k_nBindlessTextures` |
+| 3 | sampler | the sampler those images are read with | `k_nBindlessSampler` |
 
-The numbering is by **resource kind and declaration order, across the whole Pass**,
-so both stages of a Pass agree on one number for a resource they share, and the
-camera block lands on 0 whatever a shader calls it. A container whose reflection
-disagrees with the engine's table - an unknown kind, or a binding the engine does
-not provide - is rejected while loading, by name, instead of failing inside the
-driver.
+Both blocks are bound with a **dynamic offset**: one buffer holds the block of
+every draw of a frame, and the offset the draw binds selects its own - which is
+what a push constant used to do. The numbering is by **resource, matched across
+the whole Pass**, so both stages of a Pass agree on one number for a block they
+share. A container whose reflection disagrees with the engine's table - an unknown
+kind, or a binding the engine does not provide - is rejected while loading, by
+name, instead of failing inside the driver.
 
 A Pass that does write its own bindings keeps them. The test is made on the whole
 compiled source, so a `[[vk::binding]]` or `register(...)` written in an included
@@ -345,10 +359,11 @@ compiled source, so a `[[vk::binding]]` or `register(...)` written in an include
 
 **Reflection comes from the SPIR-V itself.** HLSLCC reads the compiled module back
 and reports the entry point, the interface variables with their locations and
-types, the descriptor bindings with set/binding/kind, and the push-constant layout
+types, the descriptor bindings with set/binding/kind, and the member layout of
+every uniform block it declares
 - into the container's index table and reflection records, as
 `<name>.reflection.json`, and as a console summary. The runtime keeps what it read
-in `Classes/Shader` so a pipeline can size its push-constant range and check itself
+in `Classes/Shader` so a pipeline can size its draw block and check itself
 against the shader it loaded.
 
 ### 5. A transform has two coordinate spaces; a camera turns them into pixels
@@ -406,8 +421,8 @@ builder.SetCullMode(CullMode.Back)
 ```
 
 Meshes are drawn through a vertex buffer and an **index buffer**
-(`DrawIndexed`), each draw carrying its own world matrix in the push-constant
-block, and the camera block supplies the view-projection. There is no 2D
+(DrawIndexed), each draw carrying its own world matrix in its own per-draw
+uniform block, and the camera block supplies the view-projection. There is no 2D
 pipeline, no 2D render pass and no 2D shader convention: the demo's interface is a
 mesh in the same scene as the cube, drawn through the same camera, culled and
 depth-tested exactly like it.
@@ -653,12 +668,12 @@ engine renders and wants a spatial partition beyond that.
   - entry points named in the file (`#pragma vertex` / `#pragma fragment`),
   - `#include` inside a Pass block, resolved against the shader's own directory,
   - four variant pragmas with the strip rules described above,
-  - automatic injection of the Vulkan HLSL namespace and the engine attribute
-    shorthands,
+  - automatic injection of the Vulkan HLSL namespace and the engine's
+    uniform-block vocabulary (`VSP_CONSTANT_BUFFER`),
   - SPIR-V compilation through the DirectX Shader Compiler (loaded dynamically from
     the Vulkan SDK, `VSP_DXC_ROOT` or the executable's directory),
   - reflection read straight out of the produced SPIR-V: interface variables,
-    descriptor bindings and the push-constant block layout,
+    descriptor bindings and the layout of every uniform block,
   - **one `.vsfo` container per shader**: an index table (which stage, how big,
     what it reflects) plus a data segment (the modules and their reflection
     records), which is the single file the engine loads,
@@ -993,10 +1008,25 @@ VspBuildTool.exe --clean                 # delete the run directory first
 ```
 
 The stager copies Launch.exe/.pdb, VspCore.dll/.pdb, VspEngine.dll/.pdb,
-Assembly.dll/.pdb, the .deps.json files, Launch.runtimeconfig.json and
-vulkan-1.dll (from `%VULKAN_SDK%\Bin`), and makes the shipped C# runtime
-reachable. MSBuild is located automatically (--msbuild override, MSBUILD
-environment variable, vswhere, known install paths).
+Assembly.dll/.pdb, the .deps.json files, Launch.runtimeconfig.json, VspPaths.json
+and vulkan-1.dll (from `%VULKAN_SDK%\Bin`), stages the compiled shaders and the
+game's asset folders, and makes the shipped C# runtime reachable. MSBuild is
+located automatically (--msbuild override, MSBUILD environment variable, vswhere,
+the configured installation paths).
+
+**WHERE a run looks is configuration, not code** (`Config/VspPaths.json`). One
+file names the .NET roots, the managed assemblies, the shader/locale/layout/font
+directories, the log directory, the Vulkan loader and everything the HLSL cross
+compiler has to find (the DXC include roots, dxcompiler.dll, the builtin library).
+A relative value is resolved against the directory the executable lives in, so the
+same file describes a run started out of the build tree and a self-contained run
+directory; the executable loads the copy staged next to it, and falls back to
+walking up for `Config/VspPaths.json`. Every component - Launch, the script host,
+the shader library, the text service, the localisation service, HLSLCC
+(`--paths`), VspBuildTool (`--paths`) and the managed engine
+(`Application.GetPath`) - asks that one configuration instead of spelling a path
+itself; a member that is missing or wrong keeps its built-in default and is
+reported.
 
 Standard layout: every build artifact (binaries, obj/, NuGet restore caches,
 generated headers) lives under `Engine/Intermediate` (or `Engine/Binaries` for
@@ -1072,9 +1102,10 @@ The script runs both halves of the acceptance test:
      with the SPIR-V magic number and carrying the entry point of its stage,
    - `spirv-val` accepts both modules (when the SDK ships it),
    - the reflection document describes both stages, the vertex attributes, the
-     resources and the push-constant block, and **every resource sits on the
-     engine's own binding**: a uniform buffer on `k_nCameraUniformBuffer`, a
-     sampled image on `k_nBindlessTextures`, a sampler on `k_nBindlessSampler`.
+     resources and every uniform block, and **every resource sits on the
+     engine's own binding**: the camera block on `k_nCameraUniformBuffer`, the
+     per-draw block on `k_nDrawConstantBuffer`, a sampled image on
+     `k_nBindlessTextures`, a sampler on `k_nBindlessSampler`.
      That check is what fails when a shader that declares FEWER resources than the
      engine provides is numbered as if the missing kinds were still there,
    - **the `.vsfo` container** the engine loads is well formed: the magic number,
@@ -1247,5 +1278,7 @@ Launch.exe --silent --frames=640 --fixed-delta-time=16.6667 --no-cursor-lock ^
 - `Engine/Source/Runtime/Launch/Windows/LaunchPlatformWindows.cpp` - the Windows half of the host's environment (`DOTNET_ROOT`), next to `wWinMain`.
 - `Engine/Intermediate/Binaries/<config>/Locales` - the game's translation catalogs, staged next to the executable.
 - `Engine/Intermediate/Binaries/<config>/Ui` - the game's UI layouts, staged next to the executable; `UiSystem.LoadLayoutFromJson` resolves a layout name against this folder.
+- `Engine/Intermediate/Binaries/<config>/Config` - the game's PROJECT PARAMETERS, staged next to the executable; `Game.OnGameLoad` reads `DemoProject.json` through the engine's own JSON reader, so which shader the scene is drawn with, the light, the ground, the camera and the cube the script drives are data rather than code.
+- `Config/VspPaths.json` - WHERE a run looks, as data: the .NET roots, the managed assemblies, the asset directories, the log directory, the Vulkan loader and everything the HLSL cross compiler has to find. The executable reads the copy staged next to it (`Engine/Intermediate/Binaries/<config>/VspPaths.json`) and otherwise walks up for this one; `VspCore/Common/VspPaths.h` is the loader and `VspCore/Common/VspPathBuilder.h` is what folds a relative value into an absolute path.
 - `Engine/Intermediate/Binaries/<config>/Shaders` - the compiled shaders the engine loads: the `.vsfo` container per shader, next to the loose SPIR-V modules and the JSON documents the tools read.
 - `Engine/Intermediate/Binaries/<config>/Builtin` - the HLSL builtin library staged next to HLSLCC.exe.

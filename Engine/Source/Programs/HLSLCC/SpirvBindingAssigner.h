@@ -16,21 +16,29 @@ namespace Hlslcc
 	// [[vk::binding]] itself: the ENGINE decides where its resources live, and
 	// this is where that decision is applied to the compiled SPIR-V.
 	//
-	// The engine's set is descriptor set 0, and each RESOURCE KIND has its own
-	// binding there (VspCore/Graphics/ShaderBindings.h):
+	// The engine's set is descriptor set 0, and each RESOURCE the engine provides
+	// has its own binding there (VspCore/Graphics/ShaderBindings.h):
 	//
-	//   uniform buffers -> 0    sampled images -> 1    samplers -> 2
+	//   the camera block  -> 0    the per-draw block -> 1
+	//   sampled images    -> 2    samplers           -> 3
 	//
-	// so the engine's camera block lands on binding 0, the bindless texture array
-	// on binding 1 and the shared sampler on binding 2, whatever a shader calls
-	// them and in whatever order it declares them. A shader that declares no
-	// resource of some kind does NOT shift the kinds after it: a shader that only
-	// samples textures still reads them at binding 1. Kinds the engine does not
-	// number (storage buffers, storage images, combined image samplers) keep the
-	// binding the HLSL compiler gave them.
+	// so the camera block lands on binding 0, the per-draw block on binding 1,
+	// the bindless texture array on binding 2 and the shared sampler on binding 3,
+	// whatever a shader calls them and in whatever order it declares them. A
+	// shader that declares no resource of some kind does NOT shift the resources
+	// after it: a shader that only samples textures still reads them at binding 2.
+	// Kinds the engine does not number (storage buffers, storage images, combined
+	// image samplers) keep the binding the HLSL compiler gave them.
+	//
+	// WHICH uniform block is which comes from the vocabulary: the block a Pass
+	// opens with VSP_CONSTANT_BUFFER(Camera) compiles to the cbuffer this file
+	// knows by name (k_sCameraBlockName) and takes binding 0; every other uniform
+	// block is the per-draw block and takes binding 1. The engine binds ONE
+	// per-draw block per draw, so a Pass that declares more than one is refused
+	// here instead of producing a module the engine cannot draw with.
 	//
 	// More than one resource of one numbered kind is numbered on from that kind's
-	// binding, so a shader that declares two sampled images puts them at 1 and 2.
+	// binding, so a shader that declares two sampled images puts them at 2 and 3.
 	// The engine only ever provides one of each, which is what the runtime check
 	// on load is for.
 	//

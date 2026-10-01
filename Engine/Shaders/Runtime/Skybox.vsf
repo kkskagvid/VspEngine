@@ -107,35 +107,35 @@ Shader "Vsp/Skybox"
             // put the visible change near the horizon, where a real sky changes
             // fastest.
             float fHeight = fWorldDirection.y;
-            float3 fTargetColor = VspSky.ZenithColor.rgb;
-            float fFalloff = VspSky.SkyShape.x;
+            float3 fTargetColor = ZenithColor.rgb;
+            float fFalloff = SkyShape.x;
             if (fHeight < 0.0f)
             {
-                fTargetColor = VspSky.GroundColor.rgb;
-                fFalloff = VspSky.SkyShape.y;
+                fTargetColor = GroundColor.rgb;
+                fFalloff = SkyShape.y;
                 fHeight = -fHeight;
             }
 
             float fBlend = pow(VspSaturate(fHeight), max(fFalloff, VSP_EPSILON));
-            float3 fSkyColor = lerp(VspSky.HorizonColor.rgb, fTargetColor, fBlend);
+            float3 fSkyColor = lerp(HorizonColor.rgb, fTargetColor, fBlend);
 
             // -------- The sun --------
             // A disc of a known angular size plus a wide glow around it. The
             // direction is the one the directional light in the scene travels
             // FROM, so the sky and the shading agree about where the light is.
             float3 fDirectionToSun = VspSafeNormalize(
-                VspSky.SunDirection.xyz, float3(0.0f, 1.0f, 0.0f));
+                SunDirection.xyz, float3(0.0f, 1.0f, 0.0f));
             float fCosineToSun = dot(fWorldDirection, fDirectionToSun);
 
             // Full brightness inside the angular radius, fading over its last
             // 15% so an 8-bit back buffer has a smooth edge to show.
-            float fDiscInner = VspSky.SunColor.a;
+            float fDiscInner = SunColor.a;
             float fDiscOuter = fDiscInner + ((1.0f - fDiscInner) * 0.15f);
             float fSunDisc = smoothstep(fDiscInner, fDiscOuter, fCosineToSun);
-            float fSunGlow = pow(VspSaturate(fCosineToSun), max(VspSky.SkyShape.z, VSP_EPSILON));
+            float fSunGlow = pow(VspSaturate(fCosineToSun), max(SkyShape.z, VSP_EPSILON));
 
-            float3 fSunLight = VspSky.SunColor.rgb *
-                ((fSunGlow + fSunDisc) * VspSky.SunDirection.w);
+            float3 fSunLight = SunColor.rgb *
+                ((fSunGlow + fSunDisc) * SunDirection.w);
 
             // Every colour above is authored the way it should appear, so the
             // result is written straight out; saturate keeps an over-bright sun

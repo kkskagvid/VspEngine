@@ -56,8 +56,8 @@ namespace Hlslcc
 		pOutValues[0] = reflection.uInputCount;
 		pOutValues[1] = reflection.uOutputCount;
 		pOutValues[2] = reflection.uResourceCount;
-		pOutValues[3] = reflection.uPushConstantMemberCount;
-		pOutValues[4] = reflection.uPushConstantByteSize;
+		pOutValues[3] = reflection.uConstantBufferCount;
+		pOutValues[4] = reflection.uLargestConstantBufferByteSize;
 		pOutValues[5] = 0;
 	}
 }

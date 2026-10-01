@@ -44,6 +44,10 @@ namespace Vsp
 		uint32 uInputCount = 0;
 		uint32 uOutputCount = 0;
 		uint32 uResourceCount = 0;
-		uint32 uPushConstantByteSize = 0;
+
+		// The uniform blocks the stage declares, and the size of the largest of
+		// them - the block a draw fills and the engine binds.
+		uint32 uConstantBufferCount = 0;
+		uint32 uLargestConstantBufferByteSize = 0;
 	};
 }

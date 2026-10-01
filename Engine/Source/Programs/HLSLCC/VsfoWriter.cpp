@@ -104,9 +104,9 @@ namespace Hlslcc
 			header.uInputCount = reflection.uInputCount;
 			header.uOutputCount = reflection.uOutputCount;
 			header.uResourceCount = reflection.uResourceCount;
-			header.uPushConstantMemberCount = reflection.uPushConstantMemberCount;
-			header.uPushConstantByteSize = reflection.uPushConstantByteSize;
-			header.uReserved = 0;
+			header.uConstantBufferCount = reflection.uConstantBufferCount;
+			header.uConstantBufferMemberCount = reflection.uConstantBufferMemberCount;
+			header.uLargestConstantBufferByteSize = reflection.uLargestConstantBufferByteSize;
 
 			const size_t nRecordStart = outBytes.size();
 			AppendBytes(outBytes, header);
@@ -150,10 +150,21 @@ namespace Hlslcc
 				AppendBytes(outBytes, entry);
 			}
 
-			for (uint32_t uMemberIndex = 0; uMemberIndex < reflection.uPushConstantMemberCount; ++uMemberIndex)
+			for (uint32_t uBlockIndex = 0; uBlockIndex < reflection.uConstantBufferCount; ++uBlockIndex)
 			{
-				const ShaderPushConstantMember& member = reflection.PushConstantMembers[uMemberIndex];
-				Vsfo::PushConstantMember entry = {};
+				const ShaderConstantBuffer& block = reflection.ConstantBuffers[uBlockIndex];
+				Vsfo::ConstantBuffer entry = {};
+				std::snprintf(entry.Name, sizeof(entry.Name), "%s", block.Name);
+				entry.uBinding = block.uBinding;
+				entry.uByteSize = block.uByteSize;
+				entry.uMemberCount = block.uMemberCount;
+				AppendBytes(outBytes, entry);
+			}
+
+			for (uint32_t uMemberIndex = 0; uMemberIndex < reflection.uConstantBufferMemberCount; ++uMemberIndex)
+			{
+				const ShaderConstantBufferMember& member = reflection.ConstantBufferMembers[uMemberIndex];
+				Vsfo::ConstantBufferMember entry = {};
 				std::snprintf(entry.Name, sizeof(entry.Name), "%s", member.Name);
 				entry.uByteOffset = member.uByteOffset;
 				entry.uByteSize = member.uByteSize;
@@ -203,8 +214,9 @@ namespace Hlslcc
 					module.Entry.uInputCount = stage.Reflection.uInputCount;
 					module.Entry.uOutputCount = stage.Reflection.uOutputCount;
 					module.Entry.uResourceCount = stage.Reflection.uResourceCount;
-					module.Entry.uPushConstantMemberCount = stage.Reflection.uPushConstantMemberCount;
-					module.Entry.uPushConstantByteSize = stage.Reflection.uPushConstantByteSize;
+					module.Entry.uConstantBufferCount = stage.Reflection.uConstantBufferCount;
+					module.Entry.uConstantBufferMemberCount = stage.Reflection.uConstantBufferMemberCount;
+					module.Entry.uLargestConstantBufferByteSize = stage.Reflection.uLargestConstantBufferByteSize;
 
 					if (!CopyNameField(module.Entry.StageName, sizeof(module.Entry.StageName),
 							Vsfo::GetStageName(uStageIndex), "stage name", outErrorText) ||
@@ -326,13 +338,14 @@ namespace Hlslcc
 					}
 
 					std::snprintf(sBuffer, sizeof(sBuffer),
-						"  %-8s variant '%s', pass '%s', entry '%s': %u bytes, %u resources\n",
+						"  %-8s variant '%s', pass '%s', entry '%s': %u bytes, %u resources, %u block(s)\n",
 						ToStageName(static_cast<ShaderStage>(uStageIndex)),
 						sVariantText.c_str(),
 						pass.Name,
 						stage.EntryPointName.c_str(),
 						stage.GetSpirvByteCount(),
-						stage.Reflection.uResourceCount);
+						stage.Reflection.uResourceCount,
+						stage.Reflection.uConstantBufferCount);
 					sSummary += sBuffer;
 				}
 			}

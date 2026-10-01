@@ -74,11 +74,20 @@ namespace Vsp
 		void BindPipeline(RhiPipelineHandle uPipeline);
 		void BindVertexBuffer(RhiBufferHandle uVertexBuffer);
 		void BindIndexBuffer(RhiBufferHandle uIndexBuffer);
-		void PushConstants(uint32 uShaderStageFlags, uint32 uByteOffset, const void* pData, uint32 uByteCount);
+
+		// Sets the constant block of the draw(s) that follow. The engine has no
+		// push constants: the backend copies the block into the frame's
+		// draw-constant buffer and binds it with the dynamic offset of THIS
+		// command, so every draw reads its own block.
+		void SetDrawConstants(const void* pData, uint32 uByteCount);
 		void Draw(uint32 uVertexCount, uint32 uFirstVertex);
 		void DrawIndexed(uint32 uIndexCount, uint32 uFirstIndex, uint32 uFirstVertex);
 
 		const ArrayList<RhiCommand>& GetCommands() const { return m_Commands; }
+
+		// Number of per-draw blocks the frame sets so far. The backend sizes (and
+		// bounds) the buffer it copies them into with it.
+		uint32 GetDrawConstantCount() const { return m_uDrawConstantCount; }
 
 	private:
 		// The registry in Core/EngineServices.h owns this service's storage and
@@ -94,6 +103,8 @@ namespace Vsp
 		bool m_bFrameBegun = false;
 		bool m_bFrameEnded = false;
 		bool m_bCommandLimitReported = false;
+		bool m_bDrawConstantLimitReported = false;
+		uint32 m_uDrawConstantCount = 0;
 		FrameClearColor m_ClearColor;
 		RhiFrameCamera m_FrameCamera;
 		ArrayList<RhiCommand> m_Commands;

@@ -11,11 +11,15 @@ namespace VspEngine.Rendering
 	/// </summary>
 	public sealed class CommandBuffer
 	{
-		// Scratch buffer push-constant blocks are marshalled through, reused so
-		// recording a frame does not allocate. 128 bytes is what Vulkan
-		// guarantees and what the engine's command list stores per draw.
-		private const int PushConstantScratchByteCount = 128;
-		private readonly byte[] pushConstantScratch = new byte[PushConstantScratchByteCount];
+		// Byte size of the per-draw constant block the engine binds. It is the
+		// range one binding of the engine's descriptor set covers (see
+		// VspCore/Graphics/ShaderBindings.h), so a block that does not fit it
+		// cannot be drawn with - the native side reports that and drops the block.
+		public const int MaxDrawConstantByteCount = 256;
+
+		// Scratch buffer constant blocks are marshalled through, reused so
+		// recording a frame does not allocate.
+		private readonly byte[] drawConstantScratch = new byte[MaxDrawConstantByteCount];
 
 		internal CommandBuffer() { }
 
@@ -89,20 +93,27 @@ namespace VspEngine.Rendering
 		}
 
 		/// <summary>
-		/// Sets the push-constant block of the bound pipeline for the following
-		/// draws. The block layout is the one the shaders declare.
+		/// Sets the constant block of the draws that follow: the values the
+		/// bound pipeline reads as its per-draw block. The engine has no push
+		/// constants - the block is copied into the frame's draw-constant buffer
+		/// and bound with that draw's own offset, so two draws never share one.
+		///
+		/// The block layout is the one the shader declares (its
+		/// <c>VSP_CONSTANT_BUFFER(&lt;Name&gt;)</c> block), and the engine compares
+		/// its size with the one the shader reflected.
 		/// </summary>
-		public void PushConstants<TValue>(ShaderStageFlags stageFlags, in TValue value) where TValue : struct
+		public void SetDrawConstants<TValue>(in TValue value) where TValue : struct
 		{
 			int byteCount = Marshal.SizeOf<TValue>();
-			if (byteCount <= 0 || byteCount > PushConstantScratchByteCount)
+			if (byteCount <= 0 || byteCount > MaxDrawConstantByteCount)
 			{
-				Debug.LogError("Rendering.CommandBuffer: a push-constant block of " + byteCount + " bytes is out of range.");
+				Debug.LogError("Rendering.CommandBuffer: a per-draw constant block of " + byteCount
+					+ " bytes does not fit the " + MaxDrawConstantByteCount + " bytes the engine binds.");
 				return;
 			}
 
-			MemoryMarshal.Write(pushConstantScratch.AsSpan(), in value);
-			RhiApi.VspRhi_CmdPushConstants((int)stageFlags, 0, pushConstantScratch, (uint)byteCount);
+			MemoryMarshal.Write(drawConstantScratch.AsSpan(), in value);
+			RhiApi.VspRhi_CmdSetDrawConstants(drawConstantScratch, (uint)byteCount);
 		}
 
 		/// <summary>Records one non-indexed draw.</summary>

@@ -42,9 +42,6 @@ namespace VspEngine.UI
 	/// </summary>
 	public static class UiSystem
 	{
-		/// <summary>Directory a layout file name is resolved against, next to the executable.</summary>
-		public const string LayoutDirectoryName = "Ui";
-
 		/// <summary>Extension a layout file name gets when it names none.</summary>
 		public const string LayoutFileExtension = ".json";
 
@@ -253,7 +250,10 @@ namespace VspEngine.UI
 				? layoutFileName
 				: layoutFileName + LayoutFileExtension;
 
-			return Path.Combine(Application.ExecutableDirectory, LayoutDirectoryName, fileName);
+			// The directory is configuration, not code: it is the one the engine's
+			// path configuration names (VspPaths.json), which is also where the
+			// build stages the game's layouts.
+			return Path.Combine(Application.UiLayoutDirectory, fileName);
 		}
 
 		private static int CountElements(UiElement? rootElement)

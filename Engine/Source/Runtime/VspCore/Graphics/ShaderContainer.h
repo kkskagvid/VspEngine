@@ -54,12 +54,15 @@ namespace Vsp
 			uint32 uInputCount = 0;
 			uint32 uOutputCount = 0;
 			uint32 uResourceCount = 0;
-			uint32 uPushConstantMemberCount = 0;
-			uint32 uPushConstantByteSize = 0;
+			uint32 uConstantBufferCount = 0;
+			uint32 uConstantBufferMemberCount = 0;
+			uint32 uLargestConstantBufferByteSize = 0;
 
-			// The descriptors the stage reads: name, kind, set, binding, count.
+			// The descriptors the stage reads (name, kind, set, binding, count),
+			// the uniform blocks it declares and every member of all of them.
 			const Vsfo::Resource* pResources = nullptr;
-			const Vsfo::PushConstantMember* pPushConstantMembers = nullptr;
+			const Vsfo::ConstantBuffer* pConstantBuffers = nullptr;
+			const Vsfo::ConstantBufferMember* pConstantBufferMembers = nullptr;
 		};
 
 		// Reads a container from disk. Returns false with outErrorText when the

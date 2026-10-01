@@ -51,13 +51,13 @@ Shader "Assembly/LitCube"
             // Local -> world -> clip. The world matrix is per draw, so the same
             // mesh is drawn anywhere - and at any orientation - without
             // rebuilding its buffer.
-            float4 worldPosition = mul(VspObject.WorldMatrix, float4(input.Position, 1.0f));
+            float4 worldPosition = mul(WorldMatrix, float4(input.Position, 1.0f));
             output.Position = mul(ViewProjectionMatrix, worldPosition);
             output.WorldPosition = worldPosition.xyz;
 
             // The rotation of the world matrix carries the normal; scaled axes
             // are normalized again so a non-uniform scale cannot tilt it.
-            output.WorldNormal = VspSafeNormalize(mul(input.Normal, (float3x3)VspObject.WorldMatrix), input.Normal);
+            output.WorldNormal = VspSafeNormalize(mul(input.Normal, (float3x3)WorldMatrix), input.Normal);
             output.Color = input.Color;
             return output;
         }
@@ -69,21 +69,21 @@ Shader "Assembly/LitCube"
         {
         #if defined(_UNLIT)
             // The "always kept" state: the base colour with no shading at all.
-            float3 litColor = VspObject.BaseColor.rgb;
+            float3 litColor = BaseColor.rgb;
         #else
             float3 normal = VspSafeNormalize(input.WorldNormal, float3(0.0f, 1.0f, 0.0f));
 
             // The light travels straight down, so the direction TOWARDS it is
             // world up: the top face is fully lit and the sides receive nothing
             // but the ambient fill.
-            float3 directionToLight = VspSafeNormalize(-VspObject.LightDirection.xyz, float3(0.0f, 1.0f, 0.0f));
-            float fDiffuse = VspSaturate(dot(normal, directionToLight)) * VspObject.LightDirection.w;
+            float3 directionToLight = VspSafeNormalize(-LightDirection.xyz, float3(0.0f, 1.0f, 0.0f));
+            float fDiffuse = VspSaturate(dot(normal, directionToLight)) * LightDirection.w;
 
-            float3 lighting = VspObject.AmbientColor.rgb + fDiffuse;
-            float3 litColor = input.Color.rgb * VspObject.BaseColor.rgb * lighting;
+            float3 lighting = AmbientColor.rgb + fDiffuse;
+            float3 litColor = input.Color.rgb * BaseColor.rgb * lighting;
         #endif
 
-            return float4(litColor, input.Color.a * VspObject.BaseColor.a);
+            return float4(litColor, input.Color.a * BaseColor.a);
         }
     }
 }

@@ -96,7 +96,6 @@ namespace Vsp
 			bool bDepthWriteEnabled,
 			RhiCompareOperation eDepthCompare);
 		void PipelineBuilderSetBlendEnabled(RhiPipelineBuilderHandle uBuilder, bool bBlendEnabled);
-		void PipelineBuilderSetPushConstantByteCount(RhiPipelineBuilderHandle uBuilder, uint32 uPushConstantByteCount);
 
 		// Creates the backend pipeline from the assembled state and releases the
 		// builder; returns k_nInvalidRhiHandle when the state is incomplete.

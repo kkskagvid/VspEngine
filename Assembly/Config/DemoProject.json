@@ -1,0 +1,57 @@
+{
+  "shading": {
+    "sceneShader": "LitCube",
+    "sceneBaseColorProperty": "_BaseColor",
+    "sceneBaseColor": [1.0, 1.0, 1.0, 1.0],
+    "sceneAmbientProperty": "_Ambient",
+    "ambientColor": [0.34, 0.35, 0.40],
+    "lightDirection": [0.0, -1.0, 0.0],
+    "lightIntensity": 1.0,
+    "backgroundColor": [0.05, 0.06, 0.09, 1.0]
+  },
+
+  "sky": {
+    "replaceAtFrame": 400,
+    "zenithColorProperty": "_ZenithColor",
+    "horizonColorProperty": "_HorizonColor",
+    "groundColorProperty": "_GroundColor",
+    "sunColorProperty": "_SunColor",
+    "replacementZenithColor": [0.24, 0.16, 0.38, 1.0],
+    "replacementHorizonColor": [0.95, 0.52, 0.28, 1.0],
+    "replacementGroundColor": [0.30, 0.19, 0.22, 1.0],
+    "replacementSunColor": [1.0, 0.78, 0.45, 1.0]
+  },
+
+  "world": {
+    "groundHalfExtent": 8.0,
+    "groundSurfaceHeight": -0.5,
+    "groundFriction": 0.5,
+    "groundRestitution": 0.0,
+    "cameraFieldOfView": 55.0,
+    "cameraNearClipPlane": 0.1,
+    "cameraFarClipPlane": 200.0
+  },
+
+  "cameraRig": {
+    "startPitchDegrees": -45.0,
+    "startDistance": 6.5,
+    "mouseSensitivityDegreesPerPixel": 0.15,
+    "minimumDistance": 2.5,
+    "maximumDistance": 20.0,
+    "collisionPadding": 0.35,
+    "minimumCollisionDistance": 1.2
+  },
+
+  "cube": {
+    "moveSpeed": 2.4,
+    "spinDegreesPerSecond": 65.0,
+    "dropHeight": 3.0,
+    "size": 1.0,
+    "mass": 1.0,
+    "restitution": 0.4,
+    "friction": 0.35,
+    "spinsCounterClockwise": false,
+    "stateLineIntervalSeconds": 0.5,
+    "bounceDetectionSpeed": 0.75
+  }
+}

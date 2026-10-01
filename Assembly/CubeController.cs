@@ -36,51 +36,18 @@ namespace Assembly
 	/// </summary>
 	public sealed class CubeController : ScriptBehaviour
 	{
-		/// <summary>How fast the cube moves over the ground, in world units per second.</summary>
-		public const float MoveSpeed = 2.4f;
-
-		/// <summary>Degrees the cube turns about Y per second.</summary>
-		public const float SpinSpeedDegreesPerSecond = 65.0f;
-
 		/// <summary>
-		/// Height the cube is dropped from, in world units above the origin. The
-		/// plate's surface is at GroundSurfaceHeight, so the fall is this far plus
-		/// half the cube.
+		/// The demo's project parameters, read from Config/DemoProject.json. Every
+		/// value below - the speed, the spin, the drop height, the size and the
+		/// mass of the cube - is a member of that file; the script only reads it.
 		/// </summary>
-		public const float DropHeight = 3.0f;
-
-		/// <summary>Edge of the cube, and therefore of its box collider, in world units.</summary>
-		public const float CubeSize = 1.0f;
-
-		/// <summary>Mass of the cube, in kilograms (the simulation only uses the ratio of masses).</summary>
-		public const float CubeMass = 1.0f;
-
-		/// <summary>
-		/// How much of the landing speed the cube gives back: 0 would drop it dead
-		/// on the plate, 1 would return it to the height it fell from.
-		/// </summary>
-		public const float CubeRestitution = 0.4f;
-
-		/// <summary>How strongly the cube resists sliding along the plate.</summary>
-		public const float CubeFriction = 0.35f;
-
-		/// <summary>
-		/// Vertical speed, in world units per second, that counts as an impact and
-		/// as a bounce. Below it the cube is settling, not bouncing.
-		/// </summary>
-		private const float BounceDetectionSpeed = 0.75f;
-
-		/// <summary>
-		/// The spin direction the demo starts with: CLOCKWISE about +Y, seen from
-		/// above. T flips this.
-		/// </summary>
-		public const bool DefaultSpinsCounterClockwise = false;
+		private readonly DemoProjectConfig project = DemoProjectConfig.Current;
 
 		/// <summary>
 		/// Which way the cube spins, shared with the render pipeline because the
 		/// HUD reports it and a HUD button can flip it.
 		/// </summary>
-		private static bool spinsCounterClockwise = DefaultSpinsCounterClockwise;
+		private static bool spinsCounterClockwise;
 
 		/// <summary>Set by a HUD button; consumed by the next OnUpdate.</summary>
 		private static bool resetRequested;
@@ -99,8 +66,8 @@ namespace Assembly
 
 		/// <summary>
 		/// Seconds of engine time since the last state line. The demo reports
-		/// where the cube is and which way the camera looks twice a second: often
-		/// enough that an automated run sees every phase of a scheduled key
+		/// where the cube is and which way the camera looks a few times a second:
+		/// often enough that an automated run sees every phase of a scheduled key
 		/// sequence, rare enough that the log stays readable.
 		/// </summary>
 		private float secondsSinceStateLine;
@@ -110,9 +77,6 @@ namespace Assembly
 		private int physicsStepCount;
 		private int lateUpdateCount;
 		private float stepSecondsAccumulated;
-
-		/// <summary>How often that line is written, in seconds of engine time.</summary>
-		private const float StateLineIntervalSeconds = 0.5f;
 
 		/// <summary>True while the cube turns counter-clockwise about +Y.</summary>
 		public static bool IsSpinningCounterClockwise => spinsCounterClockwise;
@@ -135,7 +99,7 @@ namespace Assembly
 		/// <summary>Forgets the static state; called when the instance starts.</summary>
 		public override void OnInit()
 		{
-			spinsCounterClockwise = DefaultSpinsCounterClockwise;
+			spinsCounterClockwise = project.CubeSpinsCounterClockwise;
 			resetRequested = false;
 			bounceCount = 0;
 			previousVerticalSpeed = 0.0f;
@@ -205,9 +169,10 @@ namespace Assembly
 			}
 
 			// The collider is the cube the pipeline draws: same size, same place.
-			physicsShape.Size = new Vector3(CubeSize, CubeSize, CubeSize);
-			physicsShape.Restitution = CubeRestitution;
-			physicsShape.Friction = CubeFriction;
+			float cubeSize = project.CubeSize;
+			physicsShape.Size = new Vector3(cubeSize, cubeSize, cubeSize);
+			physicsShape.Restitution = project.CubeRestitution;
+			physicsShape.Friction = project.CubeFriction;
 
 			physicsBody = Rigidbody.Create(GameObject);
 			if (physicsBody == null)
@@ -216,7 +181,7 @@ namespace Assembly
 				return;
 			}
 
-			physicsBody.Mass = CubeMass;
+			physicsBody.Mass = project.CubeMass;
 
 			// The demo wants the plainest fall there is: no drag in the air, so
 			// the only things acting on the cube are gravity and the plate.
@@ -224,14 +189,14 @@ namespace Assembly
 			physicsBody.AngularDrag = 0.0f;
 
 			Debug.Log("CubeController: cube is a physics object (box collider "
-				+ CubeSize + " wide, mass " + CubeMass + ", restitution "
-				+ CubeRestitution + ", friction " + CubeFriction + ").");
+				+ cubeSize + " wide, mass " + project.CubeMass + ", restitution "
+				+ project.CubeRestitution + ", friction " + project.CubeFriction + ").");
 		}
 
 		/// <summary>Puts the cube back at its starting height and lets go of it.</summary>
 		private void DropCube()
 		{
-			Transform.Position = new Vector3(0.0f, DropHeight, 0.0f);
+			Transform.Position = new Vector3(0.0f, project.CubeDropHeight, 0.0f);
 			Transform.LocalEulerAngles = Vector3.Zero;
 
 			if (physicsBody != null && physicsBody.IsValid)
@@ -254,7 +219,7 @@ namespace Assembly
 		private void UpdateSpin()
 		{
 			float spinDirection = spinsCounterClockwise ? 1.0f : -1.0f;
-			physicsBody!.AngularVelocity = new Vector3(0.0f, SpinSpeedDegreesPerSecond * spinDirection, 0.0f);
+			physicsBody!.AngularVelocity = new Vector3(0.0f, project.CubeSpinDegreesPerSecond * spinDirection, 0.0f);
 		}
 
 		/// <summary>
@@ -296,9 +261,9 @@ namespace Assembly
 			Vector3 velocity = physicsBody!.Velocity;
 			Vector3 pushDirection = NativeMath.Normalize(movement);
 			physicsBody.Velocity = new Vector3(
-				pushDirection.X * MoveSpeed,
+				pushDirection.X * project.CubeMoveSpeed,
 				velocity.Y,
-				pushDirection.Z * MoveSpeed);
+				pushDirection.Z * project.CubeMoveSpeed);
 		}
 
 		private void UpdateKeys()
@@ -313,7 +278,7 @@ namespace Assembly
 			{
 				resetRequested = false;
 				DropCube();
-                Debug.Log("CubeController: dropped again from height " + DropHeight + " with no velocity");
+                Debug.Log("CubeController: dropped again from height " + project.CubeDropHeight + " with no velocity");
 			}
 
             if (Input.GetKeyDown(KeyCode.G))
@@ -337,7 +302,7 @@ namespace Assembly
 		{
 			float verticalSpeed = physicsBody!.Velocity.Y;
 
-			if (previousVerticalSpeed < -BounceDetectionSpeed && verticalSpeed > BounceDetectionSpeed)
+			if (previousVerticalSpeed < -project.CubeBounceDetectionSpeed && verticalSpeed > project.CubeBounceDetectionSpeed)
 			{
 				++bounceCount;
 				Debug.Log("CubeController: the cube bounced off the ground (impact "
@@ -389,11 +354,11 @@ namespace Assembly
 		private void ReportStatePeriodically(float deltaTime, ThirdPersonCameraRig? rig)
 		{
 			secondsSinceStateLine += deltaTime;
-			if (secondsSinceStateLine < StateLineIntervalSeconds)
+			if (secondsSinceStateLine < project.CubeStateLineIntervalSeconds)
 			{
 				return;
 			}
-			secondsSinceStateLine -= StateLineIntervalSeconds;
+			secondsSinceStateLine -= project.CubeStateLineIntervalSeconds;
 
 			Vector3 position = Transform.Position;
 			Vector3 velocity = (physicsBody != null && physicsBody.IsValid) ? physicsBody.Velocity : Vector3.Zero;

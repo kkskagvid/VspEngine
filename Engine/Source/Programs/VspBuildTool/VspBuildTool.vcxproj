@@ -89,7 +89,11 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="BuildToolPathConfiguration.cpp" />
     <ClCompile Include="VspBuildTool.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="BuildToolPathConfiguration.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

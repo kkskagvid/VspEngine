@@ -254,8 +254,8 @@ CSHARP_EXPORT int32 VspShaderAsset_GetStageReflectionSummary(
 	pOutValues[0] = stage.uInputCount;
 	pOutValues[1] = stage.uOutputCount;
 	pOutValues[2] = stage.uResourceCount;
-	pOutValues[3] = 0;   // The manifest carries the size, not the member count.
-	pOutValues[4] = stage.uPushConstantByteSize;
+	pOutValues[3] = stage.uConstantBufferCount;
+	pOutValues[4] = stage.uLargestConstantBufferByteSize;
 	return 1;
 }
 

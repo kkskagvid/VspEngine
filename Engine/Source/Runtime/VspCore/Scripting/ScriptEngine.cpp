@@ -4,6 +4,8 @@
 
 #include "Classes/Scene.h"
 #include "Common/PlatformMisc.h"
+#include "Common/VspPathBuilder.h"
+#include "Common/VspPaths.h"
 #include "Core/EngineServices.h"
 #include "Core/Logging/Log.h"
 #include "Scripting/ScriptEngine.h"
@@ -143,13 +145,18 @@ namespace Vsp
 
 	bool ScriptEngine::LoadNetHostLibrary(const VspString& sDotNetRootPath, VspString& outErrorText)
 	{
-		// nethost.dll ships next to the runtime in <DotNetRoot>/host/nethost.dll.
-		VspString sNetHostPath = sDotNetRootPath + "\\host\\nethost.dll";
+		// nethost.dll ships in the host directory of a .NET root. WHICH directory
+		// that is (and where a root is looked for at all) is configuration, not
+		// code: VspPaths holds the name and the roots (see Common/VspPaths.h).
+		VspPathBuilder sNetHostPath(sDotNetRootPath);
+		sNetHostPath.Append(VspPaths::Get().GetDotNetHostDirectoryName());
 
-		m_hNetHostLibrary = PlatformMisc::LoadDynamicLibrary(sNetHostPath);
+		const VspString& sNetHostLibraryFileName = VspPaths::Get().GetDotNetHostLibraryFileName();
+		const VspString sNetHostFilePath = sNetHostPath.ToPathWith(sNetHostLibraryFileName);
+		m_hNetHostLibrary = PlatformMisc::LoadDynamicLibrary(sNetHostFilePath);
 		if (m_hNetHostLibrary == nullptr)
 		{
-			outErrorText = "Failed to load nethost.dll from " + sNetHostPath;
+			outErrorText = "Failed to load " + sNetHostLibraryFileName + " from " + sNetHostFilePath;
 			return false;
 		}
 		return true;

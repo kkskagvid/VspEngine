@@ -17,24 +17,27 @@ namespace VspEngine.Rendering
 		/// <summary>Number of descriptor bindings the stage declares.</summary>
 		public readonly uint ResourceCount;
 
-		/// <summary>Number of members in the push-constant block.</summary>
-		public readonly uint PushConstantMemberCount;
+		/// <summary>Number of uniform blocks the stage declares.</summary>
+		public readonly uint ConstantBufferCount;
 
-		/// <summary>Size of the push-constant block in bytes.</summary>
-		public readonly uint PushConstantByteSize;
+		/// <summary>
+		/// Size in bytes of the largest uniform block the stage declares: the block
+		/// a draw fills and the engine binds.
+		/// </summary>
+		public readonly uint LargestConstantBufferByteSize;
 
 		/// <summary>
 		/// Builds a summary from the values VspShaderAsset_GetStageReflectionSummary
-		/// wrote: input count, output count, resource count, push-constant member
-		/// count, push-constant size.
+		/// wrote: input count, output count, resource count, uniform-block count,
+		/// largest uniform-block byte size.
 		/// </summary>
 		public ShaderStageReflectionSummary(uint[] values)
 		{
 			InputCount = values.Length > 0 ? values[0] : 0;
 			OutputCount = values.Length > 1 ? values[1] : 0;
 			ResourceCount = values.Length > 2 ? values[2] : 0;
-			PushConstantMemberCount = values.Length > 3 ? values[3] : 0;
-			PushConstantByteSize = values.Length > 4 ? values[4] : 0;
+			ConstantBufferCount = values.Length > 3 ? values[3] : 0;
+			LargestConstantBufferByteSize = values.Length > 4 ? values[4] : 0;
 		}
 	}
 }

@@ -141,11 +141,6 @@ CSHARP_EXPORT void VspRhi_PipelineBuilderSetBlendEnabled(uint32 uBuilder, int32 
 	Vsp::GraphicsSystem::Get().PipelineBuilderSetBlendEnabled(uBuilder, bBlendEnabled != 0);
 }
 
-CSHARP_EXPORT void VspRhi_PipelineBuilderSetPushConstantByteCount(uint32 uBuilder, uint32 uPushConstantByteCount)
-{
-	Vsp::GraphicsSystem::Get().PipelineBuilderSetPushConstantByteCount(uBuilder, uPushConstantByteCount);
-}
-
 CSHARP_EXPORT uint32 VspRhi_PipelineBuilderBuild(uint32 uBuilder)
 {
 	return Vsp::GraphicsSystem::Get().BuildPipelineFromBuilder(uBuilder);
@@ -248,14 +243,12 @@ CSHARP_EXPORT void VspRhi_CmdBindIndexBuffer(uint32 uIndexBuffer)
 	Vsp::RenderCore::Get().BindIndexBuffer(uIndexBuffer);
 }
 
-CSHARP_EXPORT void VspRhi_CmdPushConstants(
-	int32 nShaderStageFlags,
-	uint32 uByteOffset,
-	const void* pData,
-	uint32 uByteCount)
+// Sets the per-draw constant block for the draws that follow. The engine has no
+// push constants: the block is copied into the frame's draw-constant buffer and
+// bound with the dynamic offset of this command.
+CSHARP_EXPORT void VspRhi_CmdSetDrawConstants(const void* pData, uint32 uByteCount)
 {
-	Vsp::RenderCore::Get().PushConstants(
-		static_cast<uint32>(nShaderStageFlags), uByteOffset, pData, uByteCount);
+	Vsp::RenderCore::Get().SetDrawConstants(pData, uByteCount);
 }
 
 CSHARP_EXPORT void VspRhi_CmdDraw(uint32 uVertexCount, uint32 uFirstVertex)

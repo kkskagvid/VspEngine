@@ -100,6 +100,11 @@ namespace Vsp
 
 		const VulkanDeviceProperties& GetDeviceProperties() const { return m_Context.GetDeviceProperties(); }
 
+		// Bytes the engine's camera block occupies. A shader whose camera block is
+		// larger than this cannot be drawn with, so the number is checked against
+		// the range a uniform block is bound with while this file compiles.
+		static constexpr uint32 GetCameraUniformByteSize();
+
 	private:
 		// One buffer created through the wrapped graphics API.
 		struct BufferEntry
@@ -139,6 +144,12 @@ namespace Vsp
 		{
 			VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
 			VulkanBuffer CameraUniformBuffer;
+
+			// The per-draw constant blocks of this frame: one 256-byte slot per
+			// recorded SetDrawConstants command, read through the dynamic offset
+			// playback binds. The CPU never races the GPU because every frame in
+			// flight owns its own buffer.
+			VulkanBuffer DrawConstantBuffer;
 			VkSemaphore imageAvailableSemaphore = VK_NULL_HANDLE;
 			VkFence inFlightFence = VK_NULL_HANDLE;
 		};
@@ -148,18 +159,24 @@ namespace Vsp
 		// "column_major float4x4 ViewProjectionMatrix"), and the render pipeline
 		// decides WHICH camera fills it by handing one to the frame
 		// (VspRhi_SetFrameCamera).
+		//
+		// The layout is the one a shader declares, member for member, and it is
+		// EXACTLY the range the engine binds a block with
+		// (ShaderBindings::k_nDrawConstantBufferByteSize) - a shader whose camera
+		// block is larger than this cannot be drawn with, which the engine reports
+		// while loading it.
+		//
+		// Those four matrices are therefore the whole block: what a shader
+		// transforms with, and the order its own declaration has to keep. The lens
+		// a Camera carries (its aperture, its focus distance, its clip planes) is
+		// the pipeline's - the engine hands the camera over whole, and the block a
+		// draw is bound with is one Vulkan range wide.
 		struct CameraUniformData
 		{
-			float m4ViewProjection[16];
-			float m4View[16];
-			float m4Projection[16];
-			float m4CameraToWorld[16];
-
-			// xyz = world position, w = aperture as an f-number.
-			float fCameraPosition[4];
-
-			// x = focus distance, y = near clip plane, z = far clip plane.
-			float fLens[4];
+			float m4ViewProjection[16];    // offset 0
+			float m4View[16];              // offset 64
+			float m4Projection[16];        // offset 128
+			float m4CameraToWorld[16];     // offset 192
 		};
 
 		// -------- Creation / destruction helpers --------
@@ -187,6 +204,21 @@ namespace Vsp
 
 		// -------- Frame helpers --------
 		void UpdateCameraUniform(uint32 uFrameIndex);
+
+		// Copies every per-draw constant block of the frame into the frame's
+		// draw-constant buffer, one slot each, so the dynamic offset of a command
+		// addresses the block that command set. Returns false when a block does
+		// not fit the slots the buffer has.
+		bool UploadDrawConstants(uint32 uFrameIndex);
+
+		// Binds the engine's descriptor set (set 0) with the two dynamic offsets
+		// its uniform blocks need: the frame's camera block and the per-draw block
+		// at the given byte offset of the frame's draw-constant buffer.
+		void BindEngineDescriptorSet(
+			VkCommandBuffer commandBuffer,
+			VkPipelineLayout pipelineLayout,
+			uint32 uDrawConstantByteOffset);
+
 		void RecordCommandBuffer(VkCommandBuffer commandBuffer, uint32 uImageIndex);
 
 		// Plays the commands recorded in RenderCore back into the command
@@ -222,4 +254,11 @@ namespace Vsp
 		bool m_bIsInitialized = false;
 	};
 #pragma warning(pop)
+
+	// Defined here because it sizes a private struct, and used at file scope to
+	// check that the block the engine fills fits the range it is bound with.
+	constexpr uint32 VulkanRenderer::GetCameraUniformByteSize()
+	{
+		return static_cast<uint32>(sizeof(VulkanRenderer::CameraUniformData));
+	}
 }

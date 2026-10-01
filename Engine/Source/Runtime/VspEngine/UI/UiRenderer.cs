@@ -7,13 +7,13 @@ using VspEngine.Rendering;
 namespace VspEngine.UI
 {
 	/// <summary>
-	/// The push-constant block the UI shader declares. The layout and the explicit
-	/// offsets must stay identical to the UiPushConstants block in
-	/// Assembly/Shaders/UiQuadCommon.hlsl - the reflection HLSLCC produced for
-	/// that block is what the renderer checks itself against.
+	/// The per-draw constant block the UI shader declares. The layout must stay
+	/// identical to the VspUi block in Assembly/Shaders/UiQuadCommon.hlsl - the
+	/// reflection HLSLCC produced for that block is what the renderer checks
+	/// itself against.
 	/// </summary>
 	[StructLayout(LayoutKind.Sequential, Pack = 4)]
-	internal struct UiPushConstants
+	internal struct UiDrawConstants
 	{
 		public Vector4 TintColor;      // offset 0
 		public uint TextureIndex;      // offset 16  (bindless slot this draw samples)
@@ -53,8 +53,6 @@ namespace VspEngine.UI
 		private const int MaxQuadCount = 4096;
 		private const int MaxVertexCount = MaxQuadCount * 4;
 		private const int MaxIndexCount = MaxQuadCount * 6;
-
-		private static readonly ShaderStageFlags PushConstantStages = ShaderStageFlags.Vertex | ShaderStageFlags.Fragment;
 
 		private Shader? shader;
 		private GraphicsPipeline? pipeline;
@@ -309,11 +307,11 @@ namespace VspEngine.UI
 					continue;
 				}
 
-				UiPushConstants pushConstants = default;
-				pushConstants.TintColor = Vector4.One;
-				pushConstants.TextureIndex = (uint)command.TextureBindlessSlot;
+				UiDrawConstants drawConstants = default;
+				drawConstants.TintColor = Vector4.One;
+				drawConstants.TextureIndex = (uint)command.TextureBindlessSlot;
 
-				commandBuffer.PushConstants(PushConstantStages, in pushConstants);
+				commandBuffer.SetDrawConstants(in drawConstants);
 				commandBuffer.DrawIndexed((uint)count, (uint)firstIndex);
 			}
 
@@ -341,13 +339,6 @@ namespace VspEngine.UI
 				return null;
 			}
 
-			ShaderStageReflectionSummary reflection = shader.GetStageReflection(0, ShaderStage.Vertex);
-			int pushConstantByteCount = (int)reflection.PushConstantByteSize;
-			if (pushConstantByteCount <= 0)
-			{
-				pushConstantByteCount = Marshal.SizeOf<UiPushConstants>();
-			}
-
 			GraphicsPipeline? createdPipeline;
 			using (GraphicsPipelineBuilder builder = new GraphicsPipelineBuilder())
 			{
@@ -369,8 +360,7 @@ namespace VspEngine.UI
 					.SetTopology(PrimitiveTopology.TriangleList)
 					.SetCullMode(CullMode.None)
 					.SetDepthTest(true, false, CompareOperation.LessOrEqual)
-					.SetBlendEnabled(true)
-					.SetPushConstantByteCount((uint)pushConstantByteCount);
+					.SetBlendEnabled(true);
 
 				createdPipeline = builder.Build();
 			}

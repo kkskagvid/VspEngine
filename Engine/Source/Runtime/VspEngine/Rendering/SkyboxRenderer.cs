@@ -6,20 +6,19 @@ using System.Runtime.InteropServices;
 namespace VspEngine.Rendering
 {
 	/// <summary>
-	/// The push-constant block the engine's sky shader declares: the three gradient
-	/// colours, the sun and the falloffs that shape them.
+	/// The per-draw constant block the engine's sky shader declares: the three
+	/// gradient colours, the sun and the falloffs that shape them.
 	///
-	/// The layout and the explicit offsets must stay identical to the
-	/// SkyboxPushConstants block in Engine/Shaders/Runtime/SkyboxCommon.hlsl - the
-	/// reflection HLSLCC produced for that block is what the renderer reads back from
-	/// the loaded shader, and what it sizes its pipeline with.
+	/// The layout must stay identical to the VspSky block in
+	/// Engine/Shaders/Runtime/SkyboxCommon.hlsl - the reflection HLSLCC produced
+	/// for that block is what the engine checks the block it fills against.
 	///
 	/// A sky needs no per-draw state of its own (it is one fullscreen triangle), so
 	/// this block IS the sky: everything the shader shades comes from here, and
 	/// everything here comes from the sky's material.
 	/// </summary>
 	[StructLayout(LayoutKind.Sequential, Pack = 4)]
-	internal struct SkyboxPushConstants
+	internal struct SkyDrawConstants
 	{
 		public Vector4 ZenithColor;    // offset 0   (rgb = the colour overhead)
 		public Vector4 HorizonColor;   // offset 16  (rgb = the colour at eye level)
@@ -39,7 +38,7 @@ namespace VspEngine.Rendering
 	/// (<see cref="RenderSettings.Skybox"/>); the engine's default one is created
 	/// here, from the shader it ships, and is used until a game replaces it.
 	///
-	/// A game that supplies its own sky shader has to declare the same push-constant
+	/// A game that supplies its own sky shader has to declare the same constant
 	/// block and the same property names (<see cref="PropertyNames"/>): the engine
 	/// reads the material by name and fills that block, which is the contract between
 	/// the engine's frame and whatever draws its sky.
@@ -132,8 +131,8 @@ namespace VspEngine.Rendering
 				return null;
 			}
 
-			Debug.LogInfo("SkyboxRenderer: the engine's sky is ready (shader '" + defaultShader.ShaderName
-				+ "', " + defaultShader.VariantCount + " variant(s)); RenderSettings.Skybox replaces it.");
+			Debug.LogInfo("SkyboxRenderer: the engine's sky is ready (shader '" + shader.ShaderName
+				+ "', " + shader.VariantCount + " variant(s)); RenderSettings.Skybox replaces it.");
 			return defaultMaterial;
 		}
 
@@ -162,9 +161,10 @@ namespace VspEngine.Rendering
 
 			commandBuffer.BindPipeline(pipeline);
 
-			// The whole sky is the push-constant block, and the block is the material.
-			SkyboxPushConstants pushConstants = BuildPushConstants(material);
-			commandBuffer.PushConstants(ShaderStageFlags.Vertex | ShaderStageFlags.Fragment, in pushConstants);
+			// The whole sky is the per-draw constant block, and the block is the
+			// material.
+			SkyDrawConstants drawConstants = BuildDrawConstants(material);
+			commandBuffer.SetDrawConstants(in drawConstants);
 
 			commandBuffer.Draw(SkyboxVertexCount);
 		}
@@ -217,8 +217,6 @@ namespace VspEngine.Rendering
 				return null;
 			}
 
-			int pushConstantByteCount = ResolvePushConstantByteCount(shader, Marshal.SizeOf<SkyboxPushConstants>());
-
 			GraphicsPipeline? pipeline;
 			using (GraphicsPipelineBuilder builder = new GraphicsPipelineBuilder())
 			{
@@ -236,8 +234,7 @@ namespace VspEngine.Rendering
 					.SetTopology(PrimitiveTopology.TriangleList)
 					.SetCullMode(CullMode.None)
 					.SetDepthTest(true, false, CompareOperation.Always)
-					.SetBlendEnabled(false)
-					.SetPushConstantByteCount((uint)pushConstantByteCount);
+					.SetBlendEnabled(false);
 
 				pipeline = builder.Build();
 			}
@@ -281,27 +278,11 @@ namespace VspEngine.Rendering
 		}
 
 		/// <summary>
-		/// Bytes of push-constant data the pipeline must carry: the larger of what the
-		/// shader's two stages read, because one pipeline shares one range between
-		/// them. The sky's vertex stage generates the triangle and reads nothing, while
-		/// its fragment stage reads the whole block.
-		/// </summary>
-		private static int ResolvePushConstantByteCount(Shader shader, int fallbackByteCount)
-		{
-			const int variantIndex = 0;
-			ShaderStageReflectionSummary vertexReflection = shader.GetStageReflection(variantIndex, ShaderStage.Vertex);
-			ShaderStageReflectionSummary fragmentReflection = shader.GetStageReflection(variantIndex, ShaderStage.Fragment);
-
-			int byteCount = (int)Math.Max(vertexReflection.PushConstantByteSize, fragmentReflection.PushConstantByteSize);
-			return byteCount > 0 ? byteCount : fallbackByteCount;
-		}
-
-		/// <summary>
 		/// Builds the frame's sky from a material: every value the shader reads comes
 		/// off the material, so replacing the material replaces the sky with no other
 		/// change anywhere.
 		/// </summary>
-		private static SkyboxPushConstants BuildPushConstants(Material material)
+		private static SkyDrawConstants BuildDrawConstants(Material material)
 		{
 			// How large the sun looks is authored in degrees - the unit a person states
 			// an angle in - and carried to the shader as the cosine of that angle,
@@ -316,21 +297,21 @@ namespace VspEngine.Rendering
 			Vector4 sunDirection = material.GetVector(PropertyNames.SunDirection, new Vector4(0.0f, 1.0f, 0.0f, 0.0f));
 			Vector3 normalizedSunDirection = NativeMath.Normalize(new Vector3(sunDirection.X, sunDirection.Y, sunDirection.Z));
 
-			SkyboxPushConstants pushConstants = default;
-			pushConstants.ZenithColor = material.GetVector(PropertyNames.ZenithColor, new Vector4(0.16f, 0.34f, 0.66f, 1.0f));
-			pushConstants.HorizonColor = material.GetVector(PropertyNames.HorizonColor, new Vector4(0.62f, 0.74f, 0.90f, 1.0f));
-			pushConstants.GroundColor = material.GetVector(PropertyNames.GroundColor, new Vector4(0.26f, 0.31f, 0.40f, 1.0f));
-			pushConstants.SunColor = material.GetVector(PropertyNames.SunColor, new Vector4(1.0f, 0.95f, 0.84f, 1.0f));
-			pushConstants.SunColor.W = cosAngularRadius;
-			pushConstants.SunDirection = new Vector4(
+			SkyDrawConstants drawConstants = default;
+			drawConstants.ZenithColor = material.GetVector(PropertyNames.ZenithColor, new Vector4(0.16f, 0.34f, 0.66f, 1.0f));
+			drawConstants.HorizonColor = material.GetVector(PropertyNames.HorizonColor, new Vector4(0.62f, 0.74f, 0.90f, 1.0f));
+			drawConstants.GroundColor = material.GetVector(PropertyNames.GroundColor, new Vector4(0.26f, 0.31f, 0.40f, 1.0f));
+			drawConstants.SunColor = material.GetVector(PropertyNames.SunColor, new Vector4(1.0f, 0.95f, 0.84f, 1.0f));
+			drawConstants.SunColor.W = cosAngularRadius;
+			drawConstants.SunDirection = new Vector4(
 				normalizedSunDirection,
 				material.GetFloat(PropertyNames.SunIntensity, DefaultSunIntensity));
-			pushConstants.SkyShape = new Vector4(
+			drawConstants.SkyShape = new Vector4(
 				material.GetFloat(PropertyNames.ZenithFalloff, DefaultZenithFalloff),
 				material.GetFloat(PropertyNames.GroundFalloff, DefaultGroundFalloff),
 				material.GetFloat(PropertyNames.SunGlowFalloff, DefaultSunGlowFalloff),
 				0.0f);
-			return pushConstants;
+			return drawConstants;
 		}
 
 		/// <summary>

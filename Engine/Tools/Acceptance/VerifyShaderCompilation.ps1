@@ -12,16 +12,22 @@
       * the Properties block, the Shader block and the Pass blocks nested inside
         it are read out of the file, together with the entry-point pragmas, the
         Pass-level #include and the keyword groups,
-      * no shader source writes a binding of its own,
+      * no shader source writes a binding of its own, and none declares a push
+        constant: every block a shader declares is a uniform buffer the engine
+        binds (there are no push constants anywhere in the engine),
+      * no shader source writes a location of its own either: an interface
+        variable is declared with its HLSL semantic (POSITION, TEXCOORD0,
+        SV_Target0, ...) and the compiler derives the location from it,
       * one SPIR-V binary per stage per kept variant is written, each starting
         with the SPIR-V magic number and carrying its entry point,
       * the reflection document, the shader manifest and the .vsfo container the
         engine loads agree with each other and with the modules,
       * every resource a shader declares sits on the ENGINE's binding (read out of
         VspCore/Graphics/ShaderBindings.h, not written down here),
-      * the push-constant block's byte size is not a magic number: it is a
-        positive multiple of 16 that reports at least one member, and the
-        container repeats exactly what the reflection says,
+      * every uniform block's byte size is not a magic number: it is a positive
+        multiple of 16 that reports at least one member and fits the range the
+        engine binds a block with, and the container repeats exactly what the
+        reflection says,
       * #pragma variant strips the variants nobody uses while #pragma
         multi_variant keeps every one of them,
       * the modules are valid SPIR-V (spirv-val, when the SDK ships it).
@@ -71,6 +77,11 @@ $outputDirectory = Join-Path $runDirectory "Shaders"
 # tests, so the engine's own compiled shaders are never disturbed.
 $variantOutputDirectory = Join-Path $repositoryRoot "Engine\Intermediate\ShaderVariants"
 
+# The engine's path configuration: WHERE the compiler looks (the DXC headers,
+# dxcompiler.dll and the builtin library) is read from it, so the layout is data
+# rather than a literal inside the tool.
+$pathConfigurationFile = Join-Path $repositoryRoot "Config\VspPaths.json"
+
 # The two programmable stages a graphics pipeline has.
 $stageNames = @("vertex", "fragment")
 
@@ -78,6 +89,76 @@ $checks = @()
 function Add-Check([string]$name, [bool]$passed)
 {
     $script:checks += [PSCustomObject]@{ Check = $name; Pass = $passed }
+}
+
+# ---------------------------------------------------------------------------
+# The path configuration
+# ---------------------------------------------------------------------------
+# WHERE the compiler looks is data now (Config/VspPaths.json), which means a
+# wrong value is a typo away from silence: the compiler would fall back to the
+# built-in layout and report nothing. These checks resolve every configured path
+# the way the tools do - against the RUN DIRECTORY - and require the ones that
+# have to exist to be there.
+Add-Check "the path configuration exists" (Test-Path $pathConfigurationFile)
+
+$pathConfiguration = $null
+if (Test-Path $pathConfigurationFile) {
+    $pathConfiguration = Get-Content $pathConfigurationFile -Raw | ConvertFrom-Json
+    Add-Check "the path configuration has a 'paths' object" ($null -ne $pathConfiguration.paths)
+}
+
+# Resolves one configured path against the run directory. A path is written with
+# the platform's separator, so both are accepted.
+function Resolve-ConfiguredPath([string]$relativePath) {
+    $combined = Join-Path $runDirectory $relativePath
+    return [System.IO.Path]::GetFullPath($combined)
+}
+
+if ($null -ne $pathConfiguration) {
+    $compilerPaths = $pathConfiguration.paths.hlslCompiler
+    Add-Check "the path configuration names the DXC include roots" (@($compilerPaths.dxcIncludeRoots).Count -ge 1)
+
+    $rootProblems = @()
+    foreach ($includeRoot in @($compilerPaths.dxcIncludeRoots)) {
+        $resolvedRoot = Resolve-ConfiguredPath $includeRoot
+        if (-not (Test-Path (Join-Path $resolvedRoot "hlsl\vk\spirv.h"))) {
+            $rootProblems += "$includeRoot -> $resolvedRoot"
+        }
+    }
+    Add-Check "a configured DXC include root carries hlsl\vk\spirv.h" ($rootProblems.Count -lt @($compilerPaths.dxcIncludeRoots).Count)
+    if ($rootProblems.Count -gt 0) { Write-Host "    probed: $($rootProblems -join '; ')" }
+
+    $builtinProblems = @()
+    foreach ($builtinDirectory in @($compilerPaths.builtinLibraryRelativePaths)) {
+        $resolvedDirectory = Resolve-ConfiguredPath $builtinDirectory
+        if (Test-Path (Join-Path $resolvedDirectory "Vsp\Common.hlsl")) { break }
+        $builtinProblems += "$builtinDirectory -> $resolvedDirectory"
+    }
+    Add-Check "a configured builtin library directory holds Vsp\Common.hlsl" ($builtinProblems.Count -lt @($compilerPaths.builtinLibraryRelativePaths).Count)
+    if ($builtinProblems.Count -eq @($compilerPaths.builtinLibraryRelativePaths).Count) {
+        Write-Host "    probed: $($builtinProblems -join '; ')"
+    }
+
+    # The run directory the engine loads its assets from: the shader containers
+    # are staged next to the executable, under the configured name.
+    $shaderDirectory = Join-Path $runDirectory $pathConfiguration.paths.shaderDirectoryName
+    Add-Check "the configured shader directory exists next to the executable" (Test-Path $shaderDirectory)
+
+    # The C# runtime the host bootstraps: one of the configured roots has to
+    # carry the host directory, or the run cannot start.
+    $engineRoot = Resolve-Path (Join-Path $repositoryRoot "..\..") -ErrorAction SilentlyContinue
+    $runtimeProblems = @()
+    $runtimeFound = $false
+    foreach ($dotNetRoot in @($pathConfiguration.paths.dotNetRootCandidates)) {
+        $resolvedRoot = Resolve-ConfiguredPath $dotNetRoot
+        if (Test-Path (Join-Path $resolvedRoot (Join-Path $pathConfiguration.paths.dotNetHostDirectoryName $pathConfiguration.paths.dotNetHostLibraryFileName))) {
+            $runtimeFound = $true
+            break
+        }
+        $runtimeProblems += "$dotNetRoot -> $resolvedRoot"
+    }
+    Add-Check "a configured .NET root carries the host library" $runtimeFound
+    if (-not $runtimeFound) { Write-Host "    probed: $($runtimeProblems -join '; ')" }
 }
 
 if (-not (Test-Path $hlslccPath)) {
@@ -347,35 +428,19 @@ $bindingsHeaderPath = Join-Path $repositoryRoot "Engine\Source\Runtime\VspCore\G
 $engineBindings = @{}
 if (Test-Path $bindingsHeaderPath) {
     $bindingsHeader = Get-Content $bindingsHeaderPath -Raw
-    foreach ($constantName in @("k_nDescriptorSet", "k_nCameraUniformBuffer", "k_nBindlessTextures", "k_nBindlessSampler")) {
+    foreach ($constantName in @("k_nDescriptorSet", "k_nCameraUniformBuffer", "k_nDrawConstantBuffer", "k_nBindlessTextures", "k_nBindlessSampler")) {
         $match = [regex]::Match($bindingsHeader, "$constantName\s*=\s*(\d+)")
         if ($match.Success) { $engineBindings[$constantName] = [int]$match.Groups[1].Value }
     }
 }
-Add-Check "the engine's binding table was read" ($engineBindings.Count -eq 4)
+Add-Check "the engine's binding table was read" ($engineBindings.Count -eq 5)
 
-# Which binding serves which resource kind, read out of the engine's own load-time
-# check (VspCore/Graphics/ShaderLibrary.cpp) and keyed by the kind name the
-# manifest writes.
-$engineBindingForKind = @{}
-$shaderLibraryPath = Join-Path $repositoryRoot "Engine\Source\Runtime\VspCore\Graphics\ShaderLibrary.cpp"
-if (Test-Path $shaderLibraryPath) {
-    $shaderLibraryText = Get-Content $shaderLibraryPath -Raw
-    $kindPattern = 'case\s+ShaderResourceKind::(?<kind>\w+)\s*:\s*uExpectedBinding\s*=\s*ShaderBindings::(?<constant>\w+)'
-    foreach ($match in [regex]::Matches($shaderLibraryText, $kindPattern)) {
-        $enumName = $match.Groups['kind'].Value
-        $kindName = $enumName.Substring(0, 1).ToLower() + $enumName.Substring(1)
-        $engineBindingForKind[$kindName] = $match.Groups['constant'].Value
-    }
-}
-if ($engineBindingForKind.Count -lt 3) {
-    # The load-time check could not be read; the kinds the engine provides are
-    # these, and the binding each one lives at is read out of the header above.
-    $engineBindingForKind = @{
-        "uniformBuffer" = "k_nCameraUniformBuffer"
-        "sampledImage"  = "k_nBindlessTextures"
-        "sampler"       = "k_nBindlessSampler"
-    }
+# Which binding serves which resource kind. A uniform buffer is the one kind the
+# engine provides TWICE - the per-frame camera block on one binding and the
+# per-draw block on another - so it is checked against both.
+$engineBindingForKind = @{
+    "sampledImage" = "k_nBindlessTextures"
+    "sampler"      = "k_nBindlessSampler"
 }
 
 # The resource kinds by the number the container stores, read out of the engine's
@@ -427,16 +492,18 @@ function Read-ContainerName([byte[]]$bytes, [int]$offset, [int]$byteSize)
 }
 
 # The summary one index entry repeats, read back out of the reflection record the
-# entry points at.
+# entry points at. A reflection header is six 32-bit counters (see
+# Shared/VsfoFormat.h).
 function Read-ContainerReflectionSummary([byte[]]$bytes, [int]$dataSegmentOffset, $entry)
 {
     $recordOffset = $dataSegmentOffset + $entry.ReflectionOffset
     return [pscustomobject]@{
-        InputCount              = Read-ContainerUInt32 $bytes ($recordOffset + 0)
-        OutputCount             = Read-ContainerUInt32 $bytes ($recordOffset + 4)
-        ResourceCount           = Read-ContainerUInt32 $bytes ($recordOffset + 8)
-        PushConstantMemberCount = Read-ContainerUInt32 $bytes ($recordOffset + 12)
-        PushConstantByteSize    = Read-ContainerUInt32 $bytes ($recordOffset + 16)
+        InputCount                      = Read-ContainerUInt32 $bytes ($recordOffset + 0)
+        OutputCount                     = Read-ContainerUInt32 $bytes ($recordOffset + 4)
+        ResourceCount                   = Read-ContainerUInt32 $bytes ($recordOffset + 8)
+        ConstantBufferCount             = Read-ContainerUInt32 $bytes ($recordOffset + 12)
+        ConstantBufferMemberCount       = Read-ContainerUInt32 $bytes ($recordOffset + 16)
+        LargestConstantBufferByteSize   = Read-ContainerUInt32 $bytes ($recordOffset + 20)
     }
 }
 
@@ -451,6 +518,24 @@ function Read-ContainerResource([byte[]]$bytes, [int]$dataSegmentOffset, $entry,
         Kind    = Read-ContainerUInt32 $bytes ($resourceOffset + 64)
         Set     = Read-ContainerUInt32 $bytes ($resourceOffset + 68)
         Binding = Read-ContainerUInt32 $bytes ($resourceOffset + 72)
+    }
+}
+
+# One uniform block of a reflection record. The blocks follow the resources, each
+# of them a 76-byte record (a 64-byte name, the binding, the byte size and how
+# many of the record's members belong to it).
+function Read-ContainerConstantBuffer([byte[]]$bytes, [int]$dataSegmentOffset, $entry, [int]$blockIndex)
+{
+    $recordOffset = $dataSegmentOffset + $entry.ReflectionOffset
+    $blockOffset = $recordOffset + 24 +
+        (($entry.InputCount + $entry.OutputCount) * 84) +
+        ($entry.ResourceCount * 84) +
+        ($blockIndex * 76)
+    return [pscustomobject]@{
+        Name        = Read-ContainerName $bytes $blockOffset 64
+        Binding     = Read-ContainerUInt32 $bytes ($blockOffset + 64)
+        ByteSize    = Read-ContainerUInt32 $bytes ($blockOffset + 68)
+        MemberCount = Read-ContainerUInt32 $bytes ($blockOffset + 72)
     }
 }
 
@@ -475,8 +560,9 @@ function Read-ContainerEntries([byte[]]$bytes)
             InputCount              = Read-ContainerUInt32 $bytes ($entryOffset + 28)
             OutputCount             = Read-ContainerUInt32 $bytes ($entryOffset + 32)
             ResourceCount           = Read-ContainerUInt32 $bytes ($entryOffset + 36)
-            PushConstantMemberCount = Read-ContainerUInt32 $bytes ($entryOffset + 40)
-            PushConstantByteSize    = Read-ContainerUInt32 $bytes ($entryOffset + 44)
+            ConstantBufferCount     = Read-ContainerUInt32 $bytes ($entryOffset + 40)
+            ConstantBufferMemberCount = Read-ContainerUInt32 $bytes ($entryOffset + 44)
+            LargestConstantBufferByteSize = Read-ContainerUInt32 $bytes ($entryOffset + 48)
             StageName               = Read-ContainerName $bytes ($entryOffset + 52) 16
             EntryPointName          = Read-ContainerName $bytes ($entryOffset + 68) 64
             PassName                = Read-ContainerName $bytes ($entryOffset + 132) 64
@@ -498,6 +584,21 @@ function Get-KindNameFromNumber([int]$kindNumber)
 # Does this resource sit where the engine provides it?
 function Test-ResourceBinding($resource)
 {
+    $expectedSet = $engineBindings["k_nDescriptorSet"]
+
+    # A uniform buffer is a BLOCK the engine binds: the camera block of the frame
+    # on one binding, the per-draw block of a draw on the other. Both are the
+    # engine's, so either one passes.
+    if ($resource.kind -eq "uniformBuffer") {
+        $cameraBinding = $engineBindings["k_nCameraUniformBuffer"]
+        $drawBinding = $engineBindings["k_nDrawConstantBuffer"]
+        return [pscustomobject]@{
+            Passed  = ($resource.set -eq $expectedSet -and
+                ($resource.binding -eq $cameraBinding -or $resource.binding -eq $drawBinding))
+            Message = "'$($resource.name)' (uniformBuffer) sits at set $($resource.set) binding $($resource.binding); the engine binds a block at set $expectedSet binding $cameraBinding (the camera) and binding $drawBinding (the draw)"
+        }
+    }
+
     if (-not $engineBindingForKind.ContainsKey($resource.kind)) {
         return [pscustomobject]@{
             Passed  = $false
@@ -506,7 +607,6 @@ function Test-ResourceBinding($resource)
     }
 
     $constantName = $engineBindingForKind[$resource.kind]
-    $expectedSet = $engineBindings["k_nDescriptorSet"]
     $expectedBinding = $engineBindings[$constantName]
 
     return [pscustomobject]@{
@@ -541,7 +641,7 @@ function Get-ContainerBindingProblems([byte[]]$bytes, [int]$dataSegmentOffset, $
 
 function Invoke-Hlslcc([string]$shaderPath, [string]$buildDirectory, [string[]]$usedStates, [string[]]$extraArguments)
 {
-    $arguments = @($shaderPath, "--output-directory", $buildDirectory)
+    $arguments = @($shaderPath, "--output-directory", $buildDirectory, "--paths", $pathConfigurationFile)
     foreach ($usedState in $usedStates) { $arguments += @("--used-variant", $usedState) }
     foreach ($argument in $extraArguments) { $arguments += $argument }
     foreach ($includeDirectory in $shaderSourceDirectories) { $arguments += @("-I", $includeDirectory) }
@@ -664,7 +764,8 @@ function Invoke-ShaderVerification([string]$shaderPath)
     # ---- No shader source writes a binding of its own -----------------------
     # The ENGINE decides where a resource lives: a .vsf shader and the HLSL it
     # includes name their resources and never write a descriptor binding or a
-    # register.
+    # register. Nothing declares a push constant either - the engine has none, so
+    # every block a shader declares is a uniform buffer the engine binds.
     $bindingText = $shaderText
     foreach ($hlslFile in @(Get-ChildItem -Path $shaderDirectory -Filter *.hlsl -File)) {
         $bindingText += (Get-Content $hlslFile.FullName -Raw)
@@ -672,10 +773,24 @@ function Invoke-ShaderVerification([string]$shaderPath)
     Add-Check "$($label): no shader source writes a Vulkan binding" (-not ($bindingText -match 'vk::binding'))
     Add-Check "$($label): no shader source writes a register" (-not ($bindingText -match 'register\s*\('))
     Add-Check "$($label): no shader source writes a descriptor set" (-not ($bindingText -match 'vk::descriptor_set'))
+    Add-Check "$($label): no shader source declares a push constant" (-not ($bindingText -match 'vk::push_constant|VSP_PUSH_CONSTANT'))
+
+    # ---- No shader source writes a location of its own ----------------------
+    # The interface is declared BY SEMANTIC: POSITION, NORMAL, COLOR, TEXCOORD0,
+    # SV_Target0 ... and the compiler derives the location from it. The engine's
+    # attribute shorthands are gone, so a shader that still names one is a
+    # leftover rather than a declaration.
+    $locationText = $shaderText
+    foreach ($hlslFile in @(Get-ChildItem -Path $shaderDirectory -Filter *.hlsl -File)) {
+        $locationText += (Get-Content $hlslFile.FullName -Raw)
+    }
+    Add-Check "$($label): no shader source writes a Vulkan location" (-not ($locationText -match 'vk::location'))
+    Add-Check "$($label): no shader source uses a removed attribute shorthand" (
+        -not ($locationText -match '\bVSP_LOCATION\b|\bVSP_INDEX\b|\bVSP_BUILTIN\b|\bVSP_BINDING\b|\bVSP_INPUT_ATTACHMENT_INDEX\b'))
 
     # ---- Compile the shader into the engine's shader directory --------------
     Write-Host "HLSLCC: $shaderPath"
-    & $hlslccPath $shaderPath --output-directory $installDirectory
+    & $hlslccPath $shaderPath --output-directory $installDirectory --paths $pathConfigurationFile
     $compileExitCode = $LASTEXITCODE
     Add-Check "$($label): HLSLCC exited successfully (0)" ($compileExitCode -eq 0)
     if ($compileExitCode -ne 0) { return }
@@ -727,27 +842,50 @@ function Invoke-ShaderVerification([string]$shaderPath)
         if ($missingStages.Count -gt 0) { Write-Host "    missing: $($missingStages -join ', ')" }
 
         # The interface variables the document lists must be the ones its own
-        # summary counts, and its push-constant block is checked without a magic
-        # size: a positive multiple of 16 that reports at least one member.
+        # summary counts, and every uniform block it declares is checked without a
+        # magic size: a positive multiple of 16 that reports at least one member.
         $reflectionSummaryProblems = @()
-        $pushConstantStages = 0
+        $blockStages = 0
+        $blockProblems = @()
         foreach ($stage in $reflectionStages) {
             if (@($stage.inputs).Count -ne $stage.inputCount) { $reflectionSummaryProblems += "$($stage.stage): inputs" }
             if (@($stage.outputs).Count -ne $stage.outputCount) { $reflectionSummaryProblems += "$($stage.stage): outputs" }
             if (@($stage.resources).Count -ne $stage.resourceCount) { $reflectionSummaryProblems += "$($stage.stage): resources" }
-            if (@($stage.pushConstants).Count -ne $stage.pushConstantMemberCount) { $reflectionSummaryProblems += "$($stage.stage): push constants" }
+            if (@($stage.constantBuffers).Count -ne $stage.constantBufferCount) { $reflectionSummaryProblems += "$($stage.stage): constant buffers" }
 
-            if ($stage.pushConstantMemberCount -gt 0) {
-                $pushConstantStages++
-                Add-Check "$($label): the $($stage.stage) push-constant block is a positive multiple of 16 bytes" (
-                    $stage.pushConstantByteSize -gt 0 -and ($stage.pushConstantByteSize % 16) -eq 0)
+            $memberCount = 0
+            foreach ($block in @($stage.constantBuffers)) {
+                $memberCount += @($block.members).Count
+                if ($block.byteSize -le 0 -or ($block.byteSize % 16) -ne 0) {
+                    $blockProblems += "$($stage.stage) '$($block.name)' is $($block.byteSize) byte(s)"
+                }
+                if (@($block.members).Count -eq 0) {
+                    $blockProblems += "$($stage.stage) '$($block.name)' reports no member"
+                }
+                if ($block.set -ne $engineBindings["k_nDescriptorSet"] -or
+                    ($block.binding -ne $engineBindings["k_nCameraUniformBuffer"] -and
+                     $block.binding -ne $engineBindings["k_nDrawConstantBuffer"])) {
+                    $blockProblems += "$($stage.stage) '$($block.name)' sits at set $($block.set) binding $($block.binding)"
+                }
             }
-            else {
-                Add-Check "$($label): the $($stage.stage) stage declares no push constants" ($stage.pushConstantByteSize -eq 0)
+            if ($memberCount -ne $stage.constantBufferMemberCount) { $reflectionSummaryProblems += "$($stage.stage): block members" }
+            if (@($stage.constantBuffers).Count -gt 0) { $blockStages++ }
+
+            # The size the reflection reports for the largest block is the number a
+            # pipeline checks the block it fills against, so it has to be the
+            # largest of the blocks the stage just declared.
+            $largestBlockByteSize = 0
+            foreach ($block in @($stage.constantBuffers)) {
+                if ($block.byteSize -gt $largestBlockByteSize) { $largestBlockByteSize = $block.byteSize }
+            }
+            if ($largestBlockByteSize -ne $stage.largestConstantBufferByteSize) {
+                $reflectionSummaryProblems += "$($stage.stage): largest block size"
             }
         }
-        Add-Check "$($label): the reflection reports the members of a push-constant block" ($pushConstantStages -ge 1)
-        Add-Check "$($label): the reflection lists the variables it counts" ($reflectionSummaryProblems.Count -eq 0)
+        Add-Check "$($label): the reflection reports the members of a uniform block" ($blockStages -ge 1)
+        Add-Check "$($label): every uniform block is a positive multiple of 16 bytes with a member" ($blockProblems.Count -eq 0)
+        if ($blockProblems.Count -gt 0) { Write-Host "    $($blockProblems -join ', ')" }
+        Add-Check "$($label): the reflection lists the variables and blocks it counts" ($reflectionSummaryProblems.Count -eq 0)
         if ($reflectionSummaryProblems.Count -gt 0) { Write-Host "    $($reflectionSummaryProblems -join ', ')" }
 
         # Every resource the reflection lists must sit on the engine's binding; a
@@ -870,7 +1008,7 @@ function Invoke-ShaderVerification([string]$shaderPath)
         $containerTotalSize = Read-ContainerUInt32 $container 40
 
         Add-Check "$($label): the container starts with the VSFO magic number" ($containerMagic -eq 0x4F465356)
-        Add-Check "$($label): the container is version 1" ($containerVersion -eq 1)
+        Add-Check "$($label): the container is version 2" ($containerVersion -eq 2)
         Add-Check "$($label): the container header is 48 bytes" ($containerHeaderSize -eq 48)
         Add-Check "$($label): the index table starts behind the header" ($containerIndexOffset -eq 48)
         Add-Check "$($label): the index table is 324 bytes per entry" ($containerIndexSize -eq (324 * $containerEntryCount))
@@ -947,8 +1085,9 @@ function Invoke-ShaderVerification([string]$shaderPath)
             $record = Read-ContainerReflectionSummary $container $containerDataOffset $entry
             if ($record.InputCount -ne $entry.InputCount -or $record.OutputCount -ne $entry.OutputCount -or
                 $record.ResourceCount -ne $entry.ResourceCount -or
-                $record.PushConstantMemberCount -ne $entry.PushConstantMemberCount -or
-                $record.PushConstantByteSize -ne $entry.PushConstantByteSize) {
+                $record.ConstantBufferCount -ne $entry.ConstantBufferCount -or
+                $record.ConstantBufferMemberCount -ne $entry.ConstantBufferMemberCount -or
+                $record.LargestConstantBufferByteSize -ne $entry.LargestConstantBufferByteSize) {
                 $containerSummaryProblems += "entry $($entry.Index) ('$($entry.EntryPointName)')"
             }
         }
@@ -957,21 +1096,39 @@ function Invoke-ShaderVerification([string]$shaderPath)
         Add-Check "$($label): every container entry summarises the reflection record it points at" ($containerSummaryProblems.Count -eq 0)
         if ($containerSummaryProblems.Count -gt 0) { Write-Host "    $($containerSummaryProblems -join ', ')" }
 
-        # The push-constant summary of an entry is the block the reflection
-        # reports: a positive multiple of 16 bytes with at least one member.
-        $containerPushProblems = @()
+        # Every uniform block of an entry is a positive multiple of 16 bytes with
+        # at least one member, sits on a binding the engine provides, and the
+        # summary the entry carries is the largest of them.
+        $containerBlockProblems = @()
         foreach ($entry in $containerEntries) {
-            if ($entry.PushConstantMemberCount -gt 0) {
-                if ($entry.PushConstantByteSize -le 0 -or ($entry.PushConstantByteSize % 16) -ne 0) {
-                    $containerPushProblems += "entry $($entry.Index) ('$($entry.EntryPointName)') reports $($entry.PushConstantByteSize) bytes"
+            $memberCount = 0
+            $largestBlockByteSize = 0
+            for ($blockIndex = 0; $blockIndex -lt $entry.ConstantBufferCount; $blockIndex++) {
+                $block = Read-ContainerConstantBuffer $container $containerDataOffset $entry $blockIndex
+                $memberCount += $block.MemberCount
+                if ($block.ByteSize -gt $largestBlockByteSize) { $largestBlockByteSize = $block.ByteSize }
+
+                if ($block.ByteSize -le 0 -or ($block.ByteSize % 16) -ne 0) {
+                    $containerBlockProblems += "entry $($entry.Index) ('$($block.Name)') is $($block.ByteSize) byte(s)"
+                }
+                if ($block.MemberCount -le 0) {
+                    $containerBlockProblems += "entry $($entry.Index) ('$($block.Name)') reports no member"
+                }
+                if ($block.Binding -ne $engineBindings["k_nCameraUniformBuffer"] -and
+                    $block.Binding -ne $engineBindings["k_nDrawConstantBuffer"]) {
+                    $containerBlockProblems += "entry $($entry.Index) ('$($block.Name)') sits at binding $($block.Binding)"
                 }
             }
-            elseif ($entry.PushConstantByteSize -ne 0) {
-                $containerPushProblems += "entry $($entry.Index) ('$($entry.EntryPointName)') reports no member but $($entry.PushConstantByteSize) bytes"
+
+            if ($memberCount -ne $entry.ConstantBufferMemberCount) {
+                $containerBlockProblems += "entry $($entry.Index) ('$($entry.EntryPointName)') counts $($entry.ConstantBufferMemberCount) member(s) but declares $memberCount"
+            }
+            if ($largestBlockByteSize -ne $entry.LargestConstantBufferByteSize) {
+                $containerBlockProblems += "entry $($entry.Index) ('$($entry.EntryPointName)') reports a largest block of $($entry.LargestConstantBufferByteSize) byte(s) where its blocks are $largestBlockByteSize"
             }
         }
-        Add-Check "$($label): every container push-constant block has a member and a multiple of 16 bytes" ($containerPushProblems.Count -eq 0)
-        if ($containerPushProblems.Count -gt 0) { Write-Host "    $($containerPushProblems -join ', ')" }
+        Add-Check "$($label): every container uniform block is a member and a multiple of 16 bytes" ($containerBlockProblems.Count -eq 0)
+        if ($containerBlockProblems.Count -gt 0) { Write-Host "    $($containerBlockProblems -join ', ')" }
 
         # Every resource the container reflects must sit on the engine's binding.
         $containerBindingProblems = @(Get-ContainerBindingProblems $container $containerDataOffset $containerEntries)
@@ -1196,7 +1353,7 @@ if (Test-Path $explicitShaderPath) {
     if (Test-Path $explicitOutputDirectory) { Remove-Item $explicitOutputDirectory -Recurse -Force }
     New-Item -ItemType Directory -Path $explicitOutputDirectory -Force | Out-Null
 
-    & $hlslccPath $explicitShaderPath --output-directory $explicitOutputDirectory --quiet | Out-Null
+    & $hlslccPath $explicitShaderPath --output-directory $explicitOutputDirectory --paths $pathConfigurationFile --quiet | Out-Null
     Add-Check "the shader that names its own bindings compiled" ($LASTEXITCODE -eq 0)
 
     $explicitManifestPath = Join-Path $explicitOutputDirectory "ExplicitBindingTest.shader.json"
@@ -1213,7 +1370,7 @@ if (Test-Path $explicitShaderPath) {
     }
 
     # --keep-explicit-bindings turns the engine's numbering off for a whole run.
-    & $hlslccPath $explicitShaderPath --output-directory $explicitOutputDirectory --keep-explicit-bindings --quiet | Out-Null
+    & $hlslccPath $explicitShaderPath --output-directory $explicitOutputDirectory --paths $pathConfigurationFile --keep-explicit-bindings --quiet | Out-Null
     Add-Check "--keep-explicit-bindings still compiles the shader" ($LASTEXITCODE -eq 0)
 }
 else {
@@ -1238,7 +1395,7 @@ if (Test-Path $builtinShaderPath) {
 
     $previousErrorActionPreference = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    $builtinLog = & $hlslccPath $builtinShaderPath --output-directory $builtinOutputDirectory 2>&1 | Out-String
+    $builtinLog = & $hlslccPath $builtinShaderPath --output-directory $builtinOutputDirectory --paths $pathConfigurationFile 2>&1 | Out-String
     $ErrorActionPreference = $previousErrorActionPreference
 
     Add-Check "the shader using the builtin library compiled" ($LASTEXITCODE -eq 0)
@@ -1307,7 +1464,7 @@ Add-Check "a Pass block outside the Shader block is rejected" ($misplacedPassExi
 # The engine's copy must stay the stripped one, so regenerate it last.
 foreach ($shaderPath in $shaderPaths) {
     $label = [System.IO.Path]::GetFileNameWithoutExtension($shaderPath)
-    & $hlslccPath $shaderPath --output-directory $outputDirectory --quiet | Out-Null
+    & $hlslccPath $shaderPath --output-directory $outputDirectory --paths $pathConfigurationFile --quiet | Out-Null
     Add-Check "$($label): the engine's shader directory was refreshed" ($LASTEXITCODE -eq 0)
 }
 

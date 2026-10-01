@@ -51,7 +51,8 @@ namespace Hlslcc
 		// group's default state.
 		std::vector<std::string> UsedKeywordStates;
 
-		// Inject the Vulkan HLSL namespace / the engine attribute shorthands.
+		// Inject the Vulkan HLSL namespace / the engine's uniform-block vocabulary
+		// (VSP_CONSTANT_BUFFER and VSP_CONSTANT_BUFFER_END).
 		bool bInjectVulkanNamespace = true;
 		bool bInjectEngineAttributeShorthands = true;
 

@@ -7,16 +7,26 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "Core/Logging/Log.h"
+#include "Graphics/ShaderBindings.h"
 #include "Platforms/Vulkan/VulkanRenderer.h"
+
+#include <cstdio>
 
 namespace Vsp
 {
 	static constexpr const char* kLogTag = "VulkanRenderer";
 
-	// Both programmable stages may read the push-constant block.
-	static constexpr uint32 k_nPushConstantStageFlags =
-		VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+	// Byte size of the per-draw constant buffer of one frame: one slot per block
+	// the frame may set, each slot as large as the range the binding covers.
+	static constexpr VkDeviceSize k_nDrawConstantBufferByteSize =
+		static_cast<VkDeviceSize>(ShaderBindings::k_nMaxDrawConstantBufferCount) *
+		static_cast<VkDeviceSize>(ShaderBindings::k_nDrawConstantBufferByteSize);
 
+	// The camera block the engine fills has to fit the range it is bound with: a
+	// shader that declares a larger camera block is refused while loading it, so
+	// the two can never disagree.
+	static_assert(VulkanRenderer::GetCameraUniformByteSize() <= ShaderBindings::k_nDrawConstantBufferByteSize,
+		"the engine's camera block does not fit the range a uniform block is bound with");
 	// -------------------------------------------------------------------------
 	// Resource tables
 	// -------------------------------------------------------------------------
@@ -112,12 +122,18 @@ namespace Vsp
 		// 2. Bindless descriptors: layout + pool + one set per frame. The
 		//    texture slots stay empty until the managed render pipeline creates
 		//    its textures through CreateTexture.
-		const VulkanBuffer* ppFrameUniformBuffers[k_nMaxFramesInFlight] =
+		const VulkanBuffer* ppFrameCameraBuffers[k_nMaxFramesInFlight] =
 		{
 			&m_Frames[0].CameraUniformBuffer,
 			&m_Frames[1].CameraUniformBuffer,
 		};
-		if (!m_BindlessDescriptors.Create(m_Context, k_nMaxFramesInFlight, ppFrameUniformBuffers))
+		const VulkanBuffer* ppFrameDrawConstantBuffers[k_nMaxFramesInFlight] =
+		{
+			&m_Frames[0].DrawConstantBuffer,
+			&m_Frames[1].DrawConstantBuffer,
+		};
+		if (!m_BindlessDescriptors.Create(
+			m_Context, k_nMaxFramesInFlight, ppFrameCameraBuffers, ppFrameDrawConstantBuffers))
 		{
 			return false;
 		}
@@ -663,6 +679,17 @@ namespace Vsp
 			{
 				return false;
 			}
+
+			// The per-draw blocks of the frame: every draw gets its own slot, so
+			// two draws of one frame never share a block.
+			if (!frame.DrawConstantBuffer.Allocate(
+				m_Context,
+				k_nDrawConstantBufferByteSize,
+				VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+				VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+			{
+				return false;
+			}
 		}
 		return true;
 	}
@@ -683,6 +710,7 @@ namespace Vsp
 			if (frame.inFlightFence != VK_NULL_HANDLE) { vkDestroyFence(device, frame.inFlightFence, nullptr); frame.inFlightFence = VK_NULL_HANDLE; }
 			if (frame.imageAvailableSemaphore != VK_NULL_HANDLE) { vkDestroySemaphore(device, frame.imageAvailableSemaphore, nullptr); frame.imageAvailableSemaphore = VK_NULL_HANDLE; }
 			frame.CameraUniformBuffer.Destroy(m_Context);
+			frame.DrawConstantBuffer.Destroy(m_Context);
 		}
 
 		for (uint32 uImageIndex = 0; uImageIndex < k_nMaxSwapChainImageCount; ++uImageIndex)
@@ -724,15 +752,6 @@ namespace Vsp
 			memcpy(uniformData.m4View, frameCamera.m4View, sizeof(uniformData.m4View));
 			memcpy(uniformData.m4Projection, frameCamera.m4Projection, sizeof(uniformData.m4Projection));
 			memcpy(uniformData.m4CameraToWorld, frameCamera.m4CameraToWorld, sizeof(uniformData.m4CameraToWorld));
-
-			uniformData.fCameraPosition[0] = frameCamera.fPosition[0];
-			uniformData.fCameraPosition[1] = frameCamera.fPosition[1];
-			uniformData.fCameraPosition[2] = frameCamera.fPosition[2];
-			uniformData.fCameraPosition[3] = frameCamera.fAperture;
-
-			uniformData.fLens[0] = frameCamera.fFocusDistance;
-			uniformData.fLens[1] = frameCamera.fNearClipPlane;
-			uniformData.fLens[2] = frameCamera.fFarClipPlane;
 		}
 		else
 		{
@@ -755,9 +774,6 @@ namespace Vsp
 			uniformData.m4CameraToWorld[5] = 1.0f;
 			uniformData.m4CameraToWorld[10] = 1.0f;
 			uniformData.m4CameraToWorld[15] = 1.0f;
-
-			uniformData.fLens[1] = -1.0f;
-			uniformData.fLens[2] = 1.0f;
 		}
 
 		m_Frames[uFrameIndex].CameraUniformBuffer.WriteData(m_Context, 0, &uniformData, sizeof(CameraUniformData));
@@ -829,9 +845,19 @@ namespace Vsp
 		VkPipelineLayout boundPipelineLayout = VK_NULL_HANDLE;
 		bool bRenderPassActive = false;
 
+		// Which per-draw block the bound descriptor set currently addresses, and
+		// whether one was bound at all. The set is re-bound only when the offset
+		// changes, so a run of draws sharing a block binds once.
+		bool bHasBoundDrawConstants = false;
+
 		// Whether the command list opened a render pass at all: when it did,
 		// the caller must not add its fallback clear pass on top of it.
 		bool bRenderPassSeen = false;
+
+		// Every command that SET constants owns the slot of its own index, which
+		// is what UploadDrawConstants filled; the cursor is the slot of the most
+		// recent one.
+		uint32 uDrawConstantCursor = 0;
 
 		for (size_t nCommandIndex = 0; nCommandIndex < commands.GetSize(); ++nCommandIndex)
 		{
@@ -853,6 +879,7 @@ namespace Vsp
 					vkCmdEndRenderPass(commandBuffer);
 					bRenderPassActive = false;
 					boundPipelineLayout = VK_NULL_HANDLE;
+					bHasBoundDrawConstants = false;
 				}
 				break;
 
@@ -891,12 +918,12 @@ namespace Vsp
 				boundPipelineLayout = pEntry->Pipeline.GetLayout();
 				vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pEntry->Pipeline.GetPipeline());
 
-				// The pipeline layout always carries the bindless set at index
-				// 0, so binding it with the pipeline keeps the two in sync.
-				const VkDescriptorSet descriptorSet = m_BindlessDescriptors.GetSet(m_nCurrentFrameIndex);
-				vkCmdBindDescriptorSets(
-					commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, boundPipelineLayout,
-					0, 1, &descriptorSet, 0, nullptr);
+				// The pipeline layout always carries the engine's set at index 0,
+				// so binding it with the pipeline keeps the two in sync. The set
+				// is bound with the block offset of the most recent SetDrawConstants
+				// - a pipeline bound before any block simply starts at slot 0 and is
+				// re-bound by the next SetDrawConstants.
+				bHasBoundDrawConstants = false;
 				break;
 			}
 
@@ -930,22 +957,28 @@ namespace Vsp
 				break;
 			}
 
-			case RhiCommandType::PushConstants:
-				if (boundPipelineLayout != VK_NULL_HANDLE && command.uValueC > 0)
-				{
-					vkCmdPushConstants(
-						commandBuffer,
-						boundPipelineLayout,
-						command.uValueA != 0 ? command.uValueA : k_nPushConstantStageFlags,
-						command.uValueB,
-						command.uValueC,
-						command.PushConstantBytes);
-				}
+			case RhiCommandType::SetDrawConstants:
+			{
+				// The block itself was copied into the frame's buffer by
+				// UploadDrawConstants; this command only remembers WHICH slot the
+				// draws that follow read. The two dynamic offsets are the camera
+				// block (always slot 0) and this block.
+				uDrawConstantCursor = static_cast<uint32>(nCommandIndex);
+				bHasBoundDrawConstants = false;
 				break;
+			}
 
 			case RhiCommandType::Draw:
 				if (bRenderPassActive && command.uValueA > 0)
 				{
+					if (!bHasBoundDrawConstants && boundPipelineLayout != VK_NULL_HANDLE)
+					{
+						BindEngineDescriptorSet(
+							commandBuffer,
+							boundPipelineLayout,
+							uDrawConstantCursor * ShaderBindings::k_nDrawConstantBufferByteSize);
+						bHasBoundDrawConstants = true;
+					}
 					vkCmdDraw(commandBuffer, command.uValueA, 1, command.uValueB, 0);
 				}
 				break;
@@ -953,6 +986,14 @@ namespace Vsp
 			case RhiCommandType::DrawIndexed:
 				if (bRenderPassActive && command.uValueA > 0)
 				{
+					if (!bHasBoundDrawConstants && boundPipelineLayout != VK_NULL_HANDLE)
+					{
+						BindEngineDescriptorSet(
+							commandBuffer,
+							boundPipelineLayout,
+							uDrawConstantCursor * ShaderBindings::k_nDrawConstantBufferByteSize);
+						bHasBoundDrawConstants = true;
+					}
 					vkCmdDrawIndexed(commandBuffer, command.uValueA, 1, command.uValueB, 0, command.uValueC);
 				}
 				break;
@@ -967,6 +1008,72 @@ namespace Vsp
 			vkCmdEndRenderPass(commandBuffer);
 		}
 		return bRenderPassSeen;
+	}
+
+	void VulkanRenderer::BindEngineDescriptorSet(
+		VkCommandBuffer commandBuffer,
+		VkPipelineLayout pipelineLayout,
+		uint32 uDrawConstantByteOffset)
+	{
+		// One offset per dynamic binding of the set, in binding order: the camera
+		// block is the first slot of its own buffer (0), the per-draw block is the
+		// slot this draw set.
+		const uint32 uDynamicOffsets[2] = { 0u, uDrawConstantByteOffset };
+
+		const VkDescriptorSet descriptorSet = m_BindlessDescriptors.GetSet(m_nCurrentFrameIndex);
+		vkCmdBindDescriptorSets(
+			commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout,
+			0, 1, &descriptorSet, 2, uDynamicOffsets);
+	}
+
+	bool VulkanRenderer::UploadDrawConstants(uint32 uFrameIndex)
+	{
+		const ArrayList<RhiCommand>& commands = RenderCore::Get().GetCommands();
+
+		FrameResources& frame = m_Frames[uFrameIndex];
+
+		// One slot per command index: playback addresses a block by the index of
+		// the command that set it, so this is the offset it computes.
+		uint8 sBlockBytes[ShaderBindings::k_nDrawConstantBufferByteSize] = {};
+
+		for (size_t nCommandIndex = 0; nCommandIndex < commands.GetSize(); ++nCommandIndex)
+		{
+			const RhiCommand& command = commands[nCommandIndex];
+			if (command.eType != RhiCommandType::SetDrawConstants)
+			{
+				continue;
+			}
+
+			if (nCommandIndex >= ShaderBindings::k_nMaxDrawConstantBufferCount)
+			{
+				LOG_ERROR(kLogTag, "The frame sets more than {} constant block(s); the rest is not uploaded.",
+					ShaderBindings::k_nMaxDrawConstantBufferCount);
+				return false;
+			}
+
+			const uint32 uByteCount = command.uValueA;
+			if (uByteCount == 0 || uByteCount > ShaderBindings::k_nDrawConstantBufferByteSize)
+			{
+				LOG_ERROR(kLogTag, "A recorded constant block of {} byte(s) does not fit the {} byte slot.",
+					uByteCount, ShaderBindings::k_nDrawConstantBufferByteSize);
+				return false;
+			}
+
+			// A whole slot is written (zeroes behind the block), so a shader that
+			// declares fewer members than the previous draw cannot read stale data.
+			memset(sBlockBytes, 0, sizeof(sBlockBytes));
+			memcpy(sBlockBytes, command.DrawConstantBytes, uByteCount);
+
+			const uint32 uByteOffset =
+				static_cast<uint32>(nCommandIndex) * ShaderBindings::k_nDrawConstantBufferByteSize;
+			if (!frame.DrawConstantBuffer.WriteData(
+				m_Context, uByteOffset, sBlockBytes, ShaderBindings::k_nDrawConstantBufferByteSize))
+			{
+				LOG_ERROR(kLogTag, "The constant block of command {} could not be uploaded.", nCommandIndex);
+				return false;
+			}
+		}
+		return true;
 	}
 
 	void VulkanRenderer::RecordCommandBuffer(VkCommandBuffer commandBuffer, uint32 uImageIndex)
@@ -1029,6 +1136,14 @@ namespace Vsp
 		}
 
 		UpdateCameraUniform(m_nCurrentFrameIndex);
+
+		// Every per-draw constant block of the frame goes into the frame's own
+		// buffer BEFORE playback, so the offset a command binds is the block that
+		// command set. The buffer is rewritten every frame, ahead of the submit.
+		if (!UploadDrawConstants(m_nCurrentFrameIndex))
+		{
+			return false;
+		}
 
 		const uint32 uImageIndex = m_SwapChain.GetCurrentImageIndex();
 		vkResetCommandBuffer(frame.commandBuffer, 0);

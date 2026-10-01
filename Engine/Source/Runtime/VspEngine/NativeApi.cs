@@ -671,6 +671,17 @@ namespace VspEngine
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspPlatform_GetExecutableDirectoryUtf8(byte[] bufferUtf8, int bufferCapacityBytes);
 
+		// The path configuration (VspPaths.json) the engine read: one configured
+		// path by name, and the file it came from. See <see cref="Application"/>.
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspPaths_GetPathUtf8(
+			[MarshalAs(UnmanagedType.LPUTF8Str)] string pathNameUtf8,
+			byte[] bufferUtf8,
+			int bufferCapacityBytes);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspPaths_GetConfigurationFilePathUtf8(byte[] bufferUtf8, int bufferCapacityBytes);
+
 		// ---- Logging ----
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspLog_Message([MarshalAs(UnmanagedType.LPUTF8Str)] string message);

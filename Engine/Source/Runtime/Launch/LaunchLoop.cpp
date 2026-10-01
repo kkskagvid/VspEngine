@@ -3,6 +3,8 @@
 #include <cstdlib>
 
 #include "Common/PlatformMisc.h"
+#include "Common/VspPathBuilder.h"
+#include "Common/VspPaths.h"
 #include "Core/Core.h"
 #include "Core/Engine.h"
 #include "Core/EngineServices.h"
@@ -30,10 +32,11 @@ namespace Vsp
 		float fFixedDeltaMilliseconds = 0.0f;    // 0 = wall clock; > 0 = fixed frame step (deterministic runs)
 		bool bShowErrorDialog = true;            // false = write errors to the log only (automation)
 		bool bAllowCursorLock = true;            // false = never take the user's pointer (automation)
-		VspString sEngineAssemblyPath;           // defaults to <exe dir>\VspEngine.dll
-		VspString sAssemblyPath;                 // defaults to <exe dir>\Assembly.dll (game Assembly)
-		VspString sRuntimeConfigPath;            // defaults to <exe dir>\Launch.runtimeconfig.json
-		VspString sDotNetRootPath;               // defaults to <exe dir>\Binaries\dotnet\runtime\10.0.10
+		VspString sPathConfigurationPath;        // explicit VspPaths.json; empty = search for it
+		VspString sEngineAssemblyPath;           // defaults to the configured location
+		VspString sAssemblyPath;                 // defaults to the configured location (game Assembly)
+		VspString sRuntimeConfigPath;            // defaults to the configured location
+		VspString sDotNetRootPath;               // defaults to the configured location
 		ArrayList<GameEngineConfig::KeySimulationStep> KeySimulationSteps;
 		ArrayList<GameEngineConfig::MouseSimulationStep> MouseSimulationSteps;
 		uint32 uKeyScriptCursorMilliseconds = 800;   // First synthetic key fires 800 ms in.
@@ -143,6 +146,7 @@ namespace Vsp
 		{
 			"--frames", "--width", "--height", "--fixed-delta-time", "--title",
 			"--engine-assembly", "--assembly", "--runtime-config", "--dotnet-root",
+			"--paths",
 			"--key", "--mouse", "--capture", "--silent", "--no-cursor-lock",
 		};
 
@@ -210,6 +214,12 @@ namespace Vsp
 		{
 			options.sDotNetRootPath = VspString(pValue);
 		}
+		else if ((pValue = ReadValueAfter(pArgument, L"--paths=")) != nullptr)
+		{
+			// Read before anything else; kept here so the "=" spelling is not
+			// reported as an unknown option when it is seen a second time.
+			options.sPathConfigurationPath = VspString(pValue);
+		}
 		else if (sArgument.Equals("--silent"))
 		{
 			options.bShowErrorDialog = false;
@@ -233,31 +243,15 @@ namespace Vsp
 		}
 	}
 
-	// Locates the shipped .NET runtime relative to the executable. The runtime
-	// is staged either next to the executable (a self-contained run directory)
-	// or stays in the repository's Binaries tree, so the same executable works
-	// from both layouts: the first candidate that actually holds nethost.dll
-	// wins. --dotnet-root overrides the whole probe.
-	static VspString ResolveDefaultDotNetRootPath(const VspString& sExecutableDirectory)
+	// Locates the shipped .NET runtime. WHERE it is is configuration, not code:
+	// VspPaths holds the candidate roots (the staged layout next to the executable
+	// and the repository's Binaries tree among them) and the name of the directory
+	// that has to be there for a root to count - so this function only asks the
+	// configuration and reports what it found. --dotnet-root overrides the whole
+	// probe.
+	static VspString ResolveDefaultDotNetRootPath()
 	{
-		static constexpr uint32 k_nCandidateCount = 3;
-		const VspString sCandidates[k_nCandidateCount] =
-		{
-			sExecutableDirectory + "\\Binaries\\dotnet\\runtime\\10.0.10",
-            sExecutableDirectory + "\\..\\..\\..\\Binaries\\dotnet\\runtime\\10.0.10", // Test runs from the repository's Binaries tree.
-		};
-
-		for (uint32 uCandidateIndex = 0; uCandidateIndex < k_nCandidateCount; ++uCandidateIndex)
-		{
-			if (PlatformMisc::DoesFileExist(sCandidates[uCandidateIndex] + "\\host\\nethost.dll"))
-			{
-				return sCandidates[uCandidateIndex];
-			}
-		}
-
-		// Nothing matched: fall back to the staged layout so the error message
-		// names the place the stager would have used.
-		return sCandidates[0];
+		return VspPaths::Get().ResolveDotNetRoot();
 	}
 
 	// -------------------------------------------------------------------------
@@ -268,13 +262,34 @@ namespace Vsp
 	{
 		LaunchOptions options;
 
-		// Default paths are derived from the executable location (the
-		// platform-specific lookup is encapsulated in Common/PlatformMisc).
-		const VspString sExecutableDirectory = PlatformMisc::GetExecutableDirectoryPath();
-		options.sEngineAssemblyPath = sExecutableDirectory + "\\VspEngine.dll";
-		options.sAssemblyPath = sExecutableDirectory + "\\Assembly.dll";
-		options.sRuntimeConfigPath = sExecutableDirectory + "\\Launch.runtimeconfig.json";
-		options.sDotNetRootPath = ResolveDefaultDotNetRootPath(sExecutableDirectory);
+		// WHERE the run looks is configuration, not code: the path file is read
+		// before anything else, and every path below comes out of it. The command
+		// line is scanned for --paths FIRST so a run can point at a file of its
+		// own; without it the configuration is searched for next to the executable
+		// and in the repository tree.
+		for (int32 nIndex = 1; nIndex < nArgumentCount; ++nIndex)
+		{
+			const wchar_t* pValue = ReadValueAfter(pArguments[nIndex], L"--paths=");
+			if (pValue != nullptr)
+			{
+				options.sPathConfigurationPath = VspString(pValue);
+				continue;
+			}
+			if (VspString(pArguments[nIndex]).Equals("--paths") && nIndex + 1 < nArgumentCount)
+			{
+				options.sPathConfigurationPath = VspString(pArguments[nIndex + 1]);
+				++nIndex;
+			}
+		}
+
+		VspPaths::Get().Initialize(options.sPathConfigurationPath);
+
+		// Default paths come from the configuration; the platform-specific lookup
+		// of the executable directory itself is encapsulated in Common/PlatformMisc.
+		options.sEngineAssemblyPath = VspPaths::Get().ResolveEngineAssemblyPath();
+		options.sAssemblyPath = VspPaths::Get().ResolveGameAssemblyPath();
+		options.sRuntimeConfigPath = VspPaths::Get().ResolveRuntimeConfigPath();
+		options.sDotNetRootPath = ResolveDefaultDotNetRootPath();
 
 		for (int32 nIndex = 1; nIndex < nArgumentCount; ++nIndex)
 		{
@@ -419,7 +434,8 @@ namespace Vsp
 			LOG_WARNING(kLogTag, "The system clock could not be read; the log file uses a fallback name.");
 		}
 
-		const VspString sLogFilePath = sExecutableDirectory + "\\" + sTimeStampText + ".log";
+		const VspString sLogFilePath = VspPathBuilder(VspPaths::Get().GetLogDirectory())
+			.ToPathWith(sTimeStampText + ".log");
 		if (s_FileOutputDevice.Open(sLogFilePath))
 		{
 			Log::AddBackend(&s_FileLogBackend);
