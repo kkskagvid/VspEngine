@@ -84,6 +84,16 @@ namespace Vsp
 		// Lets the managed render pipeline release the graphics resources it
 		// created before the backend shuts down.
 		using ReleaseRenderPipelineFn = void (CORECLR_DELEGATE_CALLTYPE*)();
+
+		// OnLateUpdate: the END of a rendered frame, after the frame was recorded
+		// and presented.
+		using CallOnLateUpdateFn = void (CORECLR_DELEGATE_CALLTYPE*)(void* pManagedHandle);
+
+		// OnPhysicsUpdate: one FIXED physics step, with that step's length in
+		// seconds. It runs a whole number of times per frame (0, 1, 2, ...), which
+		// is what makes it the hook for motion that must not depend on the frame
+		// rate.
+		using CallOnPhysicsUpdateFn = void (CORECLR_DELEGATE_CALLTYPE*)(void* pManagedHandle, float fFixedDeltaSeconds);
 	}
 
 	struct BridgeFunctions
@@ -99,5 +109,7 @@ namespace Vsp
 		ManagedBridgeDetail::DestroyInstanceFn DestroyInstance = nullptr;
 		ManagedBridgeDetail::CallRenderFrameFn CallRenderFrame = nullptr;
 		ManagedBridgeDetail::ReleaseRenderPipelineFn ReleaseRenderPipeline = nullptr;
+		ManagedBridgeDetail::CallOnLateUpdateFn CallOnLateUpdate = nullptr;
+		ManagedBridgeDetail::CallOnPhysicsUpdateFn CallOnPhysicsUpdate = nullptr;
 	};
 }

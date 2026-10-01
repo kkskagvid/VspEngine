@@ -52,6 +52,33 @@ namespace VspEngine
 		internal static extern float VspInput_GetScrollX();
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspInput_IsModifierDown(int modifier);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspInput_WasModifierPressed(int modifier);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspInput_WasModifierReleased(int modifier);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspInput_IsAnyModifierDown();
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspInput_IsRawInputAvailable();
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspInput_IsRawInputEnabled();
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspInput_SetRawInputEnabled(int isEnabled);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern float VspInput_GetRawMouseDeltaX();
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern float VspInput_GetRawMouseDeltaY();
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern float VspInput_GetScrollY();
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
@@ -476,6 +503,21 @@ namespace VspEngine
 		// ---- The physics world ----
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspPhysics_Step(float deltaTime);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern float VspPhysics_GetFixedTimeStep();
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspPhysics_SetFixedTimeStep(float fixedTimeStepSeconds);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern uint VspPhysics_GetLastFrameStepCount();
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern uint VspPhysics_GetDroppedStepCount();
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern float VspPhysics_GetAccumulatedTime();
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspPhysics_GetGravity([Out] float[] outXyz);

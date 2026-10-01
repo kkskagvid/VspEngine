@@ -53,8 +53,10 @@ Shader "Assembly/UiQuad"
         // -------------------------------------------------------------------
         float4 UiPassFragment(UiFragmentInput input) : SV_Target0
         {
-            float fCoverage = VspSampleTexture(PushConstants.TextureIndex, input.Uv).a;
-            float4 color = input.Color * PushConstants.TintColor;
+            // The engine's Ui block: the tint and the bindless slot this draw
+            // samples, which is the first component of the block's uint4.
+            float fCoverage = VspSampleTexture(VspUi.DrawParameters.x, input.Uv).a;
+            float4 color = input.Color * VspUi.TintColor;
             return float4(color.rgb, color.a * fCoverage);
         }
     }

@@ -3,7 +3,7 @@
 #include "Core/EngineServices.h"
 #include "Core/Logging/Log.h"
 #include "Graphics/GraphicsSystem.h"
-#include "Graphics/RenderCore.h"
+#include "Graphics/Rhi/RenderCore.h"
 
 namespace Vsp
 {
@@ -352,7 +352,7 @@ namespace Vsp
 	}
 
 	// The FRAME of the engine - when it starts, what accumulates in it, when it
-	// ends - is owned by EngineFrame (Core/EngineFrame.h): the graphics system
+	// ends - is owned by GameEngine (Core/Engine.h): the graphics system
 	// owns the recorded command list of that frame (RenderCore) and the backend
 	// that plays it back, and nothing else. Opening or closing a frame from here
 	// would give the frame two owners, which is exactly what the two

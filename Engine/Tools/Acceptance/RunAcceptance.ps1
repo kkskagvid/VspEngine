@@ -293,6 +293,12 @@ Add-BehaviourCheck "the cube bounced off the ground" ($logText -match "the cube 
 # The collision code answers four questions whose answers are arithmetic - a ray
 # into a sphere, a box, a box turned away from the world axes and a mesh - and
 # every one of them has to come back with the number the shape implies.
+Add-BehaviourCheck "the engine's mesh generator answered its known-answer check" (
+    $logText -match "MeshSelfTest: cube of size 2 has 24 vertices, 12 triangles")
+
+Add-BehaviourCheck "the Verlet/XPBD and particle self-test passed every check" (
+    $logText -match "SUMMARY: 6 of 6 check[(]s[)] passed")
+
 Add-BehaviourCheck "the collision code answered every known-answer check" (
     $logText -match "PhysicsSelfTest: 4 of 4 collision checks passed")
 
@@ -319,6 +325,30 @@ $statePattern = "CubeController: cube \(($numberPattern), ($numberPattern), ($nu
     "grounded (True|False) spins (counter-clockwise|clockwise) about Y; " +
     "camera yaw ($numberPattern) pitch ($numberPattern) distance ($numberPattern) " +
     "at \(($numberPattern), ($numberPattern), ($numberPattern)\)"
+$lifecyclePattern = "CubeController: lifecycle - frames ([0-9]+), late updates ([0-9]+), " +
+    "physics steps ([0-9]+) at ($numberPattern) s each"
+$lifecycleLines = @(Select-String -Path $runLog.FullName -Pattern $lifecyclePattern)
+Add-BehaviourCheck "the demo reported its lifecycle hook rates" ($lifecycleLines.Count -ge 6)
+
+if ($lifecycleLines.Count -ge 6) {
+    # The LAST line is the one the run ended on, so it is the one whose counts are
+    # complete. OnLateUpdate runs once per rendered frame; OnPhysicsUpdate runs once
+    # per fixed step of 1/60 s, and the run's fixed frame clock is 16.6667 ms, so a
+    # frame owes the simulation exactly one step.
+    $lastLifecycle = $lifecycleLines[$lifecycleLines.Count - 1]
+    $lifecycleFrames = [int]$lastLifecycle.Matches[0].Groups[1].Value
+    $lifecycleLateUpdates = [int]$lastLifecycle.Matches[0].Groups[2].Value
+    $lifecyclePhysicsSteps = [int]$lastLifecycle.Matches[0].Groups[3].Value
+    $lifecycleFixedStep = [double]$lastLifecycle.Matches[0].Groups[4].Value
+
+    Add-BehaviourCheck "OnLateUpdate ran once per rendered frame" (
+        [math]::Abs($lifecycleLateUpdates - $lifecycleFrames) -le 1)
+    Add-BehaviourCheck "OnPhysicsUpdate ran once per fixed physics step" (
+        [math]::Abs($lifecyclePhysicsSteps - $lifecycleFrames) -le 2)
+    Add-BehaviourCheck "the fixed physics step is 1/60 s" (
+        [math]::Abs($lifecycleFixedStep - (1.0 / 60.0)) -lt 0.0005)
+}
+
 $stateLines = @(Select-String -Path $runLog.FullName -Pattern $statePattern)
 Add-BehaviourCheck "the demo reported its state throughout the run" ($stateLines.Count -ge 12)
 
@@ -542,8 +572,11 @@ for ($entryIndex = 0; $entryIndex -lt $entryCount; $entryIndex++) {
     $outputCount = [System.BitConverter]::ToUInt32($containerBytes, $entryOffset + 32)
     $candidateOffset = $dataOffset + $reflectionOffset + 24 + (($inputCount + $outputCount) * 84)
 
+    # The engine's per-frame camera block is the one the shader opens with
+    # VSP_CONSTANT_BUFFER(Camera), which declares the cbuffer "VspCamera"; the
+    # binding lives 72 bytes into the resource record.
     $name = [System.Text.Encoding]::UTF8.GetString($containerBytes, $candidateOffset, 64).Split([char]0)[0]
-    if ($name -eq "CameraUniformBuffer") { $bindingOffset = $candidateOffset + 72; break }
+    if ($name -eq "VspCamera") { $bindingOffset = $candidateOffset + 72; break }
 }
 
 if ($bindingOffset -lt 0) {

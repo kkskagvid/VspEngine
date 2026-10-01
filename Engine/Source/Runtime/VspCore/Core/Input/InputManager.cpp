@@ -19,7 +19,7 @@ namespace Vsp
     }
 
     // -------------------------------------------------------------------------
-    // Input accumulation window (opened and closed by EngineFrame)
+    // Input accumulation window (opened and closed by GameEngine)
     // -------------------------------------------------------------------------
 
     void InputManager::BeginInputFrame()
@@ -47,6 +47,8 @@ namespace Vsp
 
         m_fMouseDeltaX = 0.0f;
         m_fMouseDeltaY = 0.0f;
+        m_fRawMouseDeltaX = 0.0f;
+        m_fRawMouseDeltaY = 0.0f;
         m_fScrollX = 0.0f;
         m_fScrollY = 0.0f;
 
@@ -81,6 +83,22 @@ namespace Vsp
     // =========================================================================
     // Cursor
     // =========================================================================
+
+    void InputManager::SetCursorWindowHandle(void* pWindowHandle)
+    {
+        if (m_bIsRawInputEnabled)
+        {
+            // The devices were registered for the window that is going away, so they
+            // are unregistered before the handle they name stops existing.
+            SetRawInputEnabled(false);
+        }
+
+        m_pCursorWindowHandle = pWindowHandle;
+
+        // A capability question needs a window to ask about: without one there is
+        // nothing that could report the device's own movement.
+        m_bIsRawInputAvailable = (pWindowHandle != nullptr) && PlatformMisc::IsRawInputAvailable();
+    }
 
     void InputManager::SetCursorMode(CursorMode eCursorMode)
     {
@@ -205,6 +223,13 @@ namespace Vsp
             break;
         }
 
+        case EventType::RawMouseMoved:
+        {
+            RawMouseMovedEvent& eMouseEvent = static_cast<RawMouseMovedEvent&>(eEvent);
+            HandleRawMouseMoved(eMouseEvent.DeltaX, eMouseEvent.DeltaY);
+            break;
+        }
+
         default:
             break;
         }
@@ -259,6 +284,165 @@ namespace Vsp
             m_bKeyDownStates[nKeyCode] = false;
             m_bKeyReleasedEdges[nKeyCode] = true;
         }
+    }
+
+    // =========================================================================
+    // Modifier keys
+    // =========================================================================
+
+    bool InputManager::IsModifierDown(InputModifier eModifier) const
+    {
+        // A generic modifier is down while EITHER of its sides is: a keyboard that
+        // reports only the specific keys and a platform that reports only the generic
+        // one therefore answer the same question the same way.
+        switch (eModifier)
+        {
+        case InputModifier::Shift:
+            return IsKeyDown(KeyCode::Shift) || IsKeyDown(KeyCode::LeftShift) || IsKeyDown(KeyCode::RightShift);
+        case InputModifier::Control:
+            return IsKeyDown(KeyCode::Control) || IsKeyDown(KeyCode::LeftControl) || IsKeyDown(KeyCode::RightControl);
+        case InputModifier::Alt:
+            return IsKeyDown(KeyCode::Alt) || IsKeyDown(KeyCode::LeftAlt) || IsKeyDown(KeyCode::RightAlt);
+        case InputModifier::Super:
+            return IsKeyDown(KeyCode::LeftWindows) || IsKeyDown(KeyCode::RightWindows);
+        case InputModifier::LeftShift:
+            return IsKeyDown(KeyCode::LeftShift);
+        case InputModifier::RightShift:
+            return IsKeyDown(KeyCode::RightShift);
+        case InputModifier::LeftControl:
+            return IsKeyDown(KeyCode::LeftControl);
+        case InputModifier::RightControl:
+            return IsKeyDown(KeyCode::RightControl);
+        case InputModifier::LeftAlt:
+            return IsKeyDown(KeyCode::LeftAlt);
+        case InputModifier::RightAlt:
+            return IsKeyDown(KeyCode::RightAlt);
+        case InputModifier::LeftSuper:
+            return IsKeyDown(KeyCode::LeftWindows);
+        case InputModifier::RightSuper:
+            return IsKeyDown(KeyCode::RightWindows);
+        default:
+            return false;
+        }
+    }
+
+    bool InputManager::WasModifierPressed(InputModifier eModifier) const
+    {
+        switch (eModifier)
+        {
+        case InputModifier::Shift:
+            return WasKeyPressed(KeyCode::Shift) || WasKeyPressed(KeyCode::LeftShift) || WasKeyPressed(KeyCode::RightShift);
+        case InputModifier::Control:
+            return WasKeyPressed(KeyCode::Control) || WasKeyPressed(KeyCode::LeftControl) || WasKeyPressed(KeyCode::RightControl);
+        case InputModifier::Alt:
+            return WasKeyPressed(KeyCode::Alt) || WasKeyPressed(KeyCode::LeftAlt) || WasKeyPressed(KeyCode::RightAlt);
+        case InputModifier::Super:
+            return WasKeyPressed(KeyCode::LeftWindows) || WasKeyPressed(KeyCode::RightWindows);
+        case InputModifier::LeftShift:
+            return WasKeyPressed(KeyCode::LeftShift);
+        case InputModifier::RightShift:
+            return WasKeyPressed(KeyCode::RightShift);
+        case InputModifier::LeftControl:
+            return WasKeyPressed(KeyCode::LeftControl);
+        case InputModifier::RightControl:
+            return WasKeyPressed(KeyCode::RightControl);
+        case InputModifier::LeftAlt:
+            return WasKeyPressed(KeyCode::LeftAlt);
+        case InputModifier::RightAlt:
+            return WasKeyPressed(KeyCode::RightAlt);
+        case InputModifier::LeftSuper:
+            return WasKeyPressed(KeyCode::LeftWindows);
+        case InputModifier::RightSuper:
+            return WasKeyPressed(KeyCode::RightWindows);
+        default:
+            return false;
+        }
+    }
+
+    bool InputManager::WasModifierReleased(InputModifier eModifier) const
+    {
+        switch (eModifier)
+        {
+        case InputModifier::Shift:
+            return WasKeyReleased(KeyCode::Shift) || WasKeyReleased(KeyCode::LeftShift) || WasKeyReleased(KeyCode::RightShift);
+        case InputModifier::Control:
+            return WasKeyReleased(KeyCode::Control) || WasKeyReleased(KeyCode::LeftControl) || WasKeyReleased(KeyCode::RightControl);
+        case InputModifier::Alt:
+            return WasKeyReleased(KeyCode::Alt) || WasKeyReleased(KeyCode::LeftAlt) || WasKeyReleased(KeyCode::RightAlt);
+        case InputModifier::Super:
+            return WasKeyReleased(KeyCode::LeftWindows) || WasKeyReleased(KeyCode::RightWindows);
+        case InputModifier::LeftShift:
+            return WasKeyReleased(KeyCode::LeftShift);
+        case InputModifier::RightShift:
+            return WasKeyReleased(KeyCode::RightShift);
+        case InputModifier::LeftControl:
+            return WasKeyReleased(KeyCode::LeftControl);
+        case InputModifier::RightControl:
+            return WasKeyReleased(KeyCode::RightControl);
+        case InputModifier::LeftAlt:
+            return WasKeyReleased(KeyCode::LeftAlt);
+        case InputModifier::RightAlt:
+            return WasKeyReleased(KeyCode::RightAlt);
+        case InputModifier::LeftSuper:
+            return WasKeyReleased(KeyCode::LeftWindows);
+        case InputModifier::RightSuper:
+            return WasKeyReleased(KeyCode::RightWindows);
+        default:
+            return false;
+        }
+    }
+
+    bool InputManager::IsAnyModifierDown() const
+    {
+        return IsModifierDown(InputModifier::Shift)
+            || IsModifierDown(InputModifier::Control)
+            || IsModifierDown(InputModifier::Alt)
+            || IsModifierDown(InputModifier::Super);
+    }
+
+    // =========================================================================
+    // Raw input
+    // =========================================================================
+
+    bool InputManager::SetRawInputEnabled(bool bIsEnabled)
+    {
+        if (m_bIsRawInputEnabled == bIsEnabled)
+        {
+            return m_bIsRawInputEnabled;
+        }
+
+        if (bIsEnabled && !m_bIsRawInputAvailable)
+        {
+            // Not a failure of the request: the platform simply cannot report the
+            // device's own movement, and the cursor-derived delta stays the answer.
+            LOG_INFO(kLogTag, "Raw input is not available on this platform; the cursor-derived mouse delta is used instead.");
+            return false;
+        }
+
+        if (!PlatformMisc::SetRawInputEnabled(m_pCursorWindowHandle, bIsEnabled))
+        {
+            LOG_ERROR(kLogTag, "The platform refused to {} raw input for the engine window.",
+                bIsEnabled ? "enable" : "disable");
+            return false;
+        }
+
+        m_bIsRawInputEnabled = bIsEnabled;
+        LOG_INFO(kLogTag, "Raw input {}.",
+            bIsEnabled ? "enabled: the mouse delta is the device's own movement" : "disabled");
+
+        if (!bIsEnabled)
+        {
+            // Nothing from the device may leak into the next frame.
+            m_fRawMouseDeltaX = 0.0f;
+            m_fRawMouseDeltaY = 0.0f;
+        }
+        return true;
+    }
+
+    void InputManager::HandleRawMouseMoved(float fDeltaX, float fDeltaY)
+    {
+        m_fRawMouseDeltaX += fDeltaX;
+        m_fRawMouseDeltaY += fDeltaY;
     }
 
     // =========================================================================

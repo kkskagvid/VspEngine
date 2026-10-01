@@ -14,9 +14,9 @@
 // lives and HLSLCC applies that decision to the compiled SPIR-V, so a shader
 // only says WHICH resource it uses, never where it sits.
 //
-// The Vulkan HLSL namespace (vk::) and the VSP_VK_* attribute shorthands are
-// injected by HLSLCC before this file is preprocessed, so nothing here includes
-// them either.
+// The Vulkan HLSL namespace (vk::) and the engine's attribute vocabulary
+// (VSP_LOCATION, VSP_CONSTANT_BUFFER, ...) are injected by HLSLCC before this
+// file is preprocessed, so nothing here includes them either.
 // ---------------------------------------------------------------------------
 
 // One vertex of the demo mesh: position, normal and vertex colour. The
@@ -26,9 +26,9 @@
 // reports.
 struct LitCubeVertexInput
 {
-    VSP_VK_LOCATION(0) float3 Position : POSITION;
-    VSP_VK_LOCATION(1) float3 Normal   : NORMAL;
-    VSP_VK_LOCATION(2) float4 Color    : COLOR;
+    VSP_LOCATION(0) float3 Position : POSITION;
+    VSP_LOCATION(1) float3 Normal   : NORMAL;
+    VSP_LOCATION(2) float4 Color    : COLOR;
 };
 
 // What the vertex stage hands to the rasterizer. SV_Position is the built-in
@@ -36,34 +36,43 @@ struct LitCubeVertexInput
 struct LitCubeVertexOutput
 {
     float4 Position : SV_Position;
-    VSP_VK_LOCATION(0) float3 WorldPosition : TEXCOORD0;
-    VSP_VK_LOCATION(1) float3 WorldNormal   : TEXCOORD1;
-    VSP_VK_LOCATION(2) float4 Color         : TEXCOORD2;
+    VSP_LOCATION(0) float3 WorldPosition : TEXCOORD0;
+    VSP_LOCATION(1) float3 WorldNormal   : TEXCOORD1;
+    VSP_LOCATION(2) float4 Color         : TEXCOORD2;
 };
 
 // The fragment stage reads the interpolated values; SV_Position is not needed.
 struct LitCubeFragmentInput
 {
-    VSP_VK_LOCATION(0) float3 WorldPosition : TEXCOORD0;
-    VSP_VK_LOCATION(1) float3 WorldNormal   : TEXCOORD1;
-    VSP_VK_LOCATION(2) float4 Color         : TEXCOORD2;
+    VSP_LOCATION(0) float3 WorldPosition : TEXCOORD0;
+    VSP_LOCATION(1) float3 WorldNormal   : TEXCOORD1;
+    VSP_LOCATION(2) float4 Color         : TEXCOORD2;
 };
 
-// Per-draw constants. The explicit offsets keep the block byte-identical to the
-// managed Assembly.Rendering.LitCubePushConstants struct, so the pipeline can
-// write it straight into the command buffer.
+// Per-draw constants: the engine's Object block, which is a PUSH-CONSTANT block
+// (the engine decides that; the shader only names the block it means).
+//
+// The block is NATURALLY ALIGNED - a float4x4 is 64 bytes and a float4 is 16,
+// so a member sits at the sum of the sizes before it and no offset is written -
+// and that layout is byte-identical to the managed
+// Assembly.Rendering.LitCubePushConstants struct, so the pipeline writes it
+// straight into the command buffer:
+//
+//     WorldMatrix      0    (64 bytes)
+//     BaseColor       64
+//     LightDirection  80    (xyz = travel direction, w = intensity)
+//     AmbientColor    96    (rgb = ambient fill, a = unused)
+//                    112 bytes in total
 //
 // WorldMatrix is row_major because the managed side uploads a
 // System.Numerics Matrix4x4, which stores its rows the way HLSL's row_major
 // layout expects.
-struct LitCubePushConstants
-{
-    row_major float4x4 WorldMatrix;      // offset 0   (local -> world for this draw)
-    VSP_VK_OFFSET(64)  float4 BaseColor;        // offset 64  (the material's colour)
-    VSP_VK_OFFSET(80)  float4 LightDirection;   // offset 80  (xyz = travel direction, w = intensity)
-    VSP_VK_OFFSET(96)  float4 AmbientColor;     // offset 96  (rgb = ambient fill, a = unused)
-};
-[[vk::push_constant]] ConstantBuffer<LitCubePushConstants> PushConstants;
+VSP_CONSTANT_BUFFER(Object)
+    row_major float4x4 WorldMatrix;   // offset 0   (local -> world for this draw)
+    float4 BaseColor;                 // offset 64  (the material's colour)
+    float4 LightDirection;            // offset 80  (xyz = travel direction, w = intensity)
+    float4 AmbientColor;              // offset 96  (rgb = ambient fill, a = unused)
+VSP_CONSTANT_BUFFER_END(Object)
 
 // Per-frame camera. The ENGINE fills it from the camera the render pipeline
 // handed to the frame: its view-projection, its view, its projection, where it
@@ -72,15 +81,14 @@ struct LitCubePushConstants
 //
 // The matrices are column major, which is what the engine writes, so a world
 // position becomes clip space with mul(matrix, vector).
-cbuffer CameraUniformBuffer
-{
+VSP_CONSTANT_BUFFER(Camera)
     column_major float4x4 ViewProjectionMatrix;
     column_major float4x4 ViewMatrix;
     column_major float4x4 ProjectionMatrix;
     column_major float4x4 CameraToWorldMatrix;
     float4 CameraPosition;    // xyz = world position, w = aperture
     float4 CameraLens;        // x = focus distance, y = near, z = far
-};
+VSP_CONSTANT_BUFFER_END(Camera)
 
 // The builtin library brings the constants and the small vector helpers
 // (VspSaturate, VspSafeNormalize, VspRemap, ...). <Vsp/Builtin.hlsl> would bring

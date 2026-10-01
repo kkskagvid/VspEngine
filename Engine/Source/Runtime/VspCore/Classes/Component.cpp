@@ -11,5 +11,10 @@ namespace Vsp
 		m_sScriptTypeName.Clear();
 		m_RenderState = ComponentRenderState();
 		m_RenderState.uMaterialHandle = k_nInvalidObjectHandle;
+
+		// The mesh links belong to the component too: a released component must not
+		// keep the next occupant of its slot pointing at a mesh.
+		m_uMeshHandle = k_nInvalidObjectHandle;
+		m_uMeshFilterHandle = k_nInvalidObjectHandle;
 	}
 }

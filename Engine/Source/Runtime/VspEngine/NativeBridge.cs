@@ -56,6 +56,9 @@ namespace VspEngine
 		private delegate void CallLifecycleDelegate(IntPtr handlePtr);
 
 		[UnmanagedFunctionPointer(CallingConvention.StdCall)]
+		private delegate void CallLifecycleFixedStepDelegate(IntPtr handlePtr, float fixedDeltaTime);
+
+		[UnmanagedFunctionPointer(CallingConvention.StdCall)]
 		private delegate void CallRenderFrameDelegate();
 
 		[UnmanagedFunctionPointer(CallingConvention.StdCall)]
@@ -70,6 +73,8 @@ namespace VspEngine
 		private static readonly CallLifecycleDelegate s_CallOnInitDelegate = CallOnInit;
 		private static readonly CallLifecycleDelegate s_CallOnStartDelegate = CallOnStart;
 		private static readonly CallLifecycleDelegate s_CallOnUpdateDelegate = CallOnUpdate;
+		private static readonly CallLifecycleDelegate s_CallOnLateUpdateDelegate = CallOnLateUpdate;
+		private static readonly CallLifecycleFixedStepDelegate s_CallOnPhysicsUpdateDelegate = CallOnPhysicsUpdate;
 		private static readonly CallLifecycleDelegate s_DestroyInstanceDelegate = DestroyInstance;
 		private static readonly CallRenderFrameDelegate s_CallRenderFrameDelegate = CallRenderFrame;
 		private static readonly LoadGameAssemblyDelegate s_LoadGameAssemblyDelegate = LoadGameAssembly;
@@ -105,7 +110,12 @@ namespace VspEngine
 		/// VspEngine.dll. Slot order (mirrored in ScriptEngine.cpp):
 		///   0 CreateInstance, 1 GetScriptTypeCount, 2 GetScriptTypeName,
 		///   3 CallOnInit, 4 CallOnStart, 5 CallOnUpdate, 6 DestroyInstance,
-		///   7 CallRenderFrame, 8 LoadGameAssembly, 9 ReleaseRenderPipeline.
+		///   7 CallRenderFrame, 8 LoadGameAssembly, 9 ReleaseRenderPipeline,
+		///   10 CallOnLateUpdate, 11 CallOnPhysicsUpdate.
+		///
+		/// The last two are APPENDED on purpose: an existing slot keeps its index,
+		/// so the table a native host built against an older bridge still lines up
+		/// (and the native side refuses a table that is shorter than it needs).
 		/// </summary>
 		[UnmanagedCallersOnly(EntryPoint = "GetBridgeFunctionTable")]
 		public static void GetBridgeFunctionTable(IntPtr tablePtr)
@@ -124,6 +134,8 @@ namespace VspEngine
 			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_CallRenderFrameDelegate));
 			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_LoadGameAssemblyDelegate));
 			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_ReleaseRenderPipelineDelegate));
+			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_CallOnLateUpdateDelegate));
+			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_CallOnPhysicsUpdateDelegate));
 		}
 
 		/// <summary>
@@ -336,6 +348,24 @@ namespace VspEngine
 		public static void CallOnUpdate(IntPtr handlePtr)
 		{
 			GetInstanceFromHandle(handlePtr)?.OnUpdate();
+		}
+
+		/// <summary>
+		/// Invokes OnLateUpdate on the script instance addressed by its IntPtr: the
+		/// host calls it at the END of every rendered frame.
+		/// </summary>
+		public static void CallOnLateUpdate(IntPtr handlePtr)
+		{
+			GetInstanceFromHandle(handlePtr)?.OnLateUpdate();
+		}
+
+		/// <summary>
+		/// Invokes OnPhysicsUpdate on the script instance addressed by its IntPtr,
+		/// once per FIXED physics step the host ran, with that step's length.
+		/// </summary>
+		public static void CallOnPhysicsUpdate(IntPtr handlePtr, float fixedDeltaTime)
+		{
+			GetInstanceFromHandle(handlePtr)?.OnPhysicsUpdate(fixedDeltaTime);
 		}
 
 		/// <summary>

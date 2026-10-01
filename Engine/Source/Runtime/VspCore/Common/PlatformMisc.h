@@ -62,6 +62,19 @@ namespace Vsp
 		// exactly as a physical mouse does.
 		static void PostWindowMouseMoveMessage(void* pWindowHandle, int32 nClientX, int32 nClientY);
 
+		// -------- Raw input (device-relative input) --------
+		// Whether this platform can report the movement of the INPUT DEVICE itself
+		// - the mouse's own delta, in device units, with the cursor, its screen
+		// edges and the pointer acceleration left out. Checked once per window; a
+		// platform (or a build) without it answers false and the caller falls back
+		// to the cursor-derived delta.
+		static bool IsRawInputAvailable();
+
+		// Starts or stops raw-input reporting for the given window. Returns false
+		// (with a log line) when the platform refused - the request is a capability
+		// question, not a fatal error: the caller keeps working without it.
+		static bool SetRawInputEnabled(void* pWindowHandle, bool bIsEnabled);
+
 		// -------- Cursor (the pointer a window shows) --------
 		// Hides or shows the mouse pointer. A game hides it while the pointer
 		// turns a camera and shows it again when a menu opens. Idempotent: asking

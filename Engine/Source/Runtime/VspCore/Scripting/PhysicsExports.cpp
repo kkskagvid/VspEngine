@@ -555,6 +555,36 @@ CSHARP_EXPORT void VspPhysics_SetAutoSimulation(int32 bAutoSimulationEnabled)
 	Vsp::PhysicsWorld::Get().SetAutoSimulationEnabled(bAutoSimulationEnabled != 0);
 }
 
+// -------- Fixed time step --------
+// The step the automatic simulation advances by, and what the last frame did with
+// it. A script that integrates motion in OnPhysicsUpdate integrates at THIS rate,
+// so it is the number that script has to know.
+
+CSHARP_EXPORT float VspPhysics_GetFixedTimeStep()
+{
+	return Vsp::PhysicsWorld::Get().GetFixedTimeStepSeconds();
+}
+
+CSHARP_EXPORT void VspPhysics_SetFixedTimeStep(float fFixedTimeStepSeconds)
+{
+	Vsp::PhysicsWorld::Get().SetFixedTimeStepSeconds(fFixedTimeStepSeconds);
+}
+
+CSHARP_EXPORT uint32 VspPhysics_GetLastFrameStepCount()
+{
+	return Vsp::PhysicsWorld::Get().GetLastFrameStepCount();
+}
+
+CSHARP_EXPORT uint32 VspPhysics_GetDroppedStepCount()
+{
+	return Vsp::PhysicsWorld::Get().GetDroppedStepCount();
+}
+
+CSHARP_EXPORT float VspPhysics_GetAccumulatedTime()
+{
+	return Vsp::PhysicsWorld::Get().GetAccumulatedTimeSeconds();
+}
+
 CSHARP_EXPORT uint32 VspPhysics_GetContactCount()
 {
 	return Vsp::PhysicsWorld::Get().GetContactCount();

@@ -12,13 +12,23 @@ namespace Vsp
 	// Engine-wide input state. Window messages arrive as events, this class
 	// turns them into pollable state:
 	//   - IsKeyDown / WasKeyPressed / WasKeyReleased   (keyboard)
+	//   - IsModifierDown / edges, for Shift, Control, Alt and the platform key,
+	//     each BOTH as a generic modifier and per SIDE (left / right)
 	//   - mouse button equivalents, cursor position, movement delta, wheel
+	//   - RAW mouse movement: the device's own movement, independent of where the
+	//     cursor is and of the screen edges (see the raw-input section below)
 	//   - a queue of typed Unicode characters
 	// Edge state (pressed/released), the mouse delta and the wheel accumulate
 	// during a frame and are cleared by EndInputFrame(), so scripts always see
 	// one consistent snapshot per frame.
 	//
-	// The FRAME itself belongs to EngineFrame (Core/EngineFrame.h), which opens
+	// CROSS-PLATFORM RULE: the state this class reports means the same thing on
+	// every platform, and the platform supplies it through events. A platform that
+	// cannot report the side of a modifier, or has no raw input at all, says so
+	// (IsModifierDown(generic) still answers, IsRawInputAvailable() returns false)
+	// instead of quietly reporting something different.
+	//
+	// The FRAME itself belongs to GameEngine (Core/Engine.h), which opens
 	// and closes this input window as part of the frame it owns - the input
 	// system never decides where a frame starts or ends.
 	// -------------------------------------------------------------------------
@@ -54,7 +64,7 @@ namespace Vsp
 
 		// -------- Input accumulation window --------
 		// The window in which the events of ONE engine frame accumulate. It is
-		// opened and closed by EngineFrame::BeginFrame / EndFrame - the frame has
+		// opened and closed by GameEngine::BeginFrame / EndFrame - the frame has
 		// one owner - and these two calls are the input half of it:
 		//
 		//   BeginInputFrame()  opens the window. Nothing to reset: the previous
@@ -75,7 +85,10 @@ namespace Vsp
 		// -------- Cursor --------
 		// The window the pointer belongs to. The host sets it once, when the
 		// window exists; without one the cursor calls do nothing at all.
-		void SetCursorWindowHandle(void* pWindowHandle) { m_pCursorWindowHandle = pWindowHandle; }
+		// Setting it also asks the platform whether raw input is available for it
+		// (see the raw-input section below), because a capability question needs a
+		// window to be asked about.
+		void SetCursorWindowHandle(void* pWindowHandle);
 		void* GetCursorWindowHandle() const { return m_pCursorWindowHandle; }
 
 		CursorMode GetCursorMode() const { return m_eCursorMode; }
@@ -98,6 +111,44 @@ namespace Vsp
 		bool IsKeyDown(KeyCode eKey) const;
 		bool WasKeyPressed(KeyCode eKey) const;
 		bool WasKeyReleased(KeyCode eKey) const;
+
+		// -------- Modifier keys --------
+		// Answered from the key state of the frame, so a modifier that is held
+		// while its own edge happened in an earlier frame still reads as down, and
+		// a generic query cannot be broken by a keyboard that reports only the
+		// specific keys (or the other way round).
+		bool IsModifierDown(InputModifier eModifier) const;
+		bool WasModifierPressed(InputModifier eModifier) const;
+		bool WasModifierReleased(InputModifier eModifier) const;
+
+		// True while any shift / control / alt is held: the shortcut every caller
+		// would otherwise write itself.
+		bool IsAnyModifierDown() const;
+
+		// -------- Raw input (device-relative movement) --------
+		// Raw input is what a mouse-look wants: the movement of the DEVICE, in
+		// device units, whether or not the cursor could move - no screen edge, no
+		// pointer acceleration, and no recentring trick needed to keep it going.
+		//
+		// It is a capability, not a guarantee: a platform (or a run) that cannot
+		// provide it answers false everywhere, IsRawInputAvailable() says so, and
+		// the raw delta then equals the cursor-derived delta - which is the same
+		// measurement in pixels, and the documented fallback rather than a
+		// silently different one.
+		bool IsRawInputAvailable() const { return m_bIsRawInputAvailable; }
+		bool IsRawInputEnabled() const { return m_bIsRawInputEnabled; }
+
+		// Asks the platform to start (or stop) reporting raw input for the window
+		// the pointer belongs to. Returns true when the request was accepted; the
+		// caller can always keep reading the cursor-derived delta.
+		bool SetRawInputEnabled(bool bIsEnabled);
+
+		float GetRawMouseDeltaX() const { return m_fRawMouseDeltaX; }
+		float GetRawMouseDeltaY() const { return m_fRawMouseDeltaY; }
+
+		// Report of the platform's raw-input capability, made once when the window
+		// is set (a platform without raw input leaves it false).
+		void SetRawInputAvailable(bool bIsAvailable) { m_bIsRawInputAvailable = bIsAvailable; }
 
 		// -------- Mouse --------
 		bool IsMouseButtonDown(int32 nButton) const;
@@ -131,6 +182,7 @@ namespace Vsp
 		void HandleKeyPressed(int32 nKeyCode, int32 nRepeatCount);
 		void HandleKeyReleased(int32 nKeyCode);
 		void HandleMouseMoved(float fPositionX, float fPositionY);
+		void HandleRawMouseMoved(float fDeltaX, float fDeltaY);
 		void HandleMouseButtonPressed(int32 nButton);
 		void HandleMouseButtonReleased(int32 nButton);
 		void HandleMouseScrolled(float fOffsetX, float fOffsetY);
@@ -156,6 +208,13 @@ namespace Vsp
 		float m_fScrollX = 0.0f;
 		float m_fScrollY = 0.0f;
 		bool m_bHasMousePosition = false;
+
+		// Raw input: the device's own movement, accumulated for the frame, and the
+		// capability the platform reported for the window that is being read.
+		float m_fRawMouseDeltaX = 0.0f;
+		float m_fRawMouseDeltaY = 0.0f;
+		bool m_bIsRawInputAvailable = false;
+		bool m_bIsRawInputEnabled = false;
 
 		// Window the pointer belongs to, and how it is allowed to behave.
 		void* m_pCursorWindowHandle = nullptr;

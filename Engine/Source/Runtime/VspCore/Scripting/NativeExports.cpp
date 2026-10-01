@@ -16,6 +16,14 @@
 // Everything is plain data in/out - no exceptions cross the boundary.
 // -------------------------------------------------------------------------
 
+// True when the value names one of the modifier keys the engine knows. An
+// unknown value is a caller mistake: it is reported and treated as "no".
+static bool IsKnownInputModifier(int32 nModifier)
+{
+	return nModifier >= static_cast<int32>(Vsp::InputModifier::Shift)
+		&& nModifier <= static_cast<int32>(Vsp::InputModifier::RightSuper);
+}
+
 // -------- Input (keyboard) --------
 
 CSHARP_EXPORT int32 VspInput_IsKeyDown(int32 nKeyCode)
@@ -78,6 +86,75 @@ CSHARP_EXPORT float VspInput_GetScrollX()
 CSHARP_EXPORT float VspInput_GetScrollY()
 {
 	return Vsp::InputManager::Get().GetScrollY();
+}
+
+// -------- Modifier keys --------
+// Shift, Control, Alt and the platform key, generically AND per side. An
+// unknown modifier value is reported and answered "not down".
+
+CSHARP_EXPORT int32 VspInput_IsModifierDown(int32 nModifier)
+{
+	if (!IsKnownInputModifier(nModifier))
+	{
+		LOG_ERROR("Input", "VspInput_IsModifierDown: {} is not an input modifier.", nModifier);
+		return 0;
+	}
+	return Vsp::InputManager::Get().IsModifierDown(static_cast<Vsp::InputModifier>(nModifier)) ? 1 : 0;
+}
+
+CSHARP_EXPORT int32 VspInput_WasModifierPressed(int32 nModifier)
+{
+	if (!IsKnownInputModifier(nModifier))
+	{
+		LOG_ERROR("Input", "VspInput_WasModifierPressed: {} is not an input modifier.", nModifier);
+		return 0;
+	}
+	return Vsp::InputManager::Get().WasModifierPressed(static_cast<Vsp::InputModifier>(nModifier)) ? 1 : 0;
+}
+
+CSHARP_EXPORT int32 VspInput_WasModifierReleased(int32 nModifier)
+{
+	if (!IsKnownInputModifier(nModifier))
+	{
+		LOG_ERROR("Input", "VspInput_WasModifierReleased: {} is not an input modifier.", nModifier);
+		return 0;
+	}
+	return Vsp::InputManager::Get().WasModifierReleased(static_cast<Vsp::InputModifier>(nModifier)) ? 1 : 0;
+}
+
+CSHARP_EXPORT int32 VspInput_IsAnyModifierDown()
+{
+	return Vsp::InputManager::Get().IsAnyModifierDown() ? 1 : 0;
+}
+
+// -------- Raw input --------
+// The device's own movement, and whether this platform can report it. A run
+// that cannot enable it keeps the cursor-derived delta, which is what the
+// managed side is told so it does not mistake one quantity for the other.
+
+CSHARP_EXPORT int32 VspInput_IsRawInputAvailable()
+{
+	return Vsp::InputManager::Get().IsRawInputAvailable() ? 1 : 0;
+}
+
+CSHARP_EXPORT int32 VspInput_IsRawInputEnabled()
+{
+	return Vsp::InputManager::Get().IsRawInputEnabled() ? 1 : 0;
+}
+
+CSHARP_EXPORT int32 VspInput_SetRawInputEnabled(int32 bIsEnabled)
+{
+	return Vsp::InputManager::Get().SetRawInputEnabled(bIsEnabled != 0) ? 1 : 0;
+}
+
+CSHARP_EXPORT float VspInput_GetRawMouseDeltaX()
+{
+	return Vsp::InputManager::Get().GetRawMouseDeltaX();
+}
+
+CSHARP_EXPORT float VspInput_GetRawMouseDeltaY()
+{
+	return Vsp::InputManager::Get().GetRawMouseDeltaY();
 }
 
 // -------- Cursor --------

@@ -86,10 +86,30 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 	// GameEngine
 	// -------------------------------------------------------------------------
-	// The small experimental engine: one window, a Vulkan 2D renderer and the
+	// The small experimental engine: one window, THE Vulkan renderer and the
 	// CoreCLR script host. Initialize() wires everything up and reports errors
-	// through outErrorText (never throws); Run() drives the main loop:
-	//   window messages -> input -> C# OnUpdate -> render -> end of frame.
+	// through outErrorText (never throws); Run() drives the main loop.
+	//
+	// THE ENGINE OWNS THE FRAME, and Run() is where that ownership lives:
+	//
+	//   BeginFrame  (Impl::BeginFrame) - the frame's command list empties
+	//     (RenderCore) and the window in which the frame accumulates input opens
+	//     (InputManager::BeginInputFrame); window messages are pumped right after,
+	//     so everything they produce belongs to THIS frame;
+	//   ... window messages -> scripts -> physics -> the frame driver renders and
+	//       submits the frame -> the backend presents it ...
+	//   EndFrame    (Impl::EndFrame)   - the input the frame accumulated is put to
+	//     bed exactly once (edges, mouse delta, wheel, typed characters) and a
+	//     locked cursor is recentred; the recorded command list is NOT closed here
+	//     (the managed submit closes it, before this call is reached).
+	//
+	// The three "frame" pairs the engine used to blur are therefore separated by
+	// NAME, not only by comment: GameEngine owns the frame, Graphics/RenderCore
+	// owns the frame's command list, Core/Input/InputManager owns the frame's
+	// input window. An engine frame is single-threaded: everything above runs on
+	// the thread that calls BeginFrame, which is also the thread that owns every
+	// engine service (Core/EngineServices.h).
+	//
 	// The implementation is hidden behind pImpl so engine headers never leak
 	// Vulkan / hosting includes into the host executable.
 	// -------------------------------------------------------------------------

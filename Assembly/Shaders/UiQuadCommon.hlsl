@@ -16,39 +16,49 @@
 //     glyph takes the colour it was asked to draw with.
 //
 // NOTE: no resource names a binding - the ENGINE decides where every resource
-// lives and HLSLCC applies that decision to the compiled SPIR-V.
+// lives and HLSLCC applies that decision to the compiled SPIR-V. The Vulkan HLSL
+// namespace and the engine's attribute vocabulary (VSP_LOCATION,
+// VSP_CONSTANT_BUFFER, ...) are injected by HLSLCC before this file is
+// preprocessed.
 // ---------------------------------------------------------------------------
 
 // One UI vertex; the layout matches Assembly.UI (VspEngine.UI.UiVertex).
 struct UiVertexInput
 {
-    VSP_VK_LOCATION(0) float2 Position : POSITION;    // already in clip space
-    VSP_VK_LOCATION(1) float2 Uv       : TEXCOORD0;
-    VSP_VK_LOCATION(2) float4 Color    : COLOR;
+    VSP_LOCATION(0) float2 Position : POSITION;    // already in clip space
+    VSP_LOCATION(1) float2 Uv       : TEXCOORD0;
+    VSP_LOCATION(2) float4 Color    : COLOR;
 };
 
 struct UiVertexOutput
 {
     float4 Position : SV_Position;
-    VSP_VK_LOCATION(0) float2 Uv    : TEXCOORD0;
-    VSP_VK_LOCATION(1) float4 Color : COLOR;
+    VSP_LOCATION(0) float2 Uv    : TEXCOORD0;
+    VSP_LOCATION(1) float4 Color : COLOR;
 };
 
 struct UiFragmentInput
 {
-    VSP_VK_LOCATION(0) float2 Uv    : TEXCOORD0;
-    VSP_VK_LOCATION(1) float4 Color : COLOR;
+    VSP_LOCATION(0) float2 Uv    : TEXCOORD0;
+    VSP_LOCATION(1) float4 Color : COLOR;
 };
 
-// Per-draw constants; the block is byte-identical to the managed
-// VspEngine.UI.UiPushConstants struct.
-struct UiPushConstants
-{
-    float4 TintColor;                        // offset 0   (multiplies the vertex colour)
-    VSP_VK_OFFSET(16) uint TextureIndex;     // offset 16  (bindless slot this draw samples)
-    VSP_VK_OFFSET(20) float3 UnusedPadding;  // offset 20  (keeps the block 32 bytes)
-};
-[[vk::push_constant]] ConstantBuffer<UiPushConstants> PushConstants;
+// Per-draw constants: the engine's Ui block, which is a PUSH-CONSTANT block.
+//
+// The block is NATURALLY ALIGNED, so no offset is written: TintColor is a float4
+// at 0 and DrawParameters is a uint4 at 16, which is 32 bytes in total - exactly
+// the managed VspEngine.UI.UiPushConstants struct (a Vector4, then the bindless
+// slot and its three padding words). A scalar that used to be packed next to the
+// colour is a COMPONENT of the uint4 now, because the engine lays a block out by
+// natural alignment:
+//
+//     TintColor       0    (multiplies the vertex colour)
+//     DrawParameters 16    (x = the bindless slot this draw samples)
+//                    32 bytes in total
+VSP_CONSTANT_BUFFER(Ui)
+    float4 TintColor;       // offset 0   (multiplies the vertex colour)
+    uint4  DrawParameters;  // offset 16  (x = the bindless slot this draw samples)
+VSP_CONSTANT_BUFFER_END(Ui)
 
 // The bindless array and its sampling helpers.
 #include <Vsp/Texture.hlsl>

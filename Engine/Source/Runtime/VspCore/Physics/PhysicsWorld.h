@@ -116,6 +116,50 @@ namespace Vsp
 		// with nothing in it, is a no-op that still counts the step.
 		void Step(float fDeltaSeconds);
 
+		// -------- Fixed time step --------
+		// The rigid-body solver is semi-implicit Euler with a sequential-impulse
+		// contact solve, and both are only STABLE at a bounded step: a fixed step is
+		// what makes a stack settle the same way on a fast machine and on a slow one,
+		// and what makes a run reproducible.
+		//
+		// The frame the host runs is NOT that step: a frame that took 30 ms owes the
+		// simulation two 1/60 s steps, and a frame that took 4 ms owes it none yet.
+		// The accumulator below is that debt, and the host collects it one step at a
+		// time so a per-step callback (a script's OnPhysicsUpdate) runs at exactly
+		// the fixed rate.
+		static constexpr float k_fDefaultFixedTimeStepSeconds = 1.0f / 60.0f;
+
+		// Steps one frame may run. A frame that took far longer than the fixed step
+		// (a breakpoint, a stalled device) stops here and DROPS the rest of the
+		// accumulated time - reported, and counted - instead of spiralling into
+		// ever more catch-up steps.
+		static constexpr uint32 k_nMaximumFixedStepsPerFrame = 8;
+
+		float GetFixedTimeStepSeconds() const { return m_fFixedTimeStepSeconds; }
+
+		// 0 turns the fixed step off: the world then runs ONE step per frame, of the
+		// frame's own delta (clamped by the stall guard), which is what a caller that
+		// wants the frame's length reflected exactly asks for.
+		void SetFixedTimeStepSeconds(float fFixedTimeStepSeconds);
+
+		// Starts a new frame's accumulation of simulation time.
+		void AccumulateFrameTime(float fFrameDeltaSeconds);
+
+		// Runs ONE fixed step if the accumulated time holds one, and reports whether
+		// it did. The host calls it until it returns false, which is what lets a
+		// per-step callback run between the steps.
+		bool TryConsumeFixedStep();
+
+		// Convenience for a caller that wants the whole frame simulated at once and
+		// has no per-step callback; returns the number of steps it ran.
+		uint32 AdvanceFrame(float fFrameDeltaSeconds);
+
+		// Steps the last frame ran, and steps dropped because a frame asked for more
+		// than k_nMaximumFixedStepsPerFrame (diagnostics for a test).
+		uint32 GetLastFrameStepCount() const { return m_uLastFrameStepCount; }
+		uint32 GetDroppedStepCount() const { return m_uDroppedStepCount; }
+		float GetAccumulatedTimeSeconds() const { return m_fAccumulatedSeconds; }
+
 		// Forgets the contacts, the caches and the statistics (a scene reset).
 		void Clear();
 
@@ -241,6 +285,13 @@ namespace Vsp
 		Vector3 m_Gravity = Vector3(0.0f, k_fEarthGravity, 0.0f);
 		uint32 m_uSolverIterationCount = k_nDefaultSolverIterationCount;
 		float m_fMaximumStepSeconds = k_fMaximumStepSeconds;
+
+		// Fixed-step state: the step, the debt the frame built up, and the counters a
+		// test reads back.
+		float m_fFixedTimeStepSeconds = k_fDefaultFixedTimeStepSeconds;
+		float m_fAccumulatedSeconds = 0.0f;
+		uint32 m_uLastFrameStepCount = 0;
+		uint32 m_uDroppedStepCount = 0;
 		bool m_bAutoSimulationEnabled = true;
 
 		ArrayList<BodyState> m_BodyStates;

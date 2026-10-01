@@ -49,6 +49,7 @@ namespace Vsp
 		Camera = 6,
 		Rigidbody = 7,
 		Collider = 8,
+		Mesh = 9,
 	};
 
 	// Builds the handle of the object stored in slot uSlotIndex of its kind.

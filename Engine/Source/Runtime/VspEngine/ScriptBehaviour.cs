@@ -9,7 +9,27 @@ namespace VspEngine
 	/// GameObject, its Transform and this component), and the managed instance
 	/// stores nothing but the handles addressing that data.
 	///
-	/// Lifecycle: OnInit -> OnStart -> OnUpdate* -> OnDestroy.
+	/// Lifecycle, and WHEN each hook runs (the host drives every one of them):
+	///
+	///   OnInit          once, after EVERY object of the scene was created - the
+	///                   place to look at other objects, which is why it is not
+	///                   called while the scene is still being built;
+	///   OnStart         once, immediately before THIS object's first OnUpdate -
+	///                   the place to read state that other objects finished
+	///                   initialising in their OnInit;
+	///   OnUpdate        once per rendered frame;
+	///   OnLateUpdate    once per rendered frame, at its END, after the frame was
+	///                   recorded and presented: the place for anything that must
+	///                   see the frame's final state (a camera, a follow target,
+	///                   a HUD value that has to match what was drawn);
+	///   OnPhysicsUpdate once per FIXED physics step, with the step's own length -
+	///                   so it runs a whole number of times per frame (0, 1, 2, ...)
+	///                   at a rate that does not depend on the frame rate;
+	///   OnDestroy       once, before the object stops existing.
+	///
+	/// A script that integrates motion belongs in OnPhysicsUpdate (fixed rate), a
+	/// script that reacts to input belongs in OnUpdate (frame rate), and a script
+	/// that follows something the frame just drew belongs in OnLateUpdate.
 	/// </summary>
 	public abstract class ScriptBehaviour : Component
 	{
@@ -31,13 +51,33 @@ namespace VspEngine
 		/// <summary>Called once by the host right after the instance is created.</summary>
 		public virtual void OnInit() { }
 
-		/// <summary>Called once by the host before the first OnUpdate.</summary>
+		/// <summary>
+		/// Called once, immediately before THIS instance's first OnUpdate - not
+		/// while the scene is still being built, so everything an OnInit of another
+		/// object set up is already in place.
+		/// </summary>
 		public virtual void OnStart() { }
 
-		/// <summary>Called by the host every frame.</summary>
+		/// <summary>Called once per rendered frame.</summary>
 		public virtual void OnUpdate() { }
 
-		/// <summary>Called by the host when the instance is destroyed.</summary>
+		/// <summary>
+		/// Called once per rendered frame, at the END of it: after the scripts
+		/// updated, after the physics stepped and after the frame was recorded and
+		/// presented. Anything that must agree with what the frame actually drew
+		/// belongs here.
+		/// </summary>
+		public virtual void OnLateUpdate() { }
+
+		/// <summary>
+		/// Called once per FIXED physics step, with the length of that step in
+		/// seconds. A long frame runs it several times and a short one not at all,
+		/// which is what makes motion integrated here independent of the frame
+		/// rate. The step's length is <see cref="Physics.FixedTimeStep"/>.
+		/// </summary>
+		public virtual void OnPhysicsUpdate(float fixedDeltaTime) { }
+
+		/// <summary>Called once by the host, before the instance is destroyed.</summary>
 		public virtual void OnDestroy() { }
 	}
 }

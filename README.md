@@ -291,11 +291,34 @@ dependency and no runtime compile path.
 
 **The Vulkan HLSL namespace is injected automatically.** HLSLCC prepends the
 Vulkan `vk::` namespace (`#include <vk/spirv.h>`, with the include directory that
-provides it) plus the engine's own attribute shorthands (`VSP_VK_BINDING`,
-`VSP_VK_LOCATION`, `VSP_VK_OFFSET`, ...) in front of the shader's first
-`#include`, so a shader file contains the shader and nothing else. The injection
-is idempotent and can be switched off per file with
+provides it) plus the engine's own attribute vocabulary (`VSP_LOCATION`,
+`VSP_BINDING`, `VSP_INDEX`, `VSP_BUILTIN`, `VSP_INPUT_ATTACHMENT_INDEX`) in
+front of the shader's first `#include`, so a shader file contains the shader and
+nothing else. The injection is idempotent and can be switched off per file with
 `#define VSP_NO_VULKAN_NAMESPACE` or per run with `--no-vulkan-namespace`.
+
+**One uniform-block vocabulary, and the engine owns the layout.** A block is opened
+with `VSP_CONSTANT_BUFFER(Name)` and closed with `VSP_CONSTANT_BUFFER_END(Name)` -
+the same shape as Unity's `CBUFFER_START(name)` / `CBUFFER_END` - and the ENGINE
+decides where that block lives, so a shader never writes `[[vk::push_constant]]`
+and never packs a member with a byte offset:
+
+| Name | Where the engine puts it | How its members are read |
+| ---- | ------------------------ | ------------------------ |
+| `Camera` | the per-frame uniform buffer it binds (binding 0 of set 0) | by their own names (`ViewProjectionMatrix`) |
+| `Object` | the per-draw PUSH-CONSTANT block of a 3D draw (world matrix, material, light) | through the block's name (`VspObject.WorldMatrix`) |
+| `Material` | the per-draw push-constant block of a material-driven draw | `VspMaterial.BaseColor` |
+| `Ui` | the per-draw push-constant block of an interface draw | `VspUi.TintColor` |
+| `Sky` | the per-draw push-constant block of the sky | `VspSky.SunDirection` |
+
+The reason the two spellings differ is the platform, not taste: Vulkan's
+`push_constant` attribute applies to a global VARIABLE of struct type, so a
+push-constant name declares a struct plus the buffer it is read through, while the
+camera block is an ordinary `cbuffer`. A block is laid out by **natural
+alignment** (a `float4`/`float4x4` member is 16-byte aligned, and the block is a
+whole number of 16-byte rows), which is what makes it byte-identical to the
+managed struct a pipeline fills it with - the engine compares the size the shader
+declares with the one it reflects and refuses a container that disagrees.
 
 **The engine decides where a resource lives, the shader only names it.** A shader
 never writes `[[vk::binding]]`, `[[vk::descriptor_set]]` or `register(...)`: it
@@ -682,21 +705,34 @@ engine renders and wants a spatial partition beyond that.
   edge state, mouse position/delta/wheel, typed characters. Window messages flow
   Win32 -> events -> InputManager -> scripts. The per-frame edges are cleared by
   the ENGINE FRAME, not by the game and not by the input system on its own:
-  `EngineFrame::BeginFrame` opens the frame's input window
-  (`InputManager::BeginInputFrame`) and `EngineFrame::EndFrame` closes it
+  `GameEngine::BeginFrame` opens the frame's input window
+  (`InputManager::BeginInputFrame`) and `GameEngine::EndFrame` closes it
   (`InputManager::EndInputFrame`), so "a frame" has exactly one owner and a game
   cannot forget to end one. The three frame-ish pairs the engine used to mix up -
-  `EngineFrame` (the frame), `RenderCore` (the frame's command list) and
-  `InputManager` (the frame's input window) - now say which of the three they are.
-- **One owner for a frame** (`Core/EngineFrame`): `BeginFrame` empties the frame's
-  command list and opens its input window, `EndFrame` clears the input the frame
-  accumulated and recentres a locked cursor once. The host drives it; the graphics
-  system owns the command list of the frame and the backend that plays it back,
-  and a render pipeline records INTO the frame it is handed rather than opening
-  one of its own.
+  the engine's frame, `RenderCore`'s command list and `InputManager`'s input
+  window - now say which of the three they are.
+- **Modifier keys, both ways** (`Core/Input/KeyCode.h`, `Classes/Input.h`):
+  `Input.IsModifierDown(InputModifier.Shift)` answers for the modifier as a whole,
+  while `LeftShift` / `RightShift` (and Control, Alt, Super) answer per SIDE. The
+  window resolves the generic virtual key Windows reports to the side that
+  produced it - from the scan code and the extended flag - and Windows' system
+  keys (the Alt modifiers) now reach the input state at all, which is what used to
+  make Alt invisible to a game.
+- **Raw input** (`Input.SetRawInputEnabled`): what a mouse look wants - the
+  movement of the DEVICE, with the cursor, the screen edges and the pointer's
+  acceleration left out of it. The engine registers a raw mouse and keyboard for
+  its window on request, reports the capability (`Input.IsRawInputAvailable`) and
+  falls back to the cursor-derived delta where a platform has none, so
+  `Input.RawMouseDelta` always reads a movement - and says which one it is.
+- **One owner for a frame** (`GameEngine`, `Core/Engine.h`): `BeginFrame` empties
+  the frame's command list and opens its input window, `EndFrame` clears the input
+  the frame accumulated and recentres a locked cursor once. The ENGINE owns the
+  frame, the graphics system owns the command list of that frame and the backend
+  that plays it back, and a render pipeline records INTO the frame it is handed
+  rather than opening one of its own.
 - **Explicit service lifetime** (`Core/EngineServices`): the engine's process-wide
   services (scene, clock, input, graphics front end, render core, shader library,
-  physics world, text service, localisation, output devices, script host, frame)
+  physics world, text service, localisation, output devices, script host)
   are created on first use through one registry, which records WHICH THREAD created
   each of them and reports a use from any other one, and which destroys them - in
   reverse creation order - when the host asks (`EngineServices::ShutdownAll`).
@@ -746,9 +782,31 @@ engine renders and wants a spatial partition beyond that.
   the broadphase, the narrowphase, the resolver and the raycasts). A body and a
   collider are native scene objects like a camera - they belong to a game object,
   whose transform places them - so the simulation owns no objects of its own and a
-  destroyed object simply stops being gathered. The engine advances the world once
-  per frame, after the scripts and before the frame is drawn, and a game that wants
-  to drive it itself sets `Physics.AutoSimulation = false`.
+  destroyed object simply stops being gathered.
+  - **Rigid bodies**: semi-implicit Euler for the integration and a SEQUENTIAL
+    IMPULSE solver for the contacts (restitution, friction, `SolverIterationCount`
+    passes, a stall guard), advanced in **fixed steps**: a frame accumulates its
+    own length and runs as many whole steps of `Physics.FixedTimeStep` (1/60 s by
+    default, 0 = one step per frame) as it holds - so a stack settles the same way
+    on a fast machine and on a slow one, and a frame that owed the simulation two
+    steps runs two. A game that wants to drive the step itself sets
+    `Physics.AutoSimulation = false` and calls `Physics.Step`.
+  - **Cloth, hair, rope and soft bodies** (`Physics/SoftBodySolver`): a Verlet
+    integrator with XPBD distance constraints - gravity and damping into the
+    velocity, a Verlet prediction, `SubstepCount` constraint-projection passes with
+    a per-constraint Lagrange multiplier and a compliance, then the velocity read
+    back out of the position change, a ground plane with friction and pinned
+    particles. `BuildRope` and `BuildCloth` lay out a chain and a patch; a game
+    reaches them through `VspEngine.SoftBody`.
+  - **Particles** (`Physics/ParticleSystem`): a fixed-capacity pool stepped with
+    SEMI-IMPLICIT EULER - emitter shape, rate, speed and lifetime ranges, gravity,
+    drag, a colour and a size over the life - with an engine-owned LCG (never
+    `rand()`) so a run is reproducible, and refusals counted (`DroppedCount`)
+    instead of silently lost. `VspEngine.Particles` is the script side.
+  - Both report a **self-test** the demo runs at startup (`SoftBody.RunSelfTest`):
+    a rope that hangs to its analytic length, a cloth whose longest constraint stays
+    inside its stretch limit, particles resting on the ground, exactly
+    `rate x time` emissions and a cap that holds.
 - **One engine clock** (`Classes/Time`): the single owner of frame timing. The host
   MEASURES a frame (`Common/PlatformMisc`'s high-resolution timer) and hands the raw
   seconds to `Time::AdvanceFrame`, which applies the frame-step mode, the time scale
@@ -758,15 +816,21 @@ engine renders and wants a spatial partition beyond that.
   any machine; `VspEngine.Time` is the managed view of the same instance, so a
   script, the render pipeline and the engine's diagnostics can never disagree about
   when "now" is.
-- **Split Vulkan module** (`Graphics/Vulkan`): the renderer is decomposed into
-  functional units - `VulkanInstance` (instance + surface), `VulkanDevice` (device +
-  queues + helpers), `VulkanBuffer`, `VulkanImage`, `VulkanPipeline`,
-  `VulkanDescriptors` (bindless), `VulkanSwapChain` and `VulkanRenderer`
-  (the backend that owns them and plays the recorded frame back) behind a thin
-  `VulkanContext` RHI facade. `VulkanRenderer` is the engine's ONE renderer -
-  `VulkanRenderer2D` was a historical name for something that was never a 2D path:
-  the engine draws everything, the scene and the interface alike, in 3D through the
-  same render pass, depth buffer and camera.
+- **An RHI layer with the platform below it** (`Graphics/` + `Platforms/`): the
+  engine talks to ONE interface - `Graphics/GraphicsSystem` (the front end the
+  managed side calls), `Graphics/Rhi/IGraphics.h` (what a backend implements),
+  `Graphics/Rhi/RhiTypes.h` (the handles and descriptors that cross it) and
+  `Graphics/Rhi/RenderCore` (the recorded command list of a frame) - and the
+  implementation sits UNDER `Platforms/`: `Platforms/Vulkan` decomposes the
+  renderer into functional units - `VulkanInstance` (instance + surface),
+  `VulkanDevice` (device + queues + helpers), `VulkanBuffer`, `VulkanImage`,
+  `VulkanPipeline`, `VulkanDescriptors` (bindless), `VulkanSwapChain` and
+  `VulkanRenderer` (the backend that owns them and plays the recorded frame back)
+  behind a thin `VulkanContext` facade. Nothing above `Platforms/` names a Vulkan
+  type: a second backend implements the same four headers. `VulkanRenderer` is the
+  engine's ONE renderer - `VulkanRenderer2D` was a historical name for something
+  that was never a 2D path: the engine draws everything, the scene and the
+  interface alike, in 3D through the same render pass, depth buffer and camera.
 - **Windows-only code encapsulated in Common** (`Common/PlatformMisc`,
   `Common/PlatformWindow`, `Common/PlatformDllMain`): every platform-specific
   call (window creation, dynamic library loading, environment variables, the
@@ -781,8 +845,21 @@ engine renders and wants a spatial partition beyond that.
   directory - following the `Intermediate\Binaries\Debug_x64` layout - and
   makes the C# runtime reachable from it. It can also invoke MSBuild first.
 - **Unity-style scripting model** (`VspEngine`): `GameObject` / `Component` /
-  `ScriptBehaviour` with `OnInit / OnStart / OnUpdate / OnDestroy`,
-  `Input.GetKey(...)`, `Time.DeltaTime`, `Transform.Position`.
+  `ScriptBehaviour` with a lifecycle whose every hook has ONE meaning:
+  `OnInit` (once, after every object of the scene exists), `OnStart` (once,
+  immediately before that instance's first `OnUpdate`), `OnUpdate` (per rendered
+  frame), `OnLateUpdate` (per rendered frame, at its END - after the frame was
+  recorded and presented), `OnPhysicsUpdate(fixedDeltaTime)` (once per FIXED
+  physics step, so a long frame runs it several times and a short one not at all)
+  and `OnDestroy` (before the object stops existing). Plus `Input.GetKey(...)`,
+  `Input.GetModifier(...)`, `Time.DeltaTime`, `Transform.Position`.
+- **Engine-side meshes** (`Classes/Mesh`, `MeshFilter`, `MeshRenderer`): a `Mesh`
+  holds positions, normals, texture coordinates and triangles as ARRAYS and can be
+  built by hand (`AddVertex` / `AddTriangle`), generated (`CreateCube`,
+  `CreatePlane`, `CreateSphere`) or edited field by field; `MeshFilter` attaches a
+  mesh to a game object and `MeshRenderer` draws it with a material. A
+  `MeshRenderer` is gathered by the engine like any other renderable, and the mesh
+  it draws is the one its filter names.
 - C++20, MSVC, **no C++ exceptions** (`/EHs-c-`, `_HAS_EXCEPTIONS=0`). Function names are
   PascalCase; class fields use Hungarian notation (`m_pDevice`, `m_nFrameIndex`,
   `m_fDeltaTime`, ...). The precompiled header (`Common/RuntimePCH.h`) contains **no

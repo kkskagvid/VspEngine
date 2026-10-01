@@ -9,10 +9,13 @@
 #include "Classes/Transform.h"
 #include "Core/EngineServices.h"
 #include "Core/Logging/Log.h"
+#include "Core/String/VspStringFormat.h"
 #include "Physics/PhysicsWorld.h"
 
 namespace Vsp
 {
+	static constexpr const char* kLogTag = "PhysicsWorld";
+
 	namespace
 	{
 		// Index a collider state carries when no body drives it.
@@ -115,10 +118,96 @@ namespace Vsp
 		FinishBodies(fDeltaSeconds);
 	}
 
+	// -------------------------------------------------------------------------
+	// Fixed time step
+	// -------------------------------------------------------------------------
+
+	void PhysicsWorld::SetFixedTimeStepSeconds(float fFixedTimeStepSeconds)
+	{
+		// Zero is legal: it means "one step per frame, of the frame's own delta".
+		// Anything above the stall guard is refused: a step that long is not a step,
+		// it is a teleport, and the guard would clamp it anyway.
+		if (fFixedTimeStepSeconds < 0.0f || fFixedTimeStepSeconds > k_fMaximumStepSeconds)
+		{
+			LOG_ERROR(kLogTag, "SetFixedTimeStepSeconds: {} s is outside [0, {}]; the step is unchanged.",
+				fFixedTimeStepSeconds, k_fMaximumStepSeconds);
+			return;
+		}
+
+		m_fFixedTimeStepSeconds = fFixedTimeStepSeconds;
+		m_fAccumulatedSeconds = 0.0f;
+		LOG_INFO(kLogTag, "Fixed time step: {}.",
+			(m_fFixedTimeStepSeconds > 0.0f)
+				? VspFormat::Format("{} s ({} step(s) per second)", m_fFixedTimeStepSeconds,
+					static_cast<uint32>(1.0f / m_fFixedTimeStepSeconds + 0.5f))
+				: "off (one step per frame)");
+	}
+
+	void PhysicsWorld::AccumulateFrameTime(float fFrameDeltaSeconds)
+	{
+		m_uLastFrameStepCount = 0;
+
+		if (!(fFrameDeltaSeconds > 0.0f))
+		{
+			// A frame that did not advance time owes the simulation nothing.
+			return;
+		}
+
+		// The stall guard applies to the FRAME, not to the step: a breakpoint must not
+		// hand the accumulator a second of simulation to catch up on.
+		m_fAccumulatedSeconds += (fFrameDeltaSeconds < m_fMaximumStepSeconds) ? fFrameDeltaSeconds : m_fMaximumStepSeconds;
+	}
+
+	bool PhysicsWorld::TryConsumeFixedStep()
+	{
+		// The step this world runs: the fixed one, or - when the fixed step is turned
+		// off - whatever the frame accumulated, which makes it one step per frame.
+		const float fStepSeconds = (m_fFixedTimeStepSeconds > 0.0f)
+			? m_fFixedTimeStepSeconds
+			: m_fAccumulatedSeconds;
+
+		if (!(fStepSeconds > 0.0f) || m_fAccumulatedSeconds < fStepSeconds)
+		{
+			return false;
+		}
+
+		if (m_uLastFrameStepCount >= k_nMaximumFixedStepsPerFrame)
+		{
+			// The frame is already simulating more than it can afford. The rest of the
+			// debt is dropped - the simulation runs slower than the wall clock for one
+			// frame instead of freezing the frame - and the count is kept so a test can
+			// see it happened.
+			const uint32 uDroppedStepCount = static_cast<uint32>(m_fAccumulatedSeconds / fStepSeconds);
+			m_uDroppedStepCount += uDroppedStepCount;
+			m_fAccumulatedSeconds = 0.0f;
+			LOG_WARNING(kLogTag, "A frame asked for more than {} fixed step(s); {} step(s) were dropped.",
+				k_nMaximumFixedStepsPerFrame, uDroppedStepCount);
+			return false;
+		}
+
+		Step(fStepSeconds);
+		m_fAccumulatedSeconds -= fStepSeconds;
+		++m_uLastFrameStepCount;
+		return true;
+	}
+
+	uint32 PhysicsWorld::AdvanceFrame(float fFrameDeltaSeconds)
+	{
+		AccumulateFrameTime(fFrameDeltaSeconds);
+		while (TryConsumeFixedStep())
+		{
+			// Every step, one at a time - a caller with a per-step callback does the
+			// same, with the callback between the steps.
+		}
+		return m_uLastFrameStepCount;
+	}
+
 	void PhysicsWorld::Clear()
 	{
 		ResetStepCaches();
 		m_Stats = PhysicsStepStats();
+		m_fAccumulatedSeconds = 0.0f;
+		m_uLastFrameStepCount = 0;
 	}
 
 	void PhysicsWorld::ResetStepCaches()

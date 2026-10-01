@@ -32,62 +32,66 @@ Shader "Vsp/MultiPassTest"
 
         struct MultiPassVertexInput
         {
-            VSP_VK_LOCATION(0) float3 Position : POSITION;
-            VSP_VK_LOCATION(1) float3 Normal   : NORMAL;
-            VSP_VK_LOCATION(2) float4 Color    : COLOR;
-            VSP_VK_LOCATION(3) float2 Uv       : TEXCOORD0;
+            VSP_LOCATION(0) float3 Position : POSITION;
+            VSP_LOCATION(1) float3 Normal   : NORMAL;
+            VSP_LOCATION(2) float4 Color    : COLOR;
+            VSP_LOCATION(3) float2 Uv       : TEXCOORD0;
         };
 
         struct MultiPassVertexOutput
         {
             float4 Position : SV_Position;
-            VSP_VK_LOCATION(0) float3 WorldPosition : TEXCOORD0;
-            VSP_VK_LOCATION(1) float3 WorldNormal   : TEXCOORD1;
-            VSP_VK_LOCATION(2) float4 Color         : TEXCOORD2;
+            VSP_LOCATION(0) float3 WorldPosition : TEXCOORD0;
+            VSP_LOCATION(1) float3 WorldNormal   : TEXCOORD1;
+            VSP_LOCATION(2) float4 Color         : TEXCOORD2;
         };
 
         struct MultiPassFragmentInput
         {
-            VSP_VK_LOCATION(0) float3 WorldPosition : TEXCOORD0;
-            VSP_VK_LOCATION(1) float3 WorldNormal   : TEXCOORD1;
-            VSP_VK_LOCATION(2) float4 Color         : TEXCOORD2;
+            VSP_LOCATION(0) float3 WorldPosition : TEXCOORD0;
+            VSP_LOCATION(1) float3 WorldNormal   : TEXCOORD1;
+            VSP_LOCATION(2) float4 Color         : TEXCOORD2;
         };
 
-        struct MultiPassPushConstants
-        {
-            row_major float4x4 WorldMatrix;      // offset 0
-            VSP_VK_OFFSET(64)  float4 BaseColor;        // offset 64
-            VSP_VK_OFFSET(80)  float4 LightDirection;   // offset 80
-            VSP_VK_OFFSET(96)  float4 AmbientColor;     // offset 96
-        };
-        [[vk::push_constant]] ConstantBuffer<MultiPassPushConstants> PushConstants;
+        // The engine's per-draw block: a PUSH-CONSTANT block the ENGINE places,
+        // laid out by natural alignment - a float4x4 is 64 bytes and a float4 16,
+        // so no offset is written and the members sit at 0, 64, 80 and 96 (112
+        // bytes in total), which is what the pipeline fills it with.
+        VSP_CONSTANT_BUFFER(Object)
+            row_major float4x4 WorldMatrix;   // offset 0
+            float4 BaseColor;                 // offset 64
+            float4 LightDirection;            // offset 80
+            float4 AmbientColor;              // offset 96
+        VSP_CONSTANT_BUFFER_END(Object)
 
-        cbuffer CameraUniformBuffer
-        {
+        // The engine's per-frame camera block: a UNIFORM BUFFER, and the FIRST
+        // one this pass declares - which is what puts it on the engine's
+        // uniform-buffer binding (0).
+        VSP_CONSTANT_BUFFER(Camera)
             column_major float4x4 ViewProjectionMatrix;
             column_major float4x4 ViewMatrix;
             column_major float4x4 ProjectionMatrix;
             column_major float4x4 CameraToWorldMatrix;
             float4 CameraPosition;
             float4 CameraLens;
-        };
+        VSP_CONSTANT_BUFFER_END(Camera)
 
         #include <Vsp/Common.hlsl>
 
         MultiPassVertexOutput PassVertex(MultiPassVertexInput input)
         {
             MultiPassVertexOutput output;
-            float4 worldPosition = mul(PushConstants.WorldMatrix, float4(input.Position, 1.0f));
+            float4 worldPosition = mul(VspObject.WorldMatrix, float4(input.Position, 1.0f));
             output.Position = mul(ViewProjectionMatrix, worldPosition);
             output.WorldPosition = worldPosition.xyz;
-            output.WorldNormal = VspSafeNormalize(mul(input.Normal, (float3x3)PushConstants.WorldMatrix), input.Normal);
+            output.WorldNormal = VspSafeNormalize(mul(input.Normal, (float3x3)VspObject.WorldMatrix), input.Normal);
             output.Color = input.Color;
             return output;
         }
 
         float4 PassFragment(MultiPassFragmentInput input) : SV_Target0
         {
-            return input.Color * PushConstants.BaseColor;
+            return input.Color * VspObject.BaseColor;
         }
     }
 
@@ -99,55 +103,59 @@ Shader "Vsp/MultiPassTest"
 
         struct MultiPassVertexInput
         {
-            VSP_VK_LOCATION(0) float3 Position : POSITION;
-            VSP_VK_LOCATION(1) float3 Normal   : NORMAL;
-            VSP_VK_LOCATION(2) float4 Color    : COLOR;
-            VSP_VK_LOCATION(3) float2 Uv       : TEXCOORD0;
+            VSP_LOCATION(0) float3 Position : POSITION;
+            VSP_LOCATION(1) float3 Normal   : NORMAL;
+            VSP_LOCATION(2) float4 Color    : COLOR;
+            VSP_LOCATION(3) float2 Uv       : TEXCOORD0;
         };
 
         struct MultiPassVertexOutput
         {
             float4 Position : SV_Position;
-            VSP_VK_LOCATION(0) float3 WorldPosition : TEXCOORD0;
-            VSP_VK_LOCATION(1) float3 WorldNormal   : TEXCOORD1;
-            VSP_VK_LOCATION(2) float4 Color         : TEXCOORD2;
+            VSP_LOCATION(0) float3 WorldPosition : TEXCOORD0;
+            VSP_LOCATION(1) float3 WorldNormal   : TEXCOORD1;
+            VSP_LOCATION(2) float4 Color         : TEXCOORD2;
         };
 
         struct MultiPassFragmentInput
         {
-            VSP_VK_LOCATION(0) float3 WorldPosition : TEXCOORD0;
-            VSP_VK_LOCATION(1) float3 WorldNormal   : TEXCOORD1;
-            VSP_VK_LOCATION(2) float4 Color         : TEXCOORD2;
+            VSP_LOCATION(0) float3 WorldPosition : TEXCOORD0;
+            VSP_LOCATION(1) float3 WorldNormal   : TEXCOORD1;
+            VSP_LOCATION(2) float4 Color         : TEXCOORD2;
         };
 
-        struct MultiPassPushConstants
-        {
-            row_major float4x4 WorldMatrix;      // offset 0
-            VSP_VK_OFFSET(64)  float4 BaseColor;        // offset 64
-            VSP_VK_OFFSET(80)  float4 LightDirection;   // offset 80
-            VSP_VK_OFFSET(96)  float4 AmbientColor;     // offset 96
-        };
-        [[vk::push_constant]] ConstantBuffer<MultiPassPushConstants> PushConstants;
+        // The engine's per-draw block: a PUSH-CONSTANT block the ENGINE places,
+        // laid out by natural alignment - a float4x4 is 64 bytes and a float4 16,
+        // so no offset is written and the members sit at 0, 64, 80 and 96 (112
+        // bytes in total), which is what the pipeline fills it with.
+        VSP_CONSTANT_BUFFER(Object)
+            row_major float4x4 WorldMatrix;   // offset 0
+            float4 BaseColor;                 // offset 64
+            float4 LightDirection;            // offset 80
+            float4 AmbientColor;              // offset 96
+        VSP_CONSTANT_BUFFER_END(Object)
 
-        cbuffer CameraUniformBuffer
-        {
+        // The engine's per-frame camera block: a UNIFORM BUFFER, and the FIRST
+        // one this pass declares - which is what puts it on the engine's
+        // uniform-buffer binding (0).
+        VSP_CONSTANT_BUFFER(Camera)
             column_major float4x4 ViewProjectionMatrix;
             column_major float4x4 ViewMatrix;
             column_major float4x4 ProjectionMatrix;
             column_major float4x4 CameraToWorldMatrix;
             float4 CameraPosition;
             float4 CameraLens;
-        };
+        VSP_CONSTANT_BUFFER_END(Camera)
 
         #include <Vsp/Common.hlsl>
 
         MultiPassVertexOutput PassVertex(MultiPassVertexInput input)
         {
             MultiPassVertexOutput output;
-            float4 worldPosition = mul(PushConstants.WorldMatrix, float4(input.Position, 1.0f));
+            float4 worldPosition = mul(VspObject.WorldMatrix, float4(input.Position, 1.0f));
             output.Position = mul(ViewProjectionMatrix, worldPosition);
             output.WorldPosition = worldPosition.xyz;
-            output.WorldNormal = VspSafeNormalize(mul(input.Normal, (float3x3)PushConstants.WorldMatrix), input.Normal);
+            output.WorldNormal = VspSafeNormalize(mul(input.Normal, (float3x3)VspObject.WorldMatrix), input.Normal);
             output.Color = input.Color;
             return output;
         }
@@ -155,9 +163,9 @@ Shader "Vsp/MultiPassTest"
         float4 PassFragment(MultiPassFragmentInput input) : SV_Target0
         {
         #if defined(_TINT_ENABLED)
-            return input.Color * PushConstants.BaseColor * float4(0.5f, 0.5f, 0.5f, 1.0f);
+            return input.Color * VspObject.BaseColor * float4(0.5f, 0.5f, 0.5f, 1.0f);
         #else
-            return input.Color * PushConstants.BaseColor;
+            return input.Color * VspObject.BaseColor;
         #endif
         }
     }

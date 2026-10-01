@@ -2,8 +2,8 @@
 
 #include "Core/Core.h"
 #include "Core/Templates/ArrayList.h"
-#include "Graphics/IGraphics.h"
-#include "Graphics/RhiTypes.h"
+#include "Graphics/Rhi/IGraphics.h"
+#include "Graphics/Rhi/RhiTypes.h"
 
 namespace Vsp
 {
@@ -34,7 +34,7 @@ namespace Vsp
 		// The graphics system does NOT own a frame: it owns the RECORDED COMMAND
 		// LIST of one (RenderCore) and the backend that plays it back. The frame
 		// itself - when it starts, what accumulates in it, when it ends - belongs
-		// to EngineFrame (Core/EngineFrame.h), which the host drives once per
+		// to GameEngine (Core/Engine.h), which the host drives once per
 		// frame and which opens the command list through RenderCore.
 		//
 		// A render pipeline records INTO the frame it was handed and never opens

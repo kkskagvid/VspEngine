@@ -41,7 +41,8 @@ namespace Hlslcc
 			"  -I <dir>                   extra include directory\n"
 			"  -D <name>[=value]          preprocessor definition\n"
 			"  --no-vulkan-namespace      keep the Vulkan HLSL namespace out of the source\n"
-			"  --no-attribute-shorthands  keep the VSP_VK_* shorthands out of the source\n"
+			"  --no-attribute-shorthands  keep the VSP_* attribute vocabulary out of the\n"
+			"                             source (VSP_LOCATION, VSP_CONSTANT_BUFFER, ...)\n"
 			"  --keep-explicit-bindings   keep the bindings a shader names itself instead\n"
 			"                             of letting the engine assign them\n"
 			"  --reflection-only          write only the manifest and reflection documents\n"
@@ -114,6 +115,9 @@ namespace Hlslcc
 			}
 			else if (IsOption(pArgument, "--no-attribute-shorthands"))
 			{
+				// The shader then spells every attribute itself, including the
+				// [[vk::push_constant]] of the block the engine would otherwise
+				// place for it.
 				options.CompileOptions.bInjectEngineAttributeShorthands = false;
 			}
 			else if (IsOption(pArgument, "--keep-explicit-bindings"))

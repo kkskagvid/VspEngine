@@ -34,5 +34,61 @@ namespace VspEngine
 		/// <summary>Mouse wheel scroll amount accumulated this frame.</summary>
 		public static Vector2 MouseScroll =>
 			new Vector2(NativeApi.VspInput_GetScrollX(), NativeApi.VspInput_GetScrollY());
+
+		// -----------------------------------------------------------------
+		// Modifier keys
+		// -----------------------------------------------------------------
+
+		/// <summary>
+		/// True while the modifier is held. A generic modifier (Shift, Control,
+		/// Alt, Super) is held while either of its sides is; a side is held only
+		/// for itself.
+		/// </summary>
+		public static bool GetModifier(InputModifier modifier) =>
+			NativeApi.VspInput_IsModifierDown((int)modifier) != 0;
+
+		/// <summary>True only on the frame the modifier went down.</summary>
+		public static bool GetModifierDown(InputModifier modifier) =>
+			NativeApi.VspInput_WasModifierPressed((int)modifier) != 0;
+
+		/// <summary>True only on the frame the modifier was released.</summary>
+		public static bool GetModifierUp(InputModifier modifier) =>
+			NativeApi.VspInput_WasModifierReleased((int)modifier) != 0;
+
+		/// <summary>True while any shift, control, alt or platform key is held.</summary>
+		public static bool IsAnyModifierDown => NativeApi.VspInput_IsAnyModifierDown() != 0;
+
+		// -----------------------------------------------------------------
+		// Raw input
+		// -----------------------------------------------------------------
+
+		/// <summary>
+		/// Whether this platform can report the mouse DEVICE's own movement - the
+		/// movement with the cursor, its screen edges and the pointer's
+		/// acceleration left out of it. A platform without it keeps working:
+		/// <see cref="RawMouseDelta"/> then equals <see cref="MouseDelta"/>.
+		/// </summary>
+		public static bool IsRawInputAvailable => NativeApi.VspInput_IsRawInputAvailable() != 0;
+
+		/// <summary>True once raw input was asked for AND the platform accepted.</summary>
+		public static bool IsRawInputEnabled => NativeApi.VspInput_IsRawInputEnabled() != 0;
+
+		/// <summary>
+		/// Asks the engine for the device's own movement and reports whether the
+		/// request was accepted. A run that cannot have it (a platform without raw
+		/// input, a window that is not there yet) returns false and leaves
+		/// <see cref="MouseDelta"/> as the answer - which is why the two are
+		/// different properties and not one.
+		/// </summary>
+		public static bool SetRawInputEnabled(bool isEnabled) =>
+			NativeApi.VspInput_SetRawInputEnabled(isEnabled ? 1 : 0) != 0;
+
+		/// <summary>
+		/// The device's own movement this frame while raw input is enabled and
+		/// available; otherwise the cursor-derived delta, so a caller always reads
+		/// a movement.
+		/// </summary>
+		public static Vector2 RawMouseDelta =>
+			new Vector2(NativeApi.VspInput_GetRawMouseDeltaX(), NativeApi.VspInput_GetRawMouseDeltaY());
 	}
 }

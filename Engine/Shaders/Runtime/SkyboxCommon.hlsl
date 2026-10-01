@@ -24,9 +24,9 @@
 // lives and HLSLCC applies that decision to the compiled SPIR-V, so a shader
 // only says WHICH resource it uses, never where it sits.
 //
-// The Vulkan HLSL namespace (vk::) and the VSP_VK_* attribute shorthands are
-// injected by HLSLCC before this file is preprocessed, so nothing here includes
-// them either.
+// The Vulkan HLSL namespace (vk::) and the engine's attribute vocabulary
+// (VSP_LOCATION, VSP_CONSTANT_BUFFER, ...) are injected by HLSLCC before this
+// file is preprocessed, so nothing here includes them either.
 // ---------------------------------------------------------------------------
 
 // What the vertex stage hands to the rasterizer. SV_Position is the built-in
@@ -39,7 +39,7 @@
 struct SkyboxVertexOutput
 {
     float4 Position     : SV_Position;
-    VSP_VK_LOCATION(0) float2 ClipPosition : TEXCOORD0;
+    VSP_LOCATION(0) float2 ClipPosition : TEXCOORD0;
 };
 
 // The fragment stage reads the interpolated clip position; SV_Position is not
@@ -47,26 +47,26 @@ struct SkyboxVertexOutput
 // triangle's corners.
 struct SkyboxFragmentInput
 {
-    VSP_VK_LOCATION(0) float2 ClipPosition : TEXCOORD0;
+    VSP_LOCATION(0) float2 ClipPosition : TEXCOORD0;
 };
 
-// Per-draw constants. The explicit offsets keep the block byte-identical to the
-// managed Assembly.Rendering.SkyboxPushConstants struct, so the pipeline can
-// write it straight into the command buffer.
+// Per-draw constants: the engine's Sky block, which is a PUSH-CONSTANT block.
+//
+// Every member is a float4, so the block is naturally aligned and no offset is
+// written: it is six 16-byte rows, 96 bytes in total, byte-identical to the
+// managed SkyboxPushConstants struct the pipeline fills it with.
 //
 // Every colour here is an sRGB value the shader writes straight into the
 // back buffer, exactly like the demo's other shaders: the swapchain image is a
 // non-linear UNORM format, so nothing converts between the two on the way out.
-struct SkyboxPushConstants
-{
+VSP_CONSTANT_BUFFER(Sky)
     float4 ZenithColor;    // offset 0   rgb = the colour overhead, a = unused
     float4 HorizonColor;   // offset 16  rgb = the colour at eye level, a = unused
     float4 GroundColor;    // offset 32  rgb = the colour below the horizon, a = unused
     float4 SunDirection;   // offset 48  xyz = the direction TOWARDS the sun, w = intensity
     float4 SunColor;       // offset 64  rgb = the sun's colour, a = cosine of its angular radius
     float4 SkyShape;       // offset 80  x = zenith falloff, y = below-horizon falloff, z = glow falloff
-};
-[[vk::push_constant]] ConstantBuffer<SkyboxPushConstants> PushConstants;
+VSP_CONSTANT_BUFFER_END(Sky)
 
 // Per-frame camera. The ENGINE fills it from the camera the render pipeline
 // handed to the frame: its view-projection, its view, its projection, where it
@@ -75,15 +75,14 @@ struct SkyboxPushConstants
 //
 // The matrices are column major, which is what the engine writes, so a world
 // position becomes clip space with mul(matrix, vector).
-cbuffer CameraUniformBuffer
-{
+VSP_CONSTANT_BUFFER(Camera)
     column_major float4x4 ViewProjectionMatrix;
     column_major float4x4 ViewMatrix;
     column_major float4x4 ProjectionMatrix;
     column_major float4x4 CameraToWorldMatrix;
     float4 CameraPosition;    // xyz = world position, w = aperture
     float4 CameraLens;        // x = focus distance, y = near, z = far
-};
+VSP_CONSTANT_BUFFER_END(Camera)
 
 // The builtin library brings the constants and the small vector helpers
 // (VspSaturate, VspSafeNormalize, VspRemap, ...).

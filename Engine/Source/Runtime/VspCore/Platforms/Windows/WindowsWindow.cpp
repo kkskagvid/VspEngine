@@ -14,6 +14,40 @@ namespace Vsp
 {
     static constexpr const char* kLogTag = "WindowsWindow";
 
+    namespace
+    {
+        // Resolves the GENERIC modifier keys to the side that produced them.
+        //
+        // Windows reports a shift/control/alt press with the generic virtual key
+        // (VK_SHIFT / VK_CONTROL / VK_MENU) and leaves the side to the message:
+        // bits 16..23 of lParam carry the SCAN CODE and bit 24 the EXTENDED flag.
+        // Without this step the input state can only say "a shift is down", which
+        // is exactly the missing-modifier problem the raw-input path also fixes
+        // from the other end (a raw keyboard event keeps the scan code).
+        int ResolveModifierVirtualKey(WPARAM uVirtualKey, LPARAM lParam)
+        {
+            const UINT uScanCode = static_cast<UINT>((lParam >> 16) & 0xFF);
+            const bool bIsExtended = (lParam & (1 << 24)) != 0;
+
+            switch (uVirtualKey)
+            {
+            case VK_SHIFT:
+                // The right shift is the one with scan code 0x36; every other
+                // shift scan code belongs to the left one.
+                return (uScanCode == 0x36) ? VK_RSHIFT : VK_LSHIFT;
+
+            case VK_CONTROL:
+                return bIsExtended ? VK_RCONTROL : VK_LCONTROL;
+
+            case VK_MENU:
+                return bIsExtended ? VK_RMENU : VK_LMENU;
+
+            default:
+                return static_cast<int>(uVirtualKey);
+            }
+        }
+    }
+
     WindowProperties WindowsWindow::GetProperties() const
     {
         return m_Properties;
@@ -728,11 +762,63 @@ namespace Vsp
             }
             break;
 
+        case WM_INPUT:
+        {
+            // Raw input: what the DEVICE did, not where the cursor went. It is
+            // reported only while a caller asked for it (PlatformMisc::
+            // SetRawInputEnabled) and only for a mouse that reports RELATIVE
+            // movement; anything else is ignored rather than turned into a
+            // movement it is not.
+            if (!m_EventCallback)
+                break;
+
+            UINT uDataByteCount = 0;
+            if (::GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, nullptr, &uDataByteCount,
+                sizeof(RAWINPUTHEADER)) == static_cast<UINT>(-1) || uDataByteCount == 0)
+            {
+                break;   // Nothing readable in this message; the next one carries it.
+            }
+
+            BYTE sRawInputBytes[sizeof(RAWINPUT)] = {};
+            UINT uBufferByteCount = static_cast<UINT>(sizeof(sRawInputBytes));
+            if (::GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, sRawInputBytes, &uBufferByteCount,
+                sizeof(RAWINPUTHEADER)) == static_cast<UINT>(-1))
+            {
+                break;
+            }
+
+            const RAWINPUT* pRawInput = reinterpret_cast<const RAWINPUT*>(sRawInputBytes);
+            if (pRawInput->header.dwType != RIM_TYPEMOUSE)
+            {
+                // A raw KEYBOARD event is not forwarded: the key state already
+                // comes from WM_KEYDOWN/WM_KEYUP with the scan code resolved, and
+                // forwarding both would report every key twice.
+                break;
+            }
+
+            const RAWMOUSE& rawMouse = pRawInput->data.mouse;
+            if ((rawMouse.usFlags & MOUSE_MOVE_ABSOLUTE) != 0)
+            {
+                // An absolute device (a tablet, a remote session) reports a
+                // position rather than a movement, which is what the cursor path
+                // already gives the caller.
+                break;
+            }
+            if (rawMouse.lLastX == 0 && rawMouse.lLastY == 0)
+            {
+                break;   // A button-only event.
+            }
+
+            RawMouseMovedEvent e(static_cast<float>(rawMouse.lLastX), static_cast<float>(rawMouse.lLastY));
+            m_EventCallback(e);
+            break;
+        }
+
         case WM_KEYDOWN:
             if (m_EventCallback)
             {
                 int repeatCount = static_cast<int>(lParam & 0xFFFF);
-                KeyPressedEvent e(static_cast<int>(wParam), repeatCount);
+                KeyPressedEvent e(ResolveModifierVirtualKey(wParam, lParam), repeatCount);
                 m_EventCallback(e);
             }
             break;
@@ -740,7 +826,7 @@ namespace Vsp
         case WM_KEYUP:
             if (m_EventCallback)
             {
-                KeyReleasedEvent e(static_cast<int>(wParam));
+                KeyReleasedEvent e(ResolveModifierVirtualKey(wParam, lParam));
                 m_EventCallback(e);
             }
             break;
@@ -762,13 +848,34 @@ namespace Vsp
 
         case WM_SYSKEYDOWN:
         {
-            // Block Alt+Enter (DXGI has been configured to not handle it,
-            // but also catch it here to prevent the system default beep).
+            // Alt+Enter must not reach the system (DXGI has been configured not to
+            // handle it, and the system would beep), and Alt+F4 keeps its meaning.
             if (wParam == VK_RETURN && (lParam & (1 << 29)))
-                break;
+                return 0;
 
-            // Fall through to default handler for other system keys
-            return DefWindowProcW(hWnd, uMsg, wParam, lParam);
+            if (wParam == VK_F4 && (lParam & (1 << 29)))
+                return DefWindowProcW(hWnd, uMsg, wParam, lParam);
+
+            // Every OTHER system key is an ordinary key as far as the engine is
+            // concerned - the ALT modifiers above all, which used to be handed to
+            // the system and therefore never reached the input state at all.
+            if (m_EventCallback)
+            {
+                int repeatCount = static_cast<int>(lParam & 0xFFFF);
+                KeyPressedEvent e(ResolveModifierVirtualKey(wParam, lParam), repeatCount);
+                m_EventCallback(e);
+            }
+            return 0;
+        }
+
+        case WM_SYSKEYUP:
+        {
+            if (m_EventCallback)
+            {
+                KeyReleasedEvent e(ResolveModifierVirtualKey(wParam, lParam));
+                m_EventCallback(e);
+            }
+            return 0;
         }
 
         default:

@@ -99,6 +99,7 @@ namespace Vsp
 		m_GameObjects.Clear();
 		m_Transforms.Clear();
 		m_Components.Clear();
+		m_Meshes.Clear();
 		m_Shaders.Clear();
 		m_Materials.Clear();
 		m_Cameras.Clear();
@@ -224,9 +225,13 @@ namespace Vsp
 		pComponent->SetComponentKind(eComponentKind);
 		pComponent->SetOwnerGameObjectHandle(uGameObjectHandle);
 
-		// Script components take part in the frame the render pipeline builds.
+		// Components that a frame draws take part in the draw list the render
+		// pipeline builds: the script components the engine already drew, and a
+		// MeshRenderer, which is what draws an object's mesh through its material.
+		// Everything else (a MeshFilter, for instance) is data a renderer reads.
 		ComponentRenderState& renderState = pComponent->GetMutableRenderState();
-		renderState.bIsRenderable = (eComponentKind == ComponentKind::Script);
+		renderState.bIsRenderable =
+			(eComponentKind == ComponentKind::Script) || (eComponentKind == ComponentKind::MeshRenderer);
 
 		pGameObject->AttachComponentHandle(pComponent->GetHandle());
 		return pComponent->GetHandle();
@@ -512,6 +517,77 @@ namespace Vsp
 	}
 
 	// -------------------------------------------------------------------------
+	// Meshes
+	// -------------------------------------------------------------------------
+
+	NativeObjectHandle Scene::CreateMesh(const VspString& sMeshName)
+	{
+		Mesh* pMesh = AcquireObjectSlot(NativeObjectKind::Mesh, m_Meshes, sMeshName);
+		if (pMesh == nullptr)
+		{
+			LOG_ERROR(kLogTag, "Failed to acquire a mesh slot.");
+			return k_nInvalidObjectHandle;
+		}
+
+		return pMesh->GetHandle();
+	}
+
+	bool Scene::DestroyMesh(NativeObjectHandle uMeshHandle)
+	{
+		Mesh* pMesh = FindMesh(uMeshHandle);
+		if (pMesh == nullptr)
+		{
+			return false;
+		}
+
+		// Emptied before the slot is released, so a recycled slot cannot inherit
+		// the previous mesh's geometry: the components that named it keep a handle
+		// that stops resolving, and the next mesh starts from nothing.
+		pMesh->Clear();
+		ReleaseObjectSlot(m_Meshes, GetObjectHandleSlotIndex(uMeshHandle));
+		return true;
+	}
+
+	Mesh* Scene::FindMesh(NativeObjectHandle uMeshHandle)
+	{
+		return ResolveHandle(m_Meshes, uMeshHandle, NativeObjectKind::Mesh);
+	}
+
+	const Mesh* Scene::FindMesh(NativeObjectHandle uMeshHandle) const
+	{
+		return ResolveHandle(m_Meshes, uMeshHandle, NativeObjectKind::Mesh);
+	}
+
+	uint32 Scene::GetLiveMeshCount() const
+	{
+		uint32 uLiveCount = 0;
+		for (size_t nSlotIndex = 0; nSlotIndex < m_Meshes.GetSize(); ++nSlotIndex)
+		{
+			uLiveCount += m_Meshes[nSlotIndex].IsValid() ? 1u : 0u;
+		}
+		return uLiveCount;
+	}
+
+	NativeObjectHandle Scene::GetLiveMeshHandle(uint32 uLiveMeshIndex) const
+	{
+		uint32 uLiveIndex = 0;
+		for (size_t nSlotIndex = 0; nSlotIndex < m_Meshes.GetSize(); ++nSlotIndex)
+		{
+			if (!m_Meshes[nSlotIndex].IsValid())
+			{
+				continue;
+			}
+
+			if (uLiveIndex == uLiveMeshIndex)
+			{
+				return m_Meshes[nSlotIndex].GetHandle();
+			}
+			++uLiveIndex;
+		}
+		return k_nInvalidObjectHandle;
+	}
+
+	// -------------------------------------------------------------------------
 	// Shaders
 	// -------------------------------------------------------------------------
 
@@ -601,6 +677,7 @@ namespace Vsp
 		case NativeObjectKind::Material:   return FindMaterial(uHandle) != nullptr;
 		case NativeObjectKind::Rigidbody:  return FindRigidbody(uHandle) != nullptr;
 		case NativeObjectKind::Collider:   return FindCollider(uHandle) != nullptr;
+		case NativeObjectKind::Mesh:       return FindMesh(uHandle) != nullptr;
 		default:                           return false;
 		}
 	}
@@ -644,6 +721,11 @@ namespace Vsp
 			const Collider* pCollider = FindCollider(uHandle);
 			return pCollider != nullptr ? pCollider->GetName() : m_sEmptyName;
 		}
+		case NativeObjectKind::Mesh:
+		{
+			const Mesh* pMesh = FindMesh(uHandle);
+			return pMesh != nullptr ? pMesh->GetName() : m_sEmptyName;
+		}
 		default:
 			return m_sEmptyName;
 		}
@@ -661,6 +743,7 @@ namespace Vsp
 		case NativeObjectKind::Material:   pObject = FindMaterial(uHandle); break;
 		case NativeObjectKind::Rigidbody:  pObject = FindRigidbody(uHandle); break;
 		case NativeObjectKind::Collider:   pObject = FindCollider(uHandle); break;
+		case NativeObjectKind::Mesh:       pObject = FindMesh(uHandle); break;
 		default: break;
 		}
 

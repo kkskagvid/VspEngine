@@ -18,6 +18,29 @@ namespace Vsp
         }
     };
 
+    /// <summary>
+    /// Device-relative mouse movement, as the platform's RAW INPUT reports it:
+    /// the movement of the device itself, in device units, with the cursor's
+    /// position, its screen edges and the pointer's acceleration left out of it.
+    /// A platform without raw input never produces this event, and
+    /// InputManager::IsRawInputAvailable() then stays false - the engine falls
+    /// back to the cursor-derived delta, which is the same number of PIXELS but
+    /// of a different quantity.
+    /// </summary>
+    class RawMouseMovedEvent : public Event
+    {
+    public:
+        RawMouseMovedEvent(float deltaX, float deltaY) : DeltaX(deltaX), DeltaY(deltaY) {}
+
+        float DeltaX, DeltaY;
+
+        EVENT_CLASS_TYPE(RawMouseMoved)
+        EventCategory GetCategory() const override
+        {
+            return EventCategory::Input | EventCategory::Mouse;
+        }
+    };
+
     class MouseButtonPressedEvent : public Event
     {
     public:

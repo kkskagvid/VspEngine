@@ -150,6 +150,35 @@ namespace VspEngine
 		public static void Step(float deltaTime) => NativeApi.VspPhysics_Step(deltaTime);
 
 		/// <summary>
+		/// Length of one FIXED physics step, in seconds (1/60 by default). This is
+		/// the delta <see cref="ScriptBehaviour.OnPhysicsUpdate"/> is handed, and
+		/// the rate the automatic simulation advances at however long a frame took.
+		///
+		/// Setting it to 0 turns the fixed step off: the world then runs ONE step
+		/// per frame, of the frame's own delta - what a caller that wants the frame
+		/// length reflected exactly asks for, and the only mode in which the
+		/// simulation depends on the frame rate.
+		/// </summary>
+		public static float FixedTimeStep
+		{
+			get => NativeApi.VspPhysics_GetFixedTimeStep();
+			set => NativeApi.VspPhysics_SetFixedTimeStep(value);
+		}
+
+		/// <summary>Fixed steps the last frame ran (0, 1, 2, ...).</summary>
+		public static int StepsLastFrame => (int)NativeApi.VspPhysics_GetLastFrameStepCount();
+
+		/// <summary>
+		/// Steps dropped because a frame asked for more than the engine runs at
+		/// once. A non-zero value means the machine could not keep up - the
+		/// simulation slows down rather than freezing the frame.
+		/// </summary>
+		public static int DroppedSteps => (int)NativeApi.VspPhysics_GetDroppedStepCount();
+
+		/// <summary>Simulation time accumulated but not yet stepped.</summary>
+		public static float AccumulatedTime => NativeApi.VspPhysics_GetAccumulatedTime();
+
+		/// <summary>
 		/// The nearest collider a ray enters, or <see cref="RaycastResult.None"/>
 		/// when it enters none. The direction does not have to be normalized.
 		/// </summary>

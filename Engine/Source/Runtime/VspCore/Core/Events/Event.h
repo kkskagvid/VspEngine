@@ -18,7 +18,8 @@ namespace Vsp
         KeyPressed,
         KeyReleased,
         KeyTyped,
-        MouseScrolled
+        MouseScrolled,
+        RawMouseMoved
     };
 
     enum class EventCategory : uint16_t

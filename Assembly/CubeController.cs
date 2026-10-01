@@ -105,6 +105,12 @@ namespace Assembly
 		/// </summary>
 		private float secondsSinceStateLine;
 
+		// Lifecycle accounting (route item 6): how often each rate-defined hook ran,
+		// and how much simulation time the fixed steps add up to.
+		private int physicsStepCount;
+		private int lateUpdateCount;
+		private float stepSecondsAccumulated;
+
 		/// <summary>How often that line is written, in seconds of engine time.</summary>
 		private const float StateLineIntervalSeconds = 0.5f;
 
@@ -408,10 +414,51 @@ namespace Assembly
 				+ ") grounded " + (grounded ? "True" : "False")
 				+ " spins " + (spinsCounterClockwise ? "counter-clockwise" : "clockwise")
 				+ " about Y; camera " + cameraState + ".");
+
+			// The lifecycle accounts travel with the state line, so a run can check
+			// the RATES of the two frame-independent hooks against the frame count:
+			// OnLateUpdate runs exactly once per rendered frame, and OnPhysicsUpdate
+			// runs once per fixed step - a whole number of times per frame.
+			Debug.Log("CubeController: lifecycle - frames " + Time.FrameCount
+				+ ", late updates " + lateUpdateCount
+				+ ", physics steps " + physicsStepCount
+				+ " at " + FormatPrecise(Physics.FixedTimeStep) + " s each ("
+				+ Format(stepSecondsAccumulated) + " s simulated, "
+				+ Physics.StepsLastFrame + " step(s) in the last frame, "
+				+ Physics.DroppedSteps + " dropped).");
 		}
 
 		private static string Format(float value) =>
 			value.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+
+		// Four decimals, because the fixed physics step is 1/60 s = 0.0167 s and
+		// two of them would report it as "0.02" - a different number.
+		private static string FormatPrecise(float value) =>
+			value.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture);
+
+		/// <summary>
+		/// The per-STEP hook. It runs once per FIXED physics step the engine took -
+		/// zero times in a frame that owed the simulation nothing, twice in one that
+		/// owed it two - so it is the hook whose rate does not follow the frame
+		/// rate. The demo counts the steps instead of moving anything, which is what
+		/// makes the count itself the evidence.
+		/// </summary>
+		public override void OnPhysicsUpdate(float fixedDeltaTime)
+		{
+			++physicsStepCount;
+			stepSecondsAccumulated += fixedDeltaTime;
+		}
+
+		/// <summary>
+		/// The END of the frame. It runs after the frame was recorded AND presented,
+		/// so everything it reads is what the player actually saw - a camera that
+		/// follows what was drawn, a HUD value that has to agree with the picture.
+		/// The demo counts these too.
+		/// </summary>
+		public override void OnLateUpdate()
+		{
+			++lateUpdateCount;
+		}
 
 		public override void OnDestroy()
 		{

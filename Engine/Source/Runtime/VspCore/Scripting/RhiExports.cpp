@@ -6,7 +6,7 @@
 #include "Classes/Scene.h"
 #include "Classes/Transform.h"
 #include "Graphics/GraphicsSystem.h"
-#include "Graphics/RenderCore.h"
+#include "Graphics/Rhi/RenderCore.h"
 #include "Scripting/ScriptExport.h"
 
 // -------------------------------------------------------------------------
@@ -157,7 +157,7 @@ CSHARP_EXPORT void VspRhi_DestroyPipeline(uint32 uPipeline)
 }
 
 // -------- Frame recording (the command list of one frame) --------
-// The frame itself is opened and closed by EngineFrame (Core/EngineFrame.h),
+// The frame itself is opened and closed by GameEngine (Core/Engine.h),
 // which the host drives once per frame, so the managed side only ever CLOSES the
 // command list it recorded - and only through Submit(), which is what tells the
 // backend the frame it plays back is complete.

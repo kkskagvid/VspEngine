@@ -379,6 +379,66 @@ namespace Vsp
 	}
 
 	// -------------------------------------------------------------------------
+	// Raw input
+	// -------------------------------------------------------------------------
+
+	bool PlatformMisc::IsRawInputAvailable()
+	{
+#if VSP_PLATFORM_WINDOWS
+		// Windows has reported raw input through WM_INPUT since XP; the engine window
+		// registers the two devices on request (see SetRawInputEnabled below).
+		return true;
+#else
+		// No raw-input path is implemented for this platform yet. Saying so is what
+		// keeps the fallback honest: the caller reads the cursor-derived delta and
+		// knows that is what it is reading.
+		return false;
+#endif
+	}
+
+	bool PlatformMisc::SetRawInputEnabled(void* pWindowHandle, bool bIsEnabled)
+	{
+#if VSP_PLATFORM_WINDOWS
+		if (pWindowHandle == nullptr)
+		{
+			LOG_ERROR(kLogTag, "SetRawInputEnabled was called without a window.");
+			return false;
+		}
+
+		// Two devices, registered for THIS window: the mouse, whose movement then
+		// arrives as WM_INPUT with the cursor left out of it, and the keyboard, whose
+		// raw events keep a key's SCAN CODE - which is what makes a left/right
+		// modifier distinction possible even when the window message would not say.
+		RAWINPUTDEVICE sDevices[2] = {};
+
+		sDevices[0].usUsagePage = 0x01;   // Generic desktop controls.
+		sDevices[0].usUsage = 0x02;       // Mouse.
+		sDevices[0].dwFlags = bIsEnabled ? 0u : static_cast<DWORD>(RIDEV_REMOVE);
+		sDevices[0].hwndTarget = bIsEnabled ? static_cast<HWND>(pWindowHandle) : nullptr;
+
+		sDevices[1].usUsagePage = 0x01;   // Generic desktop controls.
+		sDevices[1].usUsage = 0x06;       // Keyboard.
+		sDevices[1].dwFlags = bIsEnabled ? 0u : static_cast<DWORD>(RIDEV_REMOVE);
+		sDevices[1].hwndTarget = bIsEnabled ? static_cast<HWND>(pWindowHandle) : nullptr;
+
+		// RIDEV_REMOVE wants a null target, which is what the branches above do. A
+		// refused registration is reported and the caller keeps working with the
+		// cursor-derived delta.
+		if (::RegisterRawInputDevices(sDevices, 2, sizeof(RAWINPUTDEVICE)) == FALSE)
+		{
+			LOG_ERROR(kLogTag, "RegisterRawInputDevices failed with error {}; raw input is not enabled.",
+				static_cast<uint32>(::GetLastError()));
+			return false;
+		}
+		return true;
+#else
+		(void)pWindowHandle;
+		(void)bIsEnabled;
+		return false;
+#endif
+	}
+
+	// -------------------------------------------------------------------------
 	// Debugger / user prompts
 	// -------------------------------------------------------------------------
 

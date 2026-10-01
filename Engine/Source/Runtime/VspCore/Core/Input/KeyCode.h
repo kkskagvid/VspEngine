@@ -7,6 +7,13 @@ namespace Vsp
 	// Keyboard key identifiers. The numeric values mirror the Win32 virtual-key
 	// codes, so the key events produced by the window map onto this enum 1:1.
 	// The C# side (VspEngine/KeyCode.cs) mirrors these exact values.
+	//
+	// Modifiers appear TWICE on purpose: once as the generic key the VK set names
+	// (Shift, Control, Alt) and once per SIDE (LeftShift/RightShift, ...). Windows
+	// reports a modifier press with the generic code and distinguishes the side
+	// through the scan code, so the platform window resolves it to the specific
+	// code below (see Platforms/Windows/WindowsWindow.cpp) and InputManager keeps
+	// both readings true at once: pressing LeftShift sets LeftShift AND Shift.
 	enum class KeyCode : int32
 	{
 		None = 0x00,
@@ -93,5 +100,43 @@ namespace Vsp
 		F10 = 0x79,
 		F11 = 0x7A,
 		F12 = 0x7B,
+		LeftWindows = 0x5B,
+		RightWindows = 0x5C,
+		LeftShift = 0xA0,
+		RightShift = 0xA1,
+		LeftControl = 0xA2,
+		RightControl = 0xA3,
+		LeftAlt = 0xA4,
+		RightAlt = 0xA5,
+	};
+
+	// -------------------------------------------------------------------------
+	// InputModifier
+	// -------------------------------------------------------------------------
+	// The modifier keys a caller asks about, without having to know that a shift
+	// is reported as a generic key, a left one or a right one. Every query is
+	// answered from the key state of THIS frame:
+	//
+	//   Shift  is down while EITHER shift is down (and the same for Control, Alt
+	//          and the platform key), so "is shift held" cannot be broken by a
+	//          keyboard that reports only the specific keys - or only the generic
+	//          one;
+	//   LeftShift is down only while THAT key is down, which is what a game that
+	//          wants two different bindings on one modifier needs.
+	// -------------------------------------------------------------------------
+	enum class InputModifier : uint32
+	{
+		Shift = 0,
+		Control = 1,
+		Alt = 2,
+		Super = 3,
+		LeftShift = 4,
+		RightShift = 5,
+		LeftControl = 6,
+		RightControl = 7,
+		LeftAlt = 8,
+		RightAlt = 9,
+		LeftSuper = 10,
+		RightSuper = 11,
 	};
 }

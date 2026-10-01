@@ -12,7 +12,9 @@ namespace Vsp
 	enum class ComponentKind : uint32
 	{
 		None = 0,
-		Script = 1,   // Backs one managed VspEngine.ScriptBehaviour instance.
+		Script = 1,        // Backs one managed VspEngine.ScriptBehaviour instance.
+		MeshFilter = 2,    // Holds the mesh the object's renderer draws (Classes/MeshFilter.h).
+		MeshRenderer = 3,  // Draws the mesh its MeshFilter names (Classes/MeshRenderer.h).
 	};
 
 	// -------------------------------------------------------------------------
@@ -61,6 +63,18 @@ namespace Vsp
 		const ComponentRenderState& GetRenderState() const { return m_RenderState; }
 		ComponentRenderState& GetMutableRenderState() { return m_RenderState; }
 
+		// -------- Mesh payload --------
+		// A MeshFilter component stores the mesh it filters; a MeshRenderer
+		// component stores the mesh filter of the same game object it draws
+		// through. Both are HANDLES rather than pointers, so a destroyed mesh (or
+		// filter) simply stops resolving for whichever component pointed at it, and
+		// the two kinds share the one component table every other component uses.
+		NativeObjectHandle GetMeshHandle() const { return m_uMeshHandle; }
+		void SetMeshHandle(NativeObjectHandle uMeshHandle) { m_uMeshHandle = uMeshHandle; }
+
+		NativeObjectHandle GetMeshFilterHandle() const { return m_uMeshFilterHandle; }
+		void SetMeshFilterHandle(NativeObjectHandle uMeshFilterHandle) { m_uMeshFilterHandle = uMeshFilterHandle; }
+
 		// Clears every reference the scene owns on this component's behalf.
 		void ResetSceneLinks();
 
@@ -69,6 +83,12 @@ namespace Vsp
 		ComponentKind m_eComponentKind = ComponentKind::None;
 		VspString m_sScriptTypeName;
 		ComponentRenderState m_RenderState;
+
+		// Mesh the component names: the filtered mesh for a MeshFilter, the mesh
+		// filter for a MeshRenderer (see the accessors above).
+		NativeObjectHandle m_uMeshHandle = k_nInvalidObjectHandle;
+		NativeObjectHandle m_uMeshFilterHandle = k_nInvalidObjectHandle;
+
 		bool m_bIsEnabled = true;
 	};
 }

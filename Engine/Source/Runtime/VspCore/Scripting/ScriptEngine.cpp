@@ -17,7 +17,10 @@ namespace Vsp
 	static constexpr const wchar_t* k_sManagedBridgeTypeName = L"VspEngine.NativeBridge, VspEngine";
 
 	// Number of entry points the bridge hands back in one table call.
-	static constexpr uint32 k_nManagedBridgeFunctionCount = 10;
+	// Entry points the managed bridge hands back in one table call. The two
+	// lifecycle hooks the engine added last are APPENDED (slots 10 and 11), so an
+	// existing slot keeps its index.
+	static constexpr uint32 k_nManagedBridgeFunctionCount = 12;
 
 	// Formats a 32-bit value as an 8-digit hexadecimal string for error text.
 	static VspString FormatHex(int32 nValue)
@@ -240,7 +243,8 @@ namespace Vsp
 		// Slot order mirrors NativeBridge.GetBridgeFunctionTable:
 		//   0 CreateInstance, 1 GetScriptTypeCount, 2 GetScriptTypeName,
 		//   3 CallOnInit, 4 CallOnStart, 5 CallOnUpdate, 6 DestroyInstance,
-		//   7 CallRenderFrame, 8 LoadGameAssembly, 9 ReleaseRenderPipeline.
+		//   7 CallRenderFrame, 8 LoadGameAssembly, 9 ReleaseRenderPipeline,
+		//   10 CallOnLateUpdate, 11 CallOnPhysicsUpdate.
 		void* pFunctionTable[k_nManagedBridgeFunctionCount] = {};
 		m_BridgeFunctions.GetBridgeFunctionTable(pFunctionTable);
 
@@ -254,6 +258,8 @@ namespace Vsp
 		m_BridgeFunctions.CallRenderFrame = reinterpret_cast<ManagedBridgeDetail::CallRenderFrameFn>(pFunctionTable[7]);
 		m_BridgeFunctions.LoadGameAssembly = reinterpret_cast<ManagedBridgeDetail::LoadGameAssemblyFn>(pFunctionTable[8]);
 		m_BridgeFunctions.ReleaseRenderPipeline = reinterpret_cast<ManagedBridgeDetail::ReleaseRenderPipelineFn>(pFunctionTable[9]);
+		m_BridgeFunctions.CallOnLateUpdate = reinterpret_cast<ManagedBridgeDetail::CallOnLateUpdateFn>(pFunctionTable[10]);
+		m_BridgeFunctions.CallOnPhysicsUpdate = reinterpret_cast<ManagedBridgeDetail::CallOnPhysicsUpdateFn>(pFunctionTable[11]);
 
 		if (m_BridgeFunctions.CreateInstance == nullptr ||
 			m_BridgeFunctions.GetScriptTypeCount == nullptr ||
@@ -264,7 +270,9 @@ namespace Vsp
 			m_BridgeFunctions.DestroyInstance == nullptr ||
 			m_BridgeFunctions.CallRenderFrame == nullptr ||
 			m_BridgeFunctions.LoadGameAssembly == nullptr ||
-			m_BridgeFunctions.ReleaseRenderPipeline == nullptr)
+			m_BridgeFunctions.ReleaseRenderPipeline == nullptr ||
+			m_BridgeFunctions.CallOnLateUpdate == nullptr ||
+			m_BridgeFunctions.CallOnPhysicsUpdate == nullptr)
 		{
 			outErrorText = "The managed bridge returned an incomplete entry-point table.";
 			return false;
@@ -453,8 +461,22 @@ namespace Vsp
 
 	void ScriptEngine::CallScriptStart(ScriptInstanceId uInstanceId)
 	{
-		const ScriptInstanceEntry* pEntry = FindInstanceEntry(uInstanceId);
-		if (pEntry != nullptr && pEntry->pManagedHandle != nullptr && m_BridgeFunctions.CallOnStart != nullptr)
+		ScriptInstanceEntry* pEntry = FindInstanceEntry(uInstanceId);
+		if (pEntry == nullptr)
+		{
+			LOG_ERROR(kLogTag, "CallScriptStart: instance {} is not live.", uInstanceId);
+			return;
+		}
+
+		if (pEntry->bHasStarted)
+		{
+			// OnStart belongs to the FIRST update of the instance and to nothing
+			// else: calling it twice would run a game's one-time setup twice.
+			return;
+		}
+
+		pEntry->bHasStarted = true;
+		if (pEntry->pManagedHandle != nullptr && m_BridgeFunctions.CallOnStart != nullptr)
 		{
 			m_BridgeFunctions.CallOnStart(pEntry->pManagedHandle);
 		}
@@ -508,7 +530,48 @@ namespace Vsp
 
 		for (size_t nIndex = 0; nIndex < m_ScriptInstances.GetSize(); ++nIndex)
 		{
-			CallScriptUpdate(m_ScriptInstances[nIndex].uInstanceId);
+			const ScriptInstanceId uInstanceId = m_ScriptInstances[nIndex].uInstanceId;
+
+			// The instance's OnStart runs here, immediately before its first
+			// OnUpdate - which is what makes "everything another object set up in
+			// OnInit is visible in OnStart" true, and what keeps OnStart out of
+			// the scene-construction phase.
+			CallScriptStart(uInstanceId);
+			CallScriptUpdate(uInstanceId);
+		}
+	}
+
+	void ScriptEngine::UpdateAllScriptsLate()
+	{
+		if (!IsInitialized())
+		{
+			return;
+		}
+
+		for (size_t nIndex = 0; nIndex < m_ScriptInstances.GetSize(); ++nIndex)
+		{
+			const ScriptInstanceEntry& entry = m_ScriptInstances[nIndex];
+			if (entry.pManagedHandle != nullptr && m_BridgeFunctions.CallOnLateUpdate != nullptr)
+			{
+				m_BridgeFunctions.CallOnLateUpdate(entry.pManagedHandle);
+			}
+		}
+	}
+
+	void ScriptEngine::UpdateAllScriptsPhysics(float fFixedDeltaSeconds)
+	{
+		if (!IsInitialized())
+		{
+			return;
+		}
+
+		for (size_t nIndex = 0; nIndex < m_ScriptInstances.GetSize(); ++nIndex)
+		{
+			const ScriptInstanceEntry& entry = m_ScriptInstances[nIndex];
+			if (entry.pManagedHandle != nullptr && m_BridgeFunctions.CallOnPhysicsUpdate != nullptr)
+			{
+				m_BridgeFunctions.CallOnPhysicsUpdate(entry.pManagedHandle, fFixedDeltaSeconds);
+			}
 		}
 	}
 

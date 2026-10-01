@@ -5,6 +5,7 @@
 #include "Classes/Component.h"
 #include "Classes/GameObject.h"
 #include "Classes/Material.h"
+#include "Classes/Mesh.h"
 #include "Classes/Object.h"
 #include "Classes/Rigidbody.h"
 #include "Classes/Shader.h"
@@ -29,9 +30,9 @@ namespace Vsp
 	// recycles the slot. Destroying a game object also releases its transform and
 	// every component attached to it.
 	//
-	// Game objects, transforms and components form the scene graph; shaders and
-	// materials are the assets that graph draws with. They share the registry
-	// because they share the handle scheme.
+	// Game objects, transforms and components form the scene graph; meshes,
+	// shaders and materials are the assets that graph draws with. They share the
+	// registry because they share the handle scheme.
 	//
 	// Every function is a plain data operation on the tables; nothing throws
 	// and nothing allocates outside the table arrays.
@@ -127,6 +128,23 @@ namespace Vsp
 		uint32 GetLiveColliderCount() const;
 		NativeObjectHandle GetLiveColliderHandle(uint32 uLiveColliderIndex) const;
 
+		// -------- Meshes --------
+		// Creates an empty mesh (no vertices, no triangles) a game or a generator
+		// fills in. Returns the mesh handle (0 on failure).
+		NativeObjectHandle CreateMesh(const VspString& sMeshName);
+
+		// Releases one mesh, which makes every MeshFilter that named it report no
+		// mesh. Returns false when the handle does not address a live mesh.
+		bool DestroyMesh(NativeObjectHandle uMeshHandle);
+
+		Mesh* FindMesh(NativeObjectHandle uMeshHandle);
+		const Mesh* FindMesh(NativeObjectHandle uMeshHandle) const;
+
+		// Meshes of the scene, in table order: what a tool walks. The index is a
+		// position in the live walk, not a slot index.
+		uint32 GetLiveMeshCount() const;
+		NativeObjectHandle GetLiveMeshHandle(uint32 uLiveMeshIndex) const;
+
 		// -------- Shaders --------
 		// Creates an empty shader the ShaderLibrary fills in while it loads.
 		NativeObjectHandle CreateShader(const VspString& sShaderName);
@@ -202,6 +220,7 @@ namespace Vsp
 		ArrayList<GameObject> m_GameObjects;
 		ArrayList<Transform> m_Transforms;
 		ArrayList<Component> m_Components;
+		ArrayList<Mesh> m_Meshes;
 		ArrayList<Shader> m_Shaders;
 		ArrayList<Material> m_Materials;
 		ArrayList<Camera> m_Cameras;

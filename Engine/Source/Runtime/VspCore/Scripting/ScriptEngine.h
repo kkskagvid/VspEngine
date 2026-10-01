@@ -47,6 +47,11 @@ namespace Vsp
 			NativeObjectHandle uGameObjectHandle = 0;             // The scene object the script is attached to.
 			NativeObjectHandle uTransformHandle = 0;              // That object's transform.
 			NativeObjectHandle uComponentHandle = 0;              // The script component itself.
+
+			// True once OnStart ran. OnStart belongs immediately BEFORE this
+			// instance's first OnUpdate, which is not known when the instance is
+			// created - so it is deferred to the first update, here.
+			bool bHasStarted = false;
 		};
 
 		static ScriptEngine& Get();
@@ -83,8 +88,18 @@ namespace Vsp
 		void CallScriptUpdate(ScriptInstanceId uInstanceId);
 		void DestroyScriptInstance(ScriptInstanceId uInstanceId);
 
-		// Invokes OnUpdate for every registered instance.
+		// Invokes OnUpdate for every registered instance, running the instance's
+		// deferred OnStart first when this is its first update (see the hook order
+		// in VspEngine/ScriptBehaviour.cs).
 		void UpdateAllScripts();
+
+		// Invokes OnLateUpdate for every registered instance: the end of the frame.
+		void UpdateAllScriptsLate();
+
+		// Invokes OnPhysicsUpdate for every registered instance, once per FIXED
+		// physics step, with the step's own length - the hook that runs a whole
+		// number of times per frame instead of once.
+		void UpdateAllScriptsPhysics(float fFixedDeltaSeconds);
 
 		// Renders one frame through the managed frame driver
 		// (VspEngine.Rendering.RenderFrameDriver): the engine's frame with the

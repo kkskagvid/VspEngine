@@ -6,12 +6,11 @@
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "Core/Application.h"
 #include "Core/Engine.h"
-#include "Core/EngineFrame.h"
 #include "Core/Input/InputManager.h"
 #include "Core/Logging/Log.h"
 #include "Graphics/GraphicsSystem.h"
-#include "Graphics/RenderCore.h"
-#include "Graphics/Vulkan/VulkanRenderer.h"
+#include "Graphics/Rhi/RenderCore.h"
+#include "Platforms/Vulkan/VulkanRenderer.h"
 #include "Physics/PhysicsWorld.h"
 #include "Scripting/ScriptEngine.h"
 #include "Scripting/ScriptTypes.h"
@@ -46,6 +45,55 @@ namespace Vsp
 		// High-resolution frame timer (all platform-specific timing code is
 		// encapsulated in Common/PlatformMisc behind #if VSP_PLATFORM_WINDOWS).
 		HighResolutionTimer FrameTimer;
+
+		// True between BeginFrame() and EndFrame() (diagnostics for the loop).
+		bool bIsFrameOpen = false;
+
+		// ---------------------------------------------------------------------
+		// Frame lifetime
+		// ---------------------------------------------------------------------
+		// The engine owns the frame, and these two calls are what a frame is.
+		// They stand for the two subsystems whose own "begin"/"end" they drive:
+		// the frame's COMMAND LIST (RenderCore) and the frame's INPUT WINDOW
+		// (InputManager::BeginInputFrame / EndInputFrame). The graphics system
+		// owns neither: it owns the backend that plays the recorded list back.
+		// ---------------------------------------------------------------------
+
+		// Opens the frame: the frame's command list starts empty and the window in
+		// which this frame accumulates input opens with it. The host pumps window
+		// messages right after this call, so everything they produce belongs to
+		// this frame.
+		void BeginFrame()
+		{
+			if (bIsFrameOpen)
+			{
+				// Opening a frame that is already open would throw away the commands
+				// recorded so far and restart the input window mid-frame.
+				LOG_WARNING(kLogTag, "BeginFrame was called while a frame is still open; the call is ignored. "
+					"Every frame is BeginFrame ... EndFrame, once.");
+				return;
+			}
+
+			bIsFrameOpen = true;
+			RenderCore::Get().BeginFrame();
+			InputManager::Get().BeginInputFrame();
+		}
+
+		// Closes the frame: the input it accumulated is cleared once - the pressed
+		// and released edges, the mouse delta, the wheel and the typed characters -
+		// and a locked cursor is put back at the centre of the window after
+		// everyone who reads the mouse this frame has read it.
+		void EndFrame()
+		{
+			if (!bIsFrameOpen)
+			{
+				LOG_WARNING(kLogTag, "EndFrame was called without BeginFrame; the call is ignored.");
+				return;
+			}
+
+			bIsFrameOpen = false;
+			InputManager::Get().EndInputFrame();
+		}
 
 		float TickFrameTimer()
 		{
@@ -90,21 +138,42 @@ namespace Vsp
 			ScriptEngine::Get().UpdateAllScripts();
 		}
 
-		// Advances the physics simulation by the frame's own delta time.
+		// Advances the physics simulation for this frame, in FIXED steps.
 		//
 		// The order inside a frame is what makes this a simulation rather than a
-		// replay: the scripts run FIRST, so a velocity or a force they set
-		// belongs to this frame's step, and the frame driver runs LAST, so the
-		// frame draws where the bodies ended up. A game can take the step over
-		// (Physics.AutoSimulation = false) and call Physics.Step itself.
+		// replay: the scripts run FIRST, so a velocity or a force they set belongs
+		// to this frame's step, and the frame driver runs LAST, so the frame draws
+		// where the bodies ended up.
+		//
+		// A frame is not a step: the world accumulates the frame's time and runs
+		// whole fixed steps out of it, and every step is what the scripts see as
+		// OnPhysicsUpdate - so a script that integrates motion there integrates at
+		// exactly the fixed rate however long the frame took, and a long frame
+		// runs the hook several times instead of once with a huge delta.
+		//
+		// A game can take the step over (Physics.AutoSimulation = false) and call
+		// Physics.Step / Physics.FixedTimeStep itself; it then also owns the
+		// OnPhysicsUpdate dispatch, because the engine only dispatches the steps it
+		// ran.
 		void UpdatePhysics()
 		{
-			if (!PhysicsWorld::Get().IsAutoSimulationEnabled())
+			PhysicsWorld& physicsWorld = PhysicsWorld::Get();
+			if (!physicsWorld.IsAutoSimulationEnabled())
 			{
 				return;
 			}
 
-			PhysicsWorld::Get().Step(Time::Get().GetDeltaTime());
+			physicsWorld.AccumulateFrameTime(Time::Get().GetDeltaTime());
+
+			const float fFixedDeltaSeconds = physicsWorld.GetFixedTimeStepSeconds();
+			while (physicsWorld.TryConsumeFixedStep())
+			{
+				// The hook runs BETWEEN the steps, with the length of the step that
+				// just happened: a script that integrates here sees the same delta the
+				// solver did, once per step.
+				ScriptEngine::Get().UpdateAllScriptsPhysics(
+					(fFixedDeltaSeconds > 0.0f) ? fFixedDeltaSeconds : Time::Get().GetDeltaTime());
+			}
 		}
 
 		// Renders the frame through the managed frame driver: the engine opens
@@ -115,6 +184,15 @@ namespace Vsp
 		void RunRenderFrame()
 		{
 			ScriptEngine::Get().CallRenderFrame();
+		}
+
+		// The end of the frame, as the scripts see it: OnLateUpdate runs after the
+		// frame was recorded AND presented, so everything it reads is the frame the
+		// player actually saw (a camera that follows what was drawn, a HUD value
+		// that has to agree with the picture).
+		void UpdateScriptsLate()
+		{
+			ScriptEngine::Get().UpdateAllScriptsLate();
 		}
 	};
 
@@ -216,10 +294,19 @@ namespace Vsp
 
 		// The input layer owns the pointer from here on: it is what hides it and
 		// puts it back at the centre of the window while a script has the cursor
-		// locked (see InputManager::CursorMode).
+		// locked (see InputManager::CursorMode). Setting the window is also what
+		// asks the platform whether it can report RAW input for it.
 		InputManager& cursorInput = InputManager::Get();
 		cursorInput.SetCursorWindowHandle(m_pImpl->pApplication->GetWindow()->GetNativeWindowHandle());
 		cursorInput.SetCursorLockAllowed(config.bAllowCursorLock);
+
+		// The capability is reported once, because what a mouse look gets depends on
+		// it: raw input gives the device's own movement, and without it the engine
+		// reads the cursor's - a different quantity a caller has to know about.
+		LOG_INFO(kLogTag, "Raw input: {}.",
+			cursorInput.IsRawInputAvailable()
+				? "available (Input.SetRawInputEnabled(true) reads the mouse device itself)"
+				: "not available on this platform (the cursor-derived mouse delta is used)");
 
 		// 2. Vulkan renderer (logs its own errors, including unsupported devices).
 		m_pImpl->pRenderer = std::make_unique<VulkanRenderer>();
@@ -253,9 +340,12 @@ namespace Vsp
 			return false;
 		}
 
-		// Every instance the host created gets its OnInit and its OnStart; the
-		// first one is remembered as the primary because the frame-capture
-		// diagnostics report its transform.
+		// EVERY object of the scene exists by now, so OnInit runs here - once per
+		// instance, after the whole scene was created, which is what lets a script
+		// look at the other objects in OnInit. OnStart is deliberately NOT called
+		// here: it belongs immediately before the instance's first OnUpdate, and
+		// the update loop runs it there (VspEngine/ScriptBehaviour.cs documents the
+		// whole order).
 		m_pImpl->uPrimaryScriptInstanceId = scriptEngine.GetPrimaryScriptInstanceId();
 		for (uint32 uIndex = 0; uIndex < scriptEngine.GetScriptInstanceCount(); ++uIndex)
 		{
@@ -264,12 +354,11 @@ namespace Vsp
 			{
 				// A script that failed to be created is already reported; the
 				// engine keeps starting the others rather than dropping them.
-				VSP_LOG_ERROR(kLogTag, "Script instance {} could not be started.", uIndex);
+				VSP_LOG_ERROR(kLogTag, "Script instance {} could not be initialized.", uIndex);
 				continue;
 			}
 
 			scriptEngine.CallScriptInit(uInstanceId);
-			scriptEngine.CallScriptStart(uInstanceId);
 		}
 
 		// 4. Report what the renderer negotiated.
@@ -301,8 +390,8 @@ namespace Vsp
 
 			// 1. The frame opens: the frame's command list starts empty and the
 			//    window in which this frame accumulates input opens with it. Window
-			//    messages then flow into that state (Core/EngineFrame.h).
-			EngineFrame::Get().BeginFrame();
+			//    messages then flow into that state (see GameEngine's own docs).
+			m_pImpl->BeginFrame();
 			m_pImpl->pApplication->Update();
 
 			if (!m_pImpl->pApplication->IsRunning())
@@ -310,8 +399,10 @@ namespace Vsp
 				break;
 			}
 
-			// 2. Scripts (C#) update and the physics world steps, then the
-			//    engine's frame driver renders the frame.
+			// 2. Scripts (C#) update and the physics world runs its fixed steps,
+			//    then the engine's frame driver renders the frame. The order is the
+			//    simulation's: what a script sets belongs to this frame's steps, and
+			//    the frame draws where the bodies ended up.
 			m_pImpl->UpdateScripts();
 			m_pImpl->UpdatePhysics();
 			m_pImpl->RunRenderFrame();
@@ -380,6 +471,12 @@ namespace Vsp
 				LOG_ERROR(kLogTag, "Frame rendering failed.");
 			}
 
+			// 3a. The END of the frame, as the scripts see it: OnLateUpdate runs
+			//     after the frame was presented, so what it reads is what the player
+			//     saw - the place for a camera that follows what was drawn, or a HUD
+			//     value that has to agree with the picture.
+			m_pImpl->UpdateScriptsLate();
+
 			// 3b. Framebuffer captures (acceptance tests).
 			for (size_t nCaptureIndex = 0;
 				nCaptureIndex < m_pImpl->Config.FrameCaptures.GetSize();
@@ -429,7 +526,7 @@ namespace Vsp
 			// 5. Frame bookkeeping: the frame closes, which is what clears the
 			//    input edges and the mouse movement this frame accumulated - once,
 			//    for every frame, so no game can forget it.
-			EngineFrame::Get().EndFrame();
+			m_pImpl->EndFrame();
 			++m_pImpl->uFrameCount;
 		}
 

@@ -90,5 +90,39 @@ namespace VspEngine
 		F10 = 0x79,
 		F11 = 0x7A,
 		F12 = 0x7B,
+		LeftWindows = 0x5B,
+		RightWindows = 0x5C,
+		LeftShift = 0xA0,
+		RightShift = 0xA1,
+		LeftControl = 0xA2,
+		RightControl = 0xA3,
+		LeftAlt = 0xA4,
+		RightAlt = 0xA5,
+	}
+
+	/// <summary>
+	/// The modifier keys a script asks about, without having to know that a shift
+	/// is reported as a generic key, a left one or a right one.
+	///
+	/// A GENERIC modifier (Shift, Control, Alt, Super) is down while either of its
+	/// sides is; a SIDE (LeftShift, RightShift, ...) is down only for itself -
+	/// which is what lets one shortcut accept either shift while another tells
+	/// them apart. The values mirror <c>Vsp::InputModifier</c> in
+	/// <c>Core/Input/KeyCode.h</c>.
+	/// </summary>
+	public enum InputModifier
+	{
+		Shift = 0,
+		Control = 1,
+		Alt = 2,
+		Super = 3,
+		LeftShift = 4,
+		RightShift = 5,
+		LeftControl = 6,
+		RightControl = 7,
+		LeftAlt = 8,
+		RightAlt = 9,
+		LeftSuper = 10,
+		RightSuper = 11,
 	}
 }

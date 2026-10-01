@@ -15,8 +15,10 @@ namespace Hlslcc
 	//   1. the VULKAN HLSL NAMESPACE - "#include <vk/spirv.h>" (plus the include
 	//      directory that holds it) makes DXC's vk:: namespace available without
 	//      the shader knowing where the compiler keeps its headers;
-	//   2. the engine attribute shorthands (VSP_VK_BINDING, VSP_VK_LOCATION, ...)
-	//      that wrap the [[vk::...]] spelling.
+	//   2. the engine's ATTRIBUTE VOCABULARY (VSP_LOCATION, VSP_BINDING, and the
+	//      VSP_CONSTANT_BUFFER(...) / VSP_CONSTANT_BUFFER_END block names) that
+	//      wraps the [[vk::...]] spelling and says which of the engine's uniform
+	//      blocks a declaration is.
 	//
 	// The prologue is inserted after the file's leading preprocessor block, so a
 	// shader can still opt out with a leading
@@ -80,9 +82,12 @@ namespace Hlslcc
 		static bool IsInjectionDisabled(const std::string& sSourceText);
 
 		// True when the text names a descriptor binding itself - through
-		// [[vk::binding]], a register(...) annotation or the VSP_VK_BINDING
-		// shorthand this injector defines. Such a shader keeps its own bindings;
-		// every other shader is numbered by the engine (see SpirvBindingAssigner).
+		// [[vk::binding]], a register(...) annotation or the VSP_BINDING shorthand
+		// this injector defines. Such a shader keeps its own bindings; every other
+		// shader is numbered by the engine (see SpirvBindingAssigner).
+		//
+		// The text scanned is the shader's OWN source, before the prologue is
+		// injected, so the shorthand's definition is not read as a use of it.
 		static bool SourceTextSpecifiesBindings(const std::string& sSourceText);
 
 	private:

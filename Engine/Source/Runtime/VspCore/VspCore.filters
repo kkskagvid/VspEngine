@@ -15,25 +15,25 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Graphics\RenderCore.cpp">
+    <ClCompile Include="Graphics\Rhi\RenderCore.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="Graphics\Vulkan\VulkanInstance.cpp">
+    <ClCompile Include="Platforms\Vulkan\VulkanInstance.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="Graphics\Vulkan\VulkanDevice.cpp">
+    <ClCompile Include="Platforms\Vulkan\VulkanDevice.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="Graphics\Vulkan\VulkanBuffer.cpp">
+    <ClCompile Include="Platforms\Vulkan\VulkanBuffer.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="Graphics\Vulkan\VulkanImage.cpp">
+    <ClCompile Include="Platforms\Vulkan\VulkanImage.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="Graphics\Vulkan\VulkanPipeline.cpp">
+    <ClCompile Include="Platforms\Vulkan\VulkanPipeline.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="Graphics\Vulkan\VulkanDescriptors.cpp">
+    <ClCompile Include="Platforms\Vulkan\VulkanDescriptors.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="Engine\Core\String\StringConv.cpp">
@@ -116,25 +116,25 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="Graphics\RenderCore.h">
+    <ClInclude Include="Graphics\Rhi\RenderCore.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="Graphics\Vulkan\VulkanInstance.h">
+    <ClInclude Include="Platforms\Vulkan\VulkanInstance.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="Graphics\Vulkan\VulkanDevice.h">
+    <ClInclude Include="Platforms\Vulkan\VulkanDevice.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="Graphics\Vulkan\VulkanBuffer.h">
+    <ClInclude Include="Platforms\Vulkan\VulkanBuffer.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="Graphics\Vulkan\VulkanImage.h">
+    <ClInclude Include="Platforms\Vulkan\VulkanImage.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="Graphics\Vulkan\VulkanPipeline.h">
+    <ClInclude Include="Platforms\Vulkan\VulkanPipeline.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="Graphics\Vulkan\VulkanDescriptors.h">
+    <ClInclude Include="Platforms\Vulkan\VulkanDescriptors.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="Engine\Core\String\StringConv.h">
