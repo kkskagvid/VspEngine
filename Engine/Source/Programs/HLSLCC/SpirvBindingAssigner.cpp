@@ -59,11 +59,51 @@ namespace Hlslcc
 			return -1;
 		}
 
-		// The per-draw block the engine reserves a binding for. The camera block
-		// is the one the vocabulary spells VSP_CONSTANT_BUFFER(Camera), and it is
-		// the FIRST uniform block of a Pass - which is what tells the two apart.
-		constexpr uint32_t k_nCameraBlockBinding = 0;
-		constexpr uint32_t k_nDrawBlockBinding = 1;
+		// THE ENGINE'S FIXED BLOCK NAMES: the NAME of a constant buffer decides the
+		// binding it gets, never the order a stage happens to declare it in. The
+		// numbers and the names MUST match VspCore/Graphics/ShaderBindings.h -
+		// HLSLCC is a standalone tool and does not link the engine.
+		//
+		// A name the engine fixes but does not bind yet is listed so that the
+		// tool can REFUSE it by name, instead of compiling a shader against a
+		// binding the engine will never fill.
+		struct FixedBlockBinding
+		{
+			const char* pName;
+			uint32_t uBinding;
+			bool bIsProvided;
+		};
+
+		const FixedBlockBinding k_FixedBlockBindings[] =
+		{
+			{ "VspPerCamera",   0u, true },
+			{ "VspPreDraw",     1u, true },
+			{ "VspPerMaterial", 4u, true },
+			{ "VspPerFrame",    5u, true },
+			{ "VspLighting",    6u, true },
+			{ "VspShadow",      7u, true },
+		};
+		constexpr uint32_t k_nFixedBlockBindingCount = sizeof(k_FixedBlockBindings) / sizeof(k_FixedBlockBindings[0]);
+
+		// The fixed block a name belongs to, or nullptr when the name is not one of
+		// the engine's blocks at all.
+		const FixedBlockBinding* FindFixedBlockBinding(const char* pBlockName)
+		{
+			for (uint32_t uBlockIndex = 0; uBlockIndex < k_nFixedBlockBindingCount; ++uBlockIndex)
+			{
+				if (std::strcmp(k_FixedBlockBindings[uBlockIndex].pName, pBlockName) == 0)
+				{
+					return &k_FixedBlockBindings[uBlockIndex];
+				}
+			}
+			return nullptr;
+		}
+
+		// The names a shader may use, in one list, for the error a refused block
+		// gets: a shader author should learn the vocabulary from the failure.
+		const char* k_pFixedBlockNameList =
+			"CONSTANT_BUFFER(PerCamera), CONSTANT_BUFFER(PreDraw), CONSTANT_BUFFER(PerMaterial), "
+			"CONSTANT_BUFFER(PerFrame), CONSTANT_BUFFER(Lighting) and CONSTANT_BUFFER(Shadow)";
 
 		// One resource of the pass: what it is, what it is called and every place
 		// the module(s) describe it.
@@ -174,13 +214,13 @@ namespace Hlslcc
 				continue;   // A kind the engine does not number keeps its binding.
 			}
 
-			// The engine binds the camera block from the frame and the per-draw
-			// block from the draw, so a Pass may declare ONE uniform block of each
-			// - and the camera block is the one the vocabulary spells
-			// VSP_CONSTANT_BUFFER(Camera).
+			// A constant buffer is placed BY ITS NAME, and only names the engine
+			// actually binds are accepted: a block is one of the engine's fixed
+			// blocks or the shader is refused. Because every accepted name maps to
+			// its own binding, two blocks can never collide on one binding - the
+			// name map IS the collision check.
 			if (k_eKindOrder[uKindIndex] == ShaderResourceKind::UniformBuffer)
 			{
-				uint32_t uDrawBlockCount = 0;
 				for (PassResource& passResource : passResources)
 				{
 					if (passResource.eKind != ShaderResourceKind::UniformBuffer)
@@ -188,23 +228,24 @@ namespace Hlslcc
 						continue;
 					}
 
-					if (std::strcmp(passResource.Name, k_sCameraBlockName) == 0)
+					const FixedBlockBinding* pFixedBlock = FindFixedBlockBinding(passResource.Name);
+					if (pFixedBlock == nullptr)
 					{
-						passResource.uBinding = k_nCameraBlockBinding;
+						outErrorText = std::string("the constant buffer '") + passResource.Name +
+							"' is not one of the engine's fixed blocks; a block is declared with one of " +
+							k_pFixedBlockNameList;
+						return HlslccResult::FailReflection;
 					}
-					else
-					{
-						passResource.uBinding = k_nDrawBlockBinding;
-						++uDrawBlockCount;
-					}
-				}
 
-				if (uDrawBlockCount > 1)
-				{
-					outErrorText = "the pass declares " + std::to_string(uDrawBlockCount) +
-						" per-draw constant buffers; the engine binds ONE per draw, so a Pass may "
-						"declare at most one block besides VSP_CONSTANT_BUFFER(Camera)";
-					return HlslccResult::FailReflection;
+					if (!pFixedBlock->bIsProvided)
+					{
+						outErrorText = std::string("the constant buffer '") + passResource.Name +
+							"' is a fixed engine block the engine does not bind yet; the blocks it binds "
+							"are VspPerCamera (the frame's camera) and VspPreDraw (the engine's per-draw block)";
+						return HlslccResult::FailReflection;
+					}
+
+					passResource.uBinding = pFixedBlock->uBinding;
 				}
 				continue;
 			}

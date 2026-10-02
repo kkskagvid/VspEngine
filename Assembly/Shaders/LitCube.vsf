@@ -57,7 +57,7 @@ Shader "Assembly/LitCube"
 
             // The rotation of the world matrix carries the normal; scaled axes
             // are normalized again so a non-uniform scale cannot tilt it.
-            output.WorldNormal = VspSafeNormalize(mul(input.Normal, (float3x3)WorldMatrix), input.Normal);
+            output.WorldNormal = SafeNormalize(mul(input.Normal, (float3x3)WorldMatrix), input.Normal);
             output.Color = input.Color;
             return output;
         }
@@ -71,13 +71,13 @@ Shader "Assembly/LitCube"
             // The "always kept" state: the base colour with no shading at all.
             float3 litColor = BaseColor.rgb;
         #else
-            float3 normal = VspSafeNormalize(input.WorldNormal, float3(0.0f, 1.0f, 0.0f));
+            float3 normal = SafeNormalize(input.WorldNormal, float3(0.0f, 1.0f, 0.0f));
 
             // The light travels straight down, so the direction TOWARDS it is
             // world up: the top face is fully lit and the sides receive nothing
             // but the ambient fill.
-            float3 directionToLight = VspSafeNormalize(-LightDirection.xyz, float3(0.0f, 1.0f, 0.0f));
-            float fDiffuse = VspSaturate(dot(normal, directionToLight)) * LightDirection.w;
+            float3 directionToLight = SafeNormalize(-LightDirection.xyz, float3(0.0f, 1.0f, 0.0f));
+            float fDiffuse = saturate(dot(normal, directionToLight)) * LightDirection.w;
 
             float3 lighting = AmbientColor.rgb + fDiffuse;
             float3 litColor = input.Color.rgb * BaseColor.rgb * lighting;

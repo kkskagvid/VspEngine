@@ -23,6 +23,11 @@ namespace VspEngine.Rendering
 				throw new ArgumentException("The pixel buffer must hold width * height * 4 RGBA bytes.", nameof(rgbaPixels));
 			}
 
+			// Remembered so a UI element can show the image at its OWN proportions
+			// (see UI.Image.ShowRawTexture) instead of stretching it to a rectangle.
+			Width = width;
+			Height = height;
+
 			nativeHandle = RhiApi.VspRhi_CreateTexture(width, height, rgbaPixels);
 			if (nativeHandle != 0)
 			{
@@ -37,6 +42,12 @@ namespace VspEngine.Rendering
 
 		/// <summary>Slot of this texture in the bindless sampled image array (-1 = invalid).</summary>
 		public int BindlessSlot { get; } = -1;
+
+		/// <summary>Pixel width the texture was created with.</summary>
+		public uint Width { get; }
+
+		/// <summary>Pixel height the texture was created with.</summary>
+		public uint Height { get; }
 
 		/// <summary>Creates a fully white texture, the neutral default for textured draws.</summary>
 		public static Texture2D? CreateWhite(uint width, uint height)

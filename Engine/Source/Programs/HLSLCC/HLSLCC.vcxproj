@@ -134,7 +134,8 @@
     </Manifest>
     <PostBuildEvent>
       <Command>if not exist "$(OutDir)Builtin\Vsp" mkdir "$(OutDir)Builtin\Vsp"
-xcopy /Y /D /Q "$(SolutionDir)Engine\Shaders\Builtin\Vsp\*.hlsl" "$(OutDir)Builtin\Vsp\" &gt;nul</Command>
+xcopy /Y /D /Q "$(SolutionDir)Engine\Shaders\Builtin\Vsp\*.hlsl" "$(OutDir)Builtin\Vsp\" &gt;nul
+xcopy /Y /D /Q "$(SolutionDir)Engine\Resources\hlslcc.json" "$(OutDir)" &gt;nul</Command>
       <Message>Staging the HLSL builtin library next to HLSLCC.exe</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
@@ -160,7 +161,8 @@ xcopy /Y /D /Q "$(SolutionDir)Engine\Shaders\Builtin\Vsp\*.hlsl" "$(OutDir)Built
     </Manifest>
     <PostBuildEvent>
       <Command>if not exist "$(OutDir)Builtin\Vsp" mkdir "$(OutDir)Builtin\Vsp"
-xcopy /Y /D /Q "$(SolutionDir)Engine\Shaders\Builtin\Vsp\*.hlsl" "$(OutDir)Builtin\Vsp\" &gt;nul</Command>
+xcopy /Y /D /Q "$(SolutionDir)Engine\Shaders\Builtin\Vsp\*.hlsl" "$(OutDir)Builtin\Vsp\" &gt;nul
+xcopy /Y /D /Q "$(SolutionDir)Engine\Resources\hlslcc.json" "$(OutDir)" &gt;nul</Command>
       <Message>Staging the HLSL builtin library next to HLSLCC.exe</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>

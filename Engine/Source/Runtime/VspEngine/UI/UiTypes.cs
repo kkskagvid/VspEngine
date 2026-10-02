@@ -268,22 +268,49 @@ namespace VspEngine.UI
 		/// <summary>True only on the frame the primary button was released.</summary>
 		public readonly bool WasMouseButtonReleased;
 
-		public UiInputState(Vector2 mousePosition, bool isMouseButtonDown, bool wasMouseButtonPressed, bool wasMouseButtonReleased)
+		/// <summary>Characters typed this frame, in order; empty when none were.</summary>
+		public readonly string TypedText;
+
+		/// <summary>True only on the frame backspace went down - how a text field deletes.</summary>
+		public readonly bool WasBackspacePressed;
+
+		/// <summary>True only on the frame enter went down - how a text field submits.</summary>
+		public readonly bool WasEnterPressed;
+
+		public UiInputState(
+			Vector2 mousePosition,
+			bool isMouseButtonDown,
+			bool wasMouseButtonPressed,
+			bool wasMouseButtonReleased,
+			string typedText,
+			bool wasBackspacePressed,
+			bool wasEnterPressed)
 		{
 			MousePosition = mousePosition;
 			IsMouseButtonDown = isMouseButtonDown;
 			WasMouseButtonPressed = wasMouseButtonPressed;
 			WasMouseButtonReleased = wasMouseButtonReleased;
+			TypedText = typedText;
+			WasBackspacePressed = wasBackspacePressed;
+			WasEnterPressed = wasEnterPressed;
 		}
 
-		/// <summary>Reads the current state from the engine's input facade.</summary>
+		/// <summary>
+		/// Reads one frame's input from the engine's facade. It is called EXACTLY
+		/// ONCE per frame (by <see cref="UiSystem"/>), because the typed text is
+		/// DRAINED here: a widget that captured its own state would leave the next
+		/// one with nothing. Every widget gets the same captured state.
+		/// </summary>
 		public static UiInputState Capture()
 		{
 			return new UiInputState(
 				Input.MousePosition,
 				Input.GetMouseButton(0),
 				Input.GetMouseButtonDown(0),
-				Input.GetMouseButtonUp(0));
+				Input.GetMouseButtonUp(0),
+				Input.ReadTypedText(),
+				Input.GetKeyDown(KeyCode.Backspace),
+				Input.GetKeyDown(KeyCode.Enter));
 		}
 	}
 }

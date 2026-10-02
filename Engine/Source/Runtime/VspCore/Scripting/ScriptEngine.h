@@ -29,7 +29,7 @@ namespace Vsp
 	//      plus the script Component) and drives the lifecycle through the
 	//      opaque IntPtr handle every managed ScriptBehaviour holds.
 	// The reverse direction (C# -> C++) goes through the exports in
-	// NativeExports.cpp / SceneExports.cpp / RhiExports.cpp, which managed code
+	// NativeExport.cpp / SceneExport.cpp / RhiExport.cpp, which managed code
 	// reaches with DllImport.
 	// All functions report failure through return values / outErrorText -
 	// the engine never uses C++ exceptions.

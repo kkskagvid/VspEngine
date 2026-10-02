@@ -160,7 +160,11 @@ namespace Assembly.UI
 			// hidden and parked at the centre of the window, so the marker is put
 			// away with it: a marker that only ever sits in the middle would say
 			// nothing.
-			pointerMarker.IsVisible = !Cursor.IsLocked;
+			// The pointer marker is shown while the ENGINE is not holding the pointer. That
+			// is the ACTUAL state (Cursor.IsPointerTaken), not the mode the demo asked
+			// for: with --no-cursor-lock the engine refuses, and hiding the marker then
+			// would leave the player with nothing to aim with.
+			pointerMarker.IsVisible = !Cursor.IsPointerTaken;
 
 			Vector2 pointerPosition = Input.MousePosition;
 			pointerMarker.Bounds = new UiRect(

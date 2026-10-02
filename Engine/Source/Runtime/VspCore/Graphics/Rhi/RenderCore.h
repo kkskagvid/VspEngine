@@ -66,6 +66,47 @@ namespace Vsp
 		const RhiFrameCamera& GetFrameCamera() const { return m_FrameCamera; }
 		void SetFrameCamera(const RhiFrameCamera& frameCamera) { m_FrameCamera = frameCamera; }
 
+		// -------- The frame's light --------
+		// The light every draw of the frame is lit by: xyz is the direction the
+		// light TRAVELS and w its intensity. Like the camera it is FRAME state
+		// rather than a command: the backend writes it into the engine's VspLighting
+		// block, so two draws of one frame cannot be lit differently and a pipeline
+		// never hands a light to a draw. The four floats are laid out exactly as a
+		// shader's "float4" reads them.
+		const float* GetFrameLightDirection() const { return m_fFrameLightDirection; }
+		void SetFrameLightDirection(float fLightX, float fLightY, float fLightZ, float fLightW)
+		{
+			m_fFrameLightDirection[0] = fLightX;
+			m_fFrameLightDirection[1] = fLightY;
+			m_fFrameLightDirection[2] = fLightZ;
+			m_fFrameLightDirection[3] = fLightW;
+		}
+
+		// -------- The frame's shadow matrices --------
+		// A light-space view-projection the engine fits to the frame's camera: the
+		// light looks along the direction it TRAVELS, the box is centred on the
+		// camera and is as deep as the camera's far plane. It is what the fixed block
+		// a shader declares as CONSTANT_BUFFER(Shadow) holds, so a shader can put a
+		// world position into the light's space.
+		//
+		// What this is NOT: a shadow MAP. Rendering a depth target from the light and
+		// sampling it in the draws is a pass of its own (a render target, a depth-only
+		// pipeline, a comparison sampler) and does not exist yet; the matrices here
+		// are the transform that pass would use, and filling the block is what makes
+		// a shader able to declare it today.
+		//
+		// False when the frame has no camera yet; the out matrices are then untouched.
+		static bool BuildLightSpaceMatrices(
+			const RhiFrameCamera& frameCamera,
+			const float* pFrameLightDirection,
+			float outLightViewMatrix[16],
+			float outLightViewProjectionMatrix[16]);
+
+		// Runs the arithmetic of those matrices - no device, no frame, no pixels - and
+		// fills pOutUtf8 with one PASS/FAIL line per check plus a summary. Returns the
+		// number of FAILED checks, or -1 when the report did not fit its buffer.
+		static int32 RunShadowSelfTest(char* pOutUtf8, int32 nCapacityBytes);
+
 		// -------- Command recording --------
 		void BeginRenderPass();
 		void EndRenderPass();
@@ -79,7 +120,19 @@ namespace Vsp
 		// push constants: the backend copies the block into the frame's
 		// draw-constant buffer and binds it with the dynamic offset of THIS
 		// command, so every draw reads its own block.
+		// Forgets the batcher's idea of what is bound: called wherever the BACKEND
+		// resets its own binding, so the batcher never skips a change the backend
+		// would need.
+		void InvalidateBoundState();
+
 		void SetDrawConstants(const void* pData, uint32 uByteCount);
+
+		// Sets the MATERIAL block of the draw(s) that follow: what the draw is made
+		// of. It is recorded and uploaded exactly like the per-draw block and bound
+		// through the same dynamic-offset scheme, but on the material binding - so a
+		// shader reads its material from the engine's VspPerMaterial block instead of
+		// from the block that carries the draw's own transform.
+		void SetMaterialConstants(const void* pData, uint32 uByteCount);
 		void Draw(uint32 uVertexCount, uint32 uFirstVertex);
 		void DrawIndexed(uint32 uIndexCount, uint32 uFirstIndex, uint32 uFirstVertex);
 
@@ -88,6 +141,23 @@ namespace Vsp
 		// Number of per-draw blocks the frame sets so far. The backend sizes (and
 		// bounds) the buffer it copies them into with it.
 		uint32 GetDrawConstantCount() const { return m_uDrawConstantCount; }
+
+		// Number of material blocks the frame sets so far; the backend sizes (and
+		// bounds) the buffer it copies them into with it.
+		uint32 GetMaterialConstantCount() const { return m_uMaterialConstantCount; }
+
+		// -------- What the batcher saved --------
+		// The render batcher is the rule that a command saying what the engine is
+		// ALREADY doing is not worth recording: the same pipeline, vertex or index
+		// buffer bound twice in a row, and a material block whose bytes are already
+		// resident in the slot the draws are reading. The first two keep the
+		// recorded list short; the third is what keeps material data in video memory
+		// instead of uploading the same bytes again.
+		//
+		// The numbers are cumulative for the run and are what a frame loop reports,
+		// so "the batcher is on" is a measurement rather than a claim.
+		uint32 GetSkippedStateChangeCount() const { return m_uSkippedStateChangeCount; }
+		uint32 GetReusedMaterialBlockCount() const { return m_uReusedMaterialBlockCount; }
 
 	private:
 		// The registry in Core/EngineServices.h owns this service's storage and
@@ -104,9 +174,36 @@ namespace Vsp
 		bool m_bFrameEnded = false;
 		bool m_bCommandLimitReported = false;
 		bool m_bDrawConstantLimitReported = false;
+		bool m_bMaterialConstantLimitReported = false;
 		uint32 m_uDrawConstantCount = 0;
+		uint32 m_uMaterialConstantCount = 0;
 		FrameClearColor m_ClearColor;
 		RhiFrameCamera m_FrameCamera;
+
+		// Straight down, at full intensity, until a frame says otherwise: the light
+		// a scene is lit by when nothing has described one.
+		float m_fFrameLightDirection[4] = { 0.0f, -1.0f, 0.0f, 1.0f };
+
+		// What the batcher skipped, and the state it compares against. The three
+		// handles are invalidated wherever the backend's own binding is reset
+		// (a render pass boundary and a new frame), because a number that is still
+		// recorded but no longer BOUND would make the batcher skip a real change.
+		uint32 m_uSkippedStateChangeCount = 0;
+		uint32 m_uReusedMaterialBlockCount = 0;
+		RhiPipelineHandle m_uCurrentPipeline = 0;
+		RhiBufferHandle m_uCurrentVertexBuffer = 0;
+		RhiBufferHandle m_uCurrentIndexBuffer = 0;
+		bool m_bHasCurrentPipeline = false;
+		bool m_bHasCurrentVertexBuffer = false;
+		bool m_bHasCurrentIndexBuffer = false;
+
+		// The material block the frame's draws are reading: its slot was written by
+		// the last SetMaterialConstants, so an identical block needs no command at
+		// all - the draws simply keep reading the slot they already have.
+		uint8 m_CurrentMaterialBytes[k_nMaxDrawConstantByteCount] = {};
+		uint32 m_uCurrentMaterialByteCount = 0;
+		bool m_bHasCurrentMaterial = false;
+
 		ArrayList<RhiCommand> m_Commands;
 
 		// Receives commands recorded past k_nMaxRecordedCommandCount so an

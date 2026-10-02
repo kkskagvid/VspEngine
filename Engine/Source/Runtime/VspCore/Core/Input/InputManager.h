@@ -2,6 +2,7 @@
 
 #include "Core/Core.h"
 #include "Core/Events/Event.h"
+#include "Core/Input/CursorMode.h"
 #include "Core/Input/KeyCode.h"
 
 namespace Vsp
@@ -42,23 +43,10 @@ namespace Vsp
 		// -----------------------------------------------------------------
 		// Cursor
 		// -----------------------------------------------------------------
-		// How the pointer behaves while the game is played. The engine owns the
-		// pointer's freedom of movement, which is what a camera the mouse turns
-		// needs: while the cursor is LOCKED the pointer is hidden and put back at
-		// the centre of the window after every frame, so what it reports is a
-		// movement of the HAND and never runs out of screen.
+		// How the pointer behaves while the game is played. The vocabulary lives in
+		// Core/Input/CursorMode.h, beside KeyCode.h, because it is shared: this
+		// manager acts on it and Classes/Cursor is what code and scripts ask.
 		// -----------------------------------------------------------------
-		enum class CursorMode : uint32
-		{
-			// The ordinary pointer: visible, and free to leave the window.
-			Visible = 0,
-
-			// Visible, but held inside the window's client area.
-			Confined = 1,
-
-			// Hidden, and recentred after every frame: the mode a mouse look uses.
-			Locked = 2,
-		};
 
 		static InputManager& Get();
 
@@ -91,11 +79,18 @@ namespace Vsp
 		void SetCursorWindowHandle(void* pWindowHandle);
 		void* GetCursorWindowHandle() const { return m_pCursorWindowHandle; }
 
+		// What the game ASKED FOR. It is re-applied every frame, so it survives the
+		// window losing focus and coming back.
 		CursorMode GetCursorMode() const { return m_eCursorMode; }
 		void SetCursorMode(CursorMode eCursorMode);
 
-		// True while the pointer is hidden and recentred every frame.
-		bool IsCursorLocked() const { return m_eCursorMode == CursorMode::Locked; }
+		// What is ACTUALLY happening: the pointer is hidden and recentred every
+		// frame. That needs three things at once - the game asking for Locked, the
+		// run allowing it, and the window being the one the player is working in -
+		// and ApplyCursorMode() is what decides it. A caller that draws its own
+		// pointer asks THIS, not GetCursorMode(): asking for a lock that was
+		// refused would leave the player with no pointer at all.
+		bool IsPointerTaken() const { return m_bIsCursorLocked; }
 
 		// Whether a game may take the pointer at all. True for a player at the
 		// controls; a run that must leave the machine alone - an automated test on
@@ -159,6 +154,29 @@ namespace Vsp
 		float GetMousePositionY() const { return m_fMousePositionY; }
 		float GetMouseDeltaX() const { return m_fMouseDeltaX; }
 		float GetMouseDeltaY() const { return m_fMouseDeltaY; }
+
+		// Forgets where the pointer was, so the NEXT position reported for it reads
+		// as the first one and produces no delta. A scheduled run places the
+		// pointer at absolute positions, and measuring the first of them against
+		// wherever the user's own pointer happened to be would make the run depend
+		// on the machine it started on - which is the one thing a reproducible run
+		// must not do.
+		void ForgetMousePosition();
+
+		// -------- Scripted mouse input (automation) --------
+		// A run whose pointer positions are SCHEDULED (--mouse, or the same steps in
+		// launch.json) is driven BY that schedule. A hand on the mouse would make
+		// the run depend on the machine it started on, so while scripted input is
+		// active a mouse message that is not one of the schedule's own positions
+		// updates nothing: the schedule is the input.
+		void SetScriptedMouseInputEnabled(bool bIsEnabled);
+
+		// Names a position the schedule is about to post, so the message it
+		// produces is recognised as the schedule's rather than the user's. Up to
+		// k_nScriptedPositionCount positions may be outstanding at once, which
+		// covers every step one frame can be due.
+		static constexpr uint32 k_nScriptedPositionCount = 4;
+		void ExpectScriptedMousePosition(int32 nClientX, int32 nClientY);
 		float GetScrollX() const { return m_fScrollX; }
 		float GetScrollY() const { return m_fScrollY; }
 
@@ -203,6 +221,12 @@ namespace Vsp
 
 		float m_fMousePositionX = 0.0f;
 		float m_fMousePositionY = 0.0f;
+		bool m_bIsScriptedMouseInputEnabled = false;
+		uint32 m_nScriptedPositionHead = 0;
+		uint32 m_nScriptedPositionCount = 0;
+		float m_aScriptedPositionX[k_nScriptedPositionCount] = {};
+		float m_aScriptedPositionY[k_nScriptedPositionCount] = {};
+
 		float m_fMouseDeltaX = 0.0f;
 		float m_fMouseDeltaY = 0.0f;
 		float m_fScrollX = 0.0f;

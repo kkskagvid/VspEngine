@@ -62,21 +62,32 @@ Shader "Vsp/MultiPassTest"
         // bytes and a float4 16, no offset is written, and the members sit at 0,
         // 64, 80 and 96 (112 bytes in total), which is what the pipeline fills it
         // with.
-        VSP_CONSTANT_BUFFER(Object)
+        #include <Vsp/ConstantBuffer.hlsl>
+
+        CONSTANT_BUFFER(PreDraw)
             row_major float4x4 WorldMatrix;   // offset 0
             float4 BaseColor;                 // offset 64
             float4 LightDirection;            // offset 80
             float4 AmbientColor;              // offset 96
-        VSP_CONSTANT_BUFFER_END(Object)
+        CONSTANT_BUFFER_END(PreDraw)
 
         // The engine's per-frame camera block: opened with the engine's own name,
         // which is what puts it on the frame's binding rather than on the draw's.
-        VSP_CONSTANT_BUFFER(Camera)
+        CONSTANT_BUFFER(PerCamera)
             column_major float4x4 ViewProjectionMatrix;
             column_major float4x4 ViewMatrix;
             column_major float4x4 ProjectionMatrix;
             column_major float4x4 CameraToWorldMatrix;
-        VSP_CONSTANT_BUFFER_END(Camera)
+        CONSTANT_BUFFER_END(PerCamera)
+
+        // The engine's shadow matrices: the light-space transform of the frame, which
+        // the engine fits to the camera and the light. Declared (and read) here so the
+        // container verification sees the block placed on the binding its NAME
+        // belongs to, like the camera and the per-draw blocks beside it.
+        CONSTANT_BUFFER(Shadow)
+            column_major float4x4 LightViewProjectionMatrix;
+            column_major float4x4 LightViewMatrix;
+        CONSTANT_BUFFER_END(Shadow)
 
         #include <Vsp/Common.hlsl>
 
@@ -86,14 +97,17 @@ Shader "Vsp/MultiPassTest"
             float4 worldPosition = mul(WorldMatrix, float4(input.Position, 1.0f));
             output.Position = mul(ViewProjectionMatrix, worldPosition);
             output.WorldPosition = worldPosition.xyz;
-            output.WorldNormal = VspSafeNormalize(mul(input.Normal, (float3x3)WorldMatrix), input.Normal);
+            output.WorldNormal = SafeNormalize(mul(input.Normal, (float3x3)WorldMatrix), input.Normal);
             output.Color = input.Color;
             return output;
         }
 
         float4 PassFragment(MultiPassFragmentInput input) : SV_Target0
         {
-            return input.Color * BaseColor;
+            // Where this fragment is in the light's space, folded in as a depth tint:
+            // the block is READ, so it is part of the module the verification checks.
+            float4 lightSpacePosition = mul(LightViewProjectionMatrix, float4(input.WorldPosition, 1.0f));
+            return input.Color * BaseColor * saturate(1.0f - lightSpacePosition.z);
         }
     }
 
@@ -126,19 +140,30 @@ Shader "Vsp/MultiPassTest"
             float4 Color         : TEXCOORD2;
         };
 
-        VSP_CONSTANT_BUFFER(Object)
+        #include <Vsp/ConstantBuffer.hlsl>
+
+        CONSTANT_BUFFER(PreDraw)
             row_major float4x4 WorldMatrix;   // offset 0
             float4 BaseColor;                 // offset 64
             float4 LightDirection;            // offset 80
             float4 AmbientColor;              // offset 96
-        VSP_CONSTANT_BUFFER_END(Object)
+        CONSTANT_BUFFER_END(PreDraw)
 
-        VSP_CONSTANT_BUFFER(Camera)
+        CONSTANT_BUFFER(PerCamera)
             column_major float4x4 ViewProjectionMatrix;
             column_major float4x4 ViewMatrix;
             column_major float4x4 ProjectionMatrix;
             column_major float4x4 CameraToWorldMatrix;
-        VSP_CONSTANT_BUFFER_END(Camera)
+        CONSTANT_BUFFER_END(PerCamera)
+
+        // The engine's shadow matrices: the light-space transform of the frame, which
+        // the engine fits to the camera and the light. Declared (and read) here so the
+        // container verification sees the block placed on the binding its NAME
+        // belongs to, like the camera and the per-draw blocks beside it.
+        CONSTANT_BUFFER(Shadow)
+            column_major float4x4 LightViewProjectionMatrix;
+            column_major float4x4 LightViewMatrix;
+        CONSTANT_BUFFER_END(Shadow)
 
         #include <Vsp/Common.hlsl>
 
@@ -148,7 +173,7 @@ Shader "Vsp/MultiPassTest"
             float4 worldPosition = mul(WorldMatrix, float4(input.Position, 1.0f));
             output.Position = mul(ViewProjectionMatrix, worldPosition);
             output.WorldPosition = worldPosition.xyz;
-            output.WorldNormal = VspSafeNormalize(mul(input.Normal, (float3x3)WorldMatrix), input.Normal);
+            output.WorldNormal = SafeNormalize(mul(input.Normal, (float3x3)WorldMatrix), input.Normal);
             output.Color = input.Color;
             return output;
         }

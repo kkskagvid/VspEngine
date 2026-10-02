@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include "Classes/Application.h"
+#include "Classes/Cursor.h"
 #include "Classes/Time.h"
 #include "Common/PlatformMisc.h"
 #include "Core/Input/InputManager.h"
@@ -12,7 +14,7 @@
 // Native exports consumed by managed code (C# -> C++ direction).
 // VspEngine's NativeApi.cs P/Invokes these exact names from VspCore.dll.
 // This file covers input, time and logging; the scene object model lives in
-// SceneExports.cpp and the wrapped graphics API in RhiExports.cpp.
+// SceneExport.cpp and the wrapped graphics API in RhiExport.cpp.
 // Everything is plain data in/out - no exceptions cross the boundary.
 // -------------------------------------------------------------------------
 
@@ -39,6 +41,19 @@ CSHARP_EXPORT int32 VspInput_WasKeyPressed(int32 nKeyCode)
 CSHARP_EXPORT int32 VspInput_WasKeyReleased(int32 nKeyCode)
 {
 	return Vsp::InputManager::Get().WasKeyReleased(static_cast<Vsp::KeyCode>(nKeyCode)) ? 1 : 0;
+}
+
+// One typed character per call, DRAINING the queue; 0 means the queue is empty.
+// U+0000 is never something a person types, which is what lets one return value
+// say both "here is a character" and "there are no more" without an out-parameter.
+CSHARP_EXPORT uint32 VspInput_PopTypedCharacter()
+{
+	uint32 uCodePoint = 0;
+	if (!Vsp::InputManager::Get().PopTypedCharacter(uCodePoint))
+	{
+		return 0;
+	}
+	return uCodePoint;
 }
 
 // -------- Input (mouse) --------
@@ -163,29 +178,32 @@ CSHARP_EXPORT float VspInput_GetRawMouseDeltaY()
 
 CSHARP_EXPORT int32 VspInput_GetCursorMode()
 {
-	return static_cast<int32>(Vsp::InputManager::Get().GetCursorMode());
+	return static_cast<int32>(Vsp::Cursor::GetMode());
 }
 
 CSHARP_EXPORT void VspInput_SetCursorMode(int32 nCursorMode)
 {
 	// Anything the engine does not know is the ordinary pointer, which is the safe
 	// answer: it is the mode that leaves the user in control of their machine.
-	Vsp::InputManager::CursorMode eCursorMode = Vsp::InputManager::CursorMode::Visible;
-	if (nCursorMode == static_cast<int32>(Vsp::InputManager::CursorMode::Confined))
+	Vsp::CursorMode eCursorMode = Vsp::CursorMode::Visible;
+	if (nCursorMode == static_cast<int32>(Vsp::CursorMode::Confined))
 	{
-		eCursorMode = Vsp::InputManager::CursorMode::Confined;
+		eCursorMode = Vsp::CursorMode::Confined;
 	}
-	else if (nCursorMode == static_cast<int32>(Vsp::InputManager::CursorMode::Locked))
+	else if (nCursorMode == static_cast<int32>(Vsp::CursorMode::Locked))
 	{
-		eCursorMode = Vsp::InputManager::CursorMode::Locked;
+		eCursorMode = Vsp::CursorMode::Locked;
 	}
 
-	Vsp::InputManager::Get().SetCursorMode(eCursorMode);
+	Vsp::Cursor::SetMode(eCursorMode);
 }
 
+// What is ACTUALLY happening, not what the game asked for: a run that refused the
+// pointer (--no-cursor-lock) answers 0 here even while the game's requested mode is
+// Locked, which is exactly what an interface drawing its own pointer must know.
 CSHARP_EXPORT int32 VspInput_IsCursorLocked()
 {
-	return Vsp::InputManager::Get().IsCursorLocked() ? 1 : 0;
+	return Vsp::Cursor::IsPointerTaken() ? 1 : 0;
 }
 
 // -------- Time --------
@@ -307,3 +325,65 @@ CSHARP_EXPORT void VspLog_Error(const char* pMessageUtf8)
 		LOG_ERROR("Script", "{}", pMessageUtf8);
 	}
 }
+
+// -------- Application --------
+// The run itself, as a game reaches it: Classes/Application holds what the engine
+// published (the window's size and title) and the flag that says whether the run
+// is still going. These exports are the whole surface managed code sees of it.
+
+CSHARP_EXPORT uint32 VspApplication_GetWindowWidth()
+{
+	return Vsp::Application::GetWindowWidth();
+}
+
+CSHARP_EXPORT uint32 VspApplication_GetWindowHeight()
+{
+	return Vsp::Application::GetWindowHeight();
+}
+
+CSHARP_EXPORT float VspApplication_GetAspectRatio()
+{
+	return Vsp::Application::GetAspectRatio();
+}
+
+CSHARP_EXPORT int32 VspApplication_IsRunning()
+{
+	return Vsp::Application::IsRunning() ? 1 : 0;
+}
+
+CSHARP_EXPORT void VspApplication_RequestExit()
+{
+	Vsp::Application::RequestExit();
+}
+
+// Whether this run has the in-game editor on (--editor / launch.json). The editor's
+// views live in Runtime/VspEngine/Editor and draw only when this answers 1.
+CSHARP_EXPORT int32 VspApplication_IsEditorEnabled()
+{
+	return Vsp::Application::IsEditorEnabled() ? 1 : 0;
+}
+
+// The window title into a caller-owned buffer; the same buffer contract as the
+// other string exports. False (with the reason logged) when it does not fit.
+CSHARP_EXPORT int32 VspApplication_GetWindowTitle(char* pBufferUtf8, int32 nBufferCapacityBytes)
+{
+	if (pBufferUtf8 == nullptr || nBufferCapacityBytes <= 0)
+	{
+		LOG_ERROR("Script", "VspApplication_GetWindowTitle: a buffer of at least one byte is required.");
+		return 0;
+	}
+
+	const Vsp::VspString& sTitle = Vsp::Application::GetWindowTitle();
+	const size_t nByteCount = sTitle.GetByteLength();
+	if (nByteCount + 1u > static_cast<size_t>(nBufferCapacityBytes))
+	{
+		LOG_ERROR("Script", "VspApplication_GetWindowTitle: the title holds {} byte(s); the buffer holds {}.",
+			nByteCount, nBufferCapacityBytes);
+		return 0;
+	}
+
+	std::memcpy(pBufferUtf8, sTitle.GetData(), nByteCount);
+	pBufferUtf8[nByteCount] = '\0';
+	return 1;
+}
+

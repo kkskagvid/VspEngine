@@ -46,6 +46,20 @@ namespace Vsp
 		UpdateFramesPerSecond(m_fUnscaledDeltaTime);
 	}
 
+	void Time::AdvanceFixedStep(float fFixedDeltaSeconds)
+	{
+		if (!(fFixedDeltaSeconds > 0.0f))
+		{
+			// Nothing usable to add; the step count does not move either, because a
+			// step nobody could measure is not a step the simulation ran.
+			return;
+		}
+
+		m_fFixedDeltaTime = fFixedDeltaSeconds;
+		m_fFixedTime += fFixedDeltaSeconds;
+		++m_nFixedStepCount;
+	}
+
 	void Time::ResetFrameClock()
 	{
 		m_fDeltaTime = 0.0f;
@@ -54,6 +68,13 @@ namespace Vsp
 		m_fUnscaledElapsedTime = 0.0f;
 		m_fFramesPerSecond = 0.0f;
 		m_nFrameCount = 0;
+
+		// The fixed clock is reset with the frame clock: both describe the same
+		// run, and a reset that left one of them running would report a fixed time
+		// larger than the elapsed time.
+		m_fFixedDeltaTime = 0.0f;
+		m_fFixedTime = 0.0f;
+		m_nFixedStepCount = 0;
 	}
 
 	void Time::SetTimeScale(float fTimeScale)

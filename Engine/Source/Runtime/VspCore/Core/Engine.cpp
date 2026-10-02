@@ -3,13 +3,17 @@
 #include "Classes/Scene.h"
 #include "Classes/Time.h"
 #include "Common/PlatformMisc.h"
+#include "Common/VspPaths.h"
 #include "Core/Diagnostics/ErrorHandling.h"
-#include "Core/Application.h"
+#include "Classes/Application.h"
+#include "Core/WindowHost.h"
 #include "Core/Engine.h"
+#include "Core/EngineConfiguration.h"
 #include "Core/Input/InputManager.h"
 #include "Core/Logging/Log.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Graphics/Rhi/RenderCore.h"
+#include "Math/Simd.h"
 #include "Platforms/Vulkan/VulkanRenderer.h"
 #include "Physics/PhysicsWorld.h"
 #include "Scripting/ScriptEngine.h"
@@ -26,7 +30,7 @@ namespace Vsp
 	struct GameEngine::Impl
 	{
 		GameEngineConfig Config;
-		std::unique_ptr<Application> pApplication;
+		std::unique_ptr<WindowHost> pApplication;
 		std::unique_ptr<VulkanRenderer> pRenderer;
 
 		bool bInitialized = false;
@@ -168,6 +172,12 @@ namespace Vsp
 			const float fFixedDeltaSeconds = physicsWorld.GetFixedTimeStepSeconds();
 			while (physicsWorld.TryConsumeFixedStep())
 			{
+				// The FIXED clock advances with the step the simulation is about to
+				// run, so Classes/Time answers "how much time has the simulation
+				// simulated" - which is not the frame clock's elapsed time as soon as
+				// a frame runs more than one step.
+				Time::Get().AdvanceFixedStep(fFixedDeltaSeconds);
+
 				// The hook runs BETWEEN the steps, with the length of the step that
 				// just happened: a script that integrates here sees the same delta the
 				// solver did, once per step.
@@ -230,7 +240,7 @@ namespace Vsp
 		// The pointer is given back before anything else goes: a cursor left hidden
 		// or confined would follow the user out of the engine.
 		InputManager& inputManager = InputManager::Get();
-		inputManager.SetCursorMode(InputManager::CursorMode::Visible);
+		inputManager.SetCursorMode(CursorMode::Visible);
 		inputManager.SetCursorWindowHandle(nullptr);
 
 		// The physics world is a view over the scene, so it forgets what it
@@ -248,6 +258,47 @@ namespace Vsp
 		}
 	}
 
+	// Applies the ENGINE's own configuration (<resource>/engine.json) over the
+	// host's request. A member of the file replaces a value the host left at its
+	// built-in default; a value the host chose (launch.json, the command line) is
+	// kept, because this run's request is more specific than the engine's standing
+	// configuration.
+	//
+	// The graphics backend is VALIDATED here. Naming a backend the engine does not
+	// have is a configuration mistake that has to stop the run: rendering with a
+	// backend other than the one that was asked for is exactly the silent
+	// difference a configuration file exists to prevent.
+	static bool ApplyEngineConfiguration(GameEngineConfig& config, VspString& outErrorText)
+	{
+		EngineConfiguration engineConfiguration;
+		engineConfiguration.Load(VspPaths::Get().ResolveEngineConfigurationPath());
+
+		if (config.uWindowWidth == GameEngineConfig::k_nDefaultWindowWidth)
+		{
+			config.uWindowWidth = engineConfiguration.GetWindowWidth();
+		}
+		if (config.uWindowHeight == GameEngineConfig::k_nDefaultWindowHeight)
+		{
+			config.uWindowHeight = engineConfiguration.GetWindowHeight();
+		}
+		if (config.sWindowTitle.Equals(GameEngineConfig::k_pDefaultWindowTitle))
+		{
+			config.sWindowTitle = engineConfiguration.GetWindowTitle();
+		}
+
+		const VspString& sGraphicsBackend = engineConfiguration.GetGraphicsBackend();
+		if (!sGraphicsBackend.IsEmpty() && !sGraphicsBackend.Equals("vulkan"))
+		{
+			outErrorText = VspFormat::Format(
+				"engine.json names the graphics backend '{}', which this engine does not have (it renders with 'vulkan').",
+				sGraphicsBackend.GetData());
+			LOG_ERROR(kLogTag, "{}", outErrorText.GetData());
+			return false;
+		}
+
+		return true;
+	}
+
 	bool GameEngine::Initialize(const GameEngineConfig& config, VspString& outErrorText)
 	{
 		outErrorText = nullptr;
@@ -260,6 +311,14 @@ namespace Vsp
 
 		m_pImpl->Config = config;
 
+		// The engine's own configuration comes FIRST, because everything below reads
+		// what it decided: the window opened in step 1 is the one engine.json and
+		// the host together named.
+		if (!ApplyEngineConfiguration(m_pImpl->Config, outErrorText))
+		{
+			return false;
+		}
+
 		// The frame clock is configured before the first frame runs: a fixed step
 		// is what makes an automated run reproducible, 0 keeps the wall clock.
 		Time& frameClock = Time::Get();
@@ -270,6 +329,25 @@ namespace Vsp
 
 		// The simulation is a view over the scene - it owns no objects of its own -
 		// so all there is to report here is how it will run.
+		// The shadow matrices are arithmetic, so they are verified by arithmetic: the
+		// engine runs the check once, here, and logs its report - a shader that
+		// declares CONSTANT_BUFFER(Shadow) then reads a transform whose placement and
+		// direction have been answered for.
+		char sShadowSelfTestReport[2048] = {};
+		const int32 nShadowFailedCheckCount = RenderCore::RunShadowSelfTest(sShadowSelfTestReport, sizeof(sShadowSelfTestReport));
+
+		// Through a const pointer on purpose: a writable char array is the shape the
+		// formatter reads as an OUTPUT buffer, and the report is text to print.
+		const char* pShadowReportText = sShadowSelfTestReport;
+		if (nShadowFailedCheckCount == 0)
+		{
+			LOG_INFO(kLogTag, "{}", pShadowReportText);
+		}
+		else
+		{
+			LOG_ERROR(kLogTag, "The shadow-matrix self-test reported {} failed check(s): {}", nShadowFailedCheckCount, pShadowReportText);
+		}
+
 		LOG_INFO(kLogTag, "Physics world ready (gravity {} down, {} solver pass(es) per step, automatic step {}).",
 			PhysicsWorld::Get().GetGravity().fY,
 			PhysicsWorld::Get().GetSolverIterationCount(),
@@ -281,8 +359,8 @@ namespace Vsp
 		// so the engine core stays free of platform-specific environment setup.
 
 		// 1. Window + message pump.
-		WindowProperties windowProperties(config.sWindowTitle, config.uWindowWidth, config.uWindowHeight);
-		m_pImpl->pApplication = std::make_unique<Application>(ApplicationArguments(), windowProperties);
+		WindowProperties windowProperties(m_pImpl->Config.sWindowTitle, m_pImpl->Config.uWindowWidth, m_pImpl->Config.uWindowHeight);
+		m_pImpl->pApplication = std::make_unique<WindowHost>(WindowHostArguments(), windowProperties);
 		if (m_pImpl->pApplication == nullptr ||
 			m_pImpl->pApplication->GetWindow() == nullptr ||
 			!m_pImpl->pApplication->GetWindow()->IsValid())
@@ -292,6 +370,20 @@ namespace Vsp
 		}
 		m_pImpl->RefreshWindowSize();
 
+		// The window the engine just opened is what a game sees through
+		// Classes/Application; publishing it here is what makes the facade answer
+		// with the real window instead of with nothing.
+		Application::PublishWindowTitle(m_pImpl->Config.sWindowTitle);
+		Application::PublishWindowSize(
+			static_cast<uint32>(m_pImpl->nWindowWidth),
+			static_cast<uint32>(m_pImpl->nWindowHeight));
+
+		// Whether the editor is on is a property of the RUN (--editor, launch.json),
+		// so it is published once here and read by whoever draws the views.
+		Application::PublishEditorEnabled(m_pImpl->Config.bIsEditorEnabled);
+		LOG_INFO(kLogTag, "In-game editor: {}.",
+			m_pImpl->Config.bIsEditorEnabled ? "enabled (Runtime/Editor draws the Hierarchy, Inspector and Project views)" : "disabled");
+
 		// The input layer owns the pointer from here on: it is what hides it and
 		// puts it back at the centre of the window while a script has the cursor
 		// locked (see InputManager::CursorMode). Setting the window is also what
@@ -300,6 +392,12 @@ namespace Vsp
 		cursorInput.SetCursorWindowHandle(m_pImpl->pApplication->GetWindow()->GetNativeWindowHandle());
 		cursorInput.SetCursorLockAllowed(config.bAllowCursorLock);
 
+		// A run whose pointer positions are SCHEDULED is driven by that schedule:
+		// what a physical mouse reports during it is not this run's input, so the
+		// schedule alone decides where the camera looks. Without this the same
+		// automated run would draw a different picture on every machine.
+		cursorInput.SetScriptedMouseInputEnabled(m_pImpl->Config.MouseSimulationSteps.GetSize() > 0);
+
 		// The capability is reported once, because what a mouse look gets depends on
 		// it: raw input gives the device's own movement, and without it the engine
 		// reads the cursor's - a different quantity a caller has to know about.
@@ -307,6 +405,14 @@ namespace Vsp
 			cursorInput.IsRawInputAvailable()
 				? "available (Input.SetRawInputEnabled(true) reads the mouse device itself)"
 				: "not available on this platform (the cursor-derived mouse delta is used)");
+
+		// Which math path this build runs on. It is worth a line for the same reason
+		// the raw-input capability is: it changes what the numbers cost, and a bug
+		// report that says which one was active is worth more than one that does not.
+		LOG_INFO(kLogTag, "Math: {}.",
+			IsSimdAvailable()
+				? "four-lane SIMD kernels (Math/Simd.h, SSE2)"
+				: "the C++ operator fallback (Math/Simd.h, no SIMD on this build)");
 
 		// 2. Vulkan renderer (logs its own errors, including unsupported devices).
 		m_pImpl->pRenderer = std::make_unique<VulkanRenderer>();
@@ -453,6 +559,15 @@ namespace Vsp
 				// produces, so the whole input path runs unchanged.
 				ArrayList<GameEngineConfig::MouseSimulationStep>& mouseSteps =
 					m_pImpl->Config.MouseSimulationSteps;
+				if (m_pImpl->nNextMouseStepIndex == 0 && mouseSteps.GetSize() > 0 &&
+					mouseSteps[0].uStartMilliseconds <= uElapsedMilliseconds)
+				{
+					// The schedule begins here: the first step PLACES the pointer, so
+					// it must not be measured against wherever the user's pointer
+					// happened to be when the run started.
+					InputManager::Get().ForgetMousePosition();
+				}
+
 				while (m_pImpl->nNextMouseStepIndex < mouseSteps.GetSize() &&
 					mouseSteps[m_pImpl->nNextMouseStepIndex].uStartMilliseconds <= uElapsedMilliseconds)
 				{
@@ -460,6 +575,11 @@ namespace Vsp
 						mouseSteps[m_pImpl->nNextMouseStepIndex];
 					LOG_INFO(kLogTag, "Simulating mouse move to ({}, {}) at {} ms.",
 						mouseStep.nClientX, mouseStep.nClientY, uElapsedMilliseconds);
+
+					// The message below is the SCHEDULE's, so the input layer is told
+					// which position to expect: everything else the pointer reports
+					// during a scheduled run is the user's hand, not this run's input.
+					InputManager::Get().ExpectScriptedMousePosition(mouseStep.nClientX, mouseStep.nClientY);
 					PlatformMisc::PostWindowMouseMoveMessage(pWindowHandle, mouseStep.nClientX, mouseStep.nClientY);
 					++m_pImpl->nNextMouseStepIndex;
 				}
@@ -518,6 +638,13 @@ namespace Vsp
 			if (m_pImpl->PollWindowSizeChanged())
 			{
 				m_pImpl->RefreshWindowSize();
+
+				// The facade follows the window it describes: a game that asked the
+				// size before the resize must not keep reading the old one.
+				Application::PublishWindowSize(
+					static_cast<uint32>(m_pImpl->nWindowWidth),
+					static_cast<uint32>(m_pImpl->nWindowHeight));
+
 				m_pImpl->pRenderer->OnWindowResize(
 					static_cast<uint32>(m_pImpl->nWindowWidth),
 					static_cast<uint32>(m_pImpl->nWindowHeight));
@@ -531,17 +658,33 @@ namespace Vsp
 		}
 
 		LOG_INFO(kLogTag, "Main loop exited after {} frames.", m_pImpl->uFrameCount);
+
+		// The render batcher measures itself here, in the one place a run reports
+		// what it did: how many state changes it did not have to record (the same
+		// pipeline or buffer bound twice in a row) and how many material blocks it
+		// did not have to upload again (two draws sharing one material read the one
+		// slot that already holds it).
+		const RenderCore& renderBatcher = RenderCore::Get();
+		LOG_INFO(kLogTag, "Render batcher: {} redundant state change(s) skipped and {} material block(s) reused over {} frame(s).",
+			renderBatcher.GetSkippedStateChangeCount(),
+			renderBatcher.GetReusedMaterialBlockCount(),
+			m_pImpl->uFrameCount);
 	}
 
 	void GameEngine::RequestExit()
 	{
 		m_pImpl->bExitRequested = true;
+
+		// The same flag a script reaches through Classes/Application::RequestExit,
+		// so the two ways of asking for the run to end cannot disagree.
+		Application::RequestExit();
 	}
 
 	bool GameEngine::IsRunning() const
 	{
 		return m_pImpl->bInitialized &&
 			!m_pImpl->bExitRequested &&
+			Application::IsRunning() &&
 			m_pImpl->pApplication->IsRunning();
 	}
 

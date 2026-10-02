@@ -215,9 +215,19 @@ function Analyze-Shot([string]$path)
 }
 
 Set-Location $RunDirectory
-$shots = Get-ChildItem shot*.bmp | Sort-Object Name
+$resolvedDirectory = (Get-Location).Path
+$shots = @(Get-ChildItem -LiteralPath $resolvedDirectory -Filter "shot*.bmp" -ErrorAction SilentlyContinue | Sort-Object Name)
 if ($shots.Count -eq 0) {
-    Write-Error "The acceptance run captured no frames."
+    # Saying WHERE was searched - and what IS there - is what turns "no frames"
+    # into something a person can act on: a run directory that was never
+    # populated and a capture that landed somewhere else are the same message
+    # otherwise.
+    $presentNames = @(Get-ChildItem -LiteralPath $resolvedDirectory -File -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty Name | Select-Object -First 20)
+    $diagnosticText = "The acceptance run captured no frames: no 'shot*.bmp' under '{0}' " +
+        "(process directory '{1}'), which holds: {2}." -f $resolvedDirectory, [Environment]::CurrentDirectory, ($presentNames -join ", ")
+    Write-Output $diagnosticText
+    Write-Error $diagnosticText
     exit 1
 }
 

@@ -428,12 +428,26 @@ $bindingsHeaderPath = Join-Path $repositoryRoot "Engine\Source\Runtime\VspCore\G
 $engineBindings = @{}
 if (Test-Path $bindingsHeaderPath) {
     $bindingsHeader = Get-Content $bindingsHeaderPath -Raw
-    foreach ($constantName in @("k_nDescriptorSet", "k_nCameraUniformBuffer", "k_nDrawConstantBuffer", "k_nBindlessTextures", "k_nBindlessSampler")) {
+    # The six fixed blocks and the two resource bindings. Every one of them is part
+    # of the contract a compiled shader is checked against, so all of them are read.
+    foreach ($constantName in @(
+        "k_nDescriptorSet", "k_nCameraUniformBuffer", "k_nDrawConstantBuffer", "k_nBindlessTextures", "k_nBindlessSampler",
+        "k_nPerMaterialUniformBuffer", "k_nPerFrameUniformBuffer", "k_nLightingUniformBuffer", "k_nShadowUniformBuffer")) {
         $match = [regex]::Match($bindingsHeader, "$constantName\s*=\s*(\d+)")
         if ($match.Success) { $engineBindings[$constantName] = [int]$match.Groups[1].Value }
     }
 }
-Add-Check "the engine's binding table was read" ($engineBindings.Count -eq 5)
+Add-Check "the engine's binding table was read" ($engineBindings.Count -eq 9)
+
+# Every binding a uniform BLOCK may sit at: the engine binds six of them (see
+# Graphics/ShaderBindings.h - the fixed-name blocks a shader declares).
+$engineBlockBindings = @(
+    $engineBindings["k_nCameraUniformBuffer"],
+    $engineBindings["k_nDrawConstantBuffer"],
+    $engineBindings["k_nPerMaterialUniformBuffer"],
+    $engineBindings["k_nPerFrameUniformBuffer"],
+    $engineBindings["k_nLightingUniformBuffer"],
+    $engineBindings["k_nShadowUniformBuffer"])
 
 # Which binding serves which resource kind. A uniform buffer is the one kind the
 # engine provides TWICE - the per-frame camera block on one binding and the
@@ -590,12 +604,9 @@ function Test-ResourceBinding($resource)
     # on one binding, the per-draw block of a draw on the other. Both are the
     # engine's, so either one passes.
     if ($resource.kind -eq "uniformBuffer") {
-        $cameraBinding = $engineBindings["k_nCameraUniformBuffer"]
-        $drawBinding = $engineBindings["k_nDrawConstantBuffer"]
         return [pscustomobject]@{
-            Passed  = ($resource.set -eq $expectedSet -and
-                ($resource.binding -eq $cameraBinding -or $resource.binding -eq $drawBinding))
-            Message = "'$($resource.name)' (uniformBuffer) sits at set $($resource.set) binding $($resource.binding); the engine binds a block at set $expectedSet binding $cameraBinding (the camera) and binding $drawBinding (the draw)"
+            Passed  = ($resource.set -eq $expectedSet -and ($engineBlockBindings -contains $resource.binding))
+            Message = "'$($resource.name)' (uniformBuffer) sits at set $($resource.set) binding $($resource.binding); the engine binds its blocks at set $expectedSet bindings $($engineBlockBindings -join ', ')"
         }
     }
 
@@ -863,8 +874,7 @@ function Invoke-ShaderVerification([string]$shaderPath)
                     $blockProblems += "$($stage.stage) '$($block.name)' reports no member"
                 }
                 if ($block.set -ne $engineBindings["k_nDescriptorSet"] -or
-                    ($block.binding -ne $engineBindings["k_nCameraUniformBuffer"] -and
-                     $block.binding -ne $engineBindings["k_nDrawConstantBuffer"])) {
+                    -not ($engineBlockBindings -contains $block.binding)) {
                     $blockProblems += "$($stage.stage) '$($block.name)' sits at set $($block.set) binding $($block.binding)"
                 }
             }
@@ -1114,8 +1124,7 @@ function Invoke-ShaderVerification([string]$shaderPath)
                 if ($block.MemberCount -le 0) {
                     $containerBlockProblems += "entry $($entry.Index) ('$($block.Name)') reports no member"
                 }
-                if ($block.Binding -ne $engineBindings["k_nCameraUniformBuffer"] -and
-                    $block.Binding -ne $engineBindings["k_nDrawConstantBuffer"]) {
+                if (-not ($engineBlockBindings -contains $block.Binding)) {
                     $containerBlockProblems += "entry $($entry.Index) ('$($block.Name)') sits at binding $($block.Binding)"
                 }
             }

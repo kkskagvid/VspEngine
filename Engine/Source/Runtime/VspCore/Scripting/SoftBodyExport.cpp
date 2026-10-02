@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include "Classes/Particles.h"
+#include "Classes/SoftBody.h"
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "Core/String/VspString.h"
 #include "Core/String/VspStringFormat.h"
@@ -11,7 +13,7 @@
 
 // -------------------------------------------------------------------------
 // Soft body and particle system exports consumed by managed code (C# -> C++).
-// VspEngine.SoftBody and VspEngine.Particles P/Invoke these exact names from
+// VspEngine.SoftBodySolver and VspEngine.Particles P/Invoke these exact names from
 // VspCore.dll.
 //
 // Both simulations are STANDALONE modules (Physics/SoftBodySolver and
@@ -38,67 +40,11 @@ static constexpr const char* kLogTag = "SoftBodyExports";
 
 namespace
 {
-	// Most objects managed code may hold at once. A request beyond the table is
-	// refused (and logged) rather than grown: a leaked handle should be visible.
-	constexpr uint32 k_nMaxSoftBodyCount = 64u;
-	constexpr uint32 k_nMaxParticleSystemCount = 64u;
-
-	// The handle tables. A slot is either empty (nullptr) or holds one object,
-	// and the handle managed code sees is the slot index plus one.
-	struct SoftBodyRegistry
-	{
-		Vsp::SoftBody* pSoftBodies[k_nMaxSoftBodyCount] = {};
-		Vsp::ParticleSystem* pParticleSystems[k_nMaxParticleSystemCount] = {};
-	};
-
-	SoftBodyRegistry& GetSoftBodyRegistry()
-	{
-		// A function-local static: the table exists when the first handle is asked
-		// for, which keeps an interop call made from another translation unit's
-		// static initializer from seeing a table that was never built.
-		static SoftBodyRegistry s_Registry;
-		return s_Registry;
-	}
-
-	// The soft body behind a handle, or nullptr with the reason logged. Every
-	// export resolves its handle through here, so no export can dereference a
-	// handle it did not check.
-	Vsp::SoftBody* ResolveSoftBody(uint32 uSoftBodyHandle, const char* pCallerName)
-	{
-		if (uSoftBodyHandle == 0u || uSoftBodyHandle > k_nMaxSoftBodyCount)
-		{
-			VSP_LOG_ERROR(kLogTag, "{}: the soft body handle {} is outside the 1..{} range.",
-				pCallerName, uSoftBodyHandle, k_nMaxSoftBodyCount);
-			return nullptr;
-		}
-
-		Vsp::SoftBody* pSoftBody = GetSoftBodyRegistry().pSoftBodies[uSoftBodyHandle - 1u];
-		if (pSoftBody == nullptr)
-		{
-			VSP_LOG_ERROR(kLogTag, "{}: the soft body handle {} was destroyed or never created.",
-				pCallerName, uSoftBodyHandle);
-		}
-		return pSoftBody;
-	}
-
-	// The particle system behind a handle; the same rules as above.
-	Vsp::ParticleSystem* ResolveParticleSystem(uint32 uParticleSystemHandle, const char* pCallerName)
-	{
-		if (uParticleSystemHandle == 0u || uParticleSystemHandle > k_nMaxParticleSystemCount)
-		{
-			VSP_LOG_ERROR(kLogTag, "{}: the particle system handle {} is outside the 1..{} range.",
-				pCallerName, uParticleSystemHandle, k_nMaxParticleSystemCount);
-			return nullptr;
-		}
-
-		Vsp::ParticleSystem* pParticleSystem = GetSoftBodyRegistry().pParticleSystems[uParticleSystemHandle - 1u];
-		if (pParticleSystem == nullptr)
-		{
-			VSP_LOG_ERROR(kLogTag, "{}: the particle system handle {} was destroyed or never created.",
-				pCallerName, uParticleSystemHandle);
-		}
-		return pParticleSystem;
-	}
+	// OWNERSHIP AND HANDLE VALIDATION MOVED to the class layer this interop file
+	// converts for: Classes/SoftBody and Classes/Particles own the tables, hand out
+	// the 1-based handles and refuse a handle they never issued (logging why), so
+	// every export below reaches an object through Vsp::SoftBody::Resolve /
+	// Vsp::Particles::Resolve and this file holds no state of its own.
 
 	// Writes three floats into a caller-owned buffer. Returns 0 (with the reason
 	// logged) when there is nowhere to write.
@@ -162,7 +108,7 @@ namespace
 
 	// The lowest Y of every particle of a body, which is what "stays above the
 	// ground plane" is measured with.
-	float GetLowestParticleHeight(const Vsp::SoftBody& Body)
+	float GetLowestParticleHeight(const Vsp::SoftBodySolver& Body)
 	{
 		const uint32 uParticleCount = Body.GetParticleCount();
 		if (uParticleCount == 0u)
@@ -209,7 +155,7 @@ namespace
 		constexpr uint32 k_nRopeSegmentCount = 8u;
 		const float fRopeLength = (RopeEnd - RopeAnchor).GetLength();
 
-		Vsp::SoftBody rope;
+		Vsp::SoftBodySolver rope;
 		if (!rope.BuildRope(RopeAnchor, RopeEnd, k_nRopeSegmentCount, 1.0f, 0.0f))
 		{
 			report.AddCheck(false, "rope: the rope could not be built");
@@ -233,7 +179,7 @@ namespace
 		// ---- The same idea, but long enough to reach a ground plane ----------
 		// A rope longer than the height it hangs from piles up ON the plane, so
 		// no particle may be below it afterwards.
-		Vsp::SoftBody groundedRope;
+		Vsp::SoftBodySolver groundedRope;
 		groundedRope.SetGroundPlaneHeight(k_fGroundHeight);
 		if (!groundedRope.BuildRope(Vsp::Vector3(0.0f, 3.0f, 0.0f), Vsp::Vector3(0.0f, -3.0f, 0.0f), 12u, 1.0f, 0.0f))
 		{
@@ -259,7 +205,7 @@ namespace
 		constexpr uint32 k_nClothResolutionX = 6u;
 		constexpr uint32 k_nClothResolutionY = 6u;
 
-		Vsp::SoftBody cloth;
+		Vsp::SoftBodySolver cloth;
 		cloth.SetSubstepCount(16u);
 		if (!cloth.BuildCloth(ClothOrigin, k_fClothWidth, k_fClothHeight,
 			k_nClothResolutionX, k_nClothResolutionY, 1.0f, 0.0f))
@@ -359,36 +305,17 @@ namespace
 
 CSHARP_EXPORT uint32 VspSoftBody_Create()
 {
-	SoftBodyRegistry& registry = GetSoftBodyRegistry();
-	for (uint32 uSlotIndex = 0u; uSlotIndex < k_nMaxSoftBodyCount; ++uSlotIndex)
-	{
-		if (registry.pSoftBodies[uSlotIndex] == nullptr)
-		{
-			registry.pSoftBodies[uSlotIndex] = new Vsp::SoftBody();
-			return uSlotIndex + 1u;
-		}
-	}
-
-	VSP_LOG_ERROR(kLogTag, "VspSoftBody_Create: all {} soft body slot(s) are in use.", k_nMaxSoftBodyCount);
-	return 0u;
+	return Vsp::SoftBody::Create();
 }
 
 CSHARP_EXPORT int32 VspSoftBody_Destroy(uint32 uSoftBodyHandle)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_Destroy");
-	if (pSoftBody == nullptr)
-	{
-		return 0;
-	}
-
-	delete pSoftBody;
-	GetSoftBodyRegistry().pSoftBodies[uSoftBodyHandle - 1u] = nullptr;
-	return 1;
+	return Vsp::SoftBody::Destroy(uSoftBodyHandle) ? 1 : 0;
 }
 
 CSHARP_EXPORT void VspSoftBody_Clear(uint32 uSoftBodyHandle)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_Clear");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_Clear");
 	if (pSoftBody != nullptr)
 	{
 		pSoftBody->Clear();
@@ -397,20 +324,20 @@ CSHARP_EXPORT void VspSoftBody_Clear(uint32 uSoftBodyHandle)
 
 CSHARP_EXPORT uint32 VspSoftBody_AddParticle(uint32 uSoftBodyHandle, float fPositionX, float fPositionY, float fPositionZ, float fMass, int32 bIsPinned)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_AddParticle");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_AddParticle");
 	if (pSoftBody == nullptr)
 	{
-		return Vsp::SoftBody::k_nInvalidIndex;
+		return Vsp::SoftBodySolver::k_nInvalidIndex;
 	}
 	return pSoftBody->AddParticle(Vsp::Vector3(fPositionX, fPositionY, fPositionZ), fMass, bIsPinned != 0);
 }
 
 CSHARP_EXPORT uint32 VspSoftBody_AddConstraint(uint32 uSoftBodyHandle, uint32 uParticleIndexA, uint32 uParticleIndexB, float fCompliance)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_AddConstraint");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_AddConstraint");
 	if (pSoftBody == nullptr)
 	{
-		return Vsp::SoftBody::k_nInvalidIndex;
+		return Vsp::SoftBodySolver::k_nInvalidIndex;
 	}
 	return pSoftBody->AddConstraint(uParticleIndexA, uParticleIndexB, fCompliance);
 }
@@ -423,7 +350,7 @@ CSHARP_EXPORT int32 VspSoftBody_BuildRope(
 	float fTotalMass,
 	float fCompliance)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_BuildRope");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_BuildRope");
 	if (pSoftBody == nullptr)
 	{
 		return 0;
@@ -446,7 +373,7 @@ CSHARP_EXPORT int32 VspSoftBody_BuildCloth(
 	float fTotalMass,
 	float fCompliance)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_BuildCloth");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_BuildCloth");
 	if (pSoftBody == nullptr)
 	{
 		return 0;
@@ -460,7 +387,7 @@ CSHARP_EXPORT int32 VspSoftBody_BuildCloth(
 
 CSHARP_EXPORT int32 VspSoftBody_PinParticle(uint32 uSoftBodyHandle, uint32 uParticleIndex)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_PinParticle");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_PinParticle");
 	if (pSoftBody == nullptr)
 	{
 		return 0;
@@ -470,7 +397,7 @@ CSHARP_EXPORT int32 VspSoftBody_PinParticle(uint32 uSoftBodyHandle, uint32 uPart
 
 CSHARP_EXPORT int32 VspSoftBody_IsParticlePinned(uint32 uSoftBodyHandle, uint32 uParticleIndex)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_IsParticlePinned");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_IsParticlePinned");
 	if (pSoftBody == nullptr)
 	{
 		return 0;
@@ -480,7 +407,7 @@ CSHARP_EXPORT int32 VspSoftBody_IsParticlePinned(uint32 uSoftBodyHandle, uint32 
 
 CSHARP_EXPORT void VspSoftBody_SetGravity(uint32 uSoftBodyHandle, float fGravityX, float fGravityY, float fGravityZ)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_SetGravity");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_SetGravity");
 	if (pSoftBody != nullptr)
 	{
 		pSoftBody->SetGravity(Vsp::Vector3(fGravityX, fGravityY, fGravityZ));
@@ -489,7 +416,7 @@ CSHARP_EXPORT void VspSoftBody_SetGravity(uint32 uSoftBodyHandle, float fGravity
 
 CSHARP_EXPORT int32 VspSoftBody_GetGravity(uint32 uSoftBodyHandle, float* pOutXyz)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetGravity");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetGravity");
 	if (pSoftBody == nullptr)
 	{
 		return 0;
@@ -499,7 +426,7 @@ CSHARP_EXPORT int32 VspSoftBody_GetGravity(uint32 uSoftBodyHandle, float* pOutXy
 
 CSHARP_EXPORT void VspSoftBody_SetDamping(uint32 uSoftBodyHandle, float fDamping)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_SetDamping");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_SetDamping");
 	if (pSoftBody != nullptr)
 	{
 		pSoftBody->SetDamping(fDamping);
@@ -508,13 +435,13 @@ CSHARP_EXPORT void VspSoftBody_SetDamping(uint32 uSoftBodyHandle, float fDamping
 
 CSHARP_EXPORT float VspSoftBody_GetDamping(uint32 uSoftBodyHandle)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetDamping");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetDamping");
 	return (pSoftBody != nullptr) ? pSoftBody->GetDamping() : 0.0f;
 }
 
 CSHARP_EXPORT void VspSoftBody_SetSubstepCount(uint32 uSoftBodyHandle, uint32 uSubstepCount)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_SetSubstepCount");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_SetSubstepCount");
 	if (pSoftBody != nullptr)
 	{
 		pSoftBody->SetSubstepCount(uSubstepCount);
@@ -523,13 +450,13 @@ CSHARP_EXPORT void VspSoftBody_SetSubstepCount(uint32 uSoftBodyHandle, uint32 uS
 
 CSHARP_EXPORT uint32 VspSoftBody_GetSubstepCount(uint32 uSoftBodyHandle)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetSubstepCount");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetSubstepCount");
 	return (pSoftBody != nullptr) ? pSoftBody->GetSubstepCount() : 0u;
 }
 
 CSHARP_EXPORT void VspSoftBody_SetGroundPlaneHeight(uint32 uSoftBodyHandle, float fGroundPlaneHeight)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_SetGroundPlaneHeight");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_SetGroundPlaneHeight");
 	if (pSoftBody != nullptr)
 	{
 		pSoftBody->SetGroundPlaneHeight(fGroundPlaneHeight);
@@ -538,13 +465,13 @@ CSHARP_EXPORT void VspSoftBody_SetGroundPlaneHeight(uint32 uSoftBodyHandle, floa
 
 CSHARP_EXPORT float VspSoftBody_GetGroundPlaneHeight(uint32 uSoftBodyHandle)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetGroundPlaneHeight");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetGroundPlaneHeight");
 	return (pSoftBody != nullptr) ? pSoftBody->GetGroundPlaneHeight() : 0.0f;
 }
 
 CSHARP_EXPORT void VspSoftBody_SetGroundFriction(uint32 uSoftBodyHandle, float fGroundFriction)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_SetGroundFriction");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_SetGroundFriction");
 	if (pSoftBody != nullptr)
 	{
 		pSoftBody->SetGroundFriction(fGroundFriction);
@@ -553,13 +480,13 @@ CSHARP_EXPORT void VspSoftBody_SetGroundFriction(uint32 uSoftBodyHandle, float f
 
 CSHARP_EXPORT float VspSoftBody_GetGroundFriction(uint32 uSoftBodyHandle)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetGroundFriction");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetGroundFriction");
 	return (pSoftBody != nullptr) ? pSoftBody->GetGroundFriction() : 0.0f;
 }
 
 CSHARP_EXPORT void VspSoftBody_Step(uint32 uSoftBodyHandle, float fDeltaSeconds)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_Step");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_Step");
 	if (pSoftBody != nullptr)
 	{
 		pSoftBody->Step(fDeltaSeconds);
@@ -568,19 +495,19 @@ CSHARP_EXPORT void VspSoftBody_Step(uint32 uSoftBodyHandle, float fDeltaSeconds)
 
 CSHARP_EXPORT uint32 VspSoftBody_GetParticleCount(uint32 uSoftBodyHandle)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetParticleCount");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetParticleCount");
 	return (pSoftBody != nullptr) ? pSoftBody->GetParticleCount() : 0u;
 }
 
 CSHARP_EXPORT uint32 VspSoftBody_GetConstraintCount(uint32 uSoftBodyHandle)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetConstraintCount");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetConstraintCount");
 	return (pSoftBody != nullptr) ? pSoftBody->GetConstraintCount() : 0u;
 }
 
 CSHARP_EXPORT int32 VspSoftBody_GetParticlePosition(uint32 uSoftBodyHandle, uint32 uParticleIndex, float* pOutXyz)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetParticlePosition");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetParticlePosition");
 	if (pSoftBody == nullptr)
 	{
 		return 0;
@@ -598,7 +525,7 @@ CSHARP_EXPORT int32 VspSoftBody_GetParticlePosition(uint32 uSoftBodyHandle, uint
 
 CSHARP_EXPORT int32 VspSoftBody_GetParticleVelocity(uint32 uSoftBodyHandle, uint32 uParticleIndex, float* pOutXyz)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetParticleVelocity");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetParticleVelocity");
 	if (pSoftBody == nullptr)
 	{
 		return 0;
@@ -616,7 +543,7 @@ CSHARP_EXPORT int32 VspSoftBody_GetParticleVelocity(uint32 uSoftBodyHandle, uint
 
 CSHARP_EXPORT float VspSoftBody_GetParticleInverseMass(uint32 uSoftBodyHandle, uint32 uParticleIndex)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetParticleInverseMass");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetParticleInverseMass");
 	if (pSoftBody == nullptr)
 	{
 		return 0.0f;
@@ -634,25 +561,25 @@ CSHARP_EXPORT float VspSoftBody_GetParticleInverseMass(uint32 uSoftBodyHandle, u
 
 CSHARP_EXPORT uint32 VspSoftBody_CopyParticlePositions(uint32 uSoftBodyHandle, float* pOutXyz, uint32 uMaxParticleCount)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_CopyParticlePositions");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_CopyParticlePositions");
 	return (pSoftBody != nullptr) ? pSoftBody->CopyParticlePositions(pOutXyz, uMaxParticleCount) : 0u;
 }
 
 CSHARP_EXPORT uint32 VspSoftBody_CopyParticleVelocities(uint32 uSoftBodyHandle, float* pOutXyz, uint32 uMaxParticleCount)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_CopyParticleVelocities");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_CopyParticleVelocities");
 	return (pSoftBody != nullptr) ? pSoftBody->CopyParticleVelocities(pOutXyz, uMaxParticleCount) : 0u;
 }
 
 CSHARP_EXPORT uint32 VspSoftBody_CopyParticleStates(uint32 uSoftBodyHandle, float* pOutValues, uint32 uMaxParticleCount)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_CopyParticleStates");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_CopyParticleStates");
 	return (pSoftBody != nullptr) ? pSoftBody->CopyParticleStates(pOutValues, uMaxParticleCount) : 0u;
 }
 
 CSHARP_EXPORT float VspSoftBody_GetConstraintLength(uint32 uSoftBodyHandle, uint32 uConstraintIndex)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetConstraintLength");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetConstraintLength");
 	if (pSoftBody == nullptr)
 	{
 		return 0.0f;
@@ -670,7 +597,7 @@ CSHARP_EXPORT float VspSoftBody_GetConstraintLength(uint32 uSoftBodyHandle, uint
 
 CSHARP_EXPORT uint32 VspSoftBody_CopyConstraintLengths(uint32 uSoftBodyHandle, float* pOutLengths, uint32 uMaxConstraintCount)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_CopyConstraintLengths");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_CopyConstraintLengths");
 	return (pSoftBody != nullptr) ? pSoftBody->CopyConstraintLengths(pOutLengths, uMaxConstraintCount) : 0u;
 }
 
@@ -682,7 +609,7 @@ CSHARP_EXPORT int32 VspSoftBody_GetConstraint(
 	float* pOutRestLength,
 	float* pOutCompliance)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetConstraint");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetConstraint");
 	if (pSoftBody == nullptr)
 	{
 		return 0;
@@ -711,7 +638,7 @@ CSHARP_EXPORT int32 VspSoftBody_GetConstraint(
 
 CSHARP_EXPORT float VspSoftBody_GetMaximumStretchRatio(uint32 uSoftBodyHandle)
 {
-	Vsp::SoftBody* pSoftBody = ResolveSoftBody(uSoftBodyHandle, "VspSoftBody_GetMaximumStretchRatio");
+	Vsp::SoftBodySolver* pSoftBody = Vsp::SoftBody::Resolve(uSoftBodyHandle, "VspSoftBody_GetMaximumStretchRatio");
 	return (pSoftBody != nullptr) ? pSoftBody->GetMaximumStretchRatio() : 1.0f;
 }
 
@@ -758,36 +685,17 @@ CSHARP_EXPORT int32 VspSoftBody_RunSelfTest(char* pBufferUtf8, int32 nBufferCapa
 
 CSHARP_EXPORT uint32 VspParticleSystem_Create()
 {
-	SoftBodyRegistry& registry = GetSoftBodyRegistry();
-	for (uint32 uSlotIndex = 0u; uSlotIndex < k_nMaxParticleSystemCount; ++uSlotIndex)
-	{
-		if (registry.pParticleSystems[uSlotIndex] == nullptr)
-		{
-			registry.pParticleSystems[uSlotIndex] = new Vsp::ParticleSystem();
-			return uSlotIndex + 1u;
-		}
-	}
-
-	VSP_LOG_ERROR(kLogTag, "VspParticleSystem_Create: all {} particle system slot(s) are in use.", k_nMaxParticleSystemCount);
-	return 0u;
+	return Vsp::Particles::Create();
 }
 
 CSHARP_EXPORT int32 VspParticleSystem_Destroy(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_Destroy");
-	if (pParticleSystem == nullptr)
-	{
-		return 0;
-	}
-
-	delete pParticleSystem;
-	GetSoftBodyRegistry().pParticleSystems[uParticleSystemHandle - 1u] = nullptr;
-	return 1;
+	return Vsp::Particles::Destroy(uParticleSystemHandle) ? 1 : 0;
 }
 
 CSHARP_EXPORT void VspParticleSystem_SetCapacity(uint32 uParticleSystemHandle, uint32 uCapacity)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetCapacity");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetCapacity");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetCapacity(uCapacity);
@@ -796,13 +704,13 @@ CSHARP_EXPORT void VspParticleSystem_SetCapacity(uint32 uParticleSystemHandle, u
 
 CSHARP_EXPORT uint32 VspParticleSystem_GetCapacity(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetCapacity");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetCapacity");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetCapacity() : 0u;
 }
 
 CSHARP_EXPORT void VspParticleSystem_SetEmissionRate(uint32 uParticleSystemHandle, float fEmissionRate)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetEmissionRate");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetEmissionRate");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetEmissionRate(fEmissionRate);
@@ -811,13 +719,13 @@ CSHARP_EXPORT void VspParticleSystem_SetEmissionRate(uint32 uParticleSystemHandl
 
 CSHARP_EXPORT float VspParticleSystem_GetEmissionRate(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetEmissionRate");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetEmissionRate");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetEmissionRate() : 0.0f;
 }
 
 CSHARP_EXPORT void VspParticleSystem_SetEmitterPosition(uint32 uParticleSystemHandle, float fPositionX, float fPositionY, float fPositionZ)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetEmitterPosition");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetEmitterPosition");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetEmitterPosition(Vsp::Vector3(fPositionX, fPositionY, fPositionZ));
@@ -826,7 +734,7 @@ CSHARP_EXPORT void VspParticleSystem_SetEmitterPosition(uint32 uParticleSystemHa
 
 CSHARP_EXPORT int32 VspParticleSystem_GetEmitterPosition(uint32 uParticleSystemHandle, float* pOutXyz)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetEmitterPosition");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetEmitterPosition");
 	if (pParticleSystem == nullptr)
 	{
 		return 0;
@@ -836,7 +744,7 @@ CSHARP_EXPORT int32 VspParticleSystem_GetEmitterPosition(uint32 uParticleSystemH
 
 CSHARP_EXPORT void VspParticleSystem_SetEmitterShape(uint32 uParticleSystemHandle, int32 eEmitterShape)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetEmitterShape");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetEmitterShape");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetEmitterShape(static_cast<Vsp::ParticleEmitterShape>(eEmitterShape));
@@ -845,13 +753,13 @@ CSHARP_EXPORT void VspParticleSystem_SetEmitterShape(uint32 uParticleSystemHandl
 
 CSHARP_EXPORT int32 VspParticleSystem_GetEmitterShape(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetEmitterShape");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetEmitterShape");
 	return (pParticleSystem != nullptr) ? static_cast<int32>(pParticleSystem->GetEmitterShape()) : 0;
 }
 
 CSHARP_EXPORT void VspParticleSystem_SetEmitterRadius(uint32 uParticleSystemHandle, float fEmitterRadius)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetEmitterRadius");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetEmitterRadius");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetEmitterRadius(fEmitterRadius);
@@ -860,13 +768,13 @@ CSHARP_EXPORT void VspParticleSystem_SetEmitterRadius(uint32 uParticleSystemHand
 
 CSHARP_EXPORT float VspParticleSystem_GetEmitterRadius(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetEmitterRadius");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetEmitterRadius");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetEmitterRadius() : 0.0f;
 }
 
 CSHARP_EXPORT void VspParticleSystem_SetEmitterExtents(uint32 uParticleSystemHandle, float fExtentX, float fExtentY, float fExtentZ)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetEmitterExtents");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetEmitterExtents");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetEmitterExtents(Vsp::Vector3(fExtentX, fExtentY, fExtentZ));
@@ -875,7 +783,7 @@ CSHARP_EXPORT void VspParticleSystem_SetEmitterExtents(uint32 uParticleSystemHan
 
 CSHARP_EXPORT int32 VspParticleSystem_GetEmitterExtents(uint32 uParticleSystemHandle, float* pOutXyz)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetEmitterExtents");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetEmitterExtents");
 	if (pParticleSystem == nullptr)
 	{
 		return 0;
@@ -885,7 +793,7 @@ CSHARP_EXPORT int32 VspParticleSystem_GetEmitterExtents(uint32 uParticleSystemHa
 
 CSHARP_EXPORT void VspParticleSystem_SetInitialSpeedRange(uint32 uParticleSystemHandle, float fMinimumSpeed, float fMaximumSpeed)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetInitialSpeedRange");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetInitialSpeedRange");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetInitialSpeedRange(fMinimumSpeed, fMaximumSpeed);
@@ -894,19 +802,19 @@ CSHARP_EXPORT void VspParticleSystem_SetInitialSpeedRange(uint32 uParticleSystem
 
 CSHARP_EXPORT float VspParticleSystem_GetMinimumInitialSpeed(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetMinimumInitialSpeed");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetMinimumInitialSpeed");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetMinimumInitialSpeed() : 0.0f;
 }
 
 CSHARP_EXPORT float VspParticleSystem_GetMaximumInitialSpeed(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetMaximumInitialSpeed");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetMaximumInitialSpeed");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetMaximumInitialSpeed() : 0.0f;
 }
 
 CSHARP_EXPORT void VspParticleSystem_SetGravity(uint32 uParticleSystemHandle, float fGravityX, float fGravityY, float fGravityZ)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetGravity");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetGravity");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetGravity(Vsp::Vector3(fGravityX, fGravityY, fGravityZ));
@@ -915,7 +823,7 @@ CSHARP_EXPORT void VspParticleSystem_SetGravity(uint32 uParticleSystemHandle, fl
 
 CSHARP_EXPORT int32 VspParticleSystem_GetGravity(uint32 uParticleSystemHandle, float* pOutXyz)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetGravity");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetGravity");
 	if (pParticleSystem == nullptr)
 	{
 		return 0;
@@ -925,7 +833,7 @@ CSHARP_EXPORT int32 VspParticleSystem_GetGravity(uint32 uParticleSystemHandle, f
 
 CSHARP_EXPORT void VspParticleSystem_SetDrag(uint32 uParticleSystemHandle, float fDrag)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetDrag");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetDrag");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetDrag(fDrag);
@@ -934,13 +842,13 @@ CSHARP_EXPORT void VspParticleSystem_SetDrag(uint32 uParticleSystemHandle, float
 
 CSHARP_EXPORT float VspParticleSystem_GetDrag(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetDrag");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetDrag");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetDrag() : 0.0f;
 }
 
 CSHARP_EXPORT void VspParticleSystem_SetStartColor(uint32 uParticleSystemHandle, float fRed, float fGreen, float fBlue, float fAlpha)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetStartColor");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetStartColor");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetStartColor(Vsp::Vector4(fRed, fGreen, fBlue, fAlpha));
@@ -949,7 +857,7 @@ CSHARP_EXPORT void VspParticleSystem_SetStartColor(uint32 uParticleSystemHandle,
 
 CSHARP_EXPORT int32 VspParticleSystem_GetStartColor(uint32 uParticleSystemHandle, float* pOutRgba)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetStartColor");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetStartColor");
 	if (pParticleSystem == nullptr)
 	{
 		return 0;
@@ -959,7 +867,7 @@ CSHARP_EXPORT int32 VspParticleSystem_GetStartColor(uint32 uParticleSystemHandle
 
 CSHARP_EXPORT void VspParticleSystem_SetEndColor(uint32 uParticleSystemHandle, float fRed, float fGreen, float fBlue, float fAlpha)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetEndColor");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetEndColor");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetEndColor(Vsp::Vector4(fRed, fGreen, fBlue, fAlpha));
@@ -968,7 +876,7 @@ CSHARP_EXPORT void VspParticleSystem_SetEndColor(uint32 uParticleSystemHandle, f
 
 CSHARP_EXPORT int32 VspParticleSystem_GetEndColor(uint32 uParticleSystemHandle, float* pOutRgba)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetEndColor");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetEndColor");
 	if (pParticleSystem == nullptr)
 	{
 		return 0;
@@ -978,7 +886,7 @@ CSHARP_EXPORT int32 VspParticleSystem_GetEndColor(uint32 uParticleSystemHandle, 
 
 CSHARP_EXPORT void VspParticleSystem_SetStartSize(uint32 uParticleSystemHandle, float fStartSize)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetStartSize");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetStartSize");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetStartSize(fStartSize);
@@ -987,13 +895,13 @@ CSHARP_EXPORT void VspParticleSystem_SetStartSize(uint32 uParticleSystemHandle, 
 
 CSHARP_EXPORT float VspParticleSystem_GetStartSize(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetStartSize");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetStartSize");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetStartSize() : 0.0f;
 }
 
 CSHARP_EXPORT void VspParticleSystem_SetEndSize(uint32 uParticleSystemHandle, float fEndSize)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetEndSize");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetEndSize");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetEndSize(fEndSize);
@@ -1002,13 +910,13 @@ CSHARP_EXPORT void VspParticleSystem_SetEndSize(uint32 uParticleSystemHandle, fl
 
 CSHARP_EXPORT float VspParticleSystem_GetEndSize(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetEndSize");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetEndSize");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetEndSize() : 0.0f;
 }
 
 CSHARP_EXPORT void VspParticleSystem_SetLifetimeRange(uint32 uParticleSystemHandle, float fMinimumSeconds, float fMaximumSeconds)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetLifetimeRange");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetLifetimeRange");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetLifetimeRange(fMinimumSeconds, fMaximumSeconds);
@@ -1017,19 +925,19 @@ CSHARP_EXPORT void VspParticleSystem_SetLifetimeRange(uint32 uParticleSystemHand
 
 CSHARP_EXPORT float VspParticleSystem_GetMinimumLifetime(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetMinimumLifetime");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetMinimumLifetime");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetMinimumLifetime() : 0.0f;
 }
 
 CSHARP_EXPORT float VspParticleSystem_GetMaximumLifetime(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetMaximumLifetime");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetMaximumLifetime");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetMaximumLifetime() : 0.0f;
 }
 
 CSHARP_EXPORT void VspParticleSystem_SetSeed(uint32 uParticleSystemHandle, uint32 uSeed)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_SetSeed");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_SetSeed");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->SetSeed(uSeed);
@@ -1038,13 +946,13 @@ CSHARP_EXPORT void VspParticleSystem_SetSeed(uint32 uParticleSystemHandle, uint3
 
 CSHARP_EXPORT uint32 VspParticleSystem_GetSeed(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetSeed");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetSeed");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetSeed() : 0u;
 }
 
 CSHARP_EXPORT void VspParticleSystem_Reset(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_Reset");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_Reset");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->Reset();
@@ -1053,7 +961,7 @@ CSHARP_EXPORT void VspParticleSystem_Reset(uint32 uParticleSystemHandle)
 
 CSHARP_EXPORT void VspParticleSystem_Step(uint32 uParticleSystemHandle, float fDeltaSeconds)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_Step");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_Step");
 	if (pParticleSystem != nullptr)
 	{
 		pParticleSystem->Step(fDeltaSeconds);
@@ -1062,31 +970,31 @@ CSHARP_EXPORT void VspParticleSystem_Step(uint32 uParticleSystemHandle, float fD
 
 CSHARP_EXPORT uint32 VspParticleSystem_GetAliveCount(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetAliveCount");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetAliveCount");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetAliveCount() : 0u;
 }
 
 CSHARP_EXPORT uint32 VspParticleSystem_GetEmittedCount(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetEmittedCount");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetEmittedCount");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetEmittedCount() : 0u;
 }
 
 CSHARP_EXPORT uint32 VspParticleSystem_GetDroppedCount(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetDroppedCount");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetDroppedCount");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetDroppedCount() : 0u;
 }
 
 CSHARP_EXPORT float VspParticleSystem_GetElapsedSeconds(uint32 uParticleSystemHandle)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetElapsedSeconds");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetElapsedSeconds");
 	return (pParticleSystem != nullptr) ? pParticleSystem->GetElapsedSeconds() : 0.0f;
 }
 
 CSHARP_EXPORT int32 VspParticleSystem_GetParticle(uint32 uParticleSystemHandle, uint32 uParticleIndex, float* pOutValues)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_GetParticle");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_GetParticle");
 	if (pParticleSystem == nullptr)
 	{
 		return 0;
@@ -1123,6 +1031,6 @@ CSHARP_EXPORT int32 VspParticleSystem_GetParticle(uint32 uParticleSystemHandle, 
 
 CSHARP_EXPORT uint32 VspParticleSystem_CopyParticles(uint32 uParticleSystemHandle, float* pOutValues, uint32 uMaxParticleCount)
 {
-	Vsp::ParticleSystem* pParticleSystem = ResolveParticleSystem(uParticleSystemHandle, "VspParticleSystem_CopyParticles");
+	Vsp::ParticleSystem* pParticleSystem = Vsp::Particles::Resolve(uParticleSystemHandle, "VspParticleSystem_CopyParticles");
 	return (pParticleSystem != nullptr) ? pParticleSystem->CopyAliveParticles(pOutValues, uMaxParticleCount) : 0u;
 }

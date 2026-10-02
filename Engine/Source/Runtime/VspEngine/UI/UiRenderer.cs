@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using VspEngine.Rendering;
+using VspEngine.UI.IMGUI;
 
 namespace VspEngine.UI
 {
@@ -59,6 +60,10 @@ namespace VspEngine.UI
 		private VertexBuffer? vertexBuffer;
 		private IndexBuffer? indexBuffer;
 		private Texture2D? solidTexture;
+
+		// The immediate-mode layer's frame state, kept between frames so an overlay
+		// allocates nothing once it has drawn once.
+		private ImmediateUi? immediateOverlayUi;
 		private UiVertex[] vertexScratch = new UiVertex[MaxVertexCount];
 		private uint[] indexScratch = new uint[MaxIndexCount];
 
@@ -133,14 +138,36 @@ namespace VspEngine.UI
 		/// </summary>
 		public bool Render(CommandBuffer commandBuffer, Canvas canvas, int width, int height)
 		{
-			if (canvas == null)
+			// The interface of one canvas, with no immediate-mode overlay: the
+			// overlay belongs to the frame, and the frame goes through the list
+			// overload (UiSystem.RenderFrame) so that the two meet in one draw list.
+			return Render(commandBuffer, canvas, width, height, UiInputState.Capture(), null);
+		}
+
+		/// <summary>
+		/// The same, with the frame's input and its immediate-mode overlay: the
+		/// overlay appends its quads to the frame's draw list after the tree, which
+		/// is what puts the in-game editor on top of the interface the game drew.
+		/// </summary>
+		public bool Render(
+			CommandBuffer commandBuffer,
+			Canvas canvas,
+			int width,
+			int height,
+			UiInputState input,
+			UiSystem.ImmediateOverlayCallback? drawImmediateOverlay)
+		{
+			if (canvas == null && drawImmediateOverlay == null)
 			{
 				return false;
 			}
 
 			singleCanvasScratch.Clear();
-			singleCanvasScratch.Add(canvas);
-			return Render(commandBuffer, singleCanvasScratch, width, height);
+			if (canvas != null)
+			{
+				singleCanvasScratch.Add(canvas);
+			}
+			return Render(commandBuffer, singleCanvasScratch, width, height, input, drawImmediateOverlay);
 		}
 
 		/// <summary>
@@ -157,9 +184,15 @@ namespace VspEngine.UI
 		/// The caller has already opened the render pass; the UI is drawn after the
 		/// 3D scene, depth-tested against it and never writing depth.
 		/// </summary>
-		public bool Render(CommandBuffer commandBuffer, IReadOnlyList<Canvas> canvases, int width, int height)
+		public bool Render(
+			CommandBuffer commandBuffer,
+			IReadOnlyList<Canvas> canvases,
+			int width,
+			int height,
+			UiInputState input,
+			UiSystem.ImmediateOverlayCallback? drawImmediateOverlay = null)
 		{
-			if (commandBuffer == null || canvases == null || canvases.Count == 0)
+			if (commandBuffer == null || canvases == null || (canvases.Count == 0 && drawImmediateOverlay == null))
 			{
 				return false;
 			}
@@ -206,6 +239,19 @@ namespace VspEngine.UI
 			{
 				drawList.Clear();
 				BuildDrawList(drawList, canvases, width, height);
+			}
+
+			// 2.5. The frame's IMMEDIATE-MODE overlay - the in-game editor - appends
+			//      its quads to the SAME list, after the tree was built into it, so it
+			//      is recorded on top of the interface the game drew and uploaded in
+			//      the same buffer. This one call is where the two interface paradigms
+			//      meet, and it is why they can be used in one frame.
+			if (drawImmediateOverlay != null)
+			{
+				immediateOverlayUi ??= new ImmediateUi();
+				immediateOverlayUi.BeginFrame(input, drawList, NativeMath.BuildOrthographicPixelSpace(width, height), solidTexture!.BindlessSlot);
+				drawImmediateOverlay(immediateOverlayUi, input, width, height);
+				immediateOverlayUi.EndFrame();
 			}
 
 			if (drawList.Commands.Count == 0)

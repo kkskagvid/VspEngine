@@ -25,9 +25,10 @@
 // compiled SPIR-V, so a shader only says WHICH resource it uses, never where it
 // sits.
 //
-// The Vulkan HLSL namespace (vk::) and the engine's uniform-block vocabulary
-// (VSP_CONSTANT_BUFFER / VSP_CONSTANT_BUFFER_END) are injected by HLSLCC before
-// this file is preprocessed, so nothing here includes them either.
+// The Vulkan HLSL namespace (vk::) is injected by HLSLCC before this file is
+// preprocessed. The engine's uniform-block vocabulary is NOT injected: the
+// builtin header included below brings CONSTANT_BUFFER / CONSTANT_BUFFER_END,
+// and a block is opened with it before it is used.
 // ---------------------------------------------------------------------------
 
 // What the vertex stage hands to the rasterizer. SV_Position is the built-in
@@ -52,6 +53,10 @@ struct SkyboxFragmentInput
     float2 ClipPosition : TEXCOORD0;
 };
 
+// The engine's uniform-block vocabulary (CONSTANT_BUFFER / CONSTANT_BUFFER_END)
+// is part of the builtin library, so it is included before the first block.
+#include <Vsp/ConstantBuffer.hlsl>
+
 // Per-draw constants: the engine's Sky block, the ONE uniform block this Pass
 // declares besides the camera - so the engine puts it on its per-draw binding and
 // binds it with the offset of THIS draw.
@@ -63,14 +68,14 @@ struct SkyboxFragmentInput
 // Every colour here is an sRGB value the shader writes straight into the
 // back buffer, exactly like the demo's other shaders: the swapchain image is a
 // non-linear UNORM format, so nothing converts between the two on the way out.
-VSP_CONSTANT_BUFFER(Sky)
+CONSTANT_BUFFER(PreDraw)
     float4 ZenithColor;    // offset 0   rgb = the colour overhead, a = unused
     float4 HorizonColor;   // offset 16  rgb = the colour at eye level, a = unused
     float4 GroundColor;    // offset 32  rgb = the colour below the horizon, a = unused
     float4 SunDirection;   // offset 48  xyz = the direction TOWARDS the sun, w = intensity
     float4 SunColor;       // offset 64  rgb = the sun's colour, a = cosine of its angular radius
     float4 SkyShape;       // offset 80  x = zenith falloff, y = below-horizon falloff, z = glow falloff
-VSP_CONSTANT_BUFFER_END(Sky)
+CONSTANT_BUFFER_END(PreDraw)
 
 // Per-frame camera: a uniform buffer the ENGINE fills from the camera the render
 // pipeline handed to the frame. The block is opened with the engine's own name
@@ -80,13 +85,13 @@ VSP_CONSTANT_BUFFER_END(Sky)
 //
 // The matrices are column major, which is what the engine writes, so a world
 // position becomes clip space with mul(matrix, vector).
-VSP_CONSTANT_BUFFER(Camera)
+CONSTANT_BUFFER(PerCamera)
     column_major float4x4 ViewProjectionMatrix;
     column_major float4x4 ViewMatrix;
     column_major float4x4 ProjectionMatrix;
     column_major float4x4 CameraToWorldMatrix;
-VSP_CONSTANT_BUFFER_END(Camera)
+CONSTANT_BUFFER_END(PerCamera)
 
 // The builtin library brings the constants and the small vector helpers
-// (VspSaturate, VspSafeNormalize, VspRemap, ...).
+// (SafeNormalize, Remap, ...).
 #include <Vsp/Common.hlsl>

@@ -1,8 +1,10 @@
 #pragma once
 
 #include <cmath>
+#include <type_traits>
 
 #include "Core/Core.h"
+#include "Math/Simd.h"
 #include "Math/Vector3.h"
 
 namespace Vsp
@@ -12,6 +14,18 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 	// Four-component float vector (x, y, z, w). Used for colours (RGBA), for
 	// homogeneous positions a 4x4 matrix multiplies, and for plane equations.
+	//
+	// THE ARITHMETIC RUNS ON FOUR SIMD LANES when the build has them (Math/Simd.h
+	// decides; the C++ operator form is the fallback). Vector4 is exactly the
+	// 16 bytes a lane load wants and is standard layout, so a kernel may read the
+	// object itself instead of a copy.
+	//
+	// The operators stay CONSTEXPR: a SIMD intrinsic is not a constant
+	// expression, so the two paths are selected with std::is_constant_evaluated -
+	// a constant expression takes the operator form, a run-time one takes the
+	// kernel. Both produce the same value (the kernels are elementwise, and a dot
+	// product sums its lanes in the same left-to-right order the operator form
+	// writes), so this is a choice of instructions, never of results.
 	//
 	// Nothing here throws and nothing allocates.
 	// -------------------------------------------------------------------------
@@ -71,12 +85,63 @@ namespace Vsp
 		constexpr Vector3 GetXyz() const { return Vector3(fX, fY, fZ); }
 
 		// -------- Arithmetic --------
-		constexpr Vector4 operator+(const Vector4& Other) const { return Vector4(fX + Other.fX, fY + Other.fY, fZ + Other.fZ, fW + Other.fW); }
-		constexpr Vector4 operator-(const Vector4& Other) const { return Vector4(fX - Other.fX, fY - Other.fY, fZ - Other.fZ, fW - Other.fW); }
-		constexpr Vector4 operator*(float fScalar) const { return Vector4(fX * fScalar, fY * fScalar, fZ * fScalar, fW * fScalar); }
-		constexpr Vector4 operator/(float fScalar) const { return Vector4(fX / fScalar, fY / fScalar, fZ / fScalar, fW / fScalar); }
-		constexpr Vector4 operator-() const { return Vector4(-fX, -fY, -fZ, -fW); }
+		constexpr Vector4 operator+(const Vector4& Other) const
+		{
+			if (!std::is_constant_evaluated())
+			{
+				float aLanes[4] = {};
+				SimdAdd4(&fX, &Other.fX, aLanes);
+				return Vector4(aLanes[0], aLanes[1], aLanes[2], aLanes[3]);
+			}
+			return Vector4(fX + Other.fX, fY + Other.fY, fZ + Other.fZ, fW + Other.fW);
+		}
 
+		constexpr Vector4 operator-(const Vector4& Other) const
+		{
+			if (!std::is_constant_evaluated())
+			{
+				float aLanes[4] = {};
+				SimdSubtract4(&fX, &Other.fX, aLanes);
+				return Vector4(aLanes[0], aLanes[1], aLanes[2], aLanes[3]);
+			}
+			return Vector4(fX - Other.fX, fY - Other.fY, fZ - Other.fZ, fW - Other.fW);
+		}
+
+		constexpr Vector4 operator*(float fScalar) const
+		{
+			if (!std::is_constant_evaluated())
+			{
+				float aLanes[4] = {};
+				SimdScale4(&fX, fScalar, aLanes);
+				return Vector4(aLanes[0], aLanes[1], aLanes[2], aLanes[3]);
+			}
+			return Vector4(fX * fScalar, fY * fScalar, fZ * fScalar, fW * fScalar);
+		}
+
+		constexpr Vector4 operator/(float fScalar) const
+		{
+			if (!std::is_constant_evaluated())
+			{
+				float aLanes[4] = {};
+				SimdDivide4(&fX, fScalar, aLanes);
+				return Vector4(aLanes[0], aLanes[1], aLanes[2], aLanes[3]);
+			}
+			return Vector4(fX / fScalar, fY / fScalar, fZ / fScalar, fW / fScalar);
+		}
+
+		constexpr Vector4 operator-() const
+		{
+			if (!std::is_constant_evaluated())
+			{
+				float aLanes[4] = {};
+				SimdNegate4(&fX, aLanes);
+				return Vector4(aLanes[0], aLanes[1], aLanes[2], aLanes[3]);
+			}
+			return Vector4(-fX, -fY, -fZ, -fW);
+		}
+
+		// The in-place operators stay scalar: they are a few stores either way, and
+		// a reader can see exactly what they change.
 		constexpr Vector4& operator+=(const Vector4& Other) { fX += Other.fX; fY += Other.fY; fZ += Other.fZ; fW += Other.fW; return *this; }
 		constexpr Vector4& operator-=(const Vector4& Other) { fX -= Other.fX; fY -= Other.fY; fZ -= Other.fZ; fW -= Other.fW; return *this; }
 		constexpr Vector4& operator*=(float fScalar) { fX *= fScalar; fY *= fScalar; fZ *= fScalar; fW *= fScalar; return *this; }
@@ -85,7 +150,14 @@ namespace Vsp
 		constexpr bool operator!=(const Vector4& Other) const { return !(*this == Other); }
 
 		// -------- Measurement --------
-		float GetLengthSquared() const { return (fX * fX) + (fY * fY) + (fZ * fZ) + (fW * fW); }
+		// These are not constexpr, so they take the SIMD path directly.
+		float GetLengthSquared() const
+		{
+			float aProducts[4] = {};
+			SimdMultiply4(&fX, &fX, aProducts);
+			return SimdHorizontalSum4InLaneOrder(aProducts);
+		}
+
 		float GetLength() const { return std::sqrt(GetLengthSquared()); }
 
 		Vector4 GetNormalized() const
@@ -98,7 +170,12 @@ namespace Vsp
 			return *this / std::sqrt(fLengthSquared);
 		}
 
-		float Dot(const Vector4& Other) const { return (fX * Other.fX) + (fY * Other.fY) + (fZ * Other.fZ) + (fW * Other.fW); }
+		float Dot(const Vector4& Other) const
+		{
+			float aProducts[4] = {};
+			SimdMultiply4(&fX, &Other.fX, aProducts);
+			return SimdHorizontalSum4InLaneOrder(aProducts);
+		}
 
 		// -------- Helpers --------
 		static constexpr Vector4 Lerp(const Vector4& From, const Vector4& To, float fFactor)

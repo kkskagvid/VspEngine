@@ -46,9 +46,17 @@ namespace VspEngine
 		}
 
 		/// <summary>
-		/// True while the pointer is hidden and recentred every frame, which is the
-		/// state an interface that draws its own pointer has to know about.
+		/// True while the pointer is ACTUALLY hidden and recentred every frame -
+		/// which is not the same as <see cref="Mode"/> being
+		/// <see cref="CursorMode.Locked"/>. The engine takes the pointer only when
+		/// the game asks for it, the run allows it AND the window is the one the
+		/// player is working in; a run started with --no-cursor-lock refuses, and a
+		/// window in the background does not own the pointer.
+		///
+		/// This is the property an interface that draws its own pointer asks: hiding
+		/// the drawn pointer because the game merely ASKED for a lock would leave
+		/// the player with no pointer at all.
 		/// </summary>
-		public static bool IsLocked => NativeApi.VspInput_IsCursorLocked() != 0;
+		public static bool IsPointerTaken => NativeApi.VspInput_IsCursorLocked() != 0;
 	}
 }

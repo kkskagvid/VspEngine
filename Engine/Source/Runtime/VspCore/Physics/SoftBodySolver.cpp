@@ -7,7 +7,7 @@
 
 namespace Vsp
 {
-	static constexpr const char* kLogTag = "SoftBody";
+	static constexpr const char* kLogTag = "SoftBodySolver";
 
 	namespace
 	{
@@ -36,13 +36,13 @@ namespace Vsp
 	// Building
 	// =========================================================================
 
-	void SoftBody::Clear()
+	void SoftBodySolver::Clear()
 	{
 		m_Particles.Clear();
 		m_Constraints.Clear();
 	}
 
-	uint32 SoftBody::AddParticle(const Vector3& Position, float fMass, bool bIsPinned)
+	uint32 SoftBodySolver::AddParticle(const Vector3& Position, float fMass, bool bIsPinned)
 	{
 		if (!IsFiniteVector(Position))
 		{
@@ -83,7 +83,7 @@ namespace Vsp
 		return static_cast<uint32>(nCountBefore);
 	}
 
-	uint32 SoftBody::AddConstraint(uint32 uParticleIndexA, uint32 uParticleIndexB, float fCompliance)
+	uint32 SoftBodySolver::AddConstraint(uint32 uParticleIndexA, uint32 uParticleIndexB, float fCompliance)
 	{
 		if (!IsValidParticleIndex(uParticleIndexA) || !IsValidParticleIndex(uParticleIndexB))
 		{
@@ -137,7 +137,7 @@ namespace Vsp
 		return static_cast<uint32>(nCountBefore);
 	}
 
-	bool SoftBody::BuildRope(const Vector3& Start, const Vector3& End, uint32 uSegmentCount, float fTotalMass, float fCompliance)
+	bool SoftBodySolver::BuildRope(const Vector3& Start, const Vector3& End, uint32 uSegmentCount, float fTotalMass, float fCompliance)
 	{
 		// ---- Validate before anything is cleared: a build that cannot be done
 		// ---- leaves the body exactly as it was.
@@ -212,7 +212,7 @@ namespace Vsp
 		return true;
 	}
 
-	bool SoftBody::BuildCloth(const Vector3& Origin, float fWidth, float fHeight, uint32 uResolutionX, uint32 uResolutionY, float fTotalMass, float fCompliance)
+	bool SoftBodySolver::BuildCloth(const Vector3& Origin, float fWidth, float fHeight, uint32 uResolutionX, uint32 uResolutionY, float fTotalMass, float fCompliance)
 	{
 		// ---- Validate before anything is cleared (see BuildRope).
 		if (uResolutionX == 0u || uResolutionY == 0u)
@@ -327,7 +327,7 @@ namespace Vsp
 	// Pinning
 	// =========================================================================
 
-	bool SoftBody::PinParticle(uint32 uParticleIndex)
+	bool SoftBodySolver::PinParticle(uint32 uParticleIndex)
 	{
 		if (!IsValidParticleIndex(uParticleIndex))
 		{
@@ -346,7 +346,7 @@ namespace Vsp
 		return true;
 	}
 
-	bool SoftBody::IsParticlePinned(uint32 uParticleIndex) const
+	bool SoftBodySolver::IsParticlePinned(uint32 uParticleIndex) const
 	{
 		if (!IsValidParticleIndex(uParticleIndex))
 		{
@@ -361,7 +361,7 @@ namespace Vsp
 	// Settings
 	// =========================================================================
 
-	void SoftBody::SetGravity(const Vector3& Gravity)
+	void SoftBodySolver::SetGravity(const Vector3& Gravity)
 	{
 		if (!IsFiniteVector(Gravity))
 		{
@@ -371,7 +371,7 @@ namespace Vsp
 		m_Gravity = Gravity;
 	}
 
-	void SoftBody::SetDamping(float fDamping)
+	void SoftBodySolver::SetDamping(float fDamping)
 	{
 		if (!IsFiniteFloat(fDamping) || fDamping < 0.0f)
 		{
@@ -381,7 +381,7 @@ namespace Vsp
 		m_fDamping = fDamping;
 	}
 
-	void SoftBody::SetSubstepCount(uint32 uSubstepCount)
+	void SoftBodySolver::SetSubstepCount(uint32 uSubstepCount)
 	{
 		if (uSubstepCount == 0u || uSubstepCount > k_nMaxSubstepCount)
 		{
@@ -392,7 +392,7 @@ namespace Vsp
 		m_uSubstepCount = uSubstepCount;
 	}
 
-	void SoftBody::SetGroundPlaneHeight(float fGroundPlaneHeight)
+	void SoftBodySolver::SetGroundPlaneHeight(float fGroundPlaneHeight)
 	{
 		if (!IsFiniteFloat(fGroundPlaneHeight))
 		{
@@ -402,7 +402,7 @@ namespace Vsp
 		m_fGroundPlaneHeight = fGroundPlaneHeight;
 	}
 
-	void SoftBody::SetGroundFriction(float fGroundFriction)
+	void SoftBodySolver::SetGroundFriction(float fGroundFriction)
 	{
 		if (!IsFiniteFloat(fGroundFriction) || fGroundFriction < 0.0f || fGroundFriction > 1.0f)
 		{
@@ -416,7 +416,7 @@ namespace Vsp
 	// Simulation
 	// =========================================================================
 
-	void SoftBody::Step(float fDeltaSeconds)
+	void SoftBodySolver::Step(float fDeltaSeconds)
 	{
 		if (!IsFiniteFloat(fDeltaSeconds) || fDeltaSeconds <= 0.0f)
 		{
@@ -445,7 +445,7 @@ namespace Vsp
 		ResolveGroundPlane(fDeltaSeconds);
 	}
 
-	void SoftBody::ResetConstraintMultipliers()
+	void SoftBodySolver::ResetConstraintMultipliers()
 	{
 		for (size_t nConstraintIndex = 0; nConstraintIndex < m_Constraints.GetSize(); ++nConstraintIndex)
 		{
@@ -453,7 +453,7 @@ namespace Vsp
 		}
 	}
 
-	void SoftBody::IntegrateParticles(float fDeltaSeconds)
+	void SoftBodySolver::IntegrateParticles(float fDeltaSeconds)
 	{
 		// Gravity and damping go into the VELOCITY first, then the new position is
 		// predicted from it while the old one is kept - that is the Verlet half of
@@ -491,7 +491,7 @@ namespace Vsp
 		}
 	}
 
-	void SoftBody::ProjectConstraints(float fDeltaSeconds)
+	void SoftBodySolver::ProjectConstraints(float fDeltaSeconds)
 	{
 		// The compliance scaled to the step: alpha = compliance / dt^2. A compliance
 		// of 0 makes it 0, and the projection then restores the rest length exactly
@@ -539,7 +539,7 @@ namespace Vsp
 		}
 	}
 
-	void SoftBody::ReadBackVelocities(float fDeltaSeconds)
+	void SoftBodySolver::ReadBackVelocities(float fDeltaSeconds)
 	{
 		// The velocity is not integrated but READ OUT of the step: how far the
 		// particle moved, over the step it moved in. After the projection that is
@@ -558,7 +558,7 @@ namespace Vsp
 		}
 	}
 
-	void SoftBody::ResolveGroundPlane(float fDeltaSeconds)
+	void SoftBodySolver::ResolveGroundPlane(float fDeltaSeconds)
 	{
 		if (m_fGroundPlaneHeight <= k_fNoGroundPlaneHeight)
 		{
@@ -597,7 +597,7 @@ namespace Vsp
 	// Queries
 	// =========================================================================
 
-	const SoftBodyParticle& SoftBody::GetParticle(uint32 uParticleIndex) const
+	const SoftBodyParticle& SoftBodySolver::GetParticle(uint32 uParticleIndex) const
 	{
 		static const SoftBodyParticle s_EmptyParticle;
 
@@ -610,7 +610,7 @@ namespace Vsp
 		return m_Particles[uParticleIndex];
 	}
 
-	bool SoftBody::TryGetParticle(uint32 uParticleIndex, SoftBodyParticle& outParticle) const
+	bool SoftBodySolver::TryGetParticle(uint32 uParticleIndex, SoftBodyParticle& outParticle) const
 	{
 		if (!IsValidParticleIndex(uParticleIndex))
 		{
@@ -620,7 +620,7 @@ namespace Vsp
 		return true;
 	}
 
-	const SoftBodyConstraint& SoftBody::GetConstraint(uint32 uConstraintIndex) const
+	const SoftBodyConstraint& SoftBodySolver::GetConstraint(uint32 uConstraintIndex) const
 	{
 		static const SoftBodyConstraint s_EmptyConstraint;
 
@@ -633,7 +633,7 @@ namespace Vsp
 		return m_Constraints[uConstraintIndex];
 	}
 
-	bool SoftBody::TryGetConstraint(uint32 uConstraintIndex, SoftBodyConstraint& outConstraint) const
+	bool SoftBodySolver::TryGetConstraint(uint32 uConstraintIndex, SoftBodyConstraint& outConstraint) const
 	{
 		if (!IsValidConstraintIndex(uConstraintIndex))
 		{
@@ -643,7 +643,7 @@ namespace Vsp
 		return true;
 	}
 
-	float SoftBody::GetConstraintLength(uint32 uConstraintIndex) const
+	float SoftBodySolver::GetConstraintLength(uint32 uConstraintIndex) const
 	{
 		if (!IsValidConstraintIndex(uConstraintIndex))
 		{
@@ -656,7 +656,7 @@ namespace Vsp
 		return (m_Particles[constraint.uParticleB].Position - m_Particles[constraint.uParticleA].Position).GetLength();
 	}
 
-	float SoftBody::GetMaximumStretchRatio() const
+	float SoftBodySolver::GetMaximumStretchRatio() const
 	{
 		// A body without constraints is not stretched: there is nothing that could
 		// hold it to a length.
@@ -681,7 +681,7 @@ namespace Vsp
 		return fMaximumRatio;
 	}
 
-	uint32 SoftBody::CopyParticlePositions(float* pOutXyz, uint32 uMaxParticleCount) const
+	uint32 SoftBodySolver::CopyParticlePositions(float* pOutXyz, uint32 uMaxParticleCount) const
 	{
 		if (pOutXyz == nullptr)
 		{
@@ -702,7 +702,7 @@ namespace Vsp
 		return uCopyCount;
 	}
 
-	uint32 SoftBody::CopyParticleVelocities(float* pOutXyz, uint32 uMaxParticleCount) const
+	uint32 SoftBodySolver::CopyParticleVelocities(float* pOutXyz, uint32 uMaxParticleCount) const
 	{
 		if (pOutXyz == nullptr)
 		{
@@ -723,7 +723,7 @@ namespace Vsp
 		return uCopyCount;
 	}
 
-	uint32 SoftBody::CopyParticleStates(float* pOutValues, uint32 uMaxParticleCount) const
+	uint32 SoftBodySolver::CopyParticleStates(float* pOutValues, uint32 uMaxParticleCount) const
 	{
 		if (pOutValues == nullptr)
 		{
@@ -751,7 +751,7 @@ namespace Vsp
 		return uCopyCount;
 	}
 
-	uint32 SoftBody::CopyConstraintLengths(float* pOutLengths, uint32 uMaxConstraintCount) const
+	uint32 SoftBodySolver::CopyConstraintLengths(float* pOutLengths, uint32 uMaxConstraintCount) const
 	{
 		if (pOutLengths == nullptr)
 		{

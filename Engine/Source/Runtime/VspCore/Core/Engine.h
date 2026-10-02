@@ -16,9 +16,17 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 	struct GameEngineConfig
 	{
-		VspString sWindowTitle = "Vsp Engine";
-		uint32 uWindowWidth = 1280;
-		uint32 uWindowHeight = 720;
+		// What a run uses when neither the engine's own configuration
+		// (<resource>/engine.json) nor the host names a value. They are named here
+		// because "did the host choose this, or is it the default?" is the question
+		// the engine asks when it applies engine.json.
+		static constexpr uint32 k_nDefaultWindowWidth = 1280;
+		static constexpr uint32 k_nDefaultWindowHeight = 720;
+		static constexpr const char* k_pDefaultWindowTitle = "Vsp Engine";
+
+		VspString sWindowTitle = k_pDefaultWindowTitle;
+		uint32 uWindowWidth = k_nDefaultWindowWidth;
+		uint32 uWindowHeight = k_nDefaultWindowHeight;
 
 		// Engine's managed runtime assembly (VspEngine.dll): hosts the
 		// interop bridge, the script base types and the managed frame driver.
@@ -40,7 +48,10 @@ namespace Vsp
 		// window (InputManager::CursorMode::Locked). False makes the run leave the
 		// user's pointer alone, which is what an automated run on someone's desktop
 		// wants; the game is told why in the log.
-		bool bAllowCursorLock = true;
+		// Whether the in-game editor's views are drawn (--editor, launch.json).
+	bool bIsEditorEnabled = false;
+
+	bool bAllowCursorLock = true;
 
 		// 0 = advance the frame clock with the wall clock. A positive value
 		// advances it by exactly this many seconds every frame instead, which

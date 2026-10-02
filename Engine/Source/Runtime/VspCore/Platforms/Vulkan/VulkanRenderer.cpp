@@ -1,5 +1,7 @@
 #include "RuntimePCH.h"
 
+#include "Classes/Time.h"
+
 #include <cstdio>
 #include <cstring>
 
@@ -18,6 +20,22 @@ namespace Vsp
 
 	// Byte size of the per-draw constant buffer of one frame: one slot per block
 	// the frame may set, each slot as large as the range the binding covers.
+	// Blocks the engine fills itself and binds statically, one slot each, in the
+	// frame-globals buffer: the frame globals, the lighting and the shadow data.
+	static constexpr uint32 k_nFrameGlobalBlockCount = 3u;
+
+	// The frame globals block the engine fills itself, member for member what a
+	// shader declares inside CONSTANT_BUFFER(PerFrame). It is 16 bytes of content
+	// in a 256-byte slot: the slot size is what the engine binds a block with, and
+	// a shader that declares more members than this reads zeros.
+	struct FrameGlobalsUniformData
+	{
+		uint32 uFrameIndex = 0u;
+		float fElapsedTime = 0.0f;
+		float fDeltaTime = 0.0f;
+		float fUnscaledDeltaTime = 0.0f;
+	};
+
 	static constexpr VkDeviceSize k_nDrawConstantBufferByteSize =
 		static_cast<VkDeviceSize>(ShaderBindings::k_nMaxDrawConstantBufferCount) *
 		static_cast<VkDeviceSize>(ShaderBindings::k_nDrawConstantBufferByteSize);
@@ -132,8 +150,19 @@ namespace Vsp
 			&m_Frames[0].DrawConstantBuffer,
 			&m_Frames[1].DrawConstantBuffer,
 		};
+		const VulkanBuffer* ppFrameGlobalBuffers[k_nMaxFramesInFlight] =
+		{
+			&m_Frames[0].FrameGlobalsUniformBuffer,
+			&m_Frames[1].FrameGlobalsUniformBuffer,
+		};
+		const VulkanBuffer* ppFrameMaterialBuffers[k_nMaxFramesInFlight] =
+		{
+			&m_Frames[0].MaterialUniformBuffer,
+			&m_Frames[1].MaterialUniformBuffer,
+		};
 		if (!m_BindlessDescriptors.Create(
-			m_Context, k_nMaxFramesInFlight, ppFrameCameraBuffers, ppFrameDrawConstantBuffers))
+			m_Context, k_nMaxFramesInFlight, ppFrameCameraBuffers, ppFrameDrawConstantBuffers,
+			ppFrameGlobalBuffers, ppFrameMaterialBuffers))
 		{
 			return false;
 		}
@@ -690,6 +719,32 @@ namespace Vsp
 			{
 				return false;
 			}
+
+			// The frame's own three blocks in one buffer (globals, lighting,
+			// shadow), and the material slot of the frame. Both are sized and
+			// aligned exactly like the per-draw blocks, because the engine binds a
+			// block with ONE range whatever block it is.
+			if (!frame.FrameGlobalsUniformBuffer.Allocate(
+				m_Context,
+				k_nDrawConstantBufferByteSize * k_nFrameGlobalBlockCount,
+				VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+				VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+			{
+				return false;
+			}
+
+			// The material slots of the frame: one per draw, exactly like the
+			// per-draw blocks, because a material block is bound through the same
+			// dynamic-offset scheme and a draw's material must not be overwritten by
+			// the next draw that shares it.
+			if (!frame.MaterialUniformBuffer.Allocate(
+				m_Context,
+				k_nDrawConstantBufferByteSize,
+				VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+				VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+			{
+				return false;
+			}
 		}
 		return true;
 	}
@@ -711,6 +766,8 @@ namespace Vsp
 			if (frame.imageAvailableSemaphore != VK_NULL_HANDLE) { vkDestroySemaphore(device, frame.imageAvailableSemaphore, nullptr); frame.imageAvailableSemaphore = VK_NULL_HANDLE; }
 			frame.CameraUniformBuffer.Destroy(m_Context);
 			frame.DrawConstantBuffer.Destroy(m_Context);
+			frame.FrameGlobalsUniformBuffer.Destroy(m_Context);
+			frame.MaterialUniformBuffer.Destroy(m_Context);
 		}
 
 		for (uint32 uImageIndex = 0; uImageIndex < k_nMaxSwapChainImageCount; ++uImageIndex)
@@ -777,6 +834,77 @@ namespace Vsp
 		}
 
 		m_Frames[uFrameIndex].CameraUniformBuffer.WriteData(m_Context, 0, &uniformData, sizeof(CameraUniformData));
+
+		// The frame's OWN blocks. The globals and the lighting are real: a shader
+		// reads the frame's index, its clock and its light from the engine instead
+		// of being handed them per draw. The shadow block and the material slot are
+		// ZERO-FILLED here - the engine binds them so a shader may declare them, and
+		// until the engine has shadows and a material to put in them, the honest
+		// content is zeros rather than stale bytes from an earlier frame.
+		const Time& frameClock = Time::Get();
+		FrameGlobalsUniformData frameGlobals;
+		frameGlobals.uFrameIndex = static_cast<uint32>(frameClock.GetFrameCount());
+		frameGlobals.fElapsedTime = frameClock.GetElapsedTime();
+		frameGlobals.fDeltaTime = frameClock.GetDeltaTime();
+		frameGlobals.fUnscaledDeltaTime = frameClock.GetUnscaledDeltaTime();
+
+		FrameResources& frame = m_Frames[uFrameIndex];
+		if (!frame.FrameGlobalsUniformBuffer.WriteData(m_Context, 0, &frameGlobals, sizeof(frameGlobals)))
+		{
+			LOG_ERROR(kLogTag, "Failed to write the frame globals block.");
+		}
+
+		// The LIGHTING block (slot 1) is real too: the frame's light comes from the
+		// frame state (VspRhi_SetFrameLight) and the engine is what puts it in the
+		// shader's block - a draw never carries the light itself.
+		uint8 sLightingBlock[ShaderBindings::k_nDrawConstantBufferByteSize] = {};
+		memcpy(sLightingBlock, RenderCore::Get().GetFrameLightDirection(), sizeof(float) * 4u);
+		frame.FrameGlobalsUniformBuffer.WriteData(
+			m_Context,
+			ShaderBindings::k_nDrawConstantBufferByteSize,
+			sLightingBlock,
+			sizeof(sLightingBlock));
+
+		// The SHADOW block (slot 2) holds the light-space matrices of the frame: the
+		// engine fits them to the camera the pipeline handed over and the light the
+		// frame was given. What it is NOT is a shadow MAP - a depth target rendered
+		// from the light and sampled by the draws is a pass of its own and does not
+		// exist yet; these are the transforms that pass would use, and filling the
+		// block is what lets a shader declare CONSTANT_BUFFER(Shadow) today.
+		float shadowMatrixData[32] = {};
+		float lightViewMatrix[16] = {};
+		float lightViewProjectionMatrix[16] = {};
+		if (RenderCore::BuildLightSpaceMatrices(
+			RenderCore::Get().GetFrameCamera(),
+			RenderCore::Get().GetFrameLightDirection(),
+			lightViewMatrix,
+			lightViewProjectionMatrix))
+		{
+			memcpy(shadowMatrixData, lightViewProjectionMatrix, sizeof(lightViewProjectionMatrix));
+			memcpy(shadowMatrixData + 16u, lightViewMatrix, sizeof(lightViewMatrix));
+		}
+		else
+		{
+			// No camera yet: IDENTITY, so a shader that reads the block reads a
+			// transform that changes nothing rather than a zero matrix that would
+			// collapse every position onto the origin.
+			for (uint32 uDiagonal = 0u; uDiagonal < 4u; ++uDiagonal)
+			{
+				shadowMatrixData[(uDiagonal * 4u) + uDiagonal] = 1.0f;
+				shadowMatrixData[16u + (uDiagonal * 4u) + uDiagonal] = 1.0f;
+			}
+		}
+
+		uint8 sShadowBlock[ShaderBindings::k_nDrawConstantBufferByteSize] = {};
+		memcpy(sShadowBlock, shadowMatrixData, sizeof(shadowMatrixData));
+		frame.FrameGlobalsUniformBuffer.WriteData(
+			m_Context,
+			static_cast<VkDeviceSize>(2u) * ShaderBindings::k_nDrawConstantBufferByteSize,
+			sShadowBlock,
+			sizeof(sShadowBlock));
+		// The material buffer is NOT written here: UploadDrawConstants owns it, and
+		// it writes one slot per SetMaterialConstants command - the frame's material
+		// data comes from the draws, not from the frame's own blocks.
 	}
 
 	void VulkanRenderer::RecordFullExtentViewportAndScissor(VkCommandBuffer commandBuffer)
@@ -858,6 +986,11 @@ namespace Vsp
 		// is what UploadDrawConstants filled; the cursor is the slot of the most
 		// recent one.
 		uint32 uDrawConstantCursor = 0;
+
+		// The slot of the most recent SetMaterialConstants command, which is what
+		// the material binding (binding 4) is offset by - the same scheme as the
+		// per-draw block, on its own binding.
+		uint32 uMaterialConstantCursor = 0;
 
 		for (size_t nCommandIndex = 0; nCommandIndex < commands.GetSize(); ++nCommandIndex)
 		{
@@ -961,9 +1094,19 @@ namespace Vsp
 			{
 				// The block itself was copied into the frame's buffer by
 				// UploadDrawConstants; this command only remembers WHICH slot the
-				// draws that follow read. The two dynamic offsets are the camera
-				// block (always slot 0) and this block.
+				// draws that follow read. The dynamic offsets are the camera block
+				// (always slot 0), this block and the material block.
 				uDrawConstantCursor = static_cast<uint32>(nCommandIndex);
+				bHasBoundDrawConstants = false;
+				break;
+			}
+
+			case RhiCommandType::SetMaterialConstants:
+			{
+				// The block was copied into the frame's material buffer by
+				// UploadDrawConstants; this command only remembers which slot the
+				// draws that follow read their material from.
+				uMaterialConstantCursor = static_cast<uint32>(nCommandIndex);
 				bHasBoundDrawConstants = false;
 				break;
 			}
@@ -976,7 +1119,8 @@ namespace Vsp
 						BindEngineDescriptorSet(
 							commandBuffer,
 							boundPipelineLayout,
-							uDrawConstantCursor * ShaderBindings::k_nDrawConstantBufferByteSize);
+							uDrawConstantCursor * ShaderBindings::k_nDrawConstantBufferByteSize,
+							uMaterialConstantCursor * ShaderBindings::k_nDrawConstantBufferByteSize);
 						bHasBoundDrawConstants = true;
 					}
 					vkCmdDraw(commandBuffer, command.uValueA, 1, command.uValueB, 0);
@@ -991,7 +1135,8 @@ namespace Vsp
 						BindEngineDescriptorSet(
 							commandBuffer,
 							boundPipelineLayout,
-							uDrawConstantCursor * ShaderBindings::k_nDrawConstantBufferByteSize);
+							uDrawConstantCursor * ShaderBindings::k_nDrawConstantBufferByteSize,
+							uMaterialConstantCursor * ShaderBindings::k_nDrawConstantBufferByteSize);
 						bHasBoundDrawConstants = true;
 					}
 					vkCmdDrawIndexed(commandBuffer, command.uValueA, 1, command.uValueB, 0, command.uValueC);
@@ -1013,17 +1158,19 @@ namespace Vsp
 	void VulkanRenderer::BindEngineDescriptorSet(
 		VkCommandBuffer commandBuffer,
 		VkPipelineLayout pipelineLayout,
-		uint32 uDrawConstantByteOffset)
+		uint32 uDrawConstantByteOffset,
+		uint32 uMaterialConstantByteOffset)
 	{
-		// One offset per dynamic binding of the set, in binding order: the camera
-		// block is the first slot of its own buffer (0), the per-draw block is the
-		// slot this draw set.
-		const uint32 uDynamicOffsets[2] = { 0u, uDrawConstantByteOffset };
+		// One offset per DYNAMIC binding of the set, in BINDING order: the camera
+		// block (binding 0) is the first slot of its own buffer, the per-draw block
+		// (binding 1) is the slot the draw set, and the material block (binding 4)
+		// is the slot the draw's material was written to.
+		const uint32 uDynamicOffsets[3] = { 0u, uDrawConstantByteOffset, uMaterialConstantByteOffset };
 
 		const VkDescriptorSet descriptorSet = m_BindlessDescriptors.GetSet(m_nCurrentFrameIndex);
 		vkCmdBindDescriptorSets(
 			commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout,
-			0, 1, &descriptorSet, 2, uDynamicOffsets);
+			0, 1, &descriptorSet, 3, uDynamicOffsets);
 	}
 
 	bool VulkanRenderer::UploadDrawConstants(uint32 uFrameIndex)
@@ -1039,7 +1186,13 @@ namespace Vsp
 		for (size_t nCommandIndex = 0; nCommandIndex < commands.GetSize(); ++nCommandIndex)
 		{
 			const RhiCommand& command = commands[nCommandIndex];
-			if (command.eType != RhiCommandType::SetDrawConstants)
+
+			// Both per-draw block kinds are uploaded by the same rule: the command's
+			// own index is its slot, and the buffer the slot lives in is the one its
+			// binding reads - the per-draw block or the material block.
+			const bool bIsDrawBlock = command.eType == RhiCommandType::SetDrawConstants;
+			const bool bIsMaterialBlock = command.eType == RhiCommandType::SetMaterialConstants;
+			if (!bIsDrawBlock && !bIsMaterialBlock)
 			{
 				continue;
 			}
@@ -1066,10 +1219,22 @@ namespace Vsp
 
 			const uint32 uByteOffset =
 				static_cast<uint32>(nCommandIndex) * ShaderBindings::k_nDrawConstantBufferByteSize;
-			if (!frame.DrawConstantBuffer.WriteData(
+
+			VulkanBuffer& destinationBuffer =
+				bIsMaterialBlock ? frame.MaterialUniformBuffer : frame.DrawConstantBuffer;
+			if (!destinationBuffer.WriteData(
 				m_Context, uByteOffset, sBlockBytes, ShaderBindings::k_nDrawConstantBufferByteSize))
 			{
-				LOG_ERROR(kLogTag, "The constant block of command {} could not be uploaded.", nCommandIndex);
+				// The two kinds share this upload; the message says which one failed
+				// rather than making the reader guess.
+				if (bIsMaterialBlock)
+				{
+					LOG_ERROR(kLogTag, "The material block of command {} could not be uploaded.", nCommandIndex);
+				}
+				else
+				{
+					LOG_ERROR(kLogTag, "The constant block of command {} could not be uploaded.", nCommandIndex);
+				}
 				return false;
 			}
 		}

@@ -70,7 +70,7 @@ things:
   opens and closes the window in which the frame accumulates input;
 - **resource creation** — `IGraphics` / `GraphicsSystem` create buffers,
   shader modules, bindless textures and graphics pipelines on request
-  (`VspRhi_*` in `Scripting/RhiExports.cpp`);
+  (`VspRhi_*` in `Scripting/RhiExport.cpp`);
 - **a recorded command list** — `Graphics/RenderCore` collects one frame's
   commands (begin/end render pass, viewport, scissor, bind pipeline, bind vertex
   buffer, per-draw constants, draw) and the backend plays them back while it
@@ -86,7 +86,7 @@ The native layer never builds a frame on its own:
 
 - **resource creation** — `IGraphics` / `GraphicsSystem` create buffers,
   shader modules, bindless textures and graphics pipelines on request
-  (`VspRhi_*` in `Scripting/RhiExports.cpp`);
+  (`VspRhi_*` in `Scripting/RhiExport.cpp`);
 - **a recorded command list** — `Graphics/RenderCore` collects one frame's
   commands (begin/end render pass, viewport, scissor, bind pipeline, bind vertex
   buffer, per-draw constants, draw) and the backend plays them back while it
@@ -201,11 +201,22 @@ include:
 
 | Header | What it offers |
 | ------ | -------------- |
-| `Vsp/Common.hlsl`    | constants, `VspSafeNormalize`, remap/smoothstep, sRGB <-> linear, ACES tonemap, Fresnel |
+| `Vsp/Common.hlsl`    | constants, `SafeNormalize`, `Remap`, `SmoothHermite`, sRGB <-> linear, ACES tonemap |
 | `Vsp/Transform.hlsl` | Euler/TRS matrices, point/direction/normal transforms, view direction |
 | `Vsp/Texture.hlsl`   | the bindless array and sampler, sampling by slot (with LOD, gradients, texel fetch), packed-map readers |
 | `Vsp/Normal.hlsl`    | normal-map unpacking, tangent frames from derivatives, world-space normals, normal blending |
 | `Vsp/Lighting.hlsl`  | `VspLight`/`VspSurface`, Lambert, Blinn-Phong and metallic/roughness GGX, attenuation, light loops |
+
+**The builtin FUNCTIONS carry no `Vsp` prefix** (`SafeNormalize`, `TransformPoint`,
+`ShadeLambert`, ...); the library's TYPES still do (`VspLight`, `VspSurface`) so a
+shader's own `Light` or `Surface` cannot collide with them. Two functions are the
+exception, and the reason is the language: HLSL identifiers are CASE-INSENSITIVE,
+so a function called `SmoothStep` or `FaceForward` would collide with the
+intrinsics `smoothstep`/`faceforward`. They are named `SmoothHermite` and
+`OrientNormalToViewer` instead - which also says what they do, because neither is
+quite the intrinsic (the first guards a zero-width range, the second takes the two
+vectors a surface actually has). The bare wrappers around `saturate`, `reflect`
+and `refract` were REMOVED rather than renamed: a shader calls the intrinsic.
 
 The library declares the engine's bindless resources by their canonical names
 (`BindlessTextures`, `BindlessSampler`) and **no bindings**: like any other
@@ -293,11 +304,12 @@ dependency and no runtime compile path.
 
 **The Vulkan HLSL namespace is injected automatically.** HLSLCC prepends the
 Vulkan `vk::` namespace (`#include <vk/spirv.h>`, with the include directory that
-provides it) plus the engine's uniform-block vocabulary (`VSP_CONSTANT_BUFFER` /
-`VSP_CONSTANT_BUFFER_END`) in front of the shader's first `#include`, so a shader
-file contains the shader and nothing else. The injection is idempotent and can be
-switched off per file with `#define VSP_NO_VULKAN_NAMESPACE` or per run with
-`--no-vulkan-namespace`.
+provides it) plus a comment describing the engine's uniform-block rules in front
+of the shader's first `#include`. The uniform-block VOCABULARY is **not**
+injected: it belongs to the builtin library (`<Vsp/ConstantBuffer.hlsl>`), so a
+shader that opens a block includes it and its own source says what a block is.
+The namespace injection is idempotent and can be switched off per file with
+`#define VSP_NO_VULKAN_NAMESPACE` or per run with `--no-vulkan-namespace`.
 
 **The interface is declared by HLSL semantic.** A vertex input, a value
 interpolated to the fragment stage and a render target each carry their semantic
@@ -306,30 +318,63 @@ derives the location from it, so a shader never writes a location - there is no
 `VSP_LOCATION`-style shorthand.
 
 **One uniform-block vocabulary, and the engine owns the layout.** A block is opened
-with `VSP_CONSTANT_BUFFER(Name)` and closed with `VSP_CONSTANT_BUFFER_END(Name)` -
+with `CONSTANT_BUFFER(Name)` and closed with `CONSTANT_BUFFER_END(Name)`, both
+defined by the builtin header `<Vsp/ConstantBuffer.hlsl>` -
 the same shape as Unity's `CBUFFER_START(name)` / `CBUFFER_END` - and the ENGINE
 decides where that block lives, so a shader never writes `[[vk::push_constant]]`,
 never declares one, and never packs a member with a byte offset. **The engine has
 no push constants at all**: every block a shader declares is a uniform buffer the
 engine binds, and its members are read by their own names:
 
-| Name | Where the engine puts it | How its members are read |
-| ---- | ------------------------ | ------------------------ |
-| `Camera` | the per-frame uniform buffer it binds (binding 0 of set 0) | by their own names (`ViewProjectionMatrix`) |
-| `Object` | the per-draw uniform buffer of a 3D draw (world matrix, material, light) | by their own names (`WorldMatrix`) |
-| `Material` | the per-draw uniform buffer of a material-driven draw | `BaseColor` |
-| `Ui` | the per-draw uniform buffer of an interface draw | `TintColor` |
-| `Sky` | the per-draw uniform buffer of the sky | `SunDirection` |
+| Fixed name | What it carries | Where the engine puts it |
+| ---------- | --------------- | ------------------------ |
+| `PerCamera` | the frame's camera | binding 0 of set 0, filled once per frame |
+| `PreDraw` | every value the ENGINE supplies to a draw (world matrix, light, the draw's own tint) | binding 1 of set 0, filled per draw and bound with a dynamic offset |
+| `PerMaterial` | every material property of a draw | a binding of its own - the name is FIXED, the binding is not provided yet |
+| `PerFrame` | frame globals (time, frame index) | fixed name, not provided yet |
+| `Lighting` | the lights the frame is lit by | fixed name, not provided yet |
+| `Shadow` | the shadow matrices a frame draws with | fixed name, not provided yet |
 
-Which block is which is decided by its NAME: the block a Pass opens with
-`VSP_CONSTANT_BUFFER(Camera)` is the frame's, every other name is the draw's. A
-Pass therefore declares at most one block besides the camera, and a Pass that
-declares two is refused by the compiler. A block is laid out by **natural
+Which block is which is decided by its NAME (the vocabulary prefixes it with the
+engine's `Vsp`, so `CONSTANT_BUFFER(PerCamera)` opens `cbuffer VspPerCamera`): a
+block is placed **by its name, never by the order a stage declares it in**, and a
+name that is not one of the six is refused by the compiler rather than compiled
+against a binding nothing fills. The six names ARE the vocabulary: `PerCamera` and
+`PreDraw` are the two the engine binds today, and the other four are names it
+FIXES - declaring `CONSTANT_BUFFER(PerMaterial)` today is an error that says so,
+not a shader that reads someone else's data.
+
+A Pass therefore declares at most one block per fixed name, and the engine checks
+on load that each block sits at the binding its NAME belongs to (a container built
+against an older vocabulary is refused by name, not read as a different block). A
+block is laid out by **natural
 alignment** (a `float4`/`float4x4` member is 16-byte aligned, and the block is a
 whole number of 16-byte rows), which is what makes it byte-identical to the
 managed struct a pipeline fills it with. Every block has to fit the range the
 engine binds one with (256 bytes - what every device guarantees), which the
 engine checks while loading the shader.
+
+**THE RENDER BATCHER** is what keeps a frame's recorded list short and its material
+data resident, and it is two rules in `Graphics/Rhi/RenderCore`, applied where the
+commands are RECORDED:
+
+- **the same state is not set twice** - binding the pipeline, the vertex buffer or
+  the index buffer that is already bound is not a state change, so no command is
+  recorded for it (the handles are forgotten wherever the backend resets its own
+  binding, i.e. at a render-pass boundary and at a new frame, so nothing is skipped
+  that a pass boundary made necessary);
+- **the same material is not uploaded twice** - a `SetMaterialConstants` block
+  whose bytes are already in the slot the draws are reading re-uses that slot: no
+  command and no copy, so material data stays in video memory. This is the half
+  that needs the material block to be its OWN block (`VspPerMaterial`, binding 4)
+  instead of a member of the per-draw block, and it is why the engine only ever
+  compares material data - never the draw's own transform, which is different for
+  every draw by definition.
+
+A run reports what it saved, so "the batcher is on" is a measurement and not a
+claim: `Render batcher: N redundant state change(s) skipped and M material
+block(s) reused over K frame(s).` The demo's 640-frame acceptance run reports 640
+and 640 - one of each per frame, from the two 3D passes sharing one material.
 
 **The engine decides where a resource lives, the shader only names it.** A shader
 never writes `[[vk::binding]]`, `[[vk::descriptor_set]]` or `register(...)`: it
@@ -339,10 +384,53 @@ sampler, and HLSLCC numbers them to match the engine's descriptor set
 
 | Binding (set 0) | Kind | What the engine binds there | Constant |
 | --------------- | ---- | --------------------------- | -------- |
-| 0 | uniform buffer (dynamic) | the per-frame camera block | `k_nCameraUniformBuffer` |
-| 1 | uniform buffer (dynamic) | the per-draw block of the draw | `k_nDrawConstantBuffer` |
+| 0 | uniform buffer (dynamic) | `VspPerCamera`: the frame's camera | `k_nCameraUniformBuffer` |
+| 1 | uniform buffer (dynamic) | `VspPreDraw`: the engine's per-draw block | `k_nDrawConstantBuffer` |
 | 2 | sampled image | the 4096-slot bindless texture array | `k_nBindlessTextures` |
 | 3 | sampler | the sampler those images are read with | `k_nBindlessSampler` |
+| 4 | uniform buffer (dynamic) | `VspPerMaterial`: a material's properties | `k_nPerMaterialUniformBuffer` |
+| 5 | uniform buffer | `VspPerFrame`: the frame's index and clock | `k_nPerFrameUniformBuffer` |
+| 6 | uniform buffer | `VspLighting`: the lights the frame is lit by | `k_nLightingUniformBuffer` |
+| 7 | uniform buffer | `VspShadow`: the shadow matrices | `k_nShadowUniformBuffer` |
+
+Bindings 4-7 are the four blocks beside the camera, and they sit AFTER the
+textures on purpose: a binding belongs to a resource, and the name map is what
+places a block, so nothing that already worked had to move.
+
+`VspPerFrame` and `VspLighting` are FILLED BY THE ENGINE: the first carries the
+frame's index and clock (elapsed, delta and unscaled delta time), and the second
+carries the frame's light - which is why a draw no longer hands a light to its
+shader. `VspLighting` is the frame's, set once with `RenderSettings.LightDirection`
+(xyz = the direction the light travels, w = intensity) and written into the block
+by the backend, so two draws of one frame cannot be lit differently. The demo's
+shader reads it by declaring `CONSTANT_BUFFER(Lighting)`, and its per-draw block
+became 96 bytes of what is genuinely the DRAW's own (world matrix, colour, ambient
+fill).
+
+`VspPerMaterial` is FILLED PER DRAW: a pipeline sets what a draw is made of with
+`CommandBuffer.SetMaterialConstants`, the engine copies it into that draw's own
+256-byte slot of the frame's material buffer and binds binding 4 with the draw's
+dynamic offset - so a material's data no longer travels in the block that carries
+the draw's transform, and two draws of one material are two slots of the same
+bytes. The demo's shader reads its colour from it (`CONSTANT_BUFFER(PerMaterial)`),
+which left its per-draw block 80 bytes of what is genuinely the draw's own (world
+matrix and ambient fill).
+
+`VspShadow` holds the frame's LIGHT-SPACE MATRICES: the engine builds a light view
+and a light view-projection fitted to the frame's camera (the light looks along the
+direction it travels, the box is centred on the camera and as deep as its far
+plane) and writes both into binding 7. They are ARITHMETIC, so they are verified by
+arithmetic: `RenderCore::RunShadowSelfTest` answers six questions about them at
+startup (a frame with no camera builds nothing; both matrices are finite; the box
+is centred on the camera and inside the depth range; and the light's direction
+really is the box's depth axis, in the right direction) and the engine logs the
+report.
+
+What this is NOT is a shadow MAP: a depth target rendered from the light and
+sampled by the draws is a pass of its own (a render target, a depth-only pipeline,
+a comparison sampler) and does not exist yet. The matrices are the transform that
+pass would use - and filling the block is what lets a shader declare
+`CONSTANT_BUFFER(Shadow)` today.
 
 Both blocks are bound with a **dynamic offset**: one buffer holds the block of
 every draw of a frame, and the offset the draw binds selects its own - which is
@@ -551,11 +639,52 @@ and is reported. `Assembly/Ui/DemoHud.json` is the worked example: the demo's
 panel, accent bar, divider, title and three buttons are data, and its status line,
 camera hint and pointer marker are code.
 
+**THE IN-GAME EDITOR** (`Engine/Source/Runtime/VspEngine/Editor`) is what the
+immediate-mode layer is for: `EditorWindow` draws a **Hierarchy** (every game
+object the scene holds, read EVERY frame, clicking a row selects it), an
+**Inspector** (the selected object's name, activation, layer and transform,
+read-only on purpose - the engine exposes no setter an editor could call without
+knowing what the game is doing with it) and a **Project** view (the engine's own
+configured locations and what the running project has loaded). It is an OVERLAY
+of the engine's UI frame, not part of the game's interface: `UiSystem.ImmediateOverlay`
+is called once per frame with the frame's own draw list, input and projection, so
+the editor's quads are recorded on top of the interface the game drew, in the same
+buffer and the same render pass. It is turned on by the RUN (`--editor`, or
+`"editor": true` in launch.json) and a game decides to host it by reading
+`Application.IsEditorEnabled`.
+
+**TWO WAYS TO BUILD AN INTERFACE, in one frame.** The retained-mode layer lives in
+`VspEngine/UI/GUI` (`Canvas`, `UiElement` and the widgets): a widget is created
+once, it holds its own state, and a frame walks the tree twice - resolving
+positions and hit-testing, then drawing - which is what a JSON layout needs and
+what the demo's HUD uses. `VspEngine/UI/IMGUI` is the other paradigm:
+`ImmediateUi` keeps NOTHING, a frame calls the widgets it wants and what each call
+draws is the whole of a widget's life, so a widget's identity is an `id` argument
+rather than an object. The two share the frame's draw list, its captured input and
+the theme (`UI/UiTypes`, `UI/UiTheme`, `UI/UiRenderer` stay in `UI/` for exactly
+that reason), so one panel can come from a layout document and the next be drawn
+immediately, both landing in one draw list in submission order.
+
 **The widgets.** `VspEngine.UI` is a small flat-style framework: `Canvas` is the
 root and owns the theme, the fonts and the render-target size; `Image` is a filled
 rectangle (or a textured one) with an optional hairline border; `Text` is a run of
 text; `Button` is the state machine - rest, hover, press, release - with a click
-that fires only when the release lands inside it. `UiRenderer` owns what the
+that fires only when the release lands inside it. `Toggle` IS a button: it inherits
+that state machine and adds the box it draws and the boolean a click flips.
+`Scrollbar` draws a track and a thumb for a `Value` in [0, 1]; dragging the thumb
+keeps the pixel the pointer grabbed and pressing the track centres the thumb
+under it, while the widget's `ThumbFraction` says how much of the content is
+visible. `Image.ShowRawTexture` shows any `Texture2D` as it is - no tint, the whole
+UV range - fitted inside the element at the texture's own proportions unless asked
+not to, so a layout never has to know the texture's size. `InputField` is the one
+widget that consumes typed characters, and it does so only while it has FOCUS: a
+press inside takes it, a press outside gives it up, because the typed queue is
+drained when the frame's input is captured (`UiInputState.Capture`) and two fields
+that both read it would split one keystroke. Its value is a literal; only its
+placeholder is a translation key. `Dropdown` is a `Button` header with the option
+rows as its own children - they hit-test and hover correctly even though they are
+drawn below the element's rectangle, and a caller therefore adds the drop-down
+after the elements its open list must cover. `UiRenderer` owns what the
 widgets do not: the shader, the pipeline, the per-frame buffers and the solid-fill
 texture - and it draws EVERY canvas of the frame in ONE buffer upload, because two
 uploads into the same dynamic buffer would overwrite each other.
@@ -669,7 +798,8 @@ engine renders and wants a spatial partition beyond that.
   - `#include` inside a Pass block, resolved against the shader's own directory,
   - four variant pragmas with the strip rules described above,
   - automatic injection of the Vulkan HLSL namespace and the engine's
-    uniform-block vocabulary (`VSP_CONSTANT_BUFFER`),
+    uniform-block rules comment (the `CONSTANT_BUFFER` vocabulary itself is part
+    of the builtin library),
   - SPIR-V compilation through the DirectX Shader Compiler (loaded dynamically from
     the Vulkan SDK, `VSP_DXC_ROOT` or the executable's directory),
   - reflection read straight out of the produced SPIR-V: interface variables,
@@ -701,7 +831,8 @@ engine renders and wants a spatial partition beyond that.
   clip space) and `Quaternion`, exported to managed code as `VspMath_*` and wrapped
   by `VspEngine.NativeMath` - so the engine has one implementation of its own
   conventions instead of two that can drift apart.
-- **A UI framework** (`VspEngine.UI`): `Canvas`, `Image`, `Text` and `Button` in a
+- **A UI framework** (`VspEngine.UI`): `Canvas`, `Image`, `Text`, `Button`,
+  `Toggle` and `Scrollbar` in a
   flat, minimal style - solid fills, one accent colour, hairline borders, no
   gradients and no shadows - drawn through the same camera and the same render pass
   as the 3D scene.
@@ -1267,9 +1398,16 @@ Launch.exe --silent --frames=640 --fixed-delta-time=16.6667 --no-cursor-lock ^
 - `Engine/Intermediate`       - all build outputs: binaries, obj/, NuGet restore caches, generated shader header.
 - `Engine/Tools/Build`        - the build steps: `CompileShaders.ps1` compiles a game's `.vsf` shaders into the run directory's `Shaders` folder.
 - `Engine/Tools/Acceptance`   - the acceptance runner, the shader-compilation verifier and the captured-frame analyzer.
+- `Engine/Source/Runtime/VspEngine/Impl` - the managed side's INTEROP, one file per feature named `<Feature>Impl.cs` (`InputImpl`, `SceneImpl`, `PhysicsImpl`, `CameraImpl`, `MaterialImpl`, `ShaderImpl`, `ResourceImpl`, `TimeImpl`, `ApplicationImpl`, `PlatformImpl`, `LogImpl`). `NativeApi` is `internal static partial`, so every call site still reads `NativeApi.Vsp<Feature>_...` while a feature's whole interop surface (230 declarations in all) is read in one place instead of looked up in a list that long. What stays in `NativeApi.cs` is the class's own contract: the library every declaration binds to and the rule the files follow - one declaration per native export, same name, same argument order.
+- `Engine/Source/Runtime/VspCore/Classes/Application` - THE RUN ITSELF, as a game reaches it: the window it draws into (size, aspect ratio, title) and whether the run is still going. It has two halves and the names say which is which - the ENGINE PUBLISHES (`PublishWindowSize`/`PublishWindowTitle`, called by `GameEngine` when the window is created and whenever it is resized, because the engine is the only thing that sees the platform window) and a GAME READS (and may `RequestExit`, which shares one flag with `GameEngine::RequestExit` so the two ways of asking for the run to end cannot disagree). It owns NO window: `Core/WindowHost` does - that class was called `Core/Application` and was renamed because it is the window's host, and because the name `Application` belongs to the game-facing concept the roadmap names.
+- `Engine/Source/Runtime/VspCore/Classes/Resource` - the engine's FILES by resource name: a ROOT a relative name resolves against (an absolute name is left alone), and the read/write pair over the engine's own JSON tree. `LoadJson`/`SaveJson` are what "save an object" means here - a scene, a material, a configuration file - and `CreateJsonDocument` makes a document only when the name is not there yet (overwriting one because someone asked to create it would throw their work away). It holds NO cache: when a file is stale is a policy the caller owns. `RunSelfTest` writes a document, reads it back and compares the two texts, so the writer's quoting and escaping are answered by the code that has to be right about them.
+- `Engine/Source/Runtime/VspCore/Core/Json/JsonWriter` - the half of the JSON module that was missing: a document could be READ and never WRITTEN, which is why saving anything meant hand-printing JSON in managed code and writing it with `System.IO`, past the engine's own file service. It is `JsonReader`'s twin - same tree, same "report through the return value" rule - and it keeps MEMBER ORDER (insertion order), so a document that is read, edited and written back keeps its shape and a diff shows only what changed. Numbers round-trip: a whole value is written without a decimal point, anything else with enough digits that reading it gives the same double. A value nested deeper than `k_nMaximumDepth` is written as `null` with the reason logged rather than recursing until the stack ends.
+- `Engine/Source/Runtime/VspCore/Classes/Cursor` - the pointer, as a game reaches it: `GetMode`/`SetMode` is what the game ASKED FOR (re-applied every frame, so it survives the window losing focus), `IsPointerTaken` is what is ACTUALLY happening (the request, if the run allows it AND the window is the player's). An interface that draws its own pointer asks the second one. The vocabulary itself (`CursorMode`) lives in `Core/Input/CursorMode.h` beside `KeyCode.h`, because the input manager, this facade and the managed `VspEngine.CursorMode` all mirror it.
+- `Engine/Source/Runtime/VspCore/Classes/SoftBody` and `Classes/Particles` - OWNERSHIP for the two standalone simulations: a fixed table of live objects, a 1-based handle per slot (`0` means "no object"), and `Resolve` - the one call every operation goes through, which refuses (and logs) a handle that was never issued or was destroyed. The simulations themselves are `Physics/SoftBodySolver` (Verlet/XPBD) and `Physics/ParticleSystem`, and `Scripting/SoftBodyExport.cpp` now only converts arguments for C#: it holds no state and no table. (The solver class was renamed `SoftBody` -> `SoftBodySolver` to match its file and to free the name for this manager.)
+- `Engine/Source/Runtime/VspCore/Classes/Physics` - the SCENE-FACING physics API: gravity, the fixed step, the solver's iteration count, `Step`, the contacts and statistics of the last step, and `Raycast`. It forwards to `Physics/PhysicsWorld` and exists so a caller (a script, or the scripting exports that convert arguments for C#) never has to include the solver and never reaches into it. The two are different roles on purpose: this is the vocabulary, `PhysicsWorld` is the simulation.
 - `Engine/Source/Runtime/VspCore/Physics` - the collision and simulation code: `CollisionDetection` (the shape and ray tests, as pure functions on world-space shapes), `PhysicsTypes.h` (contacts, ray hits and the limits a step works within) and `PhysicsWorld` (the step: gather, integrate, broadphase, narrowphase, solve, sleep, raycast). Nothing there knows about the renderer or the platform.
 - `Engine/Source/Runtime/VspCore/Classes/Time` - the engine clock: the frame-step policy, the time scale, the stall guard and everything the engine reads about time. The platform part of timing (the high-resolution timer) stays in `Common/PlatformMisc`, so the clock itself is platform independent.
-- `Engine/Source/Runtime/VspCore/Math` - the engine's own vector and matrix maths (`Vector2/3/4`, `Matrix4x4`, `Quaternion`), exported to managed code as `VspMath_*`.
+- `Engine/Source/Runtime/VspCore/Math` - the engine's own vector and matrix maths (`Vector2/3/4`, `Matrix4x4`, `Quaternion`), exported to managed code as `VspMath_*`. `Math/Simd.h` holds the four-lane float kernels the types are built on: SSE2 where the build has it (`IsSimdAvailable()`), plain loops otherwise, chosen at compile time by `VSP_SIMD_SSE2` and disabled altogether with `VSP_NO_SIMD`. The two paths compute the same values - the kernels are elementwise and a dot product's lanes are summed left to right, the order the scalar expressions are written in - so the vector operators stay `constexpr` and pick a path with `std::is_constant_evaluated()`: a constant expression never enters the SIMD branch. A `Vector3` (12 bytes) or `Vector2` (8 bytes) copies into a padded four-lane local before a kernel reads it, because a 16-byte load of the object itself would read past it; `Vector4` is exactly 16 and is read in place.
 - `Engine/Source/Runtime/VspCore/Core/Text` - the native text service (`Font`, `TextSystem`): FreeType rasterization into a coverage atlas, laid out into glyph quads.
 - `Engine/Source/Runtime/VspCore/Core/String/I18N` - the localisation service: locales, JSON catalogs, fallback and lookup.
 - `Engine/Source/Runtime/VspCore/Core/Diagnostics/ErrorHandling.h` - the engine's error rule and `ProcessFailedExit`.
@@ -1279,6 +1417,7 @@ Launch.exe --silent --frames=640 --fixed-delta-time=16.6667 --no-cursor-lock ^
 - `Engine/Intermediate/Binaries/<config>/Locales` - the game's translation catalogs, staged next to the executable.
 - `Engine/Intermediate/Binaries/<config>/Ui` - the game's UI layouts, staged next to the executable; `UiSystem.LoadLayoutFromJson` resolves a layout name against this folder.
 - `Engine/Intermediate/Binaries/<config>/Config` - the game's PROJECT PARAMETERS, staged next to the executable; `Game.OnGameLoad` reads `DemoProject.json` through the engine's own JSON reader, so which shader the scene is drawn with, the light, the ground, the camera and the cube the script drives are data rather than code.
+- `Engine/Source/Runtime/VspCore/Common/FileSystem` - reading and writing WHOLE files in one place. The loop that opens a file, reads it completely and closes it used to live in two readers (Core/Json, Graphics/ShaderContainer); it lives here now. (Core/Text's typeface loader keeps its own `OpenFileForReading`, because it hands the stream to FreeType, which reads it itself.) The platform part (opening, deleting, creating a directory, asking for a size) stays in `Common/PlatformMisc`. A read error is NOT treated as the end of the file: a caller is never handed a prefix of a document it asked for whole. `CreateDirectory` is the one place that walks the parent chain, because the platform creates a single level.
 - `Config/VspPaths.json` - WHERE a run looks, as data: the .NET roots, the managed assemblies, the asset directories, the log directory, the Vulkan loader and everything the HLSL cross compiler has to find. The executable reads the copy staged next to it (`Engine/Intermediate/Binaries/<config>/VspPaths.json`) and otherwise walks up for this one; `VspCore/Common/VspPaths.h` is the loader and `VspCore/Common/VspPathBuilder.h` is what folds a relative value into an absolute path.
 - `Engine/Intermediate/Binaries/<config>/Shaders` - the compiled shaders the engine loads: the `.vsfo` container per shader, next to the loose SPIR-V modules and the JSON documents the tools read.
 - `Engine/Intermediate/Binaries/<config>/Builtin` - the HLSL builtin library staged next to HLSLCC.exe.

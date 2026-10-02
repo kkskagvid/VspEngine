@@ -24,7 +24,7 @@
     "dotNetRootCandidates": [
       "Binaries\\dotnet\\runtime\\10.0.10",
       "..\\..\\..\\..\\Engine\\Binaries\\dotnet\\runtime\\10.0.10",
-      ".\\Engine\\Binaries\\dotnet\\runtime\\10.0.10",
+      ".\\Engine\\Binaries\\dotnet\\runtime\\10.0.10"
     ],
     "dotNetHostDirectoryName": "host",
     "dotNetHostLibraryFileName": "nethost.dll",
@@ -102,12 +102,14 @@
       "binariesRelativePath": "Engine\\Intermediate\\Binaries",
       "stagedFiles": [
         { "name": "Launch.runtimeconfig.json", "sourceRelativePath": "Engine\\Source\\Runtime\\Launch\\Config\\Launch.runtimeconfig.json" },
-        { "name": "VspPaths.json", "sourceRelativePath": "Config\\VspPaths.json" }
+        { "name": "VspPaths.json", "sourceRelativePath": "Config\\VspPaths.json" },
+        { "name": "hlslcc.json", "sourceRelativePath": "Engine\\Resources\\hlslcc.json" }
       ],
       "stagedDirectories": [
         { "name": "Config", "sourceRelativePath": "Assembly\\Config" },
         { "name": "Locales", "sourceRelativePath": "Assembly\\Locales" },
-        { "name": "Ui", "sourceRelativePath": "Assembly\\Ui" }
+        { "name": "Ui", "sourceRelativePath": "Assembly\\Ui" },
+        { "name": "Resource", "sourceRelativePath": "Engine\\Resources\\Resource" }
       ]
     }
   }

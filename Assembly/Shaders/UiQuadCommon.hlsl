@@ -21,9 +21,9 @@
 //
 // NOTE: no resource names a binding - the ENGINE decides where every resource
 // lives and HLSLCC applies that decision to the compiled SPIR-V. The Vulkan HLSL
-// namespace and the engine's uniform-block vocabulary (VSP_CONSTANT_BUFFER,
-// VSP_CONSTANT_BUFFER_END) are injected by HLSLCC before this file is
-// preprocessed.
+// namespace is injected by HLSLCC before this file is preprocessed; the engine's
+// uniform-block vocabulary is NOT injected, so the builtin header included below
+// brings CONSTANT_BUFFER / CONSTANT_BUFFER_END in before the first block.
 // ---------------------------------------------------------------------------
 
 // One UI vertex; the layout matches VspEngine.UI.UiVertex.
@@ -47,6 +47,10 @@ struct UiFragmentInput
     float4 Color : COLOR;
 };
 
+// The engine's uniform-block vocabulary (CONSTANT_BUFFER / CONSTANT_BUFFER_END)
+// is part of the builtin library, so it is included before the first block.
+#include <Vsp/ConstantBuffer.hlsl>
+
 // Per-draw constants: the engine's Ui block, the ONE uniform block this Pass
 // declares besides the camera - so the engine puts it on its per-draw binding and
 // binds it with the offset of THIS draw.
@@ -61,10 +65,10 @@ struct UiFragmentInput
 //     TintColor       0    (multiplies the vertex colour)
 //     DrawParameters 16    (x = the bindless slot this draw samples)
 //                    32 bytes in total
-VSP_CONSTANT_BUFFER(Ui)
+CONSTANT_BUFFER(PreDraw)
     float4 TintColor;       // offset 0   (multiplies the vertex colour)
     uint4  DrawParameters;  // offset 16  (x = the bindless slot this draw samples)
-VSP_CONSTANT_BUFFER_END(Ui)
+CONSTANT_BUFFER_END(PreDraw)
 
 // The bindless array and its sampling helpers.
 #include <Vsp/Texture.hlsl>

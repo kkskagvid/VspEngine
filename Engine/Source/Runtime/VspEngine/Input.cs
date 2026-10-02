@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text;
 
 namespace VspEngine
 {
@@ -26,6 +27,27 @@ namespace VspEngine
 		/// <summary>Mouse cursor position in window client coordinates.</summary>
 		public static Vector2 MousePosition =>
 			new Vector2(NativeApi.VspInput_GetMousePositionX(), NativeApi.VspInput_GetMousePositionY());
+
+		/// <summary>
+		/// The characters typed since this was last called, as text, and it DRAINS
+		/// the engine's queue: a typed character is an event, not a keystate, so
+		/// exactly one reader gets it. The UI captures it once per frame and hands
+		/// the same text to every widget that wants it.
+		///
+		/// Nothing is allocated when nothing was typed, which is the common frame.
+		/// </summary>
+		public static string ReadTypedText()
+		{
+			StringBuilder? typedText = null;
+			uint codePoint = NativeApi.VspInput_PopTypedCharacter();
+			while (codePoint != 0)
+			{
+				typedText ??= new StringBuilder(8);
+				typedText.Append(char.ConvertFromUtf32((int)codePoint));
+				codePoint = NativeApi.VspInput_PopTypedCharacter();
+			}
+			return typedText?.ToString() ?? string.Empty;
+		}
 
 		/// <summary>Mouse movement between the previous and the current frame.</summary>
 		public static Vector2 MouseDelta =>

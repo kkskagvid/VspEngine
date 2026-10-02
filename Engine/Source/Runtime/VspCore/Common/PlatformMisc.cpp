@@ -198,6 +198,90 @@ namespace Vsp
 		return sPath.GetSubString(0, nSeparatorIndex - 1);
 	}
 
+	uint64 PlatformMisc::GetFileByteSize(const VspString& sFilePath)
+	{
+		if (sFilePath.IsEmpty())
+		{
+			return 0;
+		}
+
+#if VSP_PLATFORM_WINDOWS
+		WIN32_FILE_ATTRIBUTE_DATA attributes = {};
+		if (!::GetFileAttributesExW(sFilePath.ToWideText().GetData(), GetFileExInfoStandard, &attributes))
+		{
+			return 0;
+		}
+		if ((attributes.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+		{
+			return 0;   // A directory is not a file the readers can take.
+		}
+		return (static_cast<uint64>(attributes.nFileSizeHigh) << 32) | static_cast<uint64>(attributes.nFileSizeLow);
+#else
+		LOG_ERROR(kLogTag, "GetFileByteSize is not implemented on this platform.");
+		return 0;
+#endif
+	}
+
+	bool PlatformMisc::DeleteFilePath(const VspString& sFilePath)
+	{
+		if (sFilePath.IsEmpty())
+		{
+			LOG_ERROR(kLogTag, "DeleteFilePath was given an empty path.");
+			return false;
+		}
+
+#if VSP_PLATFORM_WINDOWS
+		if (!::DeleteFileW(sFilePath.ToWideText().GetData()))
+		{
+			const DWORD nError = ::GetLastError();
+
+			// "There was nothing to delete" is an ANSWER, not a failure: a caller
+			// that wanted the file gone has what it wanted, and a caller that wants
+			// to know whether anything was there reads the false. Logging it as an
+			// error would fill the log of every cleanup path in the engine.
+			if (nError == ERROR_FILE_NOT_FOUND || nError == ERROR_PATH_NOT_FOUND)
+			{
+				return false;
+			}
+
+			LOG_ERROR(kLogTag, "DeleteFileW failed for '{}' (error {}).", sFilePath.GetData(), nError);
+			return false;
+		}
+		return true;
+#else
+		LOG_ERROR(kLogTag, "DeleteFilePath is not implemented on this platform.");
+		return false;
+#endif
+	}
+
+	bool PlatformMisc::CreateDirectoryPath(const VspString& sDirectoryPath)
+	{
+		if (sDirectoryPath.IsEmpty())
+		{
+			LOG_ERROR(kLogTag, "CreateDirectoryPath was given an empty path.");
+			return false;
+		}
+
+#if VSP_PLATFORM_WINDOWS
+		if (!::CreateDirectoryW(sDirectoryPath.ToWideText().GetData(), nullptr))
+		{
+			const DWORD nError = ::GetLastError();
+			if (nError == ERROR_ALREADY_EXISTS)
+			{
+				// The directory is what the caller asked for; it was simply already
+				// there, which is a success for a "make sure it exists" caller.
+				return true;
+			}
+			LOG_ERROR(kLogTag, "CreateDirectoryW failed for '{}' (error {}).", sDirectoryPath.GetData(), nError);
+			return false;
+		}
+		return true;
+#else
+		LOG_ERROR(kLogTag, "CreateDirectoryPath is not implemented on this platform.");
+		return false;
+#endif
+	}
+
 	// -------------------------------------------------------------------------
 	// Dynamic libraries
 	// -------------------------------------------------------------------------

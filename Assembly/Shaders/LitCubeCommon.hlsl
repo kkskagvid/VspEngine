@@ -21,9 +21,10 @@
 // HLSLCC applies that decision to the compiled SPIR-V, so a shader only says
 // WHICH resource it uses, never where it sits.
 //
-// The Vulkan HLSL namespace (vk::) and the engine's uniform-block vocabulary
-// (VSP_CONSTANT_BUFFER / VSP_CONSTANT_BUFFER_END) are injected by HLSLCC before
-// this file is preprocessed, so nothing here includes them either.
+// The Vulkan HLSL namespace (vk::) is injected by HLSLCC before this file is
+// preprocessed. The engine's uniform-block vocabulary is NOT injected: the
+// builtin header included below brings CONSTANT_BUFFER / CONSTANT_BUFFER_END,
+// and a block is opened with it before it is used.
 // ---------------------------------------------------------------------------
 
 // One vertex of the demo mesh: position, normal and vertex colour, each named by
@@ -56,6 +57,10 @@ struct LitCubeFragmentInput
     float4 Color         : TEXCOORD2;
 };
 
+// The engine's uniform-block vocabulary (CONSTANT_BUFFER / CONSTANT_BUFFER_END)
+// is part of the builtin library, so it is included before the first block.
+#include <Vsp/ConstantBuffer.hlsl>
+
 // Per-draw constants: the engine's Object block, which is the ONE uniform block
 // this Pass declares besides the camera - so the engine puts it on its per-draw
 // binding and binds it with the offset of THIS draw.
@@ -66,20 +71,37 @@ struct LitCubeFragmentInput
 // struct, so the pipeline writes it straight into the draw's block:
 //
 //     WorldMatrix      0    (64 bytes)
-//     BaseColor       64
-//     LightDirection  80    (xyz = travel direction, w = intensity)
-//     AmbientColor    96    (rgb = ambient fill, a = unused)
-//                    112 bytes in total
+//     AmbientColor    64    (rgb = ambient fill, a = unused)
+//                     80 bytes in total
+//
+// Neither the LIGHT nor the MATERIAL is in this block: the light belongs to the
+// frame (CONSTANT_BUFFER(Lighting)) and the material to the draw's material slot
+// (CONSTANT_BUFFER(PerMaterial)), which the engine binds through its own binding
+// and offset. What is left here is what is genuinely the DRAW's own - where it is
+// and how much ambient fill it takes.
 //
 // WorldMatrix is row_major because the managed side uploads a
 // System.Numerics.Matrix4x4, which stores its rows the way HLSL's row_major
 // layout expects.
-VSP_CONSTANT_BUFFER(Object)
+CONSTANT_BUFFER(PreDraw)
     row_major float4x4 WorldMatrix;   // offset 0   (local -> world for this draw)
-    float4 BaseColor;                 // offset 64  (the material's colour)
-    float4 LightDirection;            // offset 80  (xyz = travel direction, w = intensity)
-    float4 AmbientColor;              // offset 96  (rgb = ambient fill, a = unused)
-VSP_CONSTANT_BUFFER_END(Object)
+    float4 AmbientColor;              // offset 64  (rgb = ambient fill, a = unused)
+CONSTANT_BUFFER_END(PreDraw)
+
+// The MATERIAL of the draw: what it is made of. It is the engine's VspPerMaterial
+// block, bound with the draw's own offset, so the material data of a draw lives in
+// its own slot of the frame's material buffer rather than in the block that carries
+// the draw's transform.
+CONSTANT_BUFFER(PerMaterial)
+    float4 BaseColor;                 // the material's colour
+CONSTANT_BUFFER_END(PerMaterial)
+
+// Per-frame lighting: the light every draw of the frame is lit by. It is the
+// ENGINE's block (one of the six fixed names), filled from the frame's own
+// settings, which is why a shader reads it by name and never receives it per draw.
+CONSTANT_BUFFER(Lighting)
+    float4 LightDirection;            // xyz = travel direction, w = intensity
+CONSTANT_BUFFER_END(Lighting)
 
 // Per-frame camera: a uniform buffer the ENGINE fills from the camera the render
 // pipeline handed to the frame - its view-projection, its view, its projection,
@@ -94,14 +116,14 @@ VSP_CONSTANT_BUFFER_END(Object)
 // four matrices a shader transforms with and nothing else. They are column
 // major, which is what the engine writes, so a world position becomes clip space
 // with mul(matrix, vector).
-VSP_CONSTANT_BUFFER(Camera)
+CONSTANT_BUFFER(PerCamera)
     column_major float4x4 ViewProjectionMatrix;
     column_major float4x4 ViewMatrix;
     column_major float4x4 ProjectionMatrix;
     column_major float4x4 CameraToWorldMatrix;
-VSP_CONSTANT_BUFFER_END(Camera)
+CONSTANT_BUFFER_END(PerCamera)
 
 // The builtin library brings the constants and the small vector helpers
-// (VspSaturate, VspSafeNormalize, VspRemap, ...). <Vsp/Builtin.hlsl> would bring
+// (SafeNormalize, Remap, ...). <Vsp/Builtin.hlsl> would bring
 // all of it at once; a lit untextured cube needs no texture helpers at all.
 #include <Vsp/Common.hlsl>

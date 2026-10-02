@@ -99,7 +99,7 @@ namespace VspEngine.Rendering
 		/// and bound with that draw's own offset, so two draws never share one.
 		///
 		/// The block layout is the one the shader declares (its
-		/// <c>VSP_CONSTANT_BUFFER(&lt;Name&gt;)</c> block), and the engine compares
+		/// <c>CONSTANT_BUFFER(&lt;Name&gt;)</c> block), and the engine compares
 		/// its size with the one the shader reflected.
 		/// </summary>
 		public void SetDrawConstants<TValue>(in TValue value) where TValue : struct
@@ -114,6 +114,31 @@ namespace VspEngine.Rendering
 
 			MemoryMarshal.Write(drawConstantScratch.AsSpan(), in value);
 			RhiApi.VspRhi_CmdSetDrawConstants(drawConstantScratch, (uint)byteCount);
+		}
+
+		/// <summary>
+		/// Sets the MATERIAL block of the draws that follow: what a draw is made of
+		/// (the values a shader reads from its
+		/// <c>CONSTANT_BUFFER(PerMaterial)</c> block), as opposed to
+		/// <see cref="SetDrawConstants"/>, which is where the draw is.
+		///
+		/// The engine gives every draw its own slot in the frame's material buffer
+		/// and binds it with that draw's dynamic offset, exactly like the per-draw
+		/// block, so two draws of one material set the same bytes and neither
+		/// overwrites the other.
+		/// </summary>
+		public void SetMaterialConstants<TValue>(in TValue value) where TValue : struct
+		{
+			int byteCount = Marshal.SizeOf<TValue>();
+			if (byteCount <= 0 || byteCount > MaxDrawConstantByteCount)
+			{
+				Debug.LogError("Rendering.CommandBuffer: a material block of " + byteCount
+					+ " bytes does not fit the " + MaxDrawConstantByteCount + " bytes the engine binds.");
+				return;
+			}
+
+			MemoryMarshal.Write(drawConstantScratch.AsSpan(), in value);
+			RhiApi.VspRhi_CmdSetMaterialConstants(drawConstantScratch, (uint)byteCount);
 		}
 
 		/// <summary>Records one non-indexed draw.</summary>

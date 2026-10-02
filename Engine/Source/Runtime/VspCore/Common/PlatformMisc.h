@@ -56,6 +56,19 @@ namespace Vsp
 		// opens its file through here instead of naming one itself.
 		static FILE* OpenFileForReading(const VspString& sFilePath);
 
+		// Size of the file in bytes, or 0 when it cannot be read. A ZERO IS NOT
+		// "EMPTY": the caller that cares about the difference asks DoesFileExist
+		// first, and the reader that only needs the bytes does not have to.
+		static uint64 GetFileByteSize(const VspString& sFilePath);
+
+		// Removes a file. False when it was not there or the platform refused.
+		static bool DeleteFilePath(const VspString& sFilePath);
+
+		// Creates ONE directory. A path whose parent does not exist fails, which is
+		// the honest answer: creating the whole chain is the caller's decision, and
+		// Common/FileSystem is where that loop lives.
+		static bool CreateDirectoryPath(const VspString& sDirectoryPath);
+
 		// -------- Dynamic library loading (DLL / shared object) --------
 		static void* LoadDynamicLibrary(const VspString& sFilePath);
 		static void UnloadDynamicLibrary(void* pLibraryHandle);

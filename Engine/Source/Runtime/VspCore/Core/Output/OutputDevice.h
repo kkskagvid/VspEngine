@@ -32,6 +32,13 @@ namespace Vsp
 
 		// Pushes any buffered content out (no-op for unbuffered devices).
 		virtual void Flush() {}
+
+		// Writes whatever the device has been HOLDING to the given file and
+		// returns whether it did. False for every device that writes as it goes -
+		// there is nothing left to save. A device that keeps its text in memory
+		// overrides this, which is what lets the fatal-exit path flush a RELEASE
+		// run's collected log without knowing which device it is.
+		virtual bool SaveToFile(const VspString& sFilePath) { (void)sFilePath; return false; }
 	};
 
 	// Writes into the debugger's output window (OutputDebugStringA).
@@ -75,6 +82,49 @@ namespace Vsp
 	private:
 		FILE* m_pFile = nullptr;
 		VspString m_FilePath;
+	};
+#pragma warning(pop)
+
+	// -------------------------------------------------------------------------
+	// MemoryOutputDevice
+	// -------------------------------------------------------------------------
+	// Keeps what the engine logs IN MEMORY instead of writing it anywhere.
+	//
+	// A RELEASE build registers this device so an ordinary run leaves NO LOG FILE
+	// behind: the text is written out only when the process exits abnormally
+	// (ProcessFailedExit), which is the one moment a log is worth having. The
+	// buffer is BOUNDED - a run that logs for hours keeps its most recent text
+	// rather than growing without limit - because what explains a failure is what
+	// was written just before it.
+	// -------------------------------------------------------------------------
+#pragma warning(push)
+#pragma warning(disable : 4251)   // VspString member: header-only template.
+	class RUNTIME_API MemoryOutputDevice : public OutputDevice
+	{
+	public:
+		// Bytes the device keeps before the oldest text is dropped.
+		static constexpr uint32 k_nDefaultCapacityBytes = 1u << 20;   // 1 MiB
+
+		const char* GetDeviceName() const override { return "Memory"; }
+		void Write(const VspString& sContent) override;
+
+		// Writes what has been collected to sFilePath. False when there is nothing
+		// to write or the file could not be opened.
+		bool SaveToFile(const VspString& sFilePath) override;
+
+		const VspString& GetContent() const { return m_sContent; }
+		bool IsEmpty() const { return m_sContent.IsEmpty(); }
+		void Clear() { m_sContent.Clear(); }
+
+		uint32 GetCapacityBytes() const { return m_uCapacityBytes; }
+		void SetCapacityBytes(uint32 uCapacityBytes);
+
+	private:
+		// Drops the oldest text until at most m_uCapacityBytes remain.
+		void TrimToCapacity();
+
+		VspString m_sContent;
+		uint32 m_uCapacityBytes = k_nDefaultCapacityBytes;
 	};
 #pragma warning(pop)
 

@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "Common/PlatformMisc.h"
+#include "Common/FileSystem.h"
 #include "Core/Json/JsonReader.h"
 #include "Core/Logging/Log.h"
 
@@ -484,21 +484,15 @@ namespace Vsp
 	{
 		outErrorText = nullptr;
 
-		FILE* pFile = PlatformMisc::OpenFileForReading(sFilePath);
-		if (pFile == nullptr)
+		// The whole-file read (and its "a read error is not the end of the file"
+		// rule) belongs to Common/FileSystem; this reader only has to say what it
+		// could not do.
+		std::string sText;
+		if (!FileSystem::ReadFileText(sFilePath, sText))
 		{
 			outErrorText = "cannot read the JSON file '" + sFilePath + "'";
 			return false;
 		}
-
-		std::string sText;
-		char sBuffer[8192];
-		size_t nReadByteCount = 0;
-		while ((nReadByteCount = fread(sBuffer, 1, sizeof(sBuffer), pFile)) > 0)
-		{
-			sText.append(sBuffer, nReadByteCount);
-		}
-		fclose(pFile);
 
 		if (!Parse(sText.c_str(), outRoot, outErrorText))
 		{

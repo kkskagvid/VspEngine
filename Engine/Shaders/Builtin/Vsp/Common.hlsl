@@ -27,14 +27,8 @@
 
 // -------- Scalars --------
 
-// Clamps a value to [0, 1], the range a color channel lives in.
-float VspSaturate(float fValue)
-{
-    return saturate(fValue);
-}
-
 // Remaps a value from one range to another without clamping it.
-float VspRemap(float fValue, float fInputMin, float fInputMax, float fOutputMin, float fOutputMax)
+float Remap(float fValue, float fInputMin, float fInputMax, float fOutputMin, float fOutputMax)
 {
     float fInputRange = fInputMax - fInputMin;
     float fSafeRange = (abs(fInputRange) > VSP_EPSILON) ? fInputRange : VSP_EPSILON;
@@ -42,7 +36,11 @@ float VspRemap(float fValue, float fInputMin, float fInputMax, float fOutputMin,
 }
 
 // Smooth Hermite interpolation, the usual falloff between two edges.
-float VspSmoothStep(float fEdge0, float fEdge1, float fValue)
+//
+// It is NOT named SmoothStep: HLSL identifiers are case-insensitive, so that name
+// would collide with the intrinsic smoothstep - and this one is not quite it,
+// because a zero-width range is guarded instead of dividing by zero.
+float SmoothHermite(float fEdge0, float fEdge1, float fValue)
 {
     float fRange = fEdge1 - fEdge0;
     float fSafeRange = (abs(fRange) > VSP_EPSILON) ? fRange : VSP_EPSILON;
@@ -51,7 +49,7 @@ float VspSmoothStep(float fEdge0, float fEdge1, float fValue)
 }
 
 // Fifth power, the cheap form of the Schlick Fresnel term.
-float VspPow5(float fValue)
+float Pow5(float fValue)
 {
     float fSquared = fValue * fValue;
     return fSquared * fSquared * fValue;
@@ -61,46 +59,34 @@ float VspPow5(float fValue)
 
 // Normalizes a vector, returning fFallback for a vector too short to have a
 // direction (which is what a degenerate triangle produces).
-float3 VspSafeNormalize(float3 fValue, float3 fFallback)
+float3 SafeNormalize(float3 fValue, float3 fFallback)
 {
     float fLength = length(fValue);
     return (fLength > VSP_EPSILON) ? (fValue / fLength) : fFallback;
 }
 
 // Normalizes a vector, falling back to the surface normal.
-float3 VspSafeNormalize(float3 fValue)
+float3 SafeNormalize(float3 fValue)
 {
-    return VspSafeNormalize(fValue, float3(0.0f, 0.0f, 1.0f));
+    return SafeNormalize(fValue, float3(0.0f, 0.0f, 1.0f));
 }
 
 // True when the vector is long enough to have a direction.
-bool VspHasDirection(float3 fValue)
+bool HasDirection(float3 fValue)
 {
     return dot(fValue, fValue) > (VSP_EPSILON * VSP_EPSILON);
-}
-
-// Reflected direction of an incoming vector around a normal.
-float3 VspReflect(float3 fIncident, float3 fNormal)
-{
-    return reflect(fIncident, fNormal);
-}
-
-// Refracted direction; returns the incident direction on total reflection.
-float3 VspRefract(float3 fIncident, float3 fNormal, float fIndexOfRefraction)
-{
-    return refract(fIncident, fNormal, fIndexOfRefraction);
 }
 
 // -------- Color --------
 
 // Perceived brightness of a linear color (Rec. 709 weights).
-float VspLuminance(float3 fLinearColor)
+float Luminance(float3 fLinearColor)
 {
     return dot(fLinearColor, float3(0.2126f, 0.7152f, 0.0722f));
 }
 
 // One sRGB channel to linear (the exact curve, not a 2.2 power).
-float VspSrgbChannelToLinear(float fChannel)
+float SrgbChannelToLinear(float fChannel)
 {
     return (fChannel <= 0.04045f)
         ? (fChannel / 12.92f)
@@ -108,7 +94,7 @@ float VspSrgbChannelToLinear(float fChannel)
 }
 
 // One linear channel to sRGB.
-float VspLinearChannelToSrgb(float fChannel)
+float LinearChannelToSrgb(float fChannel)
 {
     return (fChannel <= 0.0031308f)
         ? (fChannel * 12.92f)
@@ -116,28 +102,28 @@ float VspLinearChannelToSrgb(float fChannel)
 }
 
 // A whole sRGB color (rgb) to linear, leaving alpha alone.
-float4 VspSrgbToLinear(float4 fSrgbColor)
+float4 SrgbToLinear(float4 fSrgbColor)
 {
     return float4(
-        VspSrgbChannelToLinear(fSrgbColor.r),
-        VspSrgbChannelToLinear(fSrgbColor.g),
-        VspSrgbChannelToLinear(fSrgbColor.b),
+        SrgbChannelToLinear(fSrgbColor.r),
+        SrgbChannelToLinear(fSrgbColor.g),
+        SrgbChannelToLinear(fSrgbColor.b),
         fSrgbColor.a);
 }
 
 // A whole linear color to sRGB, leaving alpha alone.
-float4 VspLinearToSrgb(float4 fLinearColor)
+float4 LinearToSrgb(float4 fLinearColor)
 {
     return float4(
-        VspLinearChannelToSrgb(fLinearColor.r),
-        VspLinearChannelToSrgb(fLinearColor.g),
-        VspLinearChannelToSrgb(fLinearColor.b),
+        LinearChannelToSrgb(fLinearColor.r),
+        LinearChannelToSrgb(fLinearColor.g),
+        LinearChannelToSrgb(fLinearColor.b),
         fLinearColor.a);
 }
 
 // The ACES filmic curve: maps an unbounded linear color into [0, 1] while
 // keeping bright areas from clipping to flat white.
-float3 VspAcesTonemap(float3 fLinearColor)
+float3 AcesTonemap(float3 fLinearColor)
 {
     const float fA = 2.51f;
     const float fB = 0.03f;

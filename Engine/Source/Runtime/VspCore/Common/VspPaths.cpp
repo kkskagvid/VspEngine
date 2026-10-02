@@ -54,6 +54,12 @@ namespace Vsp
 
 		const char* const k_pDefaultLogDirectoryName = ".";
 
+		// The engine's own configuration directory and the files in it. The
+		// directory is an ASSET like the others (resolved against the executable
+		// directory, then against the repository root), so a run started out of
+		// the build tree reads the repository's own copy.
+		const char* const k_pDefaultResourceDirectoryName = "Resource";
+
 		const char* const k_pDefaultVulkanLoaderRelativePaths[] =
 		{
 			"..\\..\\..\\..\\Engine\\Source\\Thirdparty\\Vulkan\\Bin\\vulkan-1.dll",
@@ -129,6 +135,9 @@ namespace Vsp
 		m_sLocaleFileExtension = k_pDefaultLocaleFileExtension;
 		m_sFontDirectoryName = k_pDefaultFontDirectoryName;
 		m_sLogDirectoryName = k_pDefaultLogDirectoryName;
+		m_sResourceDirectoryName = k_pDefaultResourceDirectoryName;
+		m_sLaunchConfigurationFileName = k_pLaunchConfigurationFileName;
+		m_sEngineConfigurationFileName = k_pEngineConfigurationFileName;
 
 		m_DotNetRootCandidates.Clear();
 		AppendDefaults(m_DotNetRootCandidates, k_pDefaultDotNetRootCandidates,
@@ -419,6 +428,11 @@ namespace Vsp
 		ReadStringArrayMember(pathsObject, "fontFileExtensions", m_FontFileExtensions, outMismatchedMemberCount);
 		ReadStringArrayMember(pathsObject, "systemFontFileNames", m_SystemFontFileNames, outMismatchedMemberCount);
 		ReadStringMember(pathsObject, "logDirectoryName", m_sLogDirectoryName, outMismatchedMemberCount);
+
+		// -------- The engine's own configuration files --------
+		ReadStringMember(pathsObject, "resourceDirectoryName", m_sResourceDirectoryName, outMismatchedMemberCount);
+		ReadStringMember(pathsObject, "launchConfigurationFileName", m_sLaunchConfigurationFileName, outMismatchedMemberCount);
+		ReadStringMember(pathsObject, "engineConfigurationFileName", m_sEngineConfigurationFileName, outMismatchedMemberCount);
 		ReadStringArrayMember(pathsObject, "vulkanLoaderRelativePaths", m_VulkanLoaderRelativePaths, outMismatchedMemberCount);
 
 		// -------- The HLSL cross compiler --------
@@ -580,6 +594,18 @@ namespace Vsp
 		{
 			return GetLogDirectory();
 		}
+		if (sPathName.Equals("resourceDirectory"))
+		{
+			return ResolveResourceDirectory();
+		}
+		if (sPathName.Equals("launchConfiguration"))
+		{
+			return ResolveLaunchConfigurationPath();
+		}
+		if (sPathName.Equals("engineConfiguration"))
+		{
+			return ResolveEngineConfigurationPath();
+		}
 		if (sPathName.Equals("engineAssembly"))
 		{
 			return ResolveEngineAssemblyPath();
@@ -718,5 +744,20 @@ namespace Vsp
 	VspString VspPaths::ResolveFontDirectory() const
 	{
 		return ResolveExisting(m_sFontDirectoryName, true);
+	}
+
+	VspString VspPaths::ResolveResourceDirectory() const
+	{
+		return ResolveExisting(m_sResourceDirectoryName, true);
+	}
+
+	VspString VspPaths::ResolveLaunchConfigurationPath() const
+	{
+		return VspPathBuilder(ResolveResourceDirectory()).ToPathWith(m_sLaunchConfigurationFileName);
+	}
+
+	VspString VspPaths::ResolveEngineConfigurationPath() const
+	{
+		return VspPathBuilder(ResolveResourceDirectory()).ToPathWith(m_sEngineConfigurationFileName);
 	}
 }

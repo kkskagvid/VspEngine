@@ -48,7 +48,9 @@ namespace Vsp
 		const VulkanContext& context,
 		uint32 uFrameCount,
 		const VulkanBuffer* const* ppFrameCameraBuffers,
-		const VulkanBuffer* const* ppFrameDrawConstantBuffers)
+		const VulkanBuffer* const* ppFrameDrawConstantBuffers,
+		const VulkanBuffer* const* ppFrameGlobalBuffers,
+		const VulkanBuffer* const* ppFrameMaterialBuffers)
 	{
 		if (IsValid())
 		{
@@ -56,7 +58,8 @@ namespace Vsp
 			return false;
 		}
 		if (uFrameCount == 0 || uFrameCount > k_nMaxDescriptorSetCount ||
-			ppFrameCameraBuffers == nullptr || ppFrameDrawConstantBuffers == nullptr)
+			ppFrameCameraBuffers == nullptr || ppFrameDrawConstantBuffers == nullptr ||
+			ppFrameGlobalBuffers == nullptr || ppFrameMaterialBuffers == nullptr)
 		{
 			LOG_ERROR(kLogTag, "Invalid descriptor set creation arguments.");
 			return false;
@@ -100,6 +103,15 @@ namespace Vsp
 
 		bindings[ShaderBindings::k_nBindlessSampler].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
 
+		// The engine's own four blocks beside the camera: the material block is read
+		// through a dynamic offset like the per-draw block (one slot per draw), and
+		// the frame's globals, lighting and shadow data are bound statically
+		// because they do not change between the draws of one frame.
+		bindings[ShaderBindings::k_nPerMaterialUniformBuffer].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+		bindings[ShaderBindings::k_nPerFrameUniformBuffer].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		bindings[ShaderBindings::k_nLightingUniformBuffer].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		bindings[ShaderBindings::k_nShadowUniformBuffer].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+
 		// One flag entry per layout binding: the bindless array is partially bound
 		// (only the slots the engine actually created are written, and shaders only
 		// index those), everything else is a single descriptor.
@@ -125,18 +137,20 @@ namespace Vsp
 
 		// Pool: one set per frame in flight. Each bindless set carries the full
 		// sampled-image array, so the pool limit must cover every slot.
-		VkDescriptorPoolSize poolSizes[3] = {};
+		VkDescriptorPoolSize poolSizes[4] = {};
 		poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-		poolSizes[0].descriptorCount = uFrameCount * 2u;   // the camera block and the per-draw block
+		poolSizes[0].descriptorCount = uFrameCount * 3u;   // the camera, the per-draw and the material block
 		poolSizes[1].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 		poolSizes[1].descriptorCount = uFrameCount * k_nMaxBindlessTextureCount;
 		poolSizes[2].type = VK_DESCRIPTOR_TYPE_SAMPLER;   // The engine's sampler binding.
 		poolSizes[2].descriptorCount = uFrameCount;
+		poolSizes[3].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		poolSizes[3].descriptorCount = uFrameCount * 3u;   // the frame's globals, lighting and shadow blocks
 
 		VkDescriptorPoolCreateInfo poolCreateInfo = {};
 		poolCreateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 		poolCreateInfo.maxSets = uFrameCount;
-		poolCreateInfo.poolSizeCount = 3;
+		poolCreateInfo.poolSizeCount = 4;
 		poolCreateInfo.pPoolSizes = poolSizes;
 
 		if (vkCreateDescriptorPool(device, &poolCreateInfo, nullptr, &m_VkDescriptorPool) != VK_SUCCESS)
@@ -185,7 +199,32 @@ namespace Vsp
 			drawBufferInfo.offset = 0;
 			drawBufferInfo.range = ShaderBindings::k_nDrawConstantBufferByteSize;
 
-			VkWriteDescriptorSet writes[3] = {};
+			// The material block of this frame, read through the dynamic offset the
+			// playback passes for binding 4.
+			VkDescriptorBufferInfo materialBufferInfo = {};
+			materialBufferInfo.buffer = ppFrameMaterialBuffers[uFrameIndex]->GetBuffer();
+			materialBufferInfo.offset = 0;
+			materialBufferInfo.range = ShaderBindings::k_nDrawConstantBufferByteSize;
+
+			// The frame's own three blocks: one buffer, three ranges, one binding
+			// each - a block the engine fills itself and every draw of the frame
+			// shares.
+			const uint32 uGlobalBlockBindings[3] =
+			{
+				ShaderBindings::k_nPerFrameUniformBuffer,
+				ShaderBindings::k_nLightingUniformBuffer,
+				ShaderBindings::k_nShadowUniformBuffer,
+			};
+			VkDescriptorBufferInfo globalBufferInfos[3] = {};
+			for (uint32 uGlobalIndex = 0; uGlobalIndex < 3u; ++uGlobalIndex)
+			{
+				globalBufferInfos[uGlobalIndex].buffer = ppFrameGlobalBuffers[uFrameIndex]->GetBuffer();
+				globalBufferInfos[uGlobalIndex].offset =
+					static_cast<VkDeviceSize>(uGlobalIndex) * ShaderBindings::k_nDrawConstantBufferByteSize;
+				globalBufferInfos[uGlobalIndex].range = ShaderBindings::k_nDrawConstantBufferByteSize;
+			}
+
+			VkWriteDescriptorSet writes[7] = {};
 			writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 			writes[0].dstSet = m_VkDescriptorSets[uFrameIndex];
 			writes[0].dstBinding = ShaderBindings::k_nCameraUniformBuffer;
@@ -204,17 +243,37 @@ namespace Vsp
 
 			writes[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 			writes[2].dstSet = m_VkDescriptorSets[uFrameIndex];
-			writes[2].dstBinding = ShaderBindings::k_nBindlessSampler;
+			writes[2].dstBinding = ShaderBindings::k_nPerMaterialUniformBuffer;
 			writes[2].dstArrayElement = 0;
-			writes[2].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+			writes[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 			writes[2].descriptorCount = 1;
-			writes[2].pImageInfo = &samplerInfo;
+			writes[2].pBufferInfo = &materialBufferInfo;
 
-			vkUpdateDescriptorSets(device, 3, writes, 0, nullptr);
+			for (uint32 uGlobalIndex = 0; uGlobalIndex < 3u; ++uGlobalIndex)
+			{
+				VkWriteDescriptorSet& globalWrite = writes[3u + uGlobalIndex];
+				globalWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+				globalWrite.dstSet = m_VkDescriptorSets[uFrameIndex];
+				globalWrite.dstBinding = uGlobalBlockBindings[uGlobalIndex];
+				globalWrite.dstArrayElement = 0;
+				globalWrite.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+				globalWrite.descriptorCount = 1;
+				globalWrite.pBufferInfo = &globalBufferInfos[uGlobalIndex];
+			}
+
+			writes[6].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			writes[6].dstSet = m_VkDescriptorSets[uFrameIndex];
+			writes[6].dstBinding = ShaderBindings::k_nBindlessSampler;
+			writes[6].dstArrayElement = 0;
+			writes[6].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+			writes[6].descriptorCount = 1;
+			writes[6].pImageInfo = &samplerInfo;
+
+			vkUpdateDescriptorSets(device, 7, writes, 0, nullptr);
 		}
 
-		LOG_INFO(kLogTag, "Bindless descriptors ready ({} sampled-image slots, per-draw blocks of {} byte(s)).",
-			k_nMaxBindlessTextureCount, ShaderBindings::k_nDrawConstantBufferByteSize);
+		LOG_INFO(kLogTag, "Bindless descriptors ready ({} sampled-image slots, blocks of {} byte(s), {} binding(s)).",
+			k_nMaxBindlessTextureCount, ShaderBindings::k_nDrawConstantBufferByteSize, ShaderBindings::k_nBindingCount);
 		return true;
 	}
 

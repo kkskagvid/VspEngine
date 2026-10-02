@@ -1,6 +1,7 @@
 #include "RuntimePCH.h"
 
 #include <cstdio>
+#include <cstring>
 
 #include "Classes/Scene.h"
 #include "Common/PlatformMisc.h"
@@ -43,19 +44,21 @@ namespace Vsp
 			{
 			case ShaderResourceKind::UniformBuffer:
 				// A uniform block is either the frame's camera block (binding 0,
-				// the one the Pass opens with VSP_CONSTANT_BUFFER(Camera)) or the
-				// draw's own block (binding 1). HLSLCC puts each where it belongs,
-				// and a block at any OTHER binding is one the engine never binds.
+				// the one a shader declares as CONSTANT_BUFFER(PerCamera)) or the
+				// engine's per-draw block (binding 1, CONSTANT_BUFFER(PreDraw)).
+				// HLSLCC puts each where its NAME says it belongs, and a block at
+				// any OTHER binding is one the engine never binds.
 				if (resource.uDescriptorSet != ShaderBindings::k_nDescriptorSet ||
-					(resource.uBinding != ShaderBindings::k_nCameraUniformBuffer &&
-						resource.uBinding != ShaderBindings::k_nDrawConstantBuffer))
+					!ShaderBindings::IsUniformBlockBinding(resource.uBinding))
 				{
 					snprintf(sMessage, sizeof(sMessage),
 						"the shader '%s' reads the uniform block '%s' in its %s stage at set %u binding %u, "
-						"but the engine provides the camera block at binding %u and the per-draw block at binding %u",
+						"but the engine binds a fixed block at %u, %u, %u, %u, %u and %u",
 						sShaderName.GetData(), resource.Name, pStageName,
 						resource.uDescriptorSet, resource.uBinding,
-						ShaderBindings::k_nCameraUniformBuffer, ShaderBindings::k_nDrawConstantBuffer);
+						ShaderBindings::k_nCameraUniformBuffer, ShaderBindings::k_nDrawConstantBuffer,
+						ShaderBindings::k_nPerMaterialUniformBuffer, ShaderBindings::k_nPerFrameUniformBuffer,
+						ShaderBindings::k_nLightingUniformBuffer, ShaderBindings::k_nShadowUniformBuffer);
 					outErrorText = sMessage;
 					return false;
 				}
@@ -91,14 +94,21 @@ namespace Vsp
 		for (uint32 uBlockIndex = 0; uBlockIndex < stage.uConstantBufferCount; ++uBlockIndex)
 		{
 			const Shader::ConstantBufferBinding& block = stage.ConstantBuffers[uBlockIndex];
-			if (block.uBinding != ShaderBindings::k_nCameraUniformBuffer &&
-				block.uBinding != ShaderBindings::k_nDrawConstantBuffer)
+
+			// A block has to be at the binding its NAME belongs to, not merely at
+			// one of the bindings the engine has: a shader whose camera block sits
+			// where the per-draw block belongs would read the draw's data as the
+			// camera's. The name is the contract, so the name is what is checked -
+			// which also catches a container compiled against an older vocabulary.
+			const char* pExpectedBlockName = ShaderBindings::GetProvidedBlockName(block.uBinding);
+			if (pExpectedBlockName == nullptr || std::strcmp(block.Name, pExpectedBlockName) != 0)
 			{
 				snprintf(sMessage, sizeof(sMessage),
 					"the shader '%s' declares the uniform block '%s' in its %s stage at binding %u, "
-					"but the engine binds a block at %u (the camera) and at %u (the draw)",
+					"but the engine binds '%s' at %u (the fixed name of the block there) and '%s' at %u",
 					sShaderName.GetData(), block.Name, pStageName, block.uBinding,
-					ShaderBindings::k_nCameraUniformBuffer, ShaderBindings::k_nDrawConstantBuffer);
+					ShaderBindings::k_pPerCameraBlockName, ShaderBindings::k_nCameraUniformBuffer,
+					ShaderBindings::k_pPreDrawBlockName, ShaderBindings::k_nDrawConstantBuffer);
 				outErrorText = sMessage;
 				return false;
 			}

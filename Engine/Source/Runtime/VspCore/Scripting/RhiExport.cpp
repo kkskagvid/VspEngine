@@ -175,6 +175,14 @@ CSHARP_EXPORT void VspRhi_SetClearColor(float fColorR, float fColorG, float fCol
 // Hands the frame the camera the pipeline renders from. Everything the engine
 // needs (the matrices a shader multiplies by and the lens the camera carries)
 // travels in one call, so a pipeline sets its camera with one line.
+// The frame's light: the direction it travels (xyz) and its intensity (w). The
+// backend writes it into the engine's VspLighting block, so a shader reads the
+// FRAME's light instead of being handed one per draw.
+CSHARP_EXPORT void VspRhi_SetFrameLight(float fLightX, float fLightY, float fLightZ, float fLightW)
+{
+	Vsp::RenderCore::Get().SetFrameLightDirection(fLightX, fLightY, fLightZ, fLightW);
+}
+
 CSHARP_EXPORT void VspRhi_SetFrameCamera(uint32 uCameraHandle)
 {
 	const Vsp::Camera* pCamera = Vsp::Scene::Get().FindCamera(uCameraHandle);
@@ -246,6 +254,13 @@ CSHARP_EXPORT void VspRhi_CmdBindIndexBuffer(uint32 uIndexBuffer)
 // Sets the per-draw constant block for the draws that follow. The engine has no
 // push constants: the block is copied into the frame's draw-constant buffer and
 // bound with the dynamic offset of this command.
+// The MATERIAL block of the draws that follow: what a draw is made of, bound on
+// the engine's material binding with the draw's own dynamic offset.
+CSHARP_EXPORT void VspRhi_CmdSetMaterialConstants(const void* pData, uint32 uByteCount)
+{
+	Vsp::RenderCore::Get().SetMaterialConstants(pData, uByteCount);
+}
+
 CSHARP_EXPORT void VspRhi_CmdSetDrawConstants(const void* pData, uint32 uByteCount)
 {
 	Vsp::RenderCore::Get().SetDrawConstants(pData, uByteCount);

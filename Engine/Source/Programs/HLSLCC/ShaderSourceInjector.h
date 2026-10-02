@@ -15,11 +15,14 @@ namespace Hlslcc
 	//   1. the VULKAN HLSL NAMESPACE - "#include <vk/spirv.h>" (plus the include
 	//      directory that holds it) makes DXC's vk:: namespace available without
 	//      the shader knowing where the compiler keeps its headers;
-	//   2. the engine's UNIFORM-BLOCK VOCABULARY - VSP_CONSTANT_BUFFER(Name) /
-	//      VSP_CONSTANT_BUFFER_END(Name), which opens a cbuffer whose members are
-	//      read by their own names. There is no attribute shorthand besides it:
-	//      an interface variable is declared with its HLSL semantic (POSITION,
-	//      TEXCOORD0, SV_Target0, ...) and the compiler derives the location.
+	//   2. the engine's UNIFORM-BLOCK RULES - the comment that says a shader never
+	//      names a binding and never declares a push constant. The VOCABULARY a
+	//      block is opened with (CONSTANT_BUFFER / CONSTANT_BUFFER_END) is NOT
+	//      injected: it belongs to the builtin library
+	//      (<Vsp/ConstantBuffer.hlsl>), so a shader's own source says what a block
+	//      is. There is no attribute shorthand either: an interface variable is
+	//      declared with its HLSL semantic (POSITION, TEXCOORD0, SV_Target0, ...)
+	//      and the compiler derives the location.
 	//
 	// The prologue is inserted after the file's leading preprocessor block, so a
 	// shader can still opt out with a leading
@@ -37,10 +40,12 @@ namespace Hlslcc
 	// Header providing DXC's vk:: namespace, relative to the HLSL include root.
 	static constexpr const char* k_sVulkanNamespaceHeader = "vk/spirv.h";
 
-	// Name of the cbuffer VSP_CONSTANT_BUFFER(Camera) opens. It is the ONE block
-	// the engine binds from the frame rather than from the draw, so the name is
-	// what marks it while the engine's binding rule is applied to a module.
-	static constexpr const char* k_sCameraBlockName = "VspCamera";
+	// Name of the cbuffer CONSTANT_BUFFER(PerCamera) opens: the frame's camera
+	// block, the one the engine binds from the frame rather than from the draw.
+	// The name is what marks it - the binding rule is applied by NAME, so this
+	// constant and the fixed-block table in SpirvBindingAssigner.cpp are the same
+	// contract (see VspCore/Graphics/ShaderBindings.h for the whole list).
+	static constexpr const char* k_sCameraBlockName = "VspPerCamera";
 
 	struct InjectionOptions
 	{
@@ -48,7 +53,8 @@ namespace Hlslcc
 		// missing: only the #include is skipped then).
 		bool bInjectVulkanNamespace = true;
 
-		// Inject the engine's uniform-block vocabulary.
+		// Inject the engine's uniform-block RULES (the vocabulary itself lives in
+		// the builtin library, so there is nothing else left to inject).
 		bool bInjectEngineAttributeShorthands = true;
 	};
 

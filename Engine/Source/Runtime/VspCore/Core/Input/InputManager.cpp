@@ -63,7 +63,14 @@ namespace Vsp
         // from the player's hand, and the jump back to the middle happens after
         // nobody is looking.
         ApplyCursorMode();
-        if (m_eCursorMode == CursorMode::Locked)
+
+        // ApplyCursorMode() has just decided whether the pointer may actually be
+        // taken - the game ASKING for a locked cursor is not the same thing as
+        // the run allowing it. Centring the pointer for a request that was
+        // refused would move the user's cursor to a window they are not working
+        // in, and every recentre is also a mouse message the next frame would
+        // read as movement.
+        if (m_bIsCursorLocked)
         {
             int32 nCentreX = 0;
             int32 nCentreY = 0;
@@ -145,7 +152,13 @@ namespace Vsp
         // reports where it is, it is simply not drawn over the game.
         PlatformMisc::SetCursorVisible(!bIsLocked);
 
-        if (!bOwnsPointer || m_eCursorMode == CursorMode::Visible)
+        // Confinement is part of TAKING the pointer, so it follows the same
+        // decision as hiding and centring it: a request the run refused must not
+        // trap the user's pointer inside a window they are not working in - and
+        // a ClipCursor that the user's own pointer is outside of makes Windows
+        // warp it back in, which arrives as a mouse movement the game never
+        // asked for.
+        if (!bIsLocked)
         {
             PlatformMisc::ReleaseCursorConfinement();
         }
@@ -473,11 +486,46 @@ namespace Vsp
         // turning anything. A hand does not land on that same pixel by accident, and
         // the next real movement is measured from there in either case.
 
+        // The engine's own recentre is not a movement: a position the engine chose
+        // is recognised by the centre it stored, so it updates where the pointer
+        // is without turning anything. A hand does not land on that same pixel by
+        // accident, and the next real movement is measured from there either way.
+        const bool bIsEngineRecentredMove = m_bIsCursorLocked && m_bHasCursorCentre &&
+            (static_cast<int32>(fPositionX) == static_cast<int32>(m_fCursorCentreX)) &&
+            (static_cast<int32>(fPositionY) == static_cast<int32>(m_fCursorCentreY));
+
+        // A scheduled run's input is the SCHEDULE. A message that matches one of the
+        // positions the schedule just posted is that schedule's; while scripted
+        // input is active, every other mouse message is the pointer of whoever is
+        // at the machine and is dropped - otherwise the same run would produce a
+        // different picture depending on where that hand happened to be.
+        bool bIsScriptedMove = false;
+        if (m_nScriptedPositionCount > 0)
+        {
+            for (uint32 uOffset = 0; uOffset < m_nScriptedPositionCount; ++uOffset)
+            {
+                const uint32 uSlot = (m_nScriptedPositionHead + uOffset) % k_nScriptedPositionCount;
+                if (static_cast<int32>(fPositionX) == static_cast<int32>(m_aScriptedPositionX[uSlot]) &&
+                    static_cast<int32>(fPositionY) == static_cast<int32>(m_aScriptedPositionY[uSlot]))
+                {
+                    bIsScriptedMove = true;
+                    m_nScriptedPositionHead = (uSlot + 1) % k_nScriptedPositionCount;
+                    --m_nScriptedPositionCount;
+                    break;
+                }
+            }
+        }
+
+        if (m_bIsScriptedMouseInputEnabled && !bIsScriptedMove && !bIsEngineRecentredMove)
+        {
+            return;
+        }
+
         if (!m_bHasMousePosition)
         {
             m_bHasMousePosition = true;
         }
-        else
+        else if (!bIsEngineRecentredMove)
         {
             m_fMouseDeltaX += fPositionX - m_fMousePositionX;
             m_fMouseDeltaY += fPositionY - m_fMousePositionY;
@@ -485,6 +533,42 @@ namespace Vsp
 
         m_fMousePositionX = fPositionX;
         m_fMousePositionY = fPositionY;
+    }
+
+    void InputManager::ForgetMousePosition()
+    {
+        // Only where the pointer WAS is forgotten; the delta already accumulated
+        // this frame belongs to whoever read it and is left alone.
+        m_bHasMousePosition = false;
+    }
+
+    void InputManager::SetScriptedMouseInputEnabled(bool bIsEnabled)
+    {
+        m_bIsScriptedMouseInputEnabled = bIsEnabled;
+
+        if (!bIsEnabled)
+        {
+            // Nothing the schedule posted may outlive the schedule.
+            m_nScriptedPositionHead = 0;
+            m_nScriptedPositionCount = 0;
+        }
+    }
+
+    void InputManager::ExpectScriptedMousePosition(int32 nClientX, int32 nClientY)
+    {
+        // A ring, so two steps due in the same frame are both recognised: the
+        // oldest expectation is dropped when the ring is full, which can only
+        // happen for a frame that owes more steps than the ring has slots.
+        if (m_nScriptedPositionCount == k_nScriptedPositionCount)
+        {
+            m_nScriptedPositionHead = (m_nScriptedPositionHead + 1) % k_nScriptedPositionCount;
+            --m_nScriptedPositionCount;
+        }
+
+        const uint32 uSlot = (m_nScriptedPositionHead + m_nScriptedPositionCount) % k_nScriptedPositionCount;
+        m_aScriptedPositionX[uSlot] = static_cast<float>(nClientX);
+        m_aScriptedPositionY[uSlot] = static_cast<float>(nClientY);
+        ++m_nScriptedPositionCount;
     }
 
     void InputManager::HandleMouseButtonPressed(int32 nButton)

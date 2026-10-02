@@ -31,7 +31,7 @@ namespace Hlslcc
 	// image samplers) keep the binding the HLSL compiler gave them.
 	//
 	// WHICH uniform block is which comes from the vocabulary: the block a Pass
-	// opens with VSP_CONSTANT_BUFFER(Camera) compiles to the cbuffer this file
+	// declares with CONSTANT_BUFFER(PerCamera) compiles to the cbuffer this file
 	// knows by name (k_sCameraBlockName) and takes binding 0; every other uniform
 	// block is the per-draw block and takes binding 1. The engine binds ONE
 	// per-draw block per draw, so a Pass that declares more than one is refused

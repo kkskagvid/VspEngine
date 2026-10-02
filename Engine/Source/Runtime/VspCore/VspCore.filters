@@ -108,7 +108,7 @@
     <ClCompile Include="Engine\Core\Utils\PlatformMisc.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\Core\Application.cpp">
+    <ClCompile Include="Engine\Core\WindowHost.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="Engine\Core\Templates\Allocator.cpp">
@@ -248,7 +248,7 @@
     <ClInclude Include="Engine\Core\Task\RenderThread.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\Core\Application.h">
+    <ClInclude Include="Engine\Core\WindowHost.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="Engine\Renderer\RHI\RenderPass.h">

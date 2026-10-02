@@ -40,6 +40,33 @@ namespace VspEngine.UI
 
 		public Vector2 UvMax { get; set; } = Vector2.One;
 
+		/// <summary>
+		/// Fits the sampled image INSIDE the element at the texture's own
+		/// proportions instead of stretching it to the element's rectangle. Used by
+		/// <see cref="ShowRawTexture"/>; a caller that wants the image filled to the
+		/// edges leaves it false.
+		/// </summary>
+		public bool PreserveAspectRatio { get; set; }
+
+		/// <summary>
+		/// Shows a texture AS IT IS: no tint, the whole UV range, and - unless
+		/// <paramref name="preserveAspectRatio"/> is false - the image fitted inside
+		/// the element rather than distorted to its shape.
+		///
+		/// This is what an inspector or a preview wants: the picture the texture
+		/// holds, centred in whatever rectangle the layout gave the element, with the
+		/// element's own frame (and its <see cref="BorderColor"/>) untouched. The
+		/// layout therefore never has to know the texture's size.
+		/// </summary>
+		public void ShowRawTexture(Texture2D texture, bool preserveAspectRatio = true)
+		{
+			Texture = texture;
+			Color = new Color(1.0f, 1.0f, 1.0f, 1.0f);
+			UvMin = Vector2.Zero;
+			UvMax = Vector2.One;
+			PreserveAspectRatio = preserveAspectRatio;
+		}
+
 		protected override void OnDraw(UiDrawList drawList, UiTheme theme, Matrix4x4 projection)
 		{
 			if (WidthOrHeightIsEmpty())
@@ -56,9 +83,14 @@ namespace VspEngine.UI
 				return;
 			}
 
+			// The image may be letterboxed inside the element; the hairline below
+			// still follows the element's own frame, which is what the layout asked
+			// for and what the border describes.
+			UiRect drawBounds = ResolveDrawBounds();
+
 			Vector4 color = UiTheme.ToVector(Color);
 			drawList.AddQuad(
-				AbsoluteBounds.Min, AbsoluteBounds.Max,
+				drawBounds.Min, drawBounds.Max,
 				UvMin, UvMax,
 				color, color, color, color,
 				textureBindlessSlot, projection);
@@ -81,6 +113,49 @@ namespace VspEngine.UI
 				drawList.AddRectangle(new UiRect(bounds.Left, bounds.Top + thickness, thickness, bounds.Height - (thickness * 2.0f)), borderColor, solidSlot, projection);
 				drawList.AddRectangle(new UiRect(bounds.Right - thickness, bounds.Top + thickness, thickness, bounds.Height - (thickness * 2.0f)), borderColor, solidSlot, projection);
 			}
+		}
+
+		/// <summary>
+		/// Where the image is actually drawn. It is the element's whole rectangle
+		/// unless the texture's proportions are being preserved, in which case it is
+		/// the largest rectangle of the texture's shape that fits inside it -
+		/// centred, never cropped and never stretched.
+		/// </summary>
+		private UiRect ResolveDrawBounds()
+		{
+			Texture2D? texture = Texture;
+			if (!PreserveAspectRatio || texture == null || texture.Width == 0 || texture.Height == 0)
+			{
+				return AbsoluteBounds;
+			}
+
+			float sourceAspect = (float)texture.Width / texture.Height;
+			if (AbsoluteBounds.Height <= 0.0f)
+			{
+				return AbsoluteBounds;
+			}
+
+			float boundsAspect = AbsoluteBounds.Width / AbsoluteBounds.Height;
+			float width = AbsoluteBounds.Width;
+			float height = AbsoluteBounds.Height;
+
+			// Fit, not fill: the whole image is always inside the element, so a
+			// texture wider than the element is limited by width and a taller one by
+			// height.
+			if (boundsAspect > sourceAspect)
+			{
+				width = height * sourceAspect;
+			}
+			else
+			{
+				height = width / sourceAspect;
+			}
+
+			return new UiRect(
+				AbsoluteBounds.Left + ((AbsoluteBounds.Width - width) * 0.5f),
+				AbsoluteBounds.Top + ((AbsoluteBounds.Height - height) * 0.5f),
+				width,
+				height);
 		}
 
 		private bool WidthOrHeightIsEmpty() => AbsoluteBounds.Width <= 0.0f || AbsoluteBounds.Height <= 0.0f;

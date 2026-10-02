@@ -2,6 +2,7 @@
 
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "Math/Matrix4x4.h"
+#include "Math/Simd.h"
 
 namespace Vsp
 {
@@ -181,17 +182,29 @@ namespace Vsp
 
 	Matrix4x4 Matrix4x4::Multiply(const Matrix4x4& Other) const
 	{
+		// Every element of the product is one ROW of this matrix dotted with one
+		// COLUMN of the other. Each dot product is four lane products (one SIMD
+		// multiply) summed left to right - the same order the four-term sum was
+		// written in, so the value is the one the scalar form produced.
 		Matrix4x4 result;
 		for (size_t nRow = 0; nRow < 4; ++nRow)
 		{
+			const float aRow[4] =
+			{
+				GetElement(nRow, 0), GetElement(nRow, 1), GetElement(nRow, 2), GetElement(nRow, 3),
+			};
+
 			for (size_t nColumn = 0; nColumn < 4; ++nColumn)
 			{
-				float fSum = 0.0f;
-				for (size_t nIndex = 0; nIndex < 4; ++nIndex)
+				const float aColumn[4] =
 				{
-					fSum += GetElement(nRow, nIndex) * Other.GetElement(nIndex, nColumn);
-				}
-				result.SetElement(nRow, nColumn, fSum);
+					Other.GetElement(0, nColumn), Other.GetElement(1, nColumn),
+					Other.GetElement(2, nColumn), Other.GetElement(3, nColumn),
+				};
+
+				float aProducts[4] = {};
+				SimdMultiply4(aRow, aColumn, aProducts);
+				result.SetElement(nRow, nColumn, SimdHorizontalSum4InLaneOrder(aProducts));
 			}
 		}
 		return result;

@@ -147,6 +147,9 @@ namespace VspEngine.Rendering
 		internal static extern void VspRhi_SetFrameCamera(uint camera);
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspRhi_SetFrameLight(float lightX, float lightY, float lightZ, float lightW);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspRhi_CmdBeginRenderPass();
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
@@ -169,6 +172,9 @@ namespace VspEngine.Rendering
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspRhi_CmdSetDrawConstants([In] byte[] data, uint byteCount);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspRhi_CmdSetMaterialConstants([In] byte[] data, uint byteCount);
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspRhi_CmdDraw(uint vertexCount, uint firstVertex);

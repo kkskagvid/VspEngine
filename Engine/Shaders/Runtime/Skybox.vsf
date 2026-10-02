@@ -96,7 +96,7 @@ Shader "Vsp/Skybox"
             // Into the world: the camera-to-world matrix is the world transform
             // of the object the camera belongs to, so its rotation is exactly
             // what turns a view direction into a world direction.
-            float3 fWorldDirection = VspSafeNormalize(
+            float3 fWorldDirection = SafeNormalize(
                 mul((float3x3)CameraToWorldMatrix, fViewDirection),
                 float3(0.0f, 0.0f, -1.0f));
 
@@ -116,14 +116,14 @@ Shader "Vsp/Skybox"
                 fHeight = -fHeight;
             }
 
-            float fBlend = pow(VspSaturate(fHeight), max(fFalloff, VSP_EPSILON));
+            float fBlend = pow(saturate(fHeight), max(fFalloff, VSP_EPSILON));
             float3 fSkyColor = lerp(HorizonColor.rgb, fTargetColor, fBlend);
 
             // -------- The sun --------
             // A disc of a known angular size plus a wide glow around it. The
             // direction is the one the directional light in the scene travels
             // FROM, so the sky and the shading agree about where the light is.
-            float3 fDirectionToSun = VspSafeNormalize(
+            float3 fDirectionToSun = SafeNormalize(
                 SunDirection.xyz, float3(0.0f, 1.0f, 0.0f));
             float fCosineToSun = dot(fWorldDirection, fDirectionToSun);
 
@@ -132,7 +132,7 @@ Shader "Vsp/Skybox"
             float fDiscInner = SunColor.a;
             float fDiscOuter = fDiscInner + ((1.0f - fDiscInner) * 0.15f);
             float fSunDisc = smoothstep(fDiscInner, fDiscOuter, fCosineToSun);
-            float fSunGlow = pow(VspSaturate(fCosineToSun), max(SkyShape.z, VSP_EPSILON));
+            float fSunGlow = pow(saturate(fCosineToSun), max(SkyShape.z, VSP_EPSILON));
 
             float3 fSunLight = SunColor.rgb *
                 ((fSunGlow + fSunDisc) * SunDirection.w);

@@ -55,6 +55,25 @@ namespace Hlslcc
 		// Name of the builtin library directory staged next to the compiler.
 		const std::string& GetBuiltinLibraryDirectoryName() const { return m_sBuiltinLibraryDirectoryName; }
 
+		// The installations the configuration names EXPLICITLY, resolved against
+		// the executable directory. Empty when the file names none, in which case
+		// only the environment variables and the built-in layout locate them.
+		//
+		// Naming one is what a machine that keeps its SDK somewhere unusual needs:
+		// the include roots and the compiler binary of that installation are then
+		// probed BEFORE the built-in layout instead of after it.
+		const std::string& GetDxcRoot() const { return m_sDxcRoot; }
+		const std::string& GetVulkanSdkRoot() const { return m_sVulkanSdkRoot; }
+
+		// Where SPIRV-Cross is. It is INFORMATIONAL in this build: HLSLCCLib links
+		// SPIRV-Cross in, so nothing is loaded from this directory. The member is
+		// read (and reported) so a build that switches to a dynamically loaded
+		// SPIRV-Cross finds its path in the same file as the other two.
+		const std::string& GetSpirvCrossRoot() const { return m_sSpirvCrossRoot; }
+
+		// Sub-directories searched inside an installation for dxcompiler.dll.
+		const std::vector<std::string>& GetDxcBinarySubdirectories() const { return m_DxcBinarySubdirectories; }
+
 		// Environment variables that point at a DXC installation and at a Vulkan
 		// SDK, and the members of each that are searched.
 		const std::vector<std::string>& GetDxcRootEnvironmentVariables() const { return m_DxcRootEnvironmentVariables; }
@@ -71,6 +90,10 @@ namespace Hlslcc
 	private:
 		// Applies the built-in defaults: the layout the repository ships.
 		void ApplyDefaults();
+
+		// Folds a named installation's sub-directories into the include roots and
+		// the compiler binary candidates, ahead of everything else.
+		void PrependNamedInstallationPaths();
 
 		// Resolves a configured relative path against the executable directory,
 		// folding its ".." segments away.
@@ -89,5 +112,10 @@ namespace Hlslcc
 		std::vector<std::string> m_DxcIncludeSubdirectories;
 		std::vector<std::string> m_VulkanSdkIncludeSubdirectories;
 		std::vector<std::string> m_VulkanSdkBinarySubdirectories;
+		std::vector<std::string> m_DxcBinarySubdirectories;
+
+		std::string m_sDxcRoot;
+		std::string m_sVulkanSdkRoot;
+		std::string m_sSpirvCrossRoot;
 	};
 }

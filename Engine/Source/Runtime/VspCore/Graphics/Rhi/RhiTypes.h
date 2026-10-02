@@ -93,6 +93,13 @@ namespace Vsp
 		Draw = 8,
 		BindIndexBuffer = 9,
 		DrawIndexed = 10,
+
+		// The MATERIAL block of the draws that follow - what the draw is made of,
+		// as opposed to SetDrawConstants, which is where it is. It is a command of
+		// its own because material data is not per-draw data: two draws of one
+		// material carry the same block, and the engine gives each of them its own
+		// slot in the frame's material buffer, addressed by a dynamic offset.
+		SetMaterialConstants = 11,
 	};
 
 	// -------------------------------------------------------------------------

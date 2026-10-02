@@ -91,6 +91,63 @@ namespace Vsp
 	}
 
 	// =========================================================================
+	// MemoryOutputDevice
+	// =========================================================================
+
+	void MemoryOutputDevice::SetCapacityBytes(uint32 uCapacityBytes)
+	{
+		// A capacity small enough to lose the line that matters is the same as not
+		// having the device; one kilobyte is the smallest that is worth keeping.
+		m_uCapacityBytes = (uCapacityBytes >= 1024u) ? uCapacityBytes : 1024u;
+		TrimToCapacity();
+	}
+
+	void MemoryOutputDevice::TrimToCapacity()
+	{
+		const size_t nByteCount = m_sContent.GetByteLength();
+		if (nByteCount <= m_uCapacityBytes)
+		{
+			return;
+		}
+
+		// The OLDEST text goes first. Dropping bytes can cut a multi-byte character
+		// in half, which is deliberate: the buffer is diagnostic text, and keeping
+		// the most recent bytes whole is worth more than keeping a character that
+		// is about to be trimmed anyway.
+		const size_t nExcessByteCount = nByteCount - m_uCapacityBytes;
+		m_sContent = m_sContent.GetSubString(nExcessByteCount, m_uCapacityBytes);
+	}
+
+	void MemoryOutputDevice::Write(const VspString& sContent)
+	{
+		m_sContent.Append(sContent);
+		TrimToCapacity();
+	}
+
+	bool MemoryOutputDevice::SaveToFile(const VspString& sFilePath)
+	{
+		if (m_sContent.IsEmpty())
+		{
+			// Nothing was collected, so there is no file to write - which is a
+			// success for the caller (nothing to do), not a failure.
+			return false;
+		}
+
+		FileOutputDevice fileDevice;
+		if (!fileDevice.Open(sFilePath))
+		{
+			// Open() logged the reason; the caller only has to know it did not
+			// happen.
+			return false;
+		}
+
+		fileDevice.Write(m_sContent);
+		fileDevice.Flush();
+		fileDevice.Close();
+		return true;
+	}
+
+	// =========================================================================
 	// OutputDeviceRegistry
 	// =========================================================================
 

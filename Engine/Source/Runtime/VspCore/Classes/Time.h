@@ -67,6 +67,25 @@ namespace Vsp
 		// Frames advanced so far.
 		uint64 GetFrameCount() const { return m_nFrameCount; }
 
+		// -------- The fixed clock --------
+		// The simulation advances in FIXED steps, and its clock is not the frame
+		// clock: a frame that took 33 ms runs two 16.6 ms steps and a frame that
+		// took 8 ms runs one, so "how much time has the simulation run" is not
+		// "how much time has the machine drawn". That is what this half of the
+		// class answers.
+		//
+		// The STEP LENGTH belongs to the simulation (PhysicsWorld), which is why
+		// AdvanceFixedStep takes it: this clock accumulates only what the
+		// simulation actually ran.
+		float GetFixedDeltaTime() const { return m_fFixedDeltaTime; }
+		float GetFixedTime() const { return m_fFixedTime; }
+		int64 GetFixedStepCount() const { return m_nFixedStepCount; }
+
+		// Adds one fixed step of the given length to the fixed clock. A length the
+		// clock cannot use (negative, NaN) adds nothing rather than moving the
+		// simulation's clock backwards.
+		void AdvanceFixedStep(float fFixedDeltaSeconds);
+
 		// Smoothed frames per second, so a readout does not flicker.
 		float GetFramesPerSecond() const { return m_fFramesPerSecond; }
 
@@ -116,5 +135,8 @@ namespace Vsp
 		float m_fMaximumDeltaSeconds = k_fDefaultMaximumDeltaSeconds;
 		float m_fFramesPerSecond = 0.0f;
 		uint64 m_nFrameCount = 0;
+		float m_fFixedDeltaTime = 0.0f;
+		float m_fFixedTime = 0.0f;
+		int64 m_nFixedStepCount = 0;
 	};
 }

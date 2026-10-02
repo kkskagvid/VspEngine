@@ -4,7 +4,7 @@
 #include "Classes/GameObject.h"
 #include "Classes/Rigidbody.h"
 #include "Classes/Scene.h"
-#include "Physics/PhysicsWorld.h"
+#include "Classes/Physics.h"
 #include "Scripting/ScriptExport.h"
 
 // -------------------------------------------------------------------------
@@ -13,10 +13,14 @@
 // VspEngine.Physics P/Invoke these exact names from VspCore.dll.
 //
 // A rigidbody and a collider belong to a game object, exactly like a camera;
-// the shapes, the motion and the simulation live in Classes/Rigidbody,
-// Classes/Collider and Physics/PhysicsWorld. Everything is plain data in and
-// out - no exceptions cross the boundary, and an operation on a handle that
-// does not resolve reports the empty value instead of failing.
+// the shapes and the motion live in Classes/Rigidbody and Classes/Collider, and
+// the simulation is reached through Classes/Physics - the scene-facing facade -
+// rather than through Physics/PhysicsWorld, which owns the solver and stays
+// behind it. This file converts arguments for C# and nothing else.
+//
+// Everything is plain data in and out - no exceptions cross the boundary, and an
+// operation on a handle that does not resolve reports the empty value instead of
+// failing.
 // -------------------------------------------------------------------------
 
 // -------- Rigidbody --------
@@ -514,7 +518,7 @@ CSHARP_EXPORT uint32 VspScene_GetLiveColliderCount()
 
 CSHARP_EXPORT void VspPhysics_Step(float fDeltaSeconds)
 {
-	Vsp::PhysicsWorld::Get().Step(fDeltaSeconds);
+	Vsp::Physics::Step(fDeltaSeconds);
 }
 
 CSHARP_EXPORT void VspPhysics_GetGravity(float* pOutXyz)
@@ -524,7 +528,9 @@ CSHARP_EXPORT void VspPhysics_GetGravity(float* pOutXyz)
 		return;
 	}
 
-	const Vsp::Vector3& gravity = Vsp::PhysicsWorld::Get().GetGravity();
+	// By value: the facade answers with a copy, so this is not a reference into the
+	// world that a later SetGravity could invalidate.
+	const Vsp::Vector3 gravity = Vsp::Physics::GetGravity();
 	pOutXyz[0] = gravity.fX;
 	pOutXyz[1] = gravity.fY;
 	pOutXyz[2] = gravity.fZ;
@@ -532,27 +538,27 @@ CSHARP_EXPORT void VspPhysics_GetGravity(float* pOutXyz)
 
 CSHARP_EXPORT void VspPhysics_SetGravity(float fGravityX, float fGravityY, float fGravityZ)
 {
-	Vsp::PhysicsWorld::Get().SetGravity(Vsp::Vector3(fGravityX, fGravityY, fGravityZ));
+	Vsp::Physics::SetGravity(Vsp::Vector3(fGravityX, fGravityY, fGravityZ));
 }
 
 CSHARP_EXPORT uint32 VspPhysics_GetSolverIterationCount()
 {
-	return Vsp::PhysicsWorld::Get().GetSolverIterationCount();
+	return Vsp::Physics::GetSolverIterationCount();
 }
 
 CSHARP_EXPORT void VspPhysics_SetSolverIterationCount(uint32 uSolverIterationCount)
 {
-	Vsp::PhysicsWorld::Get().SetSolverIterationCount(uSolverIterationCount);
+	Vsp::Physics::SetSolverIterationCount(uSolverIterationCount);
 }
 
 CSHARP_EXPORT int32 VspPhysics_GetAutoSimulation()
 {
-	return Vsp::PhysicsWorld::Get().IsAutoSimulationEnabled() ? 1 : 0;
+	return Vsp::Physics::IsAutoSimulationEnabled() ? 1 : 0;
 }
 
 CSHARP_EXPORT void VspPhysics_SetAutoSimulation(int32 bAutoSimulationEnabled)
 {
-	Vsp::PhysicsWorld::Get().SetAutoSimulationEnabled(bAutoSimulationEnabled != 0);
+	Vsp::Physics::SetAutoSimulationEnabled(bAutoSimulationEnabled != 0);
 }
 
 // -------- Fixed time step --------
@@ -562,43 +568,44 @@ CSHARP_EXPORT void VspPhysics_SetAutoSimulation(int32 bAutoSimulationEnabled)
 
 CSHARP_EXPORT float VspPhysics_GetFixedTimeStep()
 {
-	return Vsp::PhysicsWorld::Get().GetFixedTimeStepSeconds();
+	return Vsp::Physics::GetFixedTimeStepSeconds();
 }
 
 CSHARP_EXPORT void VspPhysics_SetFixedTimeStep(float fFixedTimeStepSeconds)
 {
-	Vsp::PhysicsWorld::Get().SetFixedTimeStepSeconds(fFixedTimeStepSeconds);
+	Vsp::Physics::SetFixedTimeStepSeconds(fFixedTimeStepSeconds);
 }
 
 CSHARP_EXPORT uint32 VspPhysics_GetLastFrameStepCount()
 {
-	return Vsp::PhysicsWorld::Get().GetLastFrameStepCount();
+	return Vsp::Physics::GetLastFrameStepCount();
 }
 
 CSHARP_EXPORT uint32 VspPhysics_GetDroppedStepCount()
 {
-	return Vsp::PhysicsWorld::Get().GetDroppedStepCount();
+	return Vsp::Physics::GetDroppedStepCount();
 }
 
 CSHARP_EXPORT float VspPhysics_GetAccumulatedTime()
 {
-	return Vsp::PhysicsWorld::Get().GetAccumulatedTimeSeconds();
+	return Vsp::Physics::GetAccumulatedTimeSeconds();
 }
 
 CSHARP_EXPORT uint32 VspPhysics_GetContactCount()
 {
-	return Vsp::PhysicsWorld::Get().GetContactCount();
+	return Vsp::Physics::GetContactCount();
 }
 
 CSHARP_EXPORT void VspPhysics_GetContact(uint32 uContactIndex, uint32* pOutHandles2, float* pOutValues7)
 {
-	const Vsp::PhysicsWorld& world = Vsp::PhysicsWorld::Get();
-	if (uContactIndex >= world.GetContactCount())
+	// The facade answers "is there such a contact", so this translation unit never
+	// bounds-checks the world itself.
+	Vsp::PhysicsContact contact = {};
+	if (!Vsp::Physics::GetContact(uContactIndex, contact))
 	{
 		return;
 	}
 
-	const Vsp::PhysicsContact& contact = world.GetContact(uContactIndex);
 	if (pOutHandles2 != nullptr)
 	{
 		pOutHandles2[0] = contact.uColliderHandleA;
@@ -623,7 +630,7 @@ CSHARP_EXPORT void VspPhysics_GetStats(uint32* pOutValues6)
 		return;
 	}
 
-	const Vsp::PhysicsStepStats& stats = Vsp::PhysicsWorld::Get().GetStats();
+	const Vsp::PhysicsStepStats& stats = Vsp::Physics::GetStats();
 	pOutValues6[0] = stats.uColliderCount;
 	pOutValues6[1] = stats.uDynamicBodyCount;
 	pOutValues6[2] = stats.uPairCount;
@@ -642,7 +649,7 @@ CSHARP_EXPORT uint32 VspPhysics_Raycast(
 	float* pOutValues7)
 {
 	Vsp::PhysicsRaycastHit hit;
-	const bool bHasHit = Vsp::PhysicsWorld::Get().Raycast(
+	const bool bHasHit = Vsp::Physics::Raycast(
 		Vsp::Vector3(fOriginX, fOriginY, fOriginZ),
 		Vsp::Vector3(fDirectionX, fDirectionY, fDirectionZ),
 		fMaximumDistance,

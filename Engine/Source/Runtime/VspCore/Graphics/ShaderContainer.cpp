@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "Common/PlatformMisc.h"
+#include "Common/FileSystem.h"
 #include "Core/Logging/Log.h"
 #include "Core/String/VspStringFormat.h"
 #include "Graphics/ShaderContainer.h"
@@ -37,20 +37,13 @@ namespace Vsp
 		m_Entries.Clear();
 		m_Metadata = JsonValue();
 
-		FILE* pFile = PlatformMisc::OpenFileForReading(sFilePath);
-		if (pFile == nullptr)
+		// The whole-file read belongs to Common/FileSystem: a container that could
+		// only be read part-way is refused there rather than parsed as a short one.
+		if (!FileSystem::ReadFileBytes(sFilePath, m_Bytes))
 		{
 			outErrorText = "cannot read the shader container '" + sFilePath + "'";
 			return false;
 		}
-
-		uint8 sBuffer[8192];
-		size_t nReadByteCount = 0;
-		while ((nReadByteCount = fread(sBuffer, 1, sizeof(sBuffer), pFile)) > 0)
-		{
-			m_Bytes.insert(m_Bytes.end(), sBuffer, sBuffer + nReadByteCount);
-		}
-		fclose(pFile);
 
 		if (m_Bytes.size() < sizeof(Vsfo::Header))
 		{

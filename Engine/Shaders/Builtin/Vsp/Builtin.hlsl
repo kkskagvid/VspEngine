@@ -21,6 +21,7 @@
 #ifndef VSP_BUILTIN_INCLUDED
 #define VSP_BUILTIN_INCLUDED
 
+#include <Vsp/ConstantBuffer.hlsl>
 #include <Vsp/Common.hlsl>
 #include <Vsp/Transform.hlsl>
 #include <Vsp/Texture.hlsl>

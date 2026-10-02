@@ -53,7 +53,9 @@ namespace Vsp
 			const VulkanContext& context,
 			uint32 uFrameCount,
 			const VulkanBuffer* const* ppFrameCameraBuffers,
-			const VulkanBuffer* const* ppFrameDrawConstantBuffers);
+			const VulkanBuffer* const* ppFrameDrawConstantBuffers,
+			const VulkanBuffer* const* ppFrameGlobalBuffers,
+			const VulkanBuffer* const* ppFrameMaterialBuffers);
 
 		// Writes one texture image into the given bindless slot of every
 		// per-frame descriptor set. The caller must make sure the sets are not in

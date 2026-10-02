@@ -1,12 +1,56 @@
 #include "RuntimePCH.h"
 
+#include <ctime>
+
 #include "Common/PlatformMisc.h"
+#include "Common/VspPathBuilder.h"
+#include "Common/VspPaths.h"
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "Core/Logging/Log.h"
+#include "Core/Output/OutputDevice.h"
+
+// localtime is the STANDARD call and the one a ported build has; MSVC prefers
+// localtime_s and reports the portable spelling as an error under /sdl. The same
+// suppression LaunchLoop uses keeps the standard call (its result is checked for
+// null either way, so the "unsafe" part of the warning does not apply here).
+#pragma warning(disable : 4996)
 
 namespace Vsp
 {
 	static constexpr const char* kLogTag = "ProcessFailedExit";
+
+	// A RELEASE build keeps its log in memory (MemoryOutputDevice) and writes it
+	// out only when the process exits abnormally - which is here. A DEBUG build
+	// has already written every line to its log file, so no memory device is
+	// registered: the lookup finds nothing and this is a no-op.
+	static void SaveCollectedLogOnFailure()
+	{
+		OutputDevice* pDeferredDevice = OutputDeviceRegistry::Get().FindDeviceByName("Memory");
+		if (pDeferredDevice == nullptr)
+		{
+			return;
+		}
+
+		// The name says a crash produced the file, and the timestamp keeps the next
+		// one from overwriting it. The clock is READ and CHECKED for the same reason
+		// Launch checks it: a machine whose clock is out of range still gets the log.
+		VspString sTimeStampText("unknown-time");
+		const time_t nNowTime = time(nullptr);
+		if (nNowTime != static_cast<time_t>(-1))
+		{
+			const tm* pLocalTime = localtime(&nNowTime);
+			if (pLocalTime != nullptr)
+			{
+				sTimeStampText = VspFormat::Format("{:04}-{:02}-{:02}-{:02}-{:02}-{:02}",
+					pLocalTime->tm_year + 1900, pLocalTime->tm_mon + 1, pLocalTime->tm_mday,
+					pLocalTime->tm_hour, pLocalTime->tm_min, pLocalTime->tm_sec);
+			}
+		}
+
+		const VspString sLogFilePath = VspPathBuilder(VspPaths::Get().GetLogDirectory())
+			.ToPathWith(sTimeStampText + "-crash.log");
+		pDeferredDevice->SaveToFile(sLogFilePath);
+	}
 
 	void ProcessFailedExit(const char* pTag, const VspString& sReason)
 	{
@@ -17,6 +61,10 @@ namespace Vsp
 
 		// 2. Make sure what was just written really left the process.
 		Log::Flush();
+
+		// 2b. A release build's log lived in memory until now; save it, so the one
+		//     run that failed is the one run that leaves a log file behind.
+		SaveCollectedLogOnFailure();
 
 		// 3. The crash prompt, unless it was switched off (automation runs use
 		//    --silent, where a modal dialog would block a headless run).

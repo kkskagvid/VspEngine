@@ -226,7 +226,15 @@ namespace Hlslcc
 
 		// Name of the configuration file, and the directory the repository keeps it
 		// in relative to its root.
-		constexpr const char* k_pConfigurationFileName = "VspPaths.json";
+		//
+		// hlslcc.json is the COMPILER'S OWN file: it names the Vulkan SDK, the DXC
+		// installation and the SPIRV-Cross location, and it lives next to
+		// HLSLCC.exe in the run directory. VspPaths.json (the engine's file, which
+		// keeps the same members in an "hlslCompiler" section) is still accepted -
+		// the acceptance run passes it with --paths - so a caller that only has the
+		// engine's file is not broken by the compiler having one of its own.
+		constexpr const char* k_pConfigurationFileName = "hlslcc.json";
+		constexpr const char* k_pLegacyConfigurationFileName = "VspPaths.json";
 		constexpr const char* k_pRepositoryConfigurationDirectory = "Config";
 		constexpr uint32_t k_nMaxAncestorSearchDepth = 6;
 
@@ -257,6 +265,7 @@ namespace Hlslcc
 		const char* const k_pDefaultDxcIncludeSubdirectories[] = { "inc" };
 		const char* const k_pDefaultVulkanSdkIncludeSubdirectories[] = { "Include\\dxc", "Include" };
 		const char* const k_pDefaultVulkanSdkBinarySubdirectories[] = { "Bin" };
+		const char* const k_pDefaultDxcBinarySubdirectories[] = { "bin" };
 	}
 
 	// -------------------------------------------------------------------------
@@ -298,6 +307,14 @@ namespace Hlslcc
 		m_VulkanSdkBinarySubdirectories.clear();
 		AppendDefaults(m_VulkanSdkBinarySubdirectories, k_pDefaultVulkanSdkBinarySubdirectories,
 			sizeof(k_pDefaultVulkanSdkBinarySubdirectories) / sizeof(k_pDefaultVulkanSdkBinarySubdirectories[0]));
+
+		m_DxcBinarySubdirectories.clear();
+		AppendDefaults(m_DxcBinarySubdirectories, k_pDefaultDxcBinarySubdirectories,
+			sizeof(k_pDefaultDxcBinarySubdirectories) / sizeof(k_pDefaultDxcBinarySubdirectories[0]));
+
+		m_sDxcRoot.clear();
+		m_sVulkanSdkRoot.clear();
+		m_sSpirvCrossRoot.clear();
 	}
 
 	std::string PathConfiguration::ResolveAgainstExecutableDirectory(const std::string& sRelativePath)
@@ -328,22 +345,32 @@ namespace Hlslcc
 		{
 			const std::string sExecutableDirectory = FilePathUtility::GetExecutableDirectory();
 
-			// 1. Next to the executable: what a staged run directory ships.
-			const std::string sBesideExecutable =
-				FilePathUtility::Combine(sExecutableDirectory, k_pConfigurationFileName);
-			if (FilePathUtility::DoesFileExist(sBesideExecutable))
+			// Probe the compiler's own file first and the engine's second, and next
+			// to the executable before the repository's Config directory - so a
+			// staged run reads the hlslcc.json the stager put beside it, and a tool
+			// run out of the build tree still finds the file the repository keeps.
+			const char* const pCandidateFileNames[] =
 			{
-				sFilePath = sBesideExecutable;
-			}
-			else
+				k_pConfigurationFileName,
+				k_pLegacyConfigurationFileName,
+			};
+
+			for (const char* pCandidateFileName : pCandidateFileNames)
 			{
-				// 2. The copy the repository keeps, found by walking up.
+				const std::string sBesideExecutable =
+					FilePathUtility::Combine(sExecutableDirectory, pCandidateFileName);
+				if (FilePathUtility::DoesFileExist(sBesideExecutable))
+				{
+					sFilePath = sBesideExecutable;
+					break;
+				}
+
 				std::string sAncestorDirectory = sExecutableDirectory;
-				for (uint32_t uDepth = 0; uDepth < k_nMaxAncestorSearchDepth && sFilePath.empty(); ++uDepth)
+				for (uint32_t uDepth = 0; uDepth < k_nMaxAncestorSearchDepth; ++uDepth)
 				{
 					const std::string sCandidatePath = FilePathUtility::Combine(
 						FilePathUtility::Combine(sAncestorDirectory, k_pRepositoryConfigurationDirectory),
-						k_pConfigurationFileName);
+						pCandidateFileName);
 					if (FilePathUtility::DoesFileExist(sCandidatePath))
 					{
 						sFilePath = sCandidatePath;
@@ -357,15 +384,20 @@ namespace Hlslcc
 					}
 					sAncestorDirectory = sParentDirectory;
 				}
+
+				if (!sFilePath.empty())
+				{
+					break;
+				}
 			}
 		}
 
 		if (sFilePath.empty())
 		{
 			std::fprintf(stderr,
-				"HLSLCC: no path configuration ('%s') was found; the built-in layout is used. "
+				"HLSLCC: no path configuration ('%s' or '%s') was found; the built-in layout is used. "
 				"Pass --paths <file> to name one.\n",
-				k_pConfigurationFileName);
+				k_pConfigurationFileName, k_pLegacyConfigurationFileName);
 			return false;
 		}
 
@@ -394,9 +426,16 @@ namespace Hlslcc
 		}
 		std::fclose(pFile);
 
-		// The section this class reads, then the members inside it.
+		// Two documents spell this configuration: hlslcc.json keeps the members at
+		// its ROOT, and the engine's VspPaths.json keeps them in an "hlslCompiler"
+		// section. The section is entered only when the document HAS one, so the
+		// same reader serves both and passing the engine's file with --paths keeps
+		// working.
 		JsonCursor cursor(sText);
-		cursor.SkipToMember("hlslCompiler");
+		if (sText.find("\"hlslCompiler\"") != std::string::npos)
+		{
+			cursor.SkipToMember("hlslCompiler");
+		}
 
 		std::vector<std::string> rawValues;
 		std::string sValue;
@@ -464,6 +503,25 @@ namespace Hlslcc
 		cursor.ReadStringArrayMember("dxcIncludeSubdirectories", m_DxcIncludeSubdirectories);
 		cursor.ReadStringArrayMember("vulkanSdkIncludeSubdirectories", m_VulkanSdkIncludeSubdirectories);
 		cursor.ReadStringArrayMember("vulkanSdkBinarySubdirectories", m_VulkanSdkBinarySubdirectories);
+		cursor.ReadStringArrayMember("dxcBinarySubdirectories", m_DxcBinarySubdirectories);
+
+		// The installations the file NAMES. A member that is not there (or is
+		// empty) leaves the path empty, which means "locate it the usual way".
+		std::string sNamedRoot;
+		if (cursor.ReadStringMember("dxcRoot", sNamedRoot) && !sNamedRoot.empty())
+		{
+			m_sDxcRoot = ResolveAgainstExecutableDirectory(sNamedRoot);
+		}
+		if (cursor.ReadStringMember("vulkanSdkRoot", sNamedRoot) && !sNamedRoot.empty())
+		{
+			m_sVulkanSdkRoot = ResolveAgainstExecutableDirectory(sNamedRoot);
+		}
+		if (cursor.ReadStringMember("spirvCrossRoot", sNamedRoot) && !sNamedRoot.empty())
+		{
+			m_sSpirvCrossRoot = ResolveAgainstExecutableDirectory(sNamedRoot);
+		}
+
+		PrependNamedInstallationPaths();
 
 		m_sConfigurationFilePath = sFilePath;
 		m_bIsLoaded = true;
@@ -475,6 +533,47 @@ namespace Hlslcc
 				uMissingMemberCount, sFilePath.c_str());
 		}
 		return true;
+	}
+
+	void PathConfiguration::PrependNamedInstallationPaths()
+	{
+		std::vector<std::string> includeRoots;
+		std::vector<std::string> compilerBinaries;
+
+		// A DXC installation keeps its headers under the include sub-directories
+		// and dxcompiler.dll under the binary ones.
+		if (!m_sDxcRoot.empty())
+		{
+			for (const std::string& sSubdirectory : m_DxcIncludeSubdirectories)
+			{
+				includeRoots.push_back(FilePathUtility::Combine(m_sDxcRoot, sSubdirectory));
+			}
+			for (const std::string& sSubdirectory : m_DxcBinarySubdirectories)
+			{
+				compilerBinaries.push_back(FilePathUtility::Combine(
+					FilePathUtility::Combine(m_sDxcRoot, sSubdirectory), "dxcompiler.dll"));
+			}
+		}
+
+		// The Vulkan SDK ships the same headers under Include and a compiler under
+		// Bin; both sub-directory names are configuration, not literals here.
+		if (!m_sVulkanSdkRoot.empty())
+		{
+			for (const std::string& sSubdirectory : m_VulkanSdkIncludeSubdirectories)
+			{
+				includeRoots.push_back(FilePathUtility::Combine(m_sVulkanSdkRoot, sSubdirectory));
+			}
+			for (const std::string& sSubdirectory : m_VulkanSdkBinarySubdirectories)
+			{
+				compilerBinaries.push_back(FilePathUtility::Combine(
+					FilePathUtility::Combine(m_sVulkanSdkRoot, sSubdirectory), "dxcompiler.dll"));
+			}
+		}
+
+		// PREPENDED: naming an installation is what makes it win over the built-in
+		// layout, which is the whole point of naming it.
+		m_DxcIncludeRoots.insert(m_DxcIncludeRoots.begin(), includeRoots.begin(), includeRoots.end());
+		m_CompilerBinaryPaths.insert(m_CompilerBinaryPaths.begin(), compilerBinaries.begin(), compilerBinaries.end());
 	}
 
 	PathConfiguration& PathConfiguration::Get()

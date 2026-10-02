@@ -59,10 +59,13 @@ namespace Vsp
 	// The function never returns; every call site can be read as "the engine
 	// stops here". It is declared [[noreturn]] so the compiler agrees.
 	// -------------------------------------------------------------------------
-	[[noreturn]] void ProcessFailedExit(const char* pTag, const VspString& sReason);
+	//
+	// It is EXPORTED because the host's own fatal path is one of its callers: a
+	// run that cannot initialize the engine has nothing left to return to.
+	[[noreturn]] RUNTIME_API void ProcessFailedExit(const char* pTag, const VspString& sReason);
 
 	// Convenience overload so a literal reason needs no VspString around it.
-	[[noreturn]] void ProcessFailedExit(const char* pTag, const char* pReasonUtf8);
+	[[noreturn]] RUNTIME_API void ProcessFailedExit(const char* pTag, const char* pReasonUtf8);
 }
 
 // Logs at Error level. Used for a non-fatal failure that the caller reports

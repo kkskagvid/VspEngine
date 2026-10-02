@@ -49,6 +49,44 @@ $repositoryRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
 $runDirectory = Join-Path $repositoryRoot "Engine\Intermediate\Binaries\${Configuration}_${Platform}"
 $solutionPath = Join-Path $repositoryRoot "VspEngine.slnx"
 
+# ---------------------------------------------------------------------------
+# Starting an engine run
+# ---------------------------------------------------------------------------
+# Every run has to be WAITED for: Launch.exe is a GUI-subsystem image, and
+# PowerShell's call operator does not wait for one - it would return while the
+# demo is still opening its window. ShellExecuteEx (what Start-Process uses) is
+# the first choice because it hands back the process object directly; a CONFINED
+# host - a sandbox, a restricted CI job - refuses it with ERROR_CANCELLED while
+# CreateProcess still works, so Process.Start with UseShellExecute turned off is
+# the fallback, and WaitForExit is what puts the caller's checks after the run
+# instead of beside it. Returns the run's exit code.
+function Start-EngineRun {
+    param(
+        [string]$ExecutablePath,
+        [string[]]$Arguments,
+        [string]$WorkingDirectory
+    )
+
+    try {
+        $process = Start-Process -FilePath $ExecutablePath -ArgumentList $Arguments `
+            -WorkingDirectory $WorkingDirectory -Wait -PassThru -ErrorAction Stop
+        return $process.ExitCode
+    }
+    catch {
+        Write-Host "Start-Process is unavailable here ($($_.Exception.Message.Trim())); running through CreateProcess."
+        $processStartInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $processStartInfo.FileName = $ExecutablePath
+        $processStartInfo.WorkingDirectory = $WorkingDirectory
+        $processStartInfo.UseShellExecute = $false
+        $processStartInfo.Arguments = ($Arguments | ForEach-Object {
+            if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
+        }) -join ' '
+        $runProcess = [System.Diagnostics.Process]::Start($processStartInfo)
+        $runProcess.WaitForExit()
+        return $runProcess.ExitCode
+    }
+}
+
 if (-not $SkipBuild) {
     # MSBuild is located through vswhere (the same lookup VspBuildTool uses);
     # an msbuild on PATH is the fallback.
@@ -178,9 +216,16 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host ""
 
 Write-Host "Running the acceptance demo from $runDirectory ..."
-$process = Start-Process -FilePath (Join-Path $runDirectory "Launch.exe") -ArgumentList $acceptanceArguments -WorkingDirectory $runDirectory -Wait -PassThru
-if ($process.ExitCode -ne 0) {
-    Write-Error "Launch.exe exited with code $($process.ExitCode)."
+# The demo is started through ShellExecuteEx when that is available, because it
+# is what gives the run its own process object and its exit code. A CONFINED
+# host - a sandbox, a restricted CI job - refuses ShellExecuteEx outright
+# ("the operation was canceled by the user", ERROR_CANCELLED) while CreateProcess
+# still works, so the call operator is the fallback: it runs the very same image
+# with the very same arguments and leaves the exit code in $LASTEXITCODE.
+$launchExecutablePath = Join-Path $runDirectory "Launch.exe"
+$launchExitCode = Start-EngineRun -ExecutablePath $launchExecutablePath -Arguments $acceptanceArguments -WorkingDirectory $runDirectory
+if ($launchExitCode -ne 0) {
+    Write-Error "Launch.exe exited with code $launchExitCode."
     exit 1
 }
 
@@ -328,6 +373,39 @@ $statePattern = "CubeController: cube \(($numberPattern), ($numberPattern), ($nu
 $lifecyclePattern = "CubeController: lifecycle - frames ([0-9]+), late updates ([0-9]+), " +
     "physics steps ([0-9]+) at ($numberPattern) s each"
 $lifecycleLines = @(Select-String -Path $runLog.FullName -Pattern $lifecyclePattern)
+# The engine's FILE layer answers for itself: it writes a JSON document, reads it
+# back and compares the two texts, so the writer's quoting and escaping are checked
+# by the code that has to be right about them rather than by a picture.
+Add-BehaviourCheck "the engine's resource layer passed its write/read self-test" (
+    $logText -match "SUMMARY: 14 of 14 check\(s\) passed")
+
+# The immediate-mode UI layer has no element tree to inspect, so it draws a frame's
+# worth of widgets into a scratch list and reads THAT back: how many quads each
+# widget is made of, and which presses become clicks. The summary is the evidence.
+# The application facade answers with the window the engine actually opened (this
+# run is configured for 1280x720), which is what makes it a check and not a print.
+# The RENDER BATCHER is measured, not claimed. The frame loop reports how many
+# state changes it did not record and how many material blocks it did not upload
+# again; the demo's two 3D passes use the same material, so the reuse count is real
+# and a zero there would mean the material block is being copied twice a frame.
+# The shadow matrices are arithmetic, so they are answered by arithmetic: the
+# engine runs the check at startup and logs one PASS/FAIL line per question (a
+# frame with no camera builds nothing, the box is centred on the camera and inside
+# the depth range, and the light's direction really is the box's depth axis).
+Add-BehaviourCheck "the engine's shadow-matrix self-test passed" (
+    ($logText -match "\[PASS\] a frame with no camera builds no shadow matrices") -and
+    ($logText -match "\[PASS\] a point the light travels away from is shallower") -and
+    ($logText -match "SUMMARY: 6 of 6 check\(s\) passed"))
+
+Add-BehaviourCheck "the render batcher reused material uploads" (
+    $logText -match "Render batcher: [0-9]+ redundant state change\(s\) skipped and [1-9][0-9]* material block\(s\) reused")
+
+Add-BehaviourCheck "the application facade reports the engine's window" (
+    $logText -match "the application window is 1280x720, title '")
+
+Add-BehaviourCheck "the immediate-mode UI layer passed its self-test" (
+    $logText -match "SUMMARY: 9 of 9 check\(s\) passed")
+
 Add-BehaviourCheck "the demo reported its lifecycle hook rates" ($lifecycleLines.Count -ge 6)
 
 if ($lifecycleLines.Count -ge 6) {
@@ -584,10 +662,10 @@ for ($entryIndex = 0; $entryIndex -lt $entryCount; $entryIndex++) {
         $blockOffset = $blockBase + ($blockIndex * 76)
 
         # The engine's per-frame camera block is the one the shader opens with
-        # VSP_CONSTANT_BUFFER(Camera), which declares the cbuffer "VspCamera"; the
+        # CONSTANT_BUFFER(PerCamera), which declares the cbuffer "VspPerCamera"; the
         # binding lives 64 bytes into the block record.
         $name = [System.Text.Encoding]::UTF8.GetString($containerBytes, $blockOffset, 64).Split([char]0)[0]
-        if ($name -eq "VspCamera") { $bindingOffset = $blockOffset + 64; break }
+        if ($name -eq "VspPerCamera") { $bindingOffset = $blockOffset + 64; break }
     }
     if ($bindingOffset -ge 0) { break }
 }
@@ -603,9 +681,9 @@ $bindingBytes = [System.BitConverter]::GetBytes([uint32]5)
 Copy-Item $containerPath $backupPath -Force
 [System.IO.File]::WriteAllBytes($containerPath, $containerBytes)
 try {
-    Start-Process -FilePath (Join-Path $runDirectory "Launch.exe") -ArgumentList @("--silent", "--frames=20", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory -Wait | Out-Null
+    Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=20", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
     $badLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
-    $rejection = Select-String -Path $badLog.FullName -Pattern "declares the uniform block 'VspCamera' .* at binding 5"
+    $rejection = Select-String -Path $badLog.FullName -Pattern "declares the uniform block 'VspPerCamera' .* at binding 5"
 }
 finally {
     Move-Item $backupPath $containerPath -Force
@@ -626,7 +704,7 @@ Write-Output "The engine refused the tampered shader: $($rejection.Line.Trim())"
 # and held it at the centre of the window, and that it gave the pointer back
 # when the window closed - a cursor left hidden would follow the user out.
 # ---------------------------------------------------------------------------
-Start-Process -FilePath (Join-Path $runDirectory "Launch.exe") -ArgumentList @("--silent", "--frames=30", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory -Wait | Out-Null
+Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=30", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
 $cursorLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
 $pointerTaken = Select-String -Path $cursorLog.FullName -Pattern "Cursor locked: the pointer is hidden and held at the centre of the window"
 $pointerReturned = Select-String -Path $cursorLog.FullName -Pattern "Cursor released: the pointer is the user's again"
@@ -640,6 +718,34 @@ if (-not $pointerReturned) {
     exit 1
 }
 Write-Output "The engine hid the pointer while the game held it, and gave it back: $($pointerTaken.Line.Trim())"
+
+# ---------------------------------------------------------------------------
+# The in-game editor, which is what the ENGINE's immediate-mode interface is for.
+#
+# Nothing above asks for it, so nothing above draws it: this short run passes
+# --editor, and the engine's own report of the run says the editor is on. The
+# editor's three views are then drawn through the immediate-mode layer into the
+# frame's own draw list - and the demo reports what they drew, which is the only
+# way to tell from the outside that the views answered with real content (the
+# scene's objects, the selection's fields, the project's items).
+# ---------------------------------------------------------------------------
+Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=30", "--fixed-delta-time=16.6667", "--editor") -WorkingDirectory $runDirectory | Out-Null
+$editorLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
+$editorEnabled = Select-String -Path $editorLog.FullName -Pattern "In-game editor: enabled"
+# All three views have to answer with content: the scene's objects, the selected
+# object's fields, and the project's items. An editor that drew only its frames
+# would pass a weaker check while showing nothing.
+$editorDrawn = Select-String -Path $editorLog.FullName -Pattern "Editor: hierarchy ([1-9][0-9]*) object\(s\), inspector ([1-9][0-9]*) field\(s\), project ([1-9][0-9]*) item\(s\)"
+
+if (-not $editorEnabled) {
+    Write-Error "A run that asked for the editor (--editor) did not enable it."
+    exit 1
+}
+if (-not $editorDrawn) {
+    Write-Error "The editor drew no view, or a view answered with nothing."
+    exit 1
+}
+Write-Output "The in-game editor drew its views with content: $($editorDrawn.Line.Trim())"
 
 Write-Output ""
 Write-Output "Acceptance test passed."

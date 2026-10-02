@@ -150,6 +150,17 @@ namespace Vsp
 			// playback binds. The CPU never races the GPU because every frame in
 			// flight owns its own buffer.
 			VulkanBuffer DrawConstantBuffer;
+
+			// The frame's own blocks, one 256-byte slot each, bound STATICALLY (they
+			// do not change between the draws of one frame): slot 0 is the frame
+			// globals, 1 the lighting, 2 the shadow data - the three fixed blocks the
+			// engine fills itself. They live in one buffer because they are read
+			// through one binding each, and a binding is a range.
+			VulkanBuffer FrameGlobalsUniformBuffer;
+
+			// The material block of the frame, read through a DYNAMIC offset: like
+			// the per-draw blocks, one slot per draw, so two draws never share one.
+			VulkanBuffer MaterialUniformBuffer;
 			VkSemaphore imageAvailableSemaphore = VK_NULL_HANDLE;
 			VkFence inFlightFence = VK_NULL_HANDLE;
 		};
@@ -211,13 +222,16 @@ namespace Vsp
 		// not fit the slots the buffer has.
 		bool UploadDrawConstants(uint32 uFrameIndex);
 
-		// Binds the engine's descriptor set (set 0) with the two dynamic offsets
-		// its uniform blocks need: the frame's camera block and the per-draw block
-		// at the given byte offset of the frame's draw-constant buffer.
+		// Binds the engine's descriptor set (set 0) with the three dynamic offsets
+		// its uniform blocks need, in binding order: the frame's camera block
+		// (binding 0, always slot 0), the per-draw block (binding 1) and the draw's
+		// material block (binding 4), each at the byte offset of its slot in the
+		// frame's own buffer.
 		void BindEngineDescriptorSet(
 			VkCommandBuffer commandBuffer,
 			VkPipelineLayout pipelineLayout,
-			uint32 uDrawConstantByteOffset);
+			uint32 uDrawConstantByteOffset,
+			uint32 uMaterialConstantByteOffset);
 
 		void RecordCommandBuffer(VkCommandBuffer commandBuffer, uint32 uImageIndex);
 

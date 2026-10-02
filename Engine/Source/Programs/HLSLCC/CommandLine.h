@@ -30,8 +30,9 @@ namespace Hlslcc
 	//     -I <dir>                   extra include directory
 	//     -D <name>[=value]          preprocessor definition
 	//     --no-vulkan-namespace      do not inject the Vulkan HLSL namespace
-	//     --no-attribute-shorthands  do not inject the VSP_CONSTANT_BUFFER
-	//                                uniform-block vocabulary
+	//     --no-attribute-shorthands  do not inject the uniform-block rules
+	//                                comment (the vocabulary is part of the
+	//                                builtin library either way)
 	//     --paths <file>             the path configuration this run reads
 	//                                (VspPaths.json)
 	//     --builtin-directory <dir>  where the HLSL builtin library lives

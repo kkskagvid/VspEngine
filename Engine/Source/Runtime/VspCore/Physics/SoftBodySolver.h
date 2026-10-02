@@ -67,7 +67,7 @@ namespace Vsp
 	};
 
 	// -------------------------------------------------------------------------
-	// SoftBody
+	// SoftBodySolver
 	// -------------------------------------------------------------------------
 	// A particle-based soft body: cloth, hair, a rope, a jelly - anything that
 	// bends but does not break. It is STANDALONE: it owns its particles and its
@@ -105,7 +105,7 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 #pragma warning(push)
 #pragma warning(disable : 4251)   // ArrayList members: header-only templates.
-	class RUNTIME_API SoftBody
+	class RUNTIME_API SoftBodySolver
 	{
 	public:
 		// Longest body this class builds. Beyond it an add is REFUSED (with the
@@ -139,7 +139,7 @@ namespace Vsp
 		//   [0..2] position, [3..5] velocity, [6] inverse mass, [7] pinned (1/0)
 		static constexpr uint32 k_nParticleStateFloatStride = 8;
 
-		SoftBody() = default;
+		SoftBodySolver() = default;
 
 		// -------- Building --------
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using VspEngine.Rendering;
+using VspEngine.UI.IMGUI;
 
 namespace VspEngine.UI
 {
@@ -71,6 +72,22 @@ namespace VspEngine.UI
 			get => immediateCanvas;
 			set => immediateCanvas = value;
 		}
+
+		/// <summary>
+		/// A frame's IMMEDIATE-MODE overlay: called once per frame, after the element
+		/// tree has been built into the frame's draw list and before it is recorded,
+		/// with the same list, input, theme and projection the tree was built with.
+		/// </summary>
+		public delegate void ImmediateOverlayCallback(ImmediateUi ui, UiInputState input, int width, int height);
+
+		/// <summary>
+		/// What the frame draws immediately, on top of its canvases - the in-game
+		/// editor is one (Runtime/VspEngine/Editor). A game sets it once; the engine
+		/// calls it every frame with the frame's own resources, which is what makes
+		/// the two interface paradigms usable in ONE frame instead of one or the
+		/// other.
+		/// </summary>
+		public static ImmediateOverlayCallback? ImmediateOverlay { get; set; }
 
 		/// <summary>True once the engine's UI renderer (shader, pipeline, buffers) is ready.</summary>
 		public static bool IsReady => uiRenderer != null && uiRenderer.IsReady;
@@ -175,9 +192,10 @@ namespace VspEngine.UI
 				frameCanvases.Add(immediateCanvas);
 			}
 
-			if (frameCanvases.Count == 0)
+			if (frameCanvases.Count == 0 && ImmediateOverlay == null)
 			{
-				// No interface is a complete answer, not a failure.
+				// No interface is a complete answer, not a failure. An overlay alone
+				// still draws: the in-game editor needs no canvas of its own.
 				return true;
 			}
 
@@ -196,7 +214,7 @@ namespace VspEngine.UI
 				frameCanvases[canvasIndex].Update(input, width, height);
 			}
 
-			return uiRenderer!.Render(commandBuffer, frameCanvases, width, height);
+			return uiRenderer!.Render(commandBuffer, frameCanvases, width, height, input, ImmediateOverlay);
 		}
 
 		/// <summary>

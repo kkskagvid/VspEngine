@@ -14,6 +14,11 @@ namespace VspEngine.Rendering
 	{
 		private static Material? skyboxMaterial;
 
+		// Straight down, at full intensity: the light a frame is lit by when nothing
+		// has described one. It matches the engine's own default, so a frame that
+		// never touches this property is lit the way the engine lights it.
+		private static System.Numerics.Vector4 lightDirection = new System.Numerics.Vector4(0.0f, -1.0f, 0.0f, 1.0f);
+
 		/// <summary>
 		/// The material every frame's sky is drawn with, or null for the engine's own
 		/// default sky (see <see cref="SkyboxRenderer.DefaultMaterial"/>).
@@ -37,6 +42,25 @@ namespace VspEngine.Rendering
 		/// off for a frame.
 		/// </summary>
 		public static bool SkyboxEnabled { get; set; } = true;
+
+		/// <summary>
+		/// The light every draw of the frame is lit by: xyz is the direction the
+		/// light TRAVELS and w its intensity.
+		///
+		/// It is the FRAME's light, not a draw's: the engine writes it into the
+		/// shader's <c>CONSTANT_BUFFER(Lighting)</c> block, so two draws of one frame
+		/// cannot be lit differently and a pipeline never hands a light to a draw.
+		/// Straight down at full intensity until a game says otherwise.
+		/// </summary>
+		public static System.Numerics.Vector4 LightDirection
+		{
+			get => lightDirection;
+			set
+			{
+				lightDirection = value;
+				RhiApi.VspRhi_SetFrameLight(value.X, value.Y, value.Z, value.W);
+			}
+		}
 
 		/// <summary>
 		/// The colour the frame is cleared to before anything is drawn. The sky -

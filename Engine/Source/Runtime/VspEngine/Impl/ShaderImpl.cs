@@ -1,0 +1,85 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace VspEngine
+{
+	/// <summary>
+	/// SHADERS (the library and the compiled assets it hands out), as the managed side calls it.
+	///
+	/// A PARTIAL declaration of <see cref="NativeApi"/>: the class is one entry point
+	/// - every feature calls the native engine as <c>NativeApi.Vsp&lt;Feature&gt;_...</c> -
+	/// and its declarations are split one file per feature so that a feature's whole
+	/// interop surface is read in one place instead of looked up in a list hundreds
+	/// of entries long. Each declaration mirrors ONE native export
+	/// (<c>Scripting/&lt;Feature&gt;Export.cpp</c>) with the same name and the same
+	/// argument order; nothing is computed here and nothing is cached.
+	/// </summary>
+	internal static partial class NativeApi
+	{
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern uint VspShaderAsset_Load(
+			[MarshalAs(UnmanagedType.LPUTF8Str)] string shaderNameUtf8,
+			byte[] errorBufferUtf8,
+			int errorBufferCapacityBytes);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspShaderLibrary_SetShaderDirectory(
+			[MarshalAs(UnmanagedType.LPUTF8Str)] string? directoryUtf8);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetShaderName(uint shaderHandle, byte[] bufferUtf8, int bufferCapacityBytes);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetRenderQueue(uint shaderHandle);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetVariantCount(uint shaderHandle);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetVariantKey(uint shaderHandle, uint variantIndex, byte[] bufferUtf8, int bufferCapacityBytes);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetCompiledVariantIndex(uint shaderHandle, uint variantIndex);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetEntryPointName(uint shaderHandle, uint variantIndex, int stage, byte[] bufferUtf8, int bufferCapacityBytes);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetStageSpirvByteCount(uint shaderHandle, uint variantIndex, int stage);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_CopyStageSpirv(uint shaderHandle, uint variantIndex, int stage, [Out] byte[] buffer, uint bufferCapacity);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetStageReflectionSummary(uint shaderHandle, uint variantIndex, int stage, [Out] uint[] outValues);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetPropertyCount(uint shaderHandle);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetProperty(
+			uint shaderHandle,
+			uint propertyIndex,
+			byte[] nameBufferUtf8,
+			int nameBufferCapacityBytes,
+			byte[] displayNameBufferUtf8,
+			int displayNameBufferCapacityBytes,
+			[Out] int[] outType,
+			[Out] float[] outDefaults4);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetKeywordGroupCount(uint shaderHandle);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetKeywordGroup(
+			uint shaderHandle,
+			uint groupIndex,
+			byte[] nameBufferUtf8,
+			int nameBufferCapacityBytes,
+			[Out] int[] outKind,
+			[Out] int[] outStrippable);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetKeywordGroupState(uint shaderHandle, uint groupIndex, uint stateIndex, byte[] bufferUtf8, int bufferCapacityBytes);
+	}
+}

@@ -6,8 +6,10 @@
 #include "Common/VspPathBuilder.h"
 #include "Common/VspPaths.h"
 #include "Core/Core.h"
+#include "Core/Diagnostics/ErrorHandling.h"
 #include "Core/Engine.h"
 #include "Core/EngineServices.h"
+#include "Core/Json/JsonReader.h"
 #include "Core/Logging/Log.h"
 #include "Core/Logging/LogBackend.h"
 #include "Core/Output/OutputDevice.h"
@@ -32,6 +34,7 @@ namespace Vsp
 		float fFixedDeltaMilliseconds = 0.0f;    // 0 = wall clock; > 0 = fixed frame step (deterministic runs)
 		bool bShowErrorDialog = true;            // false = write errors to the log only (automation)
 		bool bAllowCursorLock = true;            // false = never take the user's pointer (automation)
+	bool bIsEditorEnabled = false;           // true = the in-game editor's views are drawn
 		VspString sPathConfigurationPath;        // explicit VspPaths.json; empty = search for it
 		VspString sEngineAssemblyPath;           // defaults to the configured location
 		VspString sAssemblyPath;                 // defaults to the configured location (game Assembly)
@@ -224,6 +227,13 @@ namespace Vsp
 		{
 			options.bShowErrorDialog = false;
 		}
+		else if (sArgument.Equals("--editor"))
+		{
+			// The in-game editor is a property of the RUN: an automated run that must
+			// stay clear of the screen leaves it off, and a run that wants the views
+			// asks for them here.
+			options.bIsEditorEnabled = true;
+		}
 		else if (sArgument.Equals("--no-cursor-lock"))
 		{
 			// An automated run happens on someone's desktop: it must not hide their
@@ -252,6 +262,117 @@ namespace Vsp
 	static VspString ResolveDefaultDotNetRootPath()
 	{
 		return VspPaths::Get().ResolveDotNetRoot();
+	}
+
+	// -------------------------------------------------------------------------
+	// The launch configuration (launch.json)
+	// -------------------------------------------------------------------------
+	// WHERE a run starts is data, not code: the host reads this file from
+	// <run directory>/Resource/launch.json before it parses the command line, so
+	// the window it opens, the .NET runtime root and the assemblies it loads can
+	// be pinned by a deployment without recompiling the host.
+	//
+	// The FILE is found through VspPaths (ResolveLaunchConfigurationPath), which
+	// already knows that "Resource" means the copy staged next to the executable
+	// and then the repository's own. A run without the file is still a run: every
+	// member keeps the value it already had, and the host says so.
+	//
+	// Nothing throws: an unreadable or malformed document is reported where it is
+	// detected and the built-in defaults stay in place.
+
+	// Replaces one string member, but only when the member is present, is a
+	// string and is not empty - which is how "not configured" is spelled in the
+	// file without erasing a path the engine already resolved.
+	static void ApplyOptionalStringMember(const JsonValue& object, const char* pMemberName, VspString& outValue)
+	{
+		const JsonValue& value = object[pMemberName];
+		if (!value.IsValid() || value.GetType() != JsonValue::Type::String)
+		{
+			return;
+		}
+
+		if (!value.GetString().IsEmpty())
+		{
+			outValue = value.GetString();
+		}
+	}
+
+	static void ApplyLaunchConfigurationFile(const VspString& sConfigurationFilePath, LaunchOptions& options)
+	{
+		if (sConfigurationFilePath.IsEmpty())
+		{
+			LOG_INFO(kLogTag, "No launch configuration is present; the built-in launch defaults are used.");
+			return;
+		}
+
+		JsonValue configuration;
+		VspString sErrorText;
+		if (!JsonReader::ParseFile(sConfigurationFilePath, configuration, sErrorText))
+		{
+			LOG_ERROR(kLogTag, "The launch configuration '{}' could not be read: {}",
+				sConfigurationFilePath.GetData(), sErrorText.GetData());
+			return;
+		}
+
+		const JsonValue& window = configuration["window"];
+		ApplyOptionalStringMember(window, "title", options.sWindowTitle);
+		options.uWindowWidth = window.GetMemberUInt32("width", options.uWindowWidth);
+		options.uWindowHeight = window.GetMemberUInt32("height", options.uWindowHeight);
+		options.bAllowCursorLock = window.GetMemberBool("allowCursorLock", options.bAllowCursorLock);
+		options.bShowErrorDialog = window.GetMemberBool("showErrorDialog", options.bShowErrorDialog);
+
+		// Top level, beside "window" and "runtime": whether the run has an editor.
+		options.bIsEditorEnabled = configuration.GetMemberBool("editor", options.bIsEditorEnabled);
+
+		const JsonValue& runtime = configuration["runtime"];
+		ApplyOptionalStringMember(runtime, "dotNetRoot", options.sDotNetRootPath);
+		ApplyOptionalStringMember(runtime, "engineAssembly", options.sEngineAssemblyPath);
+		ApplyOptionalStringMember(runtime, "gameAssembly", options.sAssemblyPath);
+		ApplyOptionalStringMember(runtime, "runtimeConfig", options.sRuntimeConfigPath);
+
+		const JsonValue& startup = configuration["startup"];
+		options.uMaxFrameCount = startup.GetMemberUInt32("maxFrameCount", options.uMaxFrameCount);
+		options.fFixedDeltaMilliseconds = startup.GetMemberFloat("fixedDeltaMilliseconds", options.fFixedDeltaMilliseconds);
+
+		// A scheduled step is listed in the order it fires; the command line
+		// appends to whatever the file scheduled, so a test can keep its file and
+		// add one step of its own.
+		const JsonValue& keySteps = startup["keySteps"];
+		for (uint32 uIndex = 0; uIndex < keySteps.GetElementCount(); ++uIndex)
+		{
+			const JsonValue& step = keySteps.GetElement(uIndex);
+			GameEngineConfig::KeySimulationStep keyStep;
+			keyStep.uVirtualKeyCode = step.GetMemberUInt32("virtualKey", 0);
+			keyStep.uHoldMilliseconds = step.GetMemberUInt32("holdMilliseconds", 0);
+			keyStep.uStartMilliseconds = step.GetMemberUInt32("startMilliseconds", 0);
+			options.KeySimulationSteps.Add(keyStep);
+		}
+
+		const JsonValue& mouseSteps = startup["mouseSteps"];
+		for (uint32 uIndex = 0; uIndex < mouseSteps.GetElementCount(); ++uIndex)
+		{
+			const JsonValue& step = mouseSteps.GetElement(uIndex);
+			GameEngineConfig::MouseSimulationStep mouseStep;
+			mouseStep.nClientX = step.GetMemberInt("clientX", 0);
+			mouseStep.nClientY = step.GetMemberInt("clientY", 0);
+			mouseStep.uStartMilliseconds = step.GetMemberUInt32("startMilliseconds", 0);
+			mouseStep.bHasExplicitStartTime = true;
+			options.MouseSimulationSteps.Add(mouseStep);
+		}
+
+		const JsonValue& frameCaptures = startup["frameCaptures"];
+		for (uint32 uIndex = 0; uIndex < frameCaptures.GetElementCount(); ++uIndex)
+		{
+			const JsonValue& capture = frameCaptures.GetElement(uIndex);
+			GameEngineConfig::FrameCapture frameCapture;
+			frameCapture.uFrameIndex = capture.GetMemberUInt32("frameIndex", UINT32_MAX);
+			frameCapture.sFilePath = capture.GetMemberString("filePath", "");
+			options.FrameCaptures.Add(frameCapture);
+		}
+
+		LOG_INFO(kLogTag, "Launch configuration '{}' loaded ({}x{} window, {} key step(s), {} mouse step(s), {} capture(s)).",
+			sConfigurationFilePath.GetData(), options.uWindowWidth, options.uWindowHeight,
+			options.KeySimulationSteps.GetSize(), options.MouseSimulationSteps.GetSize(), options.FrameCaptures.GetSize());
 	}
 
 	// -------------------------------------------------------------------------
@@ -290,6 +411,85 @@ namespace Vsp
 		options.sAssemblyPath = VspPaths::Get().ResolveGameAssemblyPath();
 		options.sRuntimeConfigPath = VspPaths::Get().ResolveRuntimeConfigPath();
 		options.sDotNetRootPath = ResolveDefaultDotNetRootPath();
+
+		// Wire up the replaceable logging backends: debugger, console and a
+		// log file next to the executable. Backends are plain borrowed
+		// pointers registered with the Log facade, so the output targets can
+		// be swapped at any time.
+		//
+		// This happens BEFORE the launch configuration and the command line are
+		// read, so a typo in either is reported through a backend that already
+		// exists instead of being dropped on the floor.
+		OutputDeviceRegistry& deviceRegistry = OutputDeviceRegistry::Get();
+		static FileOutputDevice s_FileOutputDevice;
+		static MemoryOutputDevice s_MemoryOutputDevice;
+#if !defined(NDEBUG)
+		static OutputDeviceLogBackend s_DebugLogBackend(deviceRegistry.FindDeviceByName("Debug"));
+#endif
+		static OutputDeviceLogBackend s_ConsoleLogBackend(deviceRegistry.FindDeviceByName("Console"));
+		static OutputDeviceLogBackend s_FileLogBackend(&s_FileOutputDevice);
+		static OutputDeviceLogBackend s_MemoryLogBackend(&s_MemoryOutputDevice);
+
+#if !defined(NDEBUG)
+		// A DEBUG build logs to every target it can reach - the debugger, the
+		// console and a file - because a developer running the engine wants to read
+		// what happened afterwards.
+		Log::AddBackend(&s_DebugLogBackend);
+		Log::AddBackend(&s_ConsoleLogBackend);
+#else
+		// A RELEASE build has NO DebugOutputDevice (a shipping machine has no
+		// debugger attached) and leaves NO log file behind for an ordinary run: the
+		// console still shows the engine working, and everything else is kept in
+		// memory until the process exits ABNORMALLY (ProcessFailedExit), which is
+		// the only time a log is worth keeping. The device is registered under its
+		// stable name so that exit path can find it.
+		Log::AddBackend(&s_ConsoleLogBackend);
+		Log::AddBackend(&s_MemoryLogBackend);
+		deviceRegistry.RegisterDevice(&s_MemoryOutputDevice);
+#endif
+
+#if !defined(NDEBUG)
+		// The clock is READ and CHECKED: localtime returns null when the value it
+		// is given cannot be represented, and dereferencing that was undefined
+		// behaviour on a machine whose clock is out of range. A run that cannot
+		// name its own start time still runs - the log file is simply named after
+		// the fallback below.
+		VspString sTimeStampText("unknown-time");
+		const time_t nNowTime = time(nullptr);
+		if (nNowTime != static_cast<time_t>(-1))
+		{
+			const tm* pLocalTime = localtime(&nNowTime);
+			if (pLocalTime != nullptr)
+			{
+				sTimeStampText = VspFormat::Format("{:04}-{:02}-{:02}-{:02}-{:02}-{:02}",
+					pLocalTime->tm_year + 1900, pLocalTime->tm_mon + 1, pLocalTime->tm_mday,
+					pLocalTime->tm_hour, pLocalTime->tm_min, pLocalTime->tm_sec);
+			}
+			else
+			{
+				LOG_WARNING(kLogTag, "The system clock could not be converted to local time; the log file uses a fallback name.");
+			}
+		}
+		else
+		{
+			LOG_WARNING(kLogTag, "The system clock could not be read; the log file uses a fallback name.");
+		}
+
+		const VspString sLogFilePath = VspPathBuilder(VspPaths::Get().GetLogDirectory())
+			.ToPathWith(sTimeStampText + ".log");
+		if (s_FileOutputDevice.Open(sLogFilePath))
+		{
+			Log::AddBackend(&s_FileLogBackend);
+		}
+		else
+		{
+			LOG_WARNING(kLogTag, "Failed to open the log file {}; file logging is disabled.", sLogFilePath.GetData());
+		}
+#endif   // !NDEBUG
+
+		// The file first, the command line second: an explicit flag is the
+		// override of the deployment's own choice, never the other way round.
+		ApplyLaunchConfigurationFile(VspPaths::Get().ResolveLaunchConfigurationPath(), options);
 
 		for (int32 nIndex = 1; nIndex < nArgumentCount; ++nIndex)
 		{
@@ -395,56 +595,6 @@ namespace Vsp
 			}
 		}
 
-		// Wire up the replaceable logging backends: debugger, console and a
-		// log file next to the executable. Backends are plain borrowed
-		// pointers registered with the Log facade, so the output targets can
-		// be swapped at any time.
-		OutputDeviceRegistry& deviceRegistry = OutputDeviceRegistry::Get();
-		static FileOutputDevice s_FileOutputDevice;
-		static OutputDeviceLogBackend s_DebugLogBackend(deviceRegistry.FindDeviceByName("Debug"));
-		static OutputDeviceLogBackend s_ConsoleLogBackend(deviceRegistry.FindDeviceByName("Console"));
-		static OutputDeviceLogBackend s_FileLogBackend(&s_FileOutputDevice);
-
-		Log::AddBackend(&s_DebugLogBackend);
-		Log::AddBackend(&s_ConsoleLogBackend);
-
-		// The clock is READ and CHECKED: localtime returns null when the value it
-		// is given cannot be represented, and dereferencing that was undefined
-		// behaviour on a machine whose clock is out of range. A run that cannot
-		// name its own start time still runs - the log file is simply named after
-		// the fallback below.
-		VspString sTimeStampText("unknown-time");
-		const time_t nNowTime = time(nullptr);
-		if (nNowTime != static_cast<time_t>(-1))
-		{
-			const tm* pLocalTime = localtime(&nNowTime);
-			if (pLocalTime != nullptr)
-			{
-				sTimeStampText = VspFormat::Format("{:04}-{:02}-{:02}-{:02}-{:02}-{:02}",
-					pLocalTime->tm_year + 1900, pLocalTime->tm_mon + 1, pLocalTime->tm_mday,
-					pLocalTime->tm_hour, pLocalTime->tm_min, pLocalTime->tm_sec);
-			}
-			else
-			{
-				LOG_WARNING(kLogTag, "The system clock could not be converted to local time; the log file uses a fallback name.");
-			}
-		}
-		else
-		{
-			LOG_WARNING(kLogTag, "The system clock could not be read; the log file uses a fallback name.");
-		}
-
-		const VspString sLogFilePath = VspPathBuilder(VspPaths::Get().GetLogDirectory())
-			.ToPathWith(sTimeStampText + ".log");
-		if (s_FileOutputDevice.Open(sLogFilePath))
-		{
-			Log::AddBackend(&s_FileLogBackend);
-		}
-		else
-		{
-			LOG_WARNING(kLogTag, "Failed to open the log file {}; file logging is disabled.", sLogFilePath.GetData());
-		}
-
 		// --silent also disables the fatal crash prompt (automation mode).
 		Log::SetCrashPromptEnabled(options.bShowErrorDialog);
 
@@ -466,6 +616,7 @@ namespace Vsp
 			? options.fFixedDeltaMilliseconds / 1000.0f
 			: 0.0f;
 		config.bAllowCursorLock = options.bAllowCursorLock;
+		config.bIsEditorEnabled = options.bIsEditorEnabled;
 		config.sEngineAssemblyPath = options.sEngineAssemblyPath;
 		config.sAssemblyPath = options.sAssemblyPath;
 		config.sRuntimeConfigPath = options.sRuntimeConfigPath;
@@ -488,13 +639,14 @@ namespace Vsp
 			VspString sErrorText;
 			if (!engine.Initialize(config, sErrorText))
 			{
-				LOG_ERROR(kLogTag, "{}", sErrorText.GetData());
-
-				// Fatal: the Log module collects the recent log history and
-				// prompts the crash dialog with it (details of the failure,
-				// e.g. an unsupported Vulkan device, are part of that history).
-				LOG_FATAL(kLogTag, "Engine initialization failed: {}", sErrorText.GetData());
-				return 1;   // Reached only when crash prompts are disabled.
+				// This is the FATAL case the engine's error rule names: the run cannot
+				// continue. ProcessFailedExit is what that rule prescribes - it writes
+				// the reason with the collected log history, flushes every backend,
+				// rejects the crash prompt for an automated run (--silent), saves a
+				// RELEASE run's in-memory log to a crash file and terminates with a
+				// non-zero exit code. It never returns, so the host's teardown below is
+				// deliberately not reached.
+				ProcessFailedExit(kLogTag, sErrorText);
 			}
 
 			engine.Run();
@@ -511,9 +663,12 @@ namespace Vsp
 		//   2. the log backends stop being registered, because they point at
 		//      output devices one of those services owned (Log does not own them).
 		EngineServices::ShutdownAll();
+		Log::RemoveBackend(&s_MemoryLogBackend);
 		Log::RemoveBackend(&s_FileLogBackend);
 		Log::RemoveBackend(&s_ConsoleLogBackend);
+#if !defined(NDEBUG)
 		Log::RemoveBackend(&s_DebugLogBackend);
+#endif
 
 		return 0;
 	}

@@ -52,6 +52,14 @@ namespace Vsp
 		// Directory the repository keeps it in, relative to the repository root.
 		static constexpr const char* k_pRepositoryConfigurationRelativePath = "Config";
 
+		// The ENGINE'S OWN configuration files live in ONE directory next to the
+		// executable ("Resource"), and each of them belongs to the module that
+		// reads it: launch.json to the host (Launch), engine.json to the engine
+		// core (VspCore). Their names are configuration like every other name
+		// here, so a project that rearranges its run directory changes data.
+		static constexpr const char* k_pLaunchConfigurationFileName = "launch.json";
+		static constexpr const char* k_pEngineConfigurationFileName = "engine.json";
+
 		// Directories the search walks up through before it gives up: the build
 		// tree puts the run directory three levels below the repository root, and
 		// the walk is bounded so a stray file higher up can never be picked up.
@@ -98,16 +106,28 @@ namespace Vsp
 
 		// One configured path by NAME, for a caller that cannot include this header
 		// - the managed engine reads its directories through an export that forwards
-		// to this (see Scripting/PathsExports.cpp). Returns an empty string for a
+		// to this (see Scripting/PathsExport.cpp). Returns an empty string for a
 		// name this configuration does not have.
 		//
 		// The names are the members this file documents: "executableDirectory",
 		// "shaderDirectory", "uiLayoutDirectory", "localeDirectory",
-		// "fontDirectory", "logDirectory", "configurationFile".
+		// "fontDirectory", "logDirectory", "configurationFile",
+		// "resourceDirectory", "launchConfiguration", "engineConfiguration".
 		VspString GetNamedPath(const char* pPathName) const;
 
 		// Directory holding the log file of this run.
 		VspString GetLogDirectory() const;
+
+		// -------- The engine's own configuration files --------
+		// Directory launch.json and engine.json are read from: the staged
+		// "Resource" directory next to the executable, or the repository's own
+		// copy (Engine/Resources/Resource) for a run started out of the build
+		// tree.
+		VspString ResolveResourceDirectory() const;
+
+		// <resource directory>/<file name>, the place a reader looks first.
+		VspString ResolveLaunchConfigurationPath() const;
+		VspString ResolveEngineConfigurationPath() const;
 
 		// -------- The C# runtime --------
 		// The .NET root that actually holds a host directory: the first candidate
@@ -238,6 +258,9 @@ namespace Vsp
 		VspString m_sLocaleFileExtension;
 		VspString m_sFontDirectoryName;
 		VspString m_sLogDirectoryName;
+		VspString m_sResourceDirectoryName;
+		VspString m_sLaunchConfigurationFileName;
+		VspString m_sEngineConfigurationFileName;
 
 		ArrayList<VspString> m_DotNetRootCandidates;
 		ArrayList<VspString> m_AssemblyDirectoryCandidates;

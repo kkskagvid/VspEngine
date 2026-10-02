@@ -1,8 +1,10 @@
 #pragma once
 
 #include <cmath>
+#include <type_traits>
 
 #include "Core/Core.h"
+#include "Math/Simd.h"
 #include "Math/Vector3.h"
 #include "Math/Vector4.h"
 
@@ -183,6 +185,26 @@ namespace Vsp
 
 		constexpr Vector4 MultiplyVector4(const Vector4& Value) const
 		{
+			// Storage is COLUMN major - element (r, c) sits at fElements[c * 4 + r] -
+			// so a row is strided and has to be gathered into a lane local. The four
+			// products of a row and the value are summed left to right, the order the
+			// scalar form below writes.
+			if (!std::is_constant_evaluated())
+			{
+				float aResult[4] = {};
+				for (size_t nRow = 0; nRow < 4; ++nRow)
+				{
+					const float aRow[4] =
+					{
+						fElements[nRow], fElements[4 + nRow], fElements[8 + nRow], fElements[12 + nRow],
+					};
+
+					float aProducts[4] = {};
+					SimdMultiply4(aRow, &Value.fX, aProducts);
+					aResult[nRow] = SimdHorizontalSum4InLaneOrder(aProducts);
+				}
+				return Vector4(aResult[0], aResult[1], aResult[2], aResult[3]);
+			}
 			return Vector4(
 				(fElements[0] * Value.fX) + (fElements[4] * Value.fY) + (fElements[8] * Value.fZ) + (fElements[12] * Value.fW),
 				(fElements[1] * Value.fX) + (fElements[5] * Value.fY) + (fElements[9] * Value.fZ) + (fElements[13] * Value.fW),
@@ -197,6 +219,26 @@ namespace Vsp
 		// applied.
 		constexpr Vector3 TransformDirection(const Vector3& Direction) const
 		{
+			// A direction is taken with w = 0, so the translation column is left out;
+			// the fourth lane is a zero, which leaves the three-term sum unchanged.
+			if (!std::is_constant_evaluated())
+			{
+				const float aDirection[4] = { Direction.fX, Direction.fY, Direction.fZ, 0.0f };
+				float aResult[3] = {};
+
+				for (size_t nRow = 0; nRow < 3; ++nRow)
+				{
+					const float aRow[4] =
+					{
+						fElements[nRow], fElements[4 + nRow], fElements[8 + nRow], 0.0f,
+					};
+
+					float aProducts[4] = {};
+					SimdMultiply4(aRow, aDirection, aProducts);
+					aResult[nRow] = SimdHorizontalSum4InLaneOrder(aProducts);
+				}
+				return Vector3(aResult[0], aResult[1], aResult[2]);
+			}
 			return Vector3(
 				(fElements[0] * Direction.fX) + (fElements[4] * Direction.fY) + (fElements[8] * Direction.fZ),
 				(fElements[1] * Direction.fX) + (fElements[5] * Direction.fY) + (fElements[9] * Direction.fZ),
