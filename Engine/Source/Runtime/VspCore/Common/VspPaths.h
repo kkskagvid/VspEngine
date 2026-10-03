@@ -152,6 +152,11 @@ namespace Vsp
 		VspString ResolveGameAssemblyPath() const;
 		VspString ResolveRuntimeConfigPath() const;
 
+		// The same lookup for ANY assembly file name: an assembly a run names rather
+		// than the configured game one is found the same way, so there is one rule
+		// about where an assembly lives.
+		VspString ResolveAssemblyPath(const VspString& sAssemblyFileName) const;
+
 		// -------- The engine's assets --------
 		// Directory the shader containers are read from.
 		VspString ResolveShaderDirectory() const;

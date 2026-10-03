@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "DxcCompilerApi.h"
+#include "IncludeResolver.h"
 #include "SpirvBindingAssigner.h"
 #include "SpirvReflectionReader.h"
 
@@ -136,11 +137,46 @@ namespace Hlslcc
 
 		ApplyEntryPointOverrides(outShaderFile, options);
 
-		if (!options.bAllowMissingStages &&
-			(!outShaderFile.HasEntryPoint(ShaderStage::Vertex) || !outShaderFile.HasEntryPoint(ShaderStage::Fragment)))
+		if (!options.bAllowMissingStages)
 		{
-			outErrorText = "the shader file '" + sFilePath + "' does not define both entry points";
-			return HlslccResult::FailMissingEntryPoint;
+			// The directories an entry point may hide behind: the ones the build
+			// passes (-I and --builtin-directory, which the command line put into the
+			// options) and the shader's own directory. The Vulkan namespace directory
+			// joins them when the prologue injects it, so a shader that includes a
+			// vk/ header itself resolves too.
+			std::vector<std::string> sIncludeDirectories = options.IncludeDirectories;
+			sIncludeDirectories.push_back(outShaderFile.GetSourceDirectory());
+			if (options.bInjectVulkanNamespace)
+			{
+				std::string sVulkanNamespaceDirectory;
+				if (ShaderSourceInjector::FindVulkanNamespaceIncludeDirectory(sVulkanNamespaceDirectory, false) &&
+					!sVulkanNamespaceDirectory.empty())
+				{
+					sIncludeDirectories.push_back(sVulkanNamespaceDirectory);
+				}
+			}
+
+			bool bHasVertexEntryPoint = false;
+			bool bHasFragmentEntryPoint = false;
+			HlslccResult eEntryPointResult = outShaderFile.HasEntryPoint(
+				ShaderStage::Vertex, sIncludeDirectories, bHasVertexEntryPoint, outErrorText);
+			if (eEntryPointResult == HlslccResult::Success)
+			{
+				eEntryPointResult = outShaderFile.HasEntryPoint(
+					ShaderStage::Fragment, sIncludeDirectories, bHasFragmentEntryPoint, outErrorText);
+			}
+			if (eEntryPointResult != HlslccResult::Success)
+			{
+				// An include that cannot be resolved is the shader's own error; the
+				// resolver already named the file, so it is reported as it is.
+				return eEntryPointResult;
+			}
+
+			if (!bHasVertexEntryPoint || !bHasFragmentEntryPoint)
+			{
+				outErrorText = "the shader file '" + sFilePath + "' does not define both entry points";
+				return HlslccResult::FailMissingEntryPoint;
+			}
 		}
 
 		// The variant space is decided before anything is compiled, so a shader
@@ -247,7 +283,7 @@ namespace Hlslcc
 
 				CompiledPass compiledPass;
 				if (!CompilePass(pass, variantKey, options, sIncludeDirectories, outShader.SourceName,
-					uPassIndex, compiledPass, outErrorText))
+					shaderFile.GetSourceDirectory(), uPassIndex, compiledPass, outErrorText))
 				{
 					return HlslccResult::FailCompilation;
 				}
@@ -282,6 +318,7 @@ namespace Hlslcc
 		const CompileOptions& options,
 		const std::vector<std::string>& sIncludeDirectories,
 		const std::string& sSourceName,
+		const std::string& sSourceDirectory,
 		uint32_t uPassIndex,
 		CompiledPass& outPass,
 		std::string& outErrorText)
@@ -319,6 +356,7 @@ namespace Hlslcc
 		std::memcpy(outPass.Name, pass.Name, sizeof(outPass.Name));
 		outPass.VertexEntryPoint = pass.VertexEntryPoint;
 		outPass.FragmentEntryPoint = pass.FragmentEntryPoint;
+		outPass.eLightMode = pass.eLightMode;
 
 		const std::string sVariantText = variantKey.IsDefault()
 			? std::string("(default variant)")
@@ -333,7 +371,31 @@ namespace Hlslcc
 			outStage.EntryPointName =
 				(eStage == ShaderStage::Vertex) ? pass.VertexEntryPoint : pass.FragmentEntryPoint;
 
-			if (!ShaderFile::SourceDeclaresFunction(pass.SourceText, outStage.EntryPointName))
+			// The entry point may be defined in a file the Pass block INCLUDES, so
+			// the decision is made on the fully expanded source (IncludeResolver).
+			//
+			// WHAT DXC RECEIVES IS STILL THE UNEXPANDED SOURCE. DXC resolves the
+			// #include directives itself, and pre-expanding them here would move
+			// every line number and make a diagnostic point at text the author never
+			// wrote. The expansion is ONLY the decision this check needs.
+			bool bDeclaresEntryPoint = false;
+			const HlslccResult eResolveResult = IncludeResolver::SourceDeclaresFunction(
+				pass.SourceText,
+				sSourceName + " (Pass '" + std::string(pass.Name) + "')",
+				sSourceDirectory,
+				sPassIncludeDirectories,
+				outStage.EntryPointName,
+				bDeclaresEntryPoint,
+				outErrorText);
+			if (eResolveResult != HlslccResult::Success)
+			{
+				// A missing include, a cycle or a chain past the resolver's limits is
+				// a shader error, not a missing entry point - and the resolver has
+				// already printed it.
+				return false;
+			}
+
+			if (!bDeclaresEntryPoint)
 			{
 				if (!options.bAllowMissingStages)
 				{

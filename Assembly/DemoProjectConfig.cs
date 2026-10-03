@@ -112,6 +112,35 @@ namespace Assembly
 		/// <summary>Far clip plane of the demo camera.</summary>
 		public float CameraFarClipPlane { get; private set; } = 200.0f;
 
+		// -------- Shadows --------
+
+		/// <summary>True when the demo casts and receives a shadow.</summary>
+		public bool ShadowsEnabled { get; private set; } = true;
+
+		/// <summary>Edge of the shadow map, in pixels.</summary>
+		public int ShadowResolution { get; private set; } = 1024;
+
+		/// <summary>
+		/// How far from the camera a shadow is drawn, in world units. It is what the
+		/// light's box is fitted to, so it is what decides how sharp the shadow is:
+		/// a 1024-texel map fitted to a 48-unit box spends one texel on 0.047 units.
+		/// </summary>
+		public float ShadowDistance { get; private set; } = 24.0f;
+
+		// -------- Post-processing --------
+
+		/// <summary>True when the demo runs the bloom effect.</summary>
+		public bool BloomEnabled { get; private set; } = true;
+
+		/// <summary>How bright a pixel has to be before it glows.</summary>
+		public float BloomThreshold { get; private set; } = 0.62f;
+
+		/// <summary>How softly that threshold is crossed.</summary>
+		public float BloomKnee { get; private set; } = 0.30f;
+
+		/// <summary>How much of the glow is added back.</summary>
+		public float BloomIntensity { get; private set; } = 0.75f;
+
 		// -------- The camera rig --------
 
 		/// <summary>Pitch the orbit opens with, in degrees (negative looks down).</summary>
@@ -219,6 +248,18 @@ namespace Assembly
 			config.CameraNearClipPlane = ReadFloat(world, "cameraNearClipPlane", config.CameraNearClipPlane, ref mismatchedMemberCount);
 			config.CameraFarClipPlane = ReadFloat(world, "cameraFarClipPlane", config.CameraFarClipPlane, ref mismatchedMemberCount);
 
+			// -------- Shadows and post-processing --------
+			JsonNode shadows = root.GetMember("shadows");
+			config.ShadowsEnabled = ReadBool(shadows, "enabled", config.ShadowsEnabled, ref mismatchedMemberCount);
+			config.ShadowResolution = ReadIntMember(shadows, "resolution", config.ShadowResolution, ref mismatchedMemberCount);
+			config.ShadowDistance = ReadFloat(shadows, "distance", config.ShadowDistance, ref mismatchedMemberCount);
+
+			JsonNode postProcess = root.GetMember("postProcess");
+			config.BloomEnabled = ReadBool(postProcess, "bloom", config.BloomEnabled, ref mismatchedMemberCount);
+			config.BloomThreshold = ReadFloat(postProcess, "bloomThreshold", config.BloomThreshold, ref mismatchedMemberCount);
+			config.BloomKnee = ReadFloat(postProcess, "bloomKnee", config.BloomKnee, ref mismatchedMemberCount);
+			config.BloomIntensity = ReadFloat(postProcess, "bloomIntensity", config.BloomIntensity, ref mismatchedMemberCount);
+
 			JsonNode cameraRig = root.GetMember("cameraRig");
 			config.CameraRigStartPitchDegrees = ReadFloat(cameraRig, "startPitchDegrees", config.CameraRigStartPitchDegrees, ref mismatchedMemberCount);
 			config.CameraRigStartDistance = ReadFloat(cameraRig, "startDistance", config.CameraRigStartDistance, ref mismatchedMemberCount);
@@ -272,6 +313,16 @@ namespace Assembly
 				return fallback;
 			}
 			return parent.GetMemberFloat(memberName, fallback);
+		}
+
+		private static int ReadIntMember(JsonNode parent, string memberName, int fallback, ref int mismatchedMemberCount)
+		{
+			if (!parent.IsObject || parent.GetMember(memberName).Type != JsonValueType.Number)
+			{
+				++mismatchedMemberCount;
+				return fallback;
+			}
+			return parent.GetMemberInt(memberName, fallback);
 		}
 
 		private static long ReadLong(JsonNode parent, string memberName, long fallback, ref int mismatchedMemberCount)

@@ -128,6 +128,10 @@ namespace VspEngine.UI
 			{
 				element = BuildImage(canvas, elementNode);
 			}
+			else if (elementType.Equals("Panel", StringComparison.OrdinalIgnoreCase))
+			{
+				element = BuildPanel(canvas, elementNode);
+			}
 			else
 			{
 				Debug.LogError("UiLayoutLoader: the element '" + elementName + "' has the unknown type '"
@@ -180,6 +184,35 @@ namespace VspEngine.UI
 				VerticalAlignment = ReadVerticalAlignment(elementNode.GetMemberString("verticalAlignment", "Top")),
 			};
 			return text;
+		}
+
+		private static Panel BuildPanel(Canvas canvas, JsonNode elementNode)
+		{
+			// A panel is a container: its title and its chrome come from the layout,
+			// and whatever the layout puts in "children" is laid out inside it.
+			Panel panel = new Panel(elementNode.GetMemberString("title", string.Empty))
+			{
+				ShowTitleBar = elementNode.GetMemberBool("showTitleBar", true),
+				ShowBorder = elementNode.GetMemberBool("showBorder", true),
+				ShowCloseButton = elementNode.GetMemberBool("showCloseButton", true),
+				CanMove = elementNode.GetMemberBool("canMove", true),
+				CanResize = elementNode.GetMemberBool("canResize", true),
+				TitleHeight = elementNode.GetMemberFloat("titleHeight", 24.0f),
+				Padding = elementNode.GetMemberFloat("padding", 6.0f),
+				ChildSpacing = elementNode.GetMemberFloat("childSpacing", 4.0f),
+				TitleLabel =
+				{
+					Color = ReadColor(canvas.Theme, elementNode, "titleColor", canvas.Theme.TextColor),
+					PixelSize = elementNode.GetMemberFloat("titlePixelSize", 0.0f),
+				},
+			};
+
+			JsonNode background = elementNode.GetMember("background");
+			if (background.Type == JsonValueType.String)
+			{
+				panel.BackgroundOverride = ReadColor(canvas.Theme, elementNode, "background", canvas.Theme.PanelColor);
+			}
+			return panel;
 		}
 
 		private static Button BuildButton(Canvas canvas, JsonNode elementNode)

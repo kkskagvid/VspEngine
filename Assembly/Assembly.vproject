@@ -1,0 +1,35 @@
+{
+  "project": {
+    "name": "Assembly",
+    "version": "1.0.0",
+    "gameAssembly": "Assembly.dll",
+    "defaultScene": "Scenes/Demo.assets"
+  },
+  "paths": {
+    "shaderSourceDirectory": "Shaders",
+    "assetDirectory": "Assets",
+    "sourceDirectory": "Assembly",
+    "outputDirectory": "."
+  },
+  "generation": {
+    "targetPlatform": "x64",
+    "targetConfiguration": "Debug",
+    "compileShadersAtBuild": true,
+    "editorEnabledByDefault": true
+  },
+  "packaging": {
+    "outputDirectory": "Package",
+    "directories": [
+      { "source": "Shaders", "destination": "Shaders" },
+      { "source": "Assets", "destination": "Assets" },
+      { "source": "Config", "destination": "Config" },
+      { "source": "Locales", "destination": "Locales" },
+      { "source": "Ui", "destination": "Ui" }
+    ],
+    "files": [
+      { "source": "Assembly.dll", "destination": "Assembly.dll" },
+      { "source": "VspEngine.dll", "destination": "VspEngine.dll" },
+      { "source": "VspEditor.dll", "destination": "VspEditor.dll" }
+    ]
+  }
+}

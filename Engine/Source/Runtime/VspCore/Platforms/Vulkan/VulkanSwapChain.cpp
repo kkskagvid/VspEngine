@@ -225,13 +225,40 @@ namespace Vsp
 		subpass.pColorAttachments = &colorAttachmentReference;
 		subpass.pDepthStencilAttachment = &depthAttachmentReference;
 
-		VkSubpassDependency dependency = {};
-		dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
-		dependency.dstSubpass = 0;
-		dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-		dependency.srcAccessMask = 0;
-		dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-		dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+		// THE SUBPASS DEPENDENCIES ARE PART OF RENDER PASS COMPATIBILITY, not a
+		// detail of one pass: two render passes are compatible only when their
+		// attachment formats, their subpass attachment references AND their
+		// dependencies all agree - the validation layer reports a mismatch as
+		// "dependencyCount is incompatible" at DRAW time, not at creation time.
+		//
+		// The engine has exactly two render passes (this one and the offscreen one in
+		// VulkanRenderer::EnsureOffscreenRenderPass) and they MUST declare the same
+		// two, field for field, or a pipeline built for the window cannot draw into a
+		// render target. If you change one, change the other.
+		//
+		// The first makes the pass wait for the reads that came before it, the second
+		// makes the reads that follow it wait for its writes - which is what makes a
+		// render TARGET readable by the next pass.
+		VkSubpassDependency dependencies[2] = {};
+		dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+		dependencies[0].dstSubpass = 0;
+		dependencies[0].srcStageMask =
+			VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+			VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+		dependencies[0].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+		dependencies[0].dstStageMask =
+			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+		dependencies[0].dstAccessMask =
+			VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+		dependencies[1].srcSubpass = 0;
+		dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+		dependencies[1].srcStageMask =
+			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+		dependencies[1].srcAccessMask =
+			VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+		dependencies[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+		dependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 
 		const VkAttachmentDescription attachments[] = { colorAttachment, depthAttachment };
 
@@ -241,8 +268,8 @@ namespace Vsp
 		renderPassCreateInfo.pAttachments = attachments;
 		renderPassCreateInfo.subpassCount = 1;
 		renderPassCreateInfo.pSubpasses = &subpass;
-		renderPassCreateInfo.dependencyCount = 1;
-		renderPassCreateInfo.pDependencies = &dependency;
+		renderPassCreateInfo.dependencyCount = 2;
+		renderPassCreateInfo.pDependencies = dependencies;
 
 		const VkResult eResult = vkCreateRenderPass(m_pContext->GetDevice(), &renderPassCreateInfo, nullptr, &m_VkRenderPass);
 		if (eResult != VK_SUCCESS)
@@ -433,18 +460,51 @@ namespace Vsp
 	// Presentation
 	// -------------------------------------------------------------------------
 
+	// How long the engine waits for a presentable image before it treats the
+	// swapchain as unusable for this frame (see AcquireNextImage). One second is
+	// far longer than any frame the engine renders, so a healthy run never waits
+	// on it, and short enough that a stalled surface cannot freeze the engine.
+	static constexpr uint64 k_nAcquireTimeoutNanoseconds = 1000000000ull;
+
 	SwapChainAcquireResult VulkanSwapChain::AcquireNextImage(VkSemaphore imageAvailableSemaphore)
 	{
+		// The wait is BOUNDED. An infinite wait is what turns a window the
+		// presentation engine can no longer present - a minimized one, or one
+		// whose surface is being torn down while the user drags its frame - into
+		// a frozen engine, because the single render thread never gets back to
+		// the message pump. A timeout is reported as "out of date", so the
+		// caller rebuilds the swapchain and tries again next frame.
 		const VkResult eResult = vkAcquireNextImageKHR(
 			m_pContext->GetDevice(),
 			m_VkSwapchain,
-			UINT64_MAX,
+			k_nAcquireTimeoutNanoseconds,
 			imageAvailableSemaphore,
 			VK_NULL_HANDLE,
 			&m_nCurrentImageIndex);
 
-		if (eResult == VK_ERROR_OUT_OF_DATE_KHR || eResult == VK_SUBOPTIMAL_KHR)
+		if (eResult == VK_ERROR_OUT_OF_DATE_KHR)
 		{
+			// The swapchain no longer matches the window and NO image was handed
+			// over, so the semaphore is untouched and the caller may rebuild and
+			// return without submitting anything.
+			return SwapChainAcquireResult::OutOfDate;
+		}
+
+		if (eResult == VK_SUBOPTIMAL_KHR)
+		{
+			// The swapchain still presentable and an image WAS handed over: the
+			// semaphore is signaled, so the caller has to submit a frame that
+			// waits on it. Treating this as "out of date" would leave the
+			// semaphore with a pending operation and the next acquire would be
+			// refused - which is what the engine used to do.
+			return SwapChainAcquireResult::Success;
+		}
+
+		if (eResult == VK_TIMEOUT || eResult == VK_NOT_READY)
+		{
+			// The surface cannot present right now (a minimized window is the
+			// usual reason). Rebuilding is the caller's job, so the frame is
+			// reported the same way an out-of-date swapchain is.
 			return SwapChainAcquireResult::OutOfDate;
 		}
 

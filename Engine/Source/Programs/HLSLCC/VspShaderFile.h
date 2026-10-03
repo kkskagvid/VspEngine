@@ -28,6 +28,7 @@ namespace Hlslcc
 	//
 	//       Pass                    the shader code; HLSL, with #include allowed
 	//       {                       and the entry points named by pragma
+	//           LightMode = "Forward"
 	//           #pragma vertex PassVertex
 	//           #pragma fragment PassFragment
 	//           #pragma multi_variant_local _FLAT_COLOR
@@ -49,6 +50,17 @@ namespace Hlslcc
 	// (see ShaderDefinition.h for what "strippable" means). They may be written in
 	// a Pass block or in the Shader block itself.
 	//
+	// A Pass also declares WHAT IT IS FOR with "LightMode = ...", one of:
+	//   Forward        lit geometry drawn into the frame's colour target (DEFAULT)
+	//   ShadowCaster   a caster's depth, rendered from the LIGHT
+	//   DepthOnly      depth only, rendered from the camera
+	//   Unlit          geometry with no lighting at all
+	// The mode is carried into the compiled pass, the manifest and the shader
+	// container's metadata, so the engine can pick the pass a shadow pass, a depth
+	// pre-pass or the visible lit geometry needs without a second file. An unknown
+	// mode is a REFUSED shader whose message names the accepted ones. The setting
+	// is parsed case-insensitively, and a Pass that declares none is Forward.
+	//
 	// A file WITHOUT a Shader block is treated as plain HLSL: the whole text
 	// becomes one pass, which keeps the engine's runtime compiler working for
 	// shader source it is handed directly.
@@ -61,6 +73,9 @@ namespace Hlslcc
 		std::string SourceText;                  // HLSL with the shader pragmas removed.
 		std::string VertexEntryPoint;            // "#pragma vertex" value or the default.
 		std::string FragmentEntryPoint;          // "#pragma fragment" value or the default.
+
+		// "LightMode = ..." of the Pass block, or Forward when it declares none.
+		ShaderLightMode eLightMode = k_eDefaultLightMode;
 	};
 
 	class ShaderFile
@@ -114,8 +129,17 @@ namespace Hlslcc
 		// Overrides the entry point of every pass (used by the command line).
 		void SetEntryPoint(ShaderStage eStage, const std::string& sEntryPointName);
 
-		// True when any pass declares the entry point of the given stage.
-		bool HasEntryPoint(ShaderStage eStage) const;
+		// True when any pass declares the entry point of the given stage. A pass may
+		// declare it in the Pass block OR in a file the Pass block includes, so the
+		// check follows #include against the same directories the compiler is given
+		// (see IncludeResolver). Fails only when an include cannot be resolved, is
+		// cyclic, or exceeds the expansion limits - which is a shader error, not an
+		// answer of "no".
+		HlslccResult HasEntryPoint(
+			ShaderStage eStage,
+			const std::vector<std::string>& sIncludeDirectories,
+			bool& outHasEntryPoint,
+			std::string& outErrorText) const;
 
 	private:
 		// Scans the whole file: the top-level blocks and, inside the Shader block,
@@ -136,6 +160,12 @@ namespace Hlslcc
 
 		// True when the file contains a block-opening keyword somewhere.
 		bool FindBlockKeywordInFile(const char* pKeyword) const;
+
+		// Message of the first semantic error a block parse found (an unknown
+		// LightMode, say). LoadFromSource reports it right after the scan, so an
+		// error is refused where it is detected instead of surfacing as HLSL that
+		// will not compile.
+		std::string m_sParseErrorText;
 
 		std::string m_sSourceText;
 		std::string m_sDisplayName;

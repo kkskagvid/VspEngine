@@ -258,22 +258,25 @@ namespace VspEngine.Rendering
 		/// </summary>
 		private static ShaderModule? CreateStageShader(Shader shader, ShaderStage stage)
 		{
-			// The sky has one variant, so variant 0 is the whole shader.
+			// The sky has one variant, so variant 0 is the whole shader; the pass is
+			// the one the shader declares for this draw.
 			const int variantIndex = 0;
+			int passIndex = shader.ResolvePassIndex(variantIndex, Shader.DefaultLightMode);
 
-			int byteCount = shader.GetStageSpirvSize(variantIndex, stage);
+			int byteCount = shader.GetPassStageSpirvSize(variantIndex, passIndex, stage);
 			if (byteCount <= 0)
 			{
 				return null;
 			}
 
 			byte[] spirvCode = new byte[byteCount];
-			if (!shader.CopyStageSpirv(variantIndex, stage, spirvCode))
+			if (!shader.CopyPassStageSpirv(variantIndex, passIndex, stage, spirvCode))
 			{
 				return null;
 			}
 
-			ShaderModule module = new ShaderModule(stage, shader.GetEntryPointName(variantIndex, stage), spirvCode);
+			ShaderModule module = new ShaderModule(
+				stage, shader.GetPassEntryPointName(variantIndex, passIndex, stage), spirvCode);
 			return module.IsValid ? module : null;
 		}
 

@@ -10,6 +10,7 @@
 #include "Platforms/Vulkan/VulkanDescriptors.h"
 #include "Platforms/Vulkan/VulkanImage.h"
 #include "Platforms/Vulkan/VulkanPipeline.h"
+#include "Platforms/Vulkan/VulkanRenderTarget.h"
 #include "Platforms/Vulkan/VulkanRHI.h"
 #include "Platforms/Vulkan/VulkanSwapChain.h"
 
@@ -91,6 +92,17 @@ namespace Vsp
 		RhiPipelineHandle CreateGraphicsPipeline(const RhiGraphicsPipelineState& state) override;
 		void DestroyGraphicsPipeline(RhiPipelineHandle uPipeline) override;
 
+		// -------- Wrapped graphics API: offscreen render targets --------
+		RhiRenderTargetHandle CreateRenderTarget(const RhiRenderTargetDescriptor& descriptor) override;
+		void DestroyRenderTarget(RhiRenderTargetHandle uRenderTarget) override;
+		int32 GetRenderTargetBindlessSlot(
+			RhiRenderTargetHandle uRenderTarget,
+			RhiRenderTargetAttachment eAttachment) const override;
+		void GetRenderTargetExtent(
+			RhiRenderTargetHandle uRenderTarget,
+			uint32& outWidth,
+			uint32& outHeight) const override;
+
 		// -------- Wrapped graphics API: the back buffer --------
 		void GetBackbufferExtent(uint32& outWidth, uint32& outHeight) const override;
 
@@ -140,6 +152,25 @@ namespace Vsp
 			VulkanPipeline Pipeline;
 		};
 
+		// One OFFSCREEN render target created through the wrapped graphics API:
+		// the attachments, the framebuffer that binds them to the engine's
+		// offscreen render pass, and the BINDLESS SLOTS the colour and the depth
+		// occupy so a shader can read what a pass on this target wrote.
+		struct RenderTargetEntry
+		{
+			bool bIsActive = false;
+
+			// True when the depth attachment is published as a bindless texture.
+			// A target the RHI did not ask the depth of keeps the slot at -1, so
+			// nothing can sample an attachment nobody wanted.
+			bool bPublishDepth = false;
+
+			int32 nColorBindlessSlot = -1;
+			int32 nDepthBindlessSlot = -1;
+
+			VulkanRenderTarget Target;
+		};
+
 		struct FrameResources
 		{
 			VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
@@ -161,6 +192,16 @@ namespace Vsp
 			// The material block of the frame, read through a DYNAMIC offset: like
 			// the per-draw blocks, one slot per draw, so two draws never share one.
 			VulkanBuffer MaterialUniformBuffer;
+
+			// THE USER BLOCK POOL of the frame: one 256-byte slot per binding slot
+			// of the engine's set a shader's OWN constant buffer may take
+			// (ShaderBindings::k_nMaxUserBlockSlotCount of them). Binding 8 + slot
+			// names this buffer at that slot's offset, so a shader that declares a
+			// block the engine does not know by name reads zeros until the frame
+			// writes that slot - and a shader that never declares one costs nothing
+			// but the descriptor.
+			VulkanBuffer UserBlockUniformBuffer;
+
 			VkSemaphore imageAvailableSemaphore = VK_NULL_HANDLE;
 			VkFence inFlightFence = VK_NULL_HANDLE;
 		};
@@ -194,10 +235,64 @@ namespace Vsp
 		bool CreateFrameResources();
 		void DestroyFrameResources();
 
+		// Rebuilds the swapchain for the size the window last reported
+		// (OnWindowResize remembers it). Called at the TOP of a frame, before the
+		// image is acquired, so a frame never draws into a swapchain the window
+		// already outgrew - and never leaves a frame's fence reset without a
+		// submit (see RenderFrame). Returns false on a hard failure.
+		bool ApplyPendingWindowSize();
+
 		void DestroyBuffers();
 		void DestroyShaders();
 		void DestroyTextures();
 		void DestroyPipelines();
+		void DestroyRenderTargets();
+
+		// -------- Offscreen render targets --------
+		// Creates the ONE render pass every offscreen target is rendered with.
+		// Its attachment formats and its subpass attachment indices are the
+		// swapchain's, which is what makes it COMPATIBLE with the pipelines the
+		// managed side already built for the window: a pipeline needs no second
+		// variant to render into a target. Only the LAYOUTS differ, because an
+		// offscreen attachment ends where a shader can read it.
+		bool EnsureOffscreenRenderPass();
+
+		// The lowest bindless slot neither a live texture nor a live target
+		// occupies, with up to two slots this call is reserving at the same time
+		// skipped. A render target claims a COLOUR slot and a DEPTH slot in one
+		// call, and the second claim must not be handed the first one's slot.
+		uint32 AcquireBindlessSlotExcluding(int32 nExcludedColorSlot, int32 nExcludedDepthSlot) const;
+
+		// Writes a target's views into the bindless array, at the slots the target
+		// recorded. The caller must have waited for the device to be idle.
+		bool PublishRenderTargetViews(uint32 uRenderTargetIndex);
+
+		// Rebuilds every live render target at the size the swapchain now has.
+		// Called after a resize, because a target that kept its old size would
+		// sample the wrong pixels and a framebuffer that disagrees with its
+		// attachments is invalid.
+		void RebuildRenderTargets();
+
+		// The attachment a pass records into, and the colour it clears to. Every
+		// field is 0 for the back buffer.
+		struct RenderPassTarget
+		{
+			VkRenderPass vkRenderPass = VK_NULL_HANDLE;
+			VkFramebuffer vkFramebuffer = VK_NULL_HANDLE;
+			uint32 uWidth = 0;
+			uint32 uHeight = 0;
+			float fClearColor[4] = {};
+			uint32 uBindlessColorSlot = UINT32_MAX;
+		};
+
+		// Resolves a recorded SetRenderTarget handle into what a pass needs, or
+		// into the back buffer's pass and framebuffer when the handle is 0 or is
+		// not a live target.
+		bool ResolveRenderPassTarget(
+			RhiRenderTargetHandle uRenderTarget,
+			uint32 uImageIndex,
+			const float* pClearColor,
+			RenderPassTarget& outTarget) const;
 
 		// -------- Resource tables --------
 		// Slot lookup shared by every resource table: handles are 1-based
@@ -223,10 +318,11 @@ namespace Vsp
 		bool UploadDrawConstants(uint32 uFrameIndex);
 
 		// Binds the engine's descriptor set (set 0) with the three dynamic offsets
-		// its uniform blocks need, in binding order: the frame's camera block
+		// its dynamic bindings need, in binding order: the frame's camera block
 		// (binding 0, always slot 0), the per-draw block (binding 1) and the draw's
 		// material block (binding 4), each at the byte offset of its slot in the
-		// frame's own buffer.
+		// frame's own buffer. The user block pool's slots are static descriptors
+		// that name their own offsets, so they need no offset here.
 		void BindEngineDescriptorSet(
 			VkCommandBuffer commandBuffer,
 			VkPipelineLayout pipelineLayout,
@@ -241,8 +337,13 @@ namespace Vsp
 		bool PlaybackCommands(VkCommandBuffer commandBuffer, uint32 uImageIndex);
 
 		void RecordDefaultRenderPass(VkCommandBuffer commandBuffer, uint32 uImageIndex);
-		void RecordRenderPassBegin(VkCommandBuffer commandBuffer, uint32 uImageIndex);
+		// Opens the render pass a RenderPassTarget resolved to: its render pass,
+		// its framebuffer, its extent and its clear colour, with the viewport and
+		// scissor covering that attachment.
+		void RecordRenderPassBegin(VkCommandBuffer commandBuffer, const RenderPassTarget& target);
+
 		void RecordFullExtentViewportAndScissor(VkCommandBuffer commandBuffer);
+		void RecordFullExtentViewportAndScissor(VkCommandBuffer commandBuffer, uint32 uWidth, uint32 uHeight);
 
 		// -------- Device / swapchain --------
 		VulkanContext m_Context;
@@ -257,15 +358,47 @@ namespace Vsp
 		// -------- Bindless descriptors (the only supported path) --------
 		VulkanDescriptors m_BindlessDescriptors;
 
+		// The render pass an OFFSCREEN target is rendered with. Created the first
+		// time a target is asked for and destroyed with the renderer, because a
+		// target's framebuffer has to name it.
+		VkRenderPass m_VkOffscreenRenderPass = VK_NULL_HANDLE;
+
 		// -------- Resources created through the wrapped graphics API --------
 		ArrayList<BufferEntry> m_Buffers;
 		ArrayList<ShaderEntry> m_Shaders;
 		ArrayList<TextureEntry> m_Textures;
 		ArrayList<PipelineEntry> m_Pipelines;
+		ArrayList<RenderTargetEntry> m_RenderTargets;
 
 		// -------- State --------
 		bool m_bIsMinimized = false;
 		bool m_bIsInitialized = false;
+
+		// The window size the last resize reported, and whether one is waiting to
+		// be applied. The swapchain is rebuilt from these at the top of the next
+		// frame, never where the message arrives.
+		uint32 m_nPendingWindowWidth = 0;
+		uint32 m_nPendingWindowHeight = 0;
+		bool m_bHasPendingWindowSize = false;
+
+		// WHICH swapchain image has been presented, one flag per image. It is what
+		// the framebuffer capture has to know before it touches an image it
+		// acquired: an image this swapchain has already presented is in
+		// PRESENT_SRC_KHR, and one it has NOT - a swapchain was just rebuilt by a
+		// resize, or the capture took the image the frame was not going to present
+		// - is still in UNDEFINED. The distinction is PER IMAGE, not per swapchain:
+		// after a rebuild the first frame presents one image and leaves the other
+		// untouched, and a capture can acquire either.
+		bool m_bSwapChainImagePresented[k_nMaxSwapChainImageCount] = {};
+
+		// One-shot: the frame states the light's box and bias once, because those
+		// numbers are what a shadow complaint is always about.
+		bool m_hasLoggedShadowSetup = false;
+
+		// Forgets that any image of the swapchain has been presented. Called
+		// wherever the swapchain is rebuilt, because the rebuild replaces every
+		// image with one that has never been presented.
+		void ClearPresentedSwapChainImages();
 	};
 #pragma warning(pop)
 

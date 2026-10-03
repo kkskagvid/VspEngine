@@ -24,6 +24,15 @@ namespace VspEngine.UI
 	{
 		private readonly List<UiElement> children = new List<UiElement>();
 
+		/// <summary>
+		/// Raised when this element has something to report: a hover, a click, a
+		/// value change, or a container moving, resizing or being shown and hidden.
+		/// It is the retained-mode counterpart of the immediate-mode events, and it
+		/// is one event rather than one per kind so a subscriber that watches a whole
+		/// subtree can listen in one place.
+		/// </summary>
+		public event Action<UiWidgetEvent>? WidgetEvent;
+
 		/// <summary>Name used by diagnostics and by the layout dumper.</summary>
 		public string Name { get; set; } = string.Empty;
 
@@ -157,6 +166,12 @@ namespace VspEngine.UI
 			{
 				children[childIndex].DrawHierarchy(drawList, theme, projection);
 			}
+		}
+
+		/// <summary>Reports one event about this element to its subscribers.</summary>
+		protected void RaiseWidgetEvent(UiWidgetEventKind kind, float value = 0.0f)
+		{
+			WidgetEvent?.Invoke(new UiWidgetEvent(this, kind, value));
 		}
 
 		/// <summary>Called once per frame with the pointer state.</summary>

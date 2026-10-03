@@ -79,6 +79,35 @@ namespace Hlslcc
 		return eKind == ShaderKeywordKind::VariantLocal || eKind == ShaderKeywordKind::MultiVariantLocal;
 	}
 
+	const char* ToLightModeName(ShaderLightMode eLightMode)
+	{
+		switch (eLightMode)
+		{
+		case ShaderLightMode::Forward:      return "Forward";
+		case ShaderLightMode::ShadowCaster: return "ShadowCaster";
+		case ShaderLightMode::DepthOnly:    return "DepthOnly";
+		case ShaderLightMode::Unlit:        return "Unlit";
+		default:                            return "Forward";
+		}
+	}
+
+	bool ParseLightMode(const std::string& sName, ShaderLightMode& outLightMode)
+	{
+		// Case-insensitively, so a shader file may spell the mode the way the
+		// reports do and a game may still write it in the case it reads best - the
+		// same rule the keyword kinds follow.
+		if (EqualsIgnoreCase(sName, "forward"))      { outLightMode = ShaderLightMode::Forward; return true; }
+		if (EqualsIgnoreCase(sName, "shadowcaster")) { outLightMode = ShaderLightMode::ShadowCaster; return true; }
+		if (EqualsIgnoreCase(sName, "depthonly"))    { outLightMode = ShaderLightMode::DepthOnly; return true; }
+		if (EqualsIgnoreCase(sName, "unlit"))        { outLightMode = ShaderLightMode::Unlit; return true; }
+		return false;
+	}
+
+	const char* GetLightModeNameList()
+	{
+		return "Forward, ShadowCaster, DepthOnly and Unlit";
+	}
+
 	bool IsNoKeywordState(const char* pKeywordStateName)
 	{
 		return pKeywordStateName == nullptr || pKeywordStateName[0] == '\0' ||

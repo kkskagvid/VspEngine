@@ -33,6 +33,13 @@ namespace VspEngine.Rendering
 		private static RenderPipeline? activePipeline;
 		private static Func<RenderPipeline>? defaultPipelineFactory;
 
+		// The target a post-processed frame's scene is rendered into, and the size it
+		// was built for. The engine owns it because it belongs to the FRAME rather
+		// than to an effect: several effects of one chain all read the same picture.
+		private static RenderTarget? frameTarget;
+		private static int frameTargetWidth;
+		private static int frameTargetHeight;
+
 		/// <summary>
 		/// The pipeline the next frame runs; null until a game installs one. The
 		/// getter builds the pipeline the game registered as its default, so a
@@ -50,6 +57,23 @@ namespace VspEngine.Rendering
 				}
 			}
 		}
+
+		/// <summary>
+		/// A hook the ENGINE calls once per frame, AFTER the active pipeline's own
+		/// off-screen prepasses and before the frame's render pass is opened.
+		///
+		/// WHAT IT IS FOR. A tool that has to draw off-screen passes of its own cannot be
+		/// the run's pipeline - a game owns that - and cannot wait for the frame's pass
+		/// either, because a pass may only be opened while no other pass is. The editor's
+		/// viewports are exactly that case: they render the run's scene into their own
+		/// targets, and they have to do it whether the run has a game pipeline or none.
+		///
+		/// The frame's camera is handed over because a viewport shows the run's own view,
+		/// and a hook cannot ask a pipeline that may not exist which camera that is. The
+		/// frame is put back on the back buffer after the hook returns, so a hook cannot
+		/// capture the frame's own pass.
+		/// </summary>
+		public static Action<ScriptableRenderContext, Camera?>? FramePrepassHook { get; set; }
 
 		/// <summary>
 		/// Sets the factory used while no pipeline was installed explicitly. A game
@@ -74,6 +98,12 @@ namespace VspEngine.Rendering
 		/// </summary>
 		public static void Render()
 		{
+			// The offscreen rendering the frame's shadows and effects are built on is
+			// checked once, on the real device, before the first frame is recorded -
+			// so a broken render target or post-processing shader is a reported
+			// failure rather than a missing picture.
+			OffscreenRenderingSelfTest.RunOnce();
+
 			GatherDrawItems();
 			renderContext.BeginFrame(frameDrawItems, RhiApi.VspRhi_GetBackbufferWidth(), RhiApi.VspRhi_GetBackbufferHeight());
 
@@ -89,6 +119,91 @@ namespace VspEngine.Rendering
 				commandBuffer.SetCamera(frameCamera);
 			}
 
+			// A pipeline with a POST-PROCESSING chain renders into an offscreen target
+			// instead of the window, because an effect can only look at what was drawn
+			// if what was drawn is somewhere it can sample. A pipeline without one
+			// draws straight into the window, exactly as it always did.
+			PostProcessStack? postProcess = pipeline?.PostProcess;
+			bool bUsePostProcess = postProcess != null && postProcess.IsActive;
+
+			if (bUsePostProcess && !EnsureFrameTarget(
+				renderContext.BackbufferWidth, renderContext.BackbufferHeight))
+			{
+				// The target could not be created (it said so in the log); the frame is
+				// drawn directly rather than not drawn at all.
+				bUsePostProcess = false;
+			}
+
+			// The pipeline's OFF-SCREEN prepasses, with no render pass open: a shadow
+			// pass is a pass of its own on a render target, and it has to run before
+			// the frame's pass exists so that every lit draw of the frame can read
+			// what it produced.
+			RenderPipelinePrepasses(pipeline, renderContext);
+
+			// ... and then the ENGINE's own hook, which is where a tool that is not the
+			// run's pipeline draws its off-screen passes (the editor's viewports).
+			InvokeFramePrepassHook(renderContext, frameCamera);
+
+			if (!bUsePostProcess)
+			{
+				RenderIntoBackBuffer(commandBuffer, pipeline, frameCamera);
+				renderContext.Submit();
+				return;
+			}
+
+			// 1. The scene, into the offscreen target: the sky and every pass of the
+			//    pipeline, exactly as they would be drawn into the window.
+			RenderTarget sceneTarget = frameTarget!;
+			commandBuffer.SetRenderTarget(sceneTarget, RenderSettings.BackgroundColor);
+			commandBuffer.BeginRenderPass(RenderSettings.BackgroundColor);
+			if (frameCamera != null)
+			{
+				SkyboxRenderer.DrawSky(commandBuffer);
+			}
+			RenderPipelinePasses(pipeline!, renderContext);
+			commandBuffer.EndRenderPass();
+
+			// 2. The effects' own passes. They run with NO render pass open, so an
+			//    effect is free to open and close the passes of its own targets.
+			commandBuffer.SetRenderTarget(null, RenderSettings.BackgroundColor);
+			PostProcessContext postContext = new PostProcessContext(
+				commandBuffer,
+				renderContext,
+				sceneTarget,
+				sceneTarget.ColorBindlessSlot,
+				sceneTarget.DepthBindlessSlot);
+			postProcess!.RenderIntermediate(postContext);
+
+			// 3. The window's pass: the effects composite their result into it and the
+			//    engine's interface is drawn on top, in the same pass, so the UI is
+			//    never post-processed and a glow cannot blur the HUD.
+			commandBuffer.SetRenderTarget(null, RenderSettings.BackgroundColor);
+			commandBuffer.BeginRenderPass(RenderSettings.BackgroundColor);
+			postProcess.Composite(postContext);
+
+			// The INTERFACE is the engine's, like the sky: it is drawn here - after
+			// the pipeline's passes and inside the frame the engine opened - so a
+			// game shows a UI without recording it, and a game that records nothing
+			// still shows one. Both layout sources go through it: the JSON layout
+			// first, then the canvas the game builds in code (VspEngine.UI.UiSystem).
+			UiSystem.RenderFrame(commandBuffer, renderContext.BackbufferWidth, renderContext.BackbufferHeight);
+
+			commandBuffer.EndRenderPass();
+
+			renderContext.Submit();
+		}
+
+		/// <summary>
+		/// Draws the frame straight into the window: the path a pipeline without a
+		/// post-processing chain takes, and the one the engine has always had.
+		/// </summary>
+		private static void RenderIntoBackBuffer(
+			CommandBuffer commandBuffer,
+			RenderPipeline? pipeline,
+			Camera? frameCamera)
+		{
+			commandBuffer.SetRenderTarget(null, RenderSettings.BackgroundColor);
+
 			// The frame's render pass belongs to the frame, not to a pass of the game:
 			// it is opened here, cleared to the colour the game set, and the engine's
 			// sky is painted into it before the first thing the game draws - so the sky
@@ -99,32 +214,123 @@ namespace VspEngine.Rendering
 				SkyboxRenderer.DrawSky(commandBuffer);
 			}
 
-			if (pipeline != null)
-			{
-				try
-				{
-					pipeline.Render(renderContext);
-				}
-				catch (Exception exception)
-				{
-					// A broken pipeline must not tear the process down: report the
-					// failure and close the frame with whatever was recorded.
-					Debug.LogError("RenderPipeline: " + exception.Message);
-				}
-			}
+			RenderPipelinePasses(pipeline, renderContext);
 
-			// The INTERFACE is the engine's, like the sky: it is drawn here - after
-			// the pipeline's passes and inside the frame the engine opened - so a
-			// game shows a UI without recording it, and a game that records nothing
-			// still shows one. Both layout sources go through it: the JSON layout
-			// first, then the canvas the game builds in code (VspEngine.UI.UiSystem).
 			UiSystem.RenderFrame(commandBuffer, renderContext.BackbufferWidth, renderContext.BackbufferHeight);
 
 			// ... and it is closed here, so a pass that forgot to is still inside a
 			// complete frame rather than one the backend refuses.
 			commandBuffer.EndRenderPass();
+		}
 
-			renderContext.Submit();
+		/// <summary>
+		/// Runs the pipeline's off-screen prepasses while NO render pass is open, and
+		/// reports a broken one instead of propagating it. The frame's target is left
+		/// selected as the back buffer afterwards, so a prepass that forgot to hand
+		/// the frame back cannot send the frame's own passes into a shadow map.
+		/// </summary>
+		private static void RenderPipelinePrepasses(RenderPipeline? pipeline, ScriptableRenderContext context)
+		{
+			if (pipeline == null)
+			{
+				return;
+			}
+
+			try
+			{
+				pipeline.RenderPrepasses(context);
+			}
+			catch (Exception exception)
+			{
+				Debug.LogError("RenderPipeline (prepasses): " + exception.Message);
+			}
+
+			context.CommandBuffer.SetRenderTarget(null, RenderSettings.BackgroundColor);
+		}
+
+		/// <summary>
+		/// Runs the engine's frame-prepass hook while NO render pass is open, reporting a
+		/// broken one instead of propagating it, and hands the frame back to the back
+		/// buffer afterwards - so a hook that forgot to cannot send the frame's own
+		/// passes into one of its targets.
+		/// </summary>
+		private static void InvokeFramePrepassHook(ScriptableRenderContext context, Camera? frameCamera)
+		{
+			Action<ScriptableRenderContext, Camera?>? framePrepassHook = FramePrepassHook;
+			if (framePrepassHook == null)
+			{
+				return;
+			}
+
+			try
+			{
+				framePrepassHook(context, frameCamera);
+			}
+			catch (Exception exception)
+			{
+				// A tool's hook must not tear the frame down: report it and close the frame
+				// with whatever the pipeline already recorded.
+				Debug.LogError("FramePrepassHook: " + exception.Message);
+			}
+
+			context.CommandBuffer.SetRenderTarget(null, RenderSettings.BackgroundColor);
+		}
+
+		/// <summary>Runs the active pipeline's own passes, reporting a broken one instead of propagating it.</summary>
+		private static void RenderPipelinePasses(RenderPipeline? pipeline, ScriptableRenderContext context)
+		{
+			if (pipeline == null)
+			{
+				return;
+			}
+
+			try
+			{
+				pipeline.Render(context);
+			}
+			catch (Exception exception)
+			{
+				// A broken pipeline must not tear the process down: report the
+				// failure and close the frame with whatever was recorded.
+				Debug.LogError("RenderPipeline: " + exception.Message);
+			}
+		}
+
+		/// <summary>
+		/// The target a post-processed frame's scene is rendered into: the size of
+		/// the window, with a depth texture, re-created when the window's size
+		/// changes. It is the engine's, not a pipeline's, because it is a property of
+		/// the frame rather than of any effect.
+		/// </summary>
+		private static bool EnsureFrameTarget(int width, int height)
+		{
+			if (width <= 0 || height <= 0)
+			{
+				Debug.LogError("RenderPipelineManager: the frame is " + width + "x" + height
+					+ "; there is nothing to render into.");
+				return false;
+			}
+
+			if (frameTarget != null && frameTargetWidth == width && frameTargetHeight == height)
+			{
+				return frameTarget.IsValid;
+			}
+
+			frameTarget?.Dispose();
+			frameTarget = RenderTarget.Create(width, height, true);
+			frameTargetWidth = width;
+			frameTargetHeight = height;
+
+			if (frameTarget == null)
+			{
+				Debug.LogError("RenderPipelineManager: the frame's offscreen target could not be created at "
+					+ width + "x" + height + "; the frame is drawn straight into the window.");
+				return false;
+			}
+
+			Debug.Log("RenderPipelineManager: the frame renders into an offscreen "
+				+ width + "x" + height + " target so post-processing can read it.");
+			return true;
 		}
 
 		/// <summary>
@@ -142,6 +348,14 @@ namespace VspEngine.Rendering
 			// drawing into it.
 			UiSystem.Release();
 			frameDrawItems.Clear();
+
+			// The frame's offscreen target belongs to the run, not to the pipeline: a
+			// pipeline that had a chain is gone, and the target its chain read goes
+			// with it.
+			frameTarget?.Dispose();
+			frameTarget = null;
+			frameTargetWidth = 0;
+			frameTargetHeight = 0;
 		}
 
 		/// <summary>

@@ -36,8 +36,9 @@ namespace Hlslcc
 			"//\n"
 			"//     #include <Vsp/ConstantBuffer.hlsl>\n"
 			"//\n"
-			"// brings CONSTANT_BUFFER(Name) / CONSTANT_BUFFER_END(Name), which open and\n"
-			"// close 'cbuffer Vsp<Name>'. A shader includes it before its first block, so\n"
+			"// brings CONSTANT_BUFFER(Name) / CONSTANT_BUFFER_END, which open\n"
+			"// 'cbuffer Vsp<Name>' and close it with one brace. A shader includes it before\n"
+			"// its first block, so\n"
 			"// what a block IS stays in the shader's own source instead of in the\n"
 			"// compiler's injection.\n"
 			"//\n"
@@ -171,7 +172,9 @@ namespace Hlslcc
 		return nOffset;
 	}
 
-	bool ShaderSourceInjector::FindVulkanNamespaceIncludeDirectory(std::string& outIncludeDirectory)
+	bool ShaderSourceInjector::FindVulkanNamespaceIncludeDirectory(
+		std::string& outIncludeDirectory,
+		bool bReportProbedRoots)
 	{
 		outIncludeDirectory.clear();
 
@@ -232,10 +235,14 @@ namespace Hlslcc
 		// Every root was probed and none carried the header: saying WHAT was
 		// probed is what turns "the namespace is missing" into something a person
 		// can act on, because the usual cause is a path configuration that names
-		// roots this machine does not have.
-		for (const std::string& sIncludeRoot : sIncludeRoots)
+		// roots this machine does not have. A caller that asked loudly gets the
+		// list; a quiet caller is asking for the directory, not for a report.
+		if (bReportProbedRoots)
 		{
-			std::fprintf(stderr, "  probed include root: %s\n", sIncludeRoot.c_str());
+			for (const std::string& sIncludeRoot : sIncludeRoots)
+			{
+				std::fprintf(stderr, "  probed include root: %s\n", sIncludeRoot.c_str());
+			}
 		}
 		return false;
 	}

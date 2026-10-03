@@ -424,7 +424,12 @@ namespace VspEngine.UI
 
 		private ShaderModule? CreateStageShader(ShaderStage stage)
 		{
-			int byteCount = shader!.GetStageSpirvSize(0, stage);
+			// The pass is asked for by WHAT IT IS, not by its position, so a shader
+			// that grows a second pass keeps drawing the interface with the right one.
+			const int variantIndex = 0;
+			int passIndex = shader!.ResolvePassIndex(variantIndex, Shader.DefaultLightMode);
+
+			int byteCount = shader.GetPassStageSpirvSize(variantIndex, passIndex, stage);
 			if (byteCount <= 0)
 			{
 				Debug.LogError("UiRenderer: the shader has no " + stage + " module.");
@@ -432,13 +437,14 @@ namespace VspEngine.UI
 			}
 
 			byte[] spirvCode = new byte[byteCount];
-			if (!shader.CopyStageSpirv(0, stage, spirvCode))
+			if (!shader.CopyPassStageSpirv(variantIndex, passIndex, stage, spirvCode))
 			{
 				Debug.LogError("UiRenderer: the " + stage + " module could not be read.");
 				return null;
 			}
 
-			ShaderModule compiledStageShader = new ShaderModule(stage, shader.GetEntryPointName(0, stage), spirvCode);
+			ShaderModule compiledStageShader = new ShaderModule(
+				stage, shader.GetPassEntryPointName(variantIndex, passIndex, stage), spirvCode);
 			if (!compiledStageShader.IsValid)
 			{
 				Debug.LogError("UiRenderer: the backend rejected the " + stage + " module.");

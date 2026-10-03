@@ -73,7 +73,10 @@ namespace Hlslcc
 			outJson += "}";
 		}
 
-		void AppendReflectionJson(std::string& outJson, const ShaderStageReflection& reflection)
+		void AppendReflectionJson(
+			std::string& outJson,
+			const CompiledPass& pass,
+			const ShaderStageReflection& reflection)
 		{
 			char sNumberBuffer[768] = {};
 
@@ -81,6 +84,13 @@ namespace Hlslcc
 			AppendJsonTextMember(outJson, "stage", ToStageName(reflection.eStage), "    ");
 			outJson += ",\n";
 			AppendJsonTextMember(outJson, "entryPoint", reflection.EntryPointName, "    ");
+			outJson += ",\n";
+			// Which Pass the stage came from and what that Pass is for: the one
+			// thing a stage record cannot say on its own when a shader has several
+			// Pass blocks.
+			AppendJsonTextMember(outJson, "pass", pass.Name, "    ");
+			outJson += ",\n";
+			AppendJsonTextMember(outJson, "lightMode", ToLightModeName(pass.eLightMode), "    ");
 			outJson += ",\n";
 
 			outJson += "    \"inputs\": [";
@@ -380,6 +390,29 @@ namespace Hlslcc
 				static_cast<uint32_t>(shader.Variants.size()));
 			sJson += sNumberBuffer;
 
+			// ---- The passes, and WHAT EACH ONE IS FOR ----
+			// The light mode of a Pass is part of the shader's identity: a renderer
+			// picks the pass a shadow pass, a depth pass or the visible lit geometry
+			// draws with. Writing it into the metadata is what lets the engine read
+			// it out of the container with no second file.
+			sJson += "  \"passes\": [\n";
+			if (shader.GetDefaultVariant() != nullptr)
+			{
+				const std::vector<CompiledPass>& passes = shader.GetDefaultVariant()->Passes;
+				for (size_t nPassIndex = 0; nPassIndex < passes.size(); ++nPassIndex)
+				{
+					const CompiledPass& pass = passes[nPassIndex];
+					std::snprintf(sNumberBuffer, sizeof(sNumberBuffer),
+						"    { \"index\": %u, \"name\": \"%s\", \"lightMode\": \"%s\" }",
+						pass.uPassIndex,
+						EscapeJsonText(pass.Name).c_str(),
+						ToLightModeName(pass.eLightMode));
+					sJson += sNumberBuffer;
+					sJson += (nPassIndex + 1u < passes.size()) ? ",\n" : "\n";
+				}
+			}
+			sJson += "  ],\n";
+
 			// ---- Variants, by identity only ----
 			if (bIncludeVariantKeys)
 			{
@@ -471,6 +504,7 @@ namespace Hlslcc
 				std::snprintf(sNumberBuffer, sizeof(sNumberBuffer), "          \"index\": %u,\n", pass.uPassIndex);
 				sJson += sNumberBuffer;
 				sJson += "          \"name\": \"" + EscapeJsonText(pass.Name) + "\",\n";
+				sJson += "          \"lightMode\": \"" + std::string(ToLightModeName(pass.eLightMode)) + "\",\n";
 				sJson += "          \"stages\": [\n";
 
 				bool bHasWrittenStage = false;
@@ -585,22 +619,28 @@ namespace Hlslcc
 
 		bool bHasWrittenStage = false;
 		const CompiledVariant* pDefaultVariant = shader.GetDefaultVariant();
-		if (pDefaultVariant != nullptr && !pDefaultVariant->Passes.empty())
+		if (pDefaultVariant != nullptr)
 		{
-			for (uint32_t uStageIndex = 0; uStageIndex < k_nShaderStageCount; ++uStageIndex)
+			// EVERY pass of the default variant: a shader block may hold several
+			// Pass blocks, and a reader that only saw the first one would not know
+			// the entry points - or the light mode - of the rest.
+			for (const CompiledPass& pass : pDefaultVariant->Passes)
 			{
-				const CompiledStage& stage = pDefaultVariant->Passes.front().Stages[uStageIndex];
-				if (!stage.IsValid())
+				for (uint32_t uStageIndex = 0; uStageIndex < k_nShaderStageCount; ++uStageIndex)
 				{
-					continue;
-				}
+					const CompiledStage& stage = pass.Stages[uStageIndex];
+					if (!stage.IsValid())
+					{
+						continue;
+					}
 
-				if (bHasWrittenStage)
-				{
-					sJson += ",\n";
+					if (bHasWrittenStage)
+					{
+						sJson += ",\n";
+					}
+					AppendReflectionJson(sJson, pass, stage.Reflection);
+					bHasWrittenStage = true;
 				}
-				AppendReflectionJson(sJson, stage.Reflection);
-				bHasWrittenStage = true;
 			}
 		}
 
@@ -666,10 +706,8 @@ namespace Hlslcc
 
 			for (const CompiledPass& pass : variant.Passes)
 			{
-				if (variant.Passes.size() > 1)
-				{
-					sSummary += "    pass " + std::string(pass.Name) + "\n";
-				}
+				sSummary += "    pass " + std::string(pass.Name) + " (LightMode " +
+					ToLightModeName(pass.eLightMode) + ")\n";
 
 				for (uint32_t uStageIndex = 0; uStageIndex < k_nShaderStageCount; ++uStageIndex)
 				{

@@ -145,7 +145,7 @@ Engine/Shaders/Runtime/Skybox.vsf      the shader the ENGINE ships (the sky)
         v
 <run directory>/Shaders/               everything the ENGINE loads
         LitCube.vsfo                   ONE container per shader: every module + its reflection
-        LitCube.vert.spv ...           the modules on their own (debugger food)
+        LitCube.<Pass>.vert.spv ...    the modules on their own (debugger food)
         LitCube.shader.json            the manifest, for tools
         LitCube.reflection.json        the reflection, for tools
 ```
@@ -289,7 +289,7 @@ The same declarations can be written in the `Shader` block (`Variant`,
 ```
 HLSLCC.exe Assembly/Shaders/LitCube.vsf --output-directory <run>\Shaders [--used-variant _UNLIT]
   -> out/LitCube.vsfo                                     the container the ENGINE loads
-  -> out/LitCube.vert.spv / LitCube.frag.spv              the default variant
+  -> out/LitCube.<pass>.vert.spv / .frag.spv              the default variant
   -> out/LitCube.<keywords>.vert.spv / .frag.spv          the other kept variants
   -> out/<name>.<pass>.vert.spv / .frag.spv               one module pair per Pass
   -> out/LitCube.shader.json                              the manifest, for tools
@@ -318,7 +318,7 @@ derives the location from it, so a shader never writes a location - there is no
 `VSP_LOCATION`-style shorthand.
 
 **One uniform-block vocabulary, and the engine owns the layout.** A block is opened
-with `CONSTANT_BUFFER(Name)` and closed with `CONSTANT_BUFFER_END(Name)`, both
+with `CONSTANT_BUFFER(Name)` and closed with a bare `CONSTANT_BUFFER_END`, both
 defined by the builtin header `<Vsp/ConstantBuffer.hlsl>` -
 the same shape as Unity's `CBUFFER_START(name)` / `CBUFFER_END` - and the ENGINE
 decides where that block lives, so a shader never writes `[[vk::push_constant]]`,
@@ -330,19 +330,19 @@ engine binds, and its members are read by their own names:
 | ---------- | --------------- | ------------------------ |
 | `PerCamera` | the frame's camera | binding 0 of set 0, filled once per frame |
 | `PreDraw` | every value the ENGINE supplies to a draw (world matrix, light, the draw's own tint) | binding 1 of set 0, filled per draw and bound with a dynamic offset |
-| `PerMaterial` | every material property of a draw | a binding of its own - the name is FIXED, the binding is not provided yet |
-| `PerFrame` | frame globals (time, frame index) | fixed name, not provided yet |
-| `Lighting` | the lights the frame is lit by | fixed name, not provided yet |
-| `Shadow` | the shadow matrices a frame draws with | fixed name, not provided yet |
+| `PerMaterial` | every material property of a draw | binding 4 of set 0, filled per draw |
+| `PerFrame` | frame globals (time, frame index) | binding 5 of set 0, filled once per frame |
+| `Lighting` | the lights the frame is lit by | binding 6 of set 0, filled once per frame |
+| `Shadow` | the shadow matrices a frame draws with | binding 7 of set 0, filled once per frame |
 
 Which block is which is decided by its NAME (the vocabulary prefixes it with the
 engine's `Vsp`, so `CONSTANT_BUFFER(PerCamera)` opens `cbuffer VspPerCamera`): a
-block is placed **by its name, never by the order a stage declares it in**, and a
-name that is not one of the six is refused by the compiler rather than compiled
-against a binding nothing fills. The six names ARE the vocabulary: `PerCamera` and
-`PreDraw` are the two the engine binds today, and the other four are names it
-FIXES - declaring `CONSTANT_BUFFER(PerMaterial)` today is an error that says so,
-not a shader that reads someone else's data.
+block whose name is one of the six is placed **by its name, never by the order a
+stage declares it in**. Any OTHER name is a block of the pass's OWN, and it is not
+an error: it takes the next free slot of the engine's binding **slot pool** -
+bindings 8 through 1023, in declaration order, so the first own block of a pass is
+binding 8, the next 9, and so on - which a pipeline fills by slot. A pass that
+declares more blocks of its own than the pool has slots is refused.
 
 A Pass therefore declares at most one block per fixed name, and the engine checks
 on load that each block sits at the binding its NAME belongs to (a container built

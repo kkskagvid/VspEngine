@@ -25,6 +25,15 @@ namespace Hlslcc
 		// Descriptor set every engine resource lives in.
 		constexpr uint32_t k_nEngineDescriptorSet = 0;
 
+		// -------- The binding slot pool --------
+		// The binding slots a shader's OWN block may take, in declaration order.
+		// They MUST match VspCore/Graphics/ShaderBindings.h
+		// (k_nUserBlockBindingBase / k_nMaxBindingSlotCount): HLSLCC is a standalone
+		// tool and does not link the engine, so the pool is repeated here the way
+		// the fixed table is - the two numbers are one contract.
+		constexpr uint32_t k_nUserBlockBindingBase = 8;
+		constexpr uint32_t k_nMaxUserBlockSlotCount = 1016;   // 1024 binding slots - 8 engine ones
+
 		// Where each kind starts inside that set. The numbers MUST match
 		// VspCore/Graphics/ShaderBindings.h: the engine's set has ONE binding per
 		// resource the engine provides, and a shader that happens to declare no
@@ -99,11 +108,18 @@ namespace Hlslcc
 			return nullptr;
 		}
 
-		// The names a shader may use, in one list, for the error a refused block
-		// gets: a shader author should learn the vocabulary from the failure.
+		// The names the engine FIXES and binds, in one list. It is what the failure
+		// of a fixed name the engine does not fill yet reports, and what the pool
+		// error points a shader author at: any OTHER name is a slot of the pass's
+		// own, which is why the list no longer ends a refusal.
 		const char* k_pFixedBlockNameList =
 			"CONSTANT_BUFFER(PerCamera), CONSTANT_BUFFER(PreDraw), CONSTANT_BUFFER(PerMaterial), "
 			"CONSTANT_BUFFER(PerFrame), CONSTANT_BUFFER(Lighting) and CONSTANT_BUFFER(Shadow)";
+
+		// The fixed block NAMES as the cbuffers they compile to: what the refusal of
+		// a fixed name the engine does not bind yet lists.
+		const char* k_pProvidedBlockNameList =
+			"VspPerCamera, VspPreDraw, VspPerMaterial, VspPerFrame, VspLighting and VspShadow";
 
 		// One resource of the pass: what it is, what it is called and every place
 		// the module(s) describe it.
@@ -113,24 +129,15 @@ namespace Hlslcc
 			char Name[k_nMaxShaderVariableNameLength] = {};
 			uint32_t uBinding = 0;
 
+			// True once the engine's rules gave this resource a binding. A kind the
+			// engine does not number keeps the binding HLSL gave it, and is never
+			// patched, which is what this flag says.
+			bool bHasEngineBinding = false;
+
 			// Where the two stages describe this resource, so both can be patched.
 			SpirvResourceVariable StageResources[k_nShaderStageCount];
 			bool bHasStageResource[k_nShaderStageCount] = { false, false };
 		};
-
-		// Position of a kind in the engine's order, or k_nKindCount when the kind is
-		// not numbered by the engine.
-		uint32_t GetKindOrderIndex(ShaderResourceKind eKind)
-		{
-			for (uint32_t uKindIndex = 0; uKindIndex < k_nKindCount; ++uKindIndex)
-			{
-				if (k_eKindOrder[uKindIndex] == eKind)
-				{
-					return uKindIndex;
-				}
-			}
-			return k_nKindCount;
-		}
 
 		// Finds the pass resource a stage's resource belongs to, adding it the
 		// first time it is seen.
@@ -214,13 +221,19 @@ namespace Hlslcc
 				continue;   // A kind the engine does not number keeps its binding.
 			}
 
-			// A constant buffer is placed BY ITS NAME, and only names the engine
-			// actually binds are accepted: a block is one of the engine's fixed
-			// blocks or the shader is refused. Because every accepted name maps to
-			// its own binding, two blocks can never collide on one binding - the
-			// name map IS the collision check.
+			// A constant buffer is placed BY ITS NAME when the name is one of the
+			// engine's fixed blocks, and BY SLOT otherwise: a fixed name maps to its
+			// own binding (so two fixed blocks can never collide - the name map IS
+			// the collision check), and every other name is a block of the PASS'S
+			// OWN that takes the next free slot of the pool in DECLARATION ORDER.
+			// The slot is what a pipeline binds the block with, so the order is the
+			// contract, and a pass that declares more of its own blocks than the
+			// pool has slots is refused here instead of being compiled against a
+			// binding outside the engine's descriptor set.
 			if (k_eKindOrder[uKindIndex] == ShaderResourceKind::UniformBuffer)
 			{
+				uint32_t uUserBlockSlotIndex = 0;
+
 				for (PassResource& passResource : passResources)
 				{
 					if (passResource.eKind != ShaderResourceKind::UniformBuffer)
@@ -229,23 +242,41 @@ namespace Hlslcc
 					}
 
 					const FixedBlockBinding* pFixedBlock = FindFixedBlockBinding(passResource.Name);
-					if (pFixedBlock == nullptr)
+					if (pFixedBlock != nullptr)
 					{
-						outErrorText = std::string("the constant buffer '") + passResource.Name +
-							"' is not one of the engine's fixed blocks; a block is declared with one of " +
-							k_pFixedBlockNameList;
+						// A fixed name the engine does not bind yet is still refused:
+						// compiling it would produce a module against a binding the
+						// engine will never fill. Only a name OUTSIDE the table is a
+						// slot of the pool.
+						if (!pFixedBlock->bIsProvided)
+						{
+							outErrorText = std::string("the constant buffer '") + passResource.Name +
+								"' is a fixed engine block the engine does not bind yet; the blocks it binds are " +
+								k_pProvidedBlockNameList;
+							return HlslccResult::FailReflection;
+						}
+
+						passResource.uBinding = pFixedBlock->uBinding;
+						passResource.bHasEngineBinding = true;
+						continue;
+					}
+
+					if (uUserBlockSlotIndex >= k_nMaxUserBlockSlotCount)
+					{
+						outErrorText = std::string("pass declares more than ") +
+							std::to_string(k_nMaxUserBlockSlotCount) +
+							" constant buffer(s) of its own, and the engine's set has only that many binding "
+							"SLOTS for them (bindings " + std::to_string(k_nUserBlockBindingBase) + " to " +
+							std::to_string(k_nUserBlockBindingBase + k_nMaxUserBlockSlotCount - 1u) +
+							"). Every name that is NOT one of the engine's fixed ones (" +
+							k_pFixedBlockNameList + ") takes the next free slot of that pool, so a pass cannot "
+							"declare more of them; one of the fixed names does not take a slot";
 						return HlslccResult::FailReflection;
 					}
 
-					if (!pFixedBlock->bIsProvided)
-					{
-						outErrorText = std::string("the constant buffer '") + passResource.Name +
-							"' is a fixed engine block the engine does not bind yet; the blocks it binds "
-							"are VspPerCamera (the frame's camera) and VspPreDraw (the engine's per-draw block)";
-						return HlslccResult::FailReflection;
-					}
-
-					passResource.uBinding = pFixedBlock->uBinding;
+					passResource.uBinding = k_nUserBlockBindingBase + uUserBlockSlotIndex;
+					passResource.bHasEngineBinding = true;
+					++uUserBlockSlotIndex;
 				}
 				continue;
 			}
@@ -259,6 +290,7 @@ namespace Hlslcc
 				}
 
 				passResource.uBinding = uKindBinding;
+				passResource.bHasEngineBinding = true;
 				++uKindBinding;
 			}
 		}
@@ -274,7 +306,7 @@ namespace Hlslcc
 				{
 					continue;
 				}
-				if (GetKindOrderIndex(passResource.eKind) == k_nKindCount)
+				if (!passResource.bHasEngineBinding)
 				{
 					continue;   // A kind the engine does not number keeps its binding.
 				}

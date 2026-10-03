@@ -57,6 +57,17 @@ namespace Vsp
 
 	void WindowHost::OnWindowResize(WindowResizeEvent& event)
 	{
+		// A resize is REPORTED here and acted on by whoever owns the presentation:
+		// the renderer rebuilds its swapchain, and it does so at the top of the
+		// next frame (see VulkanRenderer::ApplyPendingWindowSize) rather than from
+		// inside this handler, because this handler runs from the message pump -
+		// where a frame may still be in flight. What the window host owns is the
+		// record of the size, so a caller that asks the window how big it is gets
+		// the size the last event carried.
+		m_nWindowWidth = static_cast<uint32>(event.width > 0 ? event.width : 0);
+		m_nWindowHeight = static_cast<uint32>(event.height > 0 ? event.height : 0);
+
+		LOG_DEBUG(kLogTag, "The window was resized to {}x{}.", m_nWindowWidth, m_nWindowHeight);
 	}
 
 	void WindowHost::OnWindowClose(WindowCloseEvent & event)

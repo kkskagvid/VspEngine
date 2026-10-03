@@ -74,6 +74,17 @@ namespace VspEngine.UI
 		}
 
 		/// <summary>
+		/// A canvas the EDITOR owns, drawn by the engine after the game's own
+		/// canvases and before the immediate overlay. It is where an editor's
+		/// retained-mode chrome (its docked Panel) lives, so the panel goes through
+		/// the same layout, input and font path as every other element instead of
+		/// being drawn beside it.
+		///
+		/// The engine only draws it; the editor owns it and clears it when it stops.
+		/// </summary>
+		public static Canvas? EditorCanvas { get; set; }
+
+		/// <summary>
 		/// A frame's IMMEDIATE-MODE overlay: called once per frame, after the element
 		/// tree has been built into the frame's draw list and before it is recorded,
 		/// with the same list, input, theme and projection the tree was built with.
@@ -191,6 +202,10 @@ namespace VspEngine.UI
 			{
 				frameCanvases.Add(immediateCanvas);
 			}
+			if (EditorCanvas != null && !ReferenceEquals(EditorCanvas, layoutCanvas) && !ReferenceEquals(EditorCanvas, immediateCanvas))
+			{
+				frameCanvases.Add(EditorCanvas);
+			}
 
 			if (frameCanvases.Count == 0 && ImmediateOverlay == null)
 			{
@@ -229,11 +244,12 @@ namespace VspEngine.UI
 
 			ReleaseLayoutCanvas();
 			immediateCanvas = null;
+			EditorCanvas = null;
 			frameCanvases.Clear();
 		}
 
 		/// <summary>Number of elements the interface currently draws (diagnostics).</summary>
-		public static int ElementCount => CountElements(layoutCanvas) + CountElements(immediateCanvas);
+		public static int ElementCount => CountElements(layoutCanvas) + CountElements(immediateCanvas) + CountElements(EditorCanvas);
 
 		// -----------------------------------------------------------------
 		// Implementation

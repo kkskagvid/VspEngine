@@ -1,0 +1,8 @@
+guid: 3e9f7c12-4d86-4b3a-9057-8c2fa6d4e319
+type: Script
+importer:
+  name: EditorCreated
+  settings:
+    language: "CSharp"
+references:
+  - 7a1b2c3d-4e5f-4061-8273-8495a6b7c8d9

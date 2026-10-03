@@ -95,19 +95,58 @@ namespace Vsp
 		// are the transform that pass would use, and filling the block is what makes
 		// a shader able to declare it today.
 		//
+		// The frame's SHADOW DISTANCE: how far from the camera a shadow is still
+		// worth rendering, in world units. 0 means "the camera's far plane", which
+		// is the widest box the light can be fitted to and therefore the blurriest.
+		//
+		// A shadow map spends its texels on the box it covers: fitting a 1024-texel
+		// map to a 400-unit box is 0.4 units per texel, which is a shadow too coarse
+		// to read. A game that wants a readable shadow sets this to the distance it
+		// cares about (Unity's ShadowDistance is the same idea) and the box, the texel
+		// density and the bias all follow from it.
+		float GetFrameShadowDistance() const { return m_fFrameShadowDistance; }
+		void SetFrameShadowDistance(float fShadowDistance) { m_fFrameShadowDistance = fShadowDistance; }
+
 		// False when the frame has no camera yet; the out matrices are then untouched.
+		// fShadowDistance above 1 tightens the box to that radius; 0 keeps the
+		// camera's far plane.
+		// pOutLightDepthRange, when given, receives how deep the light's box is in
+		// WORLD units (twice the radius). A bias is a distance, and the depth a map
+		// stores is that distance divided by this range - so a caller that wants to
+		// bias by a fixed number of world units divides by what comes back here
+		// instead of guessing.
 		static bool BuildLightSpaceMatrices(
 			const RhiFrameCamera& frameCamera,
 			const float* pFrameLightDirection,
 			float outLightViewMatrix[16],
-			float outLightViewProjectionMatrix[16]);
+			float outLightViewProjectionMatrix[16],
+			float fShadowDistance = 0.0f,
+			float* pOutLightDepthRange = nullptr);
 
 		// Runs the arithmetic of those matrices - no device, no frame, no pixels - and
 		// fills pOutUtf8 with one PASS/FAIL line per check plus a summary. Returns the
 		// number of FAILED checks, or -1 when the report did not fit its buffer.
 		static int32 RunShadowSelfTest(char* pOutUtf8, int32 nCapacityBytes);
 
+		// -------- The frame's shadow map --------
+		// The render target a frame's shadow pass drew the casters' depth into, or
+		// 0. It is FRAME state rather than a command for the same reason the camera
+		// is: the engine is what hands the map to the shaders, through the
+		// VspShadow block every draw of the frame already reads, so a pipeline
+		// renders the map once and every receiving draw sees it.
+		RhiRenderTargetHandle GetFrameShadowMap() const { return m_uFrameShadowMap; }
+		void SetFrameShadowMap(RhiRenderTargetHandle uShadowMap) { m_uFrameShadowMap = uShadowMap; }
+
 		// -------- Command recording --------
+		// WHERE the render pass the next BeginRenderPass opens draws into, and the
+		// colour it clears to. Handle 0 (the default) is the back buffer.
+		void SetRenderTarget(
+			RhiRenderTargetHandle uRenderTarget,
+			float fClearR = 0.0f,
+			float fClearG = 0.0f,
+			float fClearB = 0.0f,
+			float fClearA = 1.0f);
+
 		void BeginRenderPass();
 		void EndRenderPass();
 		void SetViewport(float fX, float fY, float fWidth, float fHeight);
@@ -179,6 +218,12 @@ namespace Vsp
 		uint32 m_uMaterialConstantCount = 0;
 		FrameClearColor m_ClearColor;
 		RhiFrameCamera m_FrameCamera;
+
+		// The shadow map the frame's draws read, or 0 when the frame has none.
+		RhiRenderTargetHandle m_uFrameShadowMap = 0;
+
+		// How far from the camera shadows are drawn. 0 = the camera's far plane.
+		float m_fFrameShadowDistance = 0.0f;
 
 		// Straight down, at full intensity, until a frame says otherwise: the light
 		// a scene is lit by when nothing has described one.

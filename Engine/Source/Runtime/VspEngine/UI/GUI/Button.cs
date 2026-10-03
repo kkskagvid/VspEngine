@@ -89,6 +89,7 @@ namespace VspEngine.UI
 				return;
 			}
 			Clicked?.Invoke(this);
+			RaiseWidgetEvent(UiWidgetEventKind.Click);
 		}
 
 		protected override void OnUpdate(UiInputState input, UiTheme theme)
@@ -133,6 +134,7 @@ namespace VspEngine.UI
 			if (isHoveredNow)
 			{
 				Clicked?.Invoke(this);
+				RaiseWidgetEvent(UiWidgetEventKind.Click);
 			}
 		}
 

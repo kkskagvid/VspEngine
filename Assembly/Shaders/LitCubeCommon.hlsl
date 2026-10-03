@@ -86,7 +86,7 @@ struct LitCubeFragmentInput
 CONSTANT_BUFFER(PreDraw)
     row_major float4x4 WorldMatrix;   // offset 0   (local -> world for this draw)
     float4 AmbientColor;              // offset 64  (rgb = ambient fill, a = unused)
-CONSTANT_BUFFER_END(PreDraw)
+CONSTANT_BUFFER_END
 
 // The MATERIAL of the draw: what it is made of. It is the engine's VspPerMaterial
 // block, bound with the draw's own offset, so the material data of a draw lives in
@@ -94,14 +94,14 @@ CONSTANT_BUFFER_END(PreDraw)
 // the draw's transform.
 CONSTANT_BUFFER(PerMaterial)
     float4 BaseColor;                 // the material's colour
-CONSTANT_BUFFER_END(PerMaterial)
+CONSTANT_BUFFER_END
 
 // Per-frame lighting: the light every draw of the frame is lit by. It is the
 // ENGINE's block (one of the six fixed names), filled from the frame's own
 // settings, which is why a shader reads it by name and never receives it per draw.
 CONSTANT_BUFFER(Lighting)
     float4 LightDirection;            // xyz = travel direction, w = intensity
-CONSTANT_BUFFER_END(Lighting)
+CONSTANT_BUFFER_END
 
 // Per-frame camera: a uniform buffer the ENGINE fills from the camera the render
 // pipeline handed to the frame - its view-projection, its view, its projection,
@@ -121,9 +121,17 @@ CONSTANT_BUFFER(PerCamera)
     column_major float4x4 ViewMatrix;
     column_major float4x4 ProjectionMatrix;
     column_major float4x4 CameraToWorldMatrix;
-CONSTANT_BUFFER_END(PerCamera)
+CONSTANT_BUFFER_END
 
 // The builtin library brings the constants and the small vector helpers
 // (SafeNormalize, Remap, ...). <Vsp/Builtin.hlsl> would bring
 // all of it at once; a lit untextured cube needs no texture helpers at all.
 #include <Vsp/Common.hlsl>
+
+// RECEIVING THE FRAME'S SHADOW. <Vsp/Shadow.hlsl> declares the engine's VspShadow
+// block - the light's view-projection, the bindless slot of the shadow map and the
+// biases - and the comparison the lit path reads. Its layout is the engine's
+// contract and is written down in Engine/Shaders/Runtime/SHADOW_LAYOUT.md; the
+// forward pass below only has to call GetShadowAttenuation, behind the
+// _SHADOWS_ENABLED keyword, so a build with no shadow map pays nothing for it.
+#include <Vsp/Shadow.hlsl>

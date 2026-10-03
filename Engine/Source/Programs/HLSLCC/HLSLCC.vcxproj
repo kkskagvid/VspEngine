@@ -176,6 +176,7 @@ xcopy /Y /D /Q "$(SolutionDir)Engine\Resources\hlslcc.json" "$(OutDir)" &gt;nul<
     <ClCompile Include="HLSLCC.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="IncludeResolver.h" />
     <ClInclude Include="VsfoFormat.h" />
   </ItemGroup>
   <ItemGroup>

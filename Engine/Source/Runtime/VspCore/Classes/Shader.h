@@ -139,6 +139,13 @@ namespace Vsp
 		{
 			uint32 uPassIndex = 0;
 			char Name[k_nMaxKeywordNameLength] = {};
+
+			// THE LIGHT MODE the Pass block declared: "Forward", "ShadowCaster",
+			// "DepthOnly" or "Unlit". It is what a pipeline reads to find the pass
+			// that renders a shadow map or a depth texture, instead of assuming that
+			// a shader has exactly one pass and that its first one is the lit one.
+			char LightMode[k_nMaxKeywordNameLength] = {};
+
 			StageModule Stages[k_nShaderStageCount];
 
 			bool IsValid() const { return Stages[0].IsValid() || Stages[1].IsValid(); }

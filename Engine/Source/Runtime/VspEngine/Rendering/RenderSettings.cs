@@ -19,6 +19,9 @@ namespace VspEngine.Rendering
 		// never touches this property is lit the way the engine lights it.
 		private static System.Numerics.Vector4 lightDirection = new System.Numerics.Vector4(0.0f, -1.0f, 0.0f, 1.0f);
 
+		// The camera's far plane, until a pipeline says how far it wants shadows.
+		private static float shadowDistance = 0.0f;
+
 		/// <summary>
 		/// The material every frame's sky is drawn with, or null for the engine's own
 		/// default sky (see <see cref="SkyboxRenderer.DefaultMaterial"/>).
@@ -59,6 +62,26 @@ namespace VspEngine.Rendering
 			{
 				lightDirection = value;
 				RhiApi.VspRhi_SetFrameLight(value.X, value.Y, value.Z, value.W);
+			}
+		}
+
+		/// <summary>
+		/// How far from the camera a shadow is still drawn, in world units. 0 keeps
+		/// the camera's far plane, which is the widest box the light can be fitted to
+		/// and therefore the blurriest map: a shadow map spends its texels on the box
+		/// it covers, so a pipeline that wants a readable shadow sets the distance it
+		/// cares about.
+		///
+		/// It belongs to the FRAME like the light does: the engine fits the light's
+		/// box to it and writes the matrices into the block a shader reads.
+		/// </summary>
+		public static float ShadowDistance
+		{
+			get => shadowDistance;
+			set
+			{
+				shadowDistance = value;
+				RhiApi.VspRhi_SetFrameShadowDistance(value);
 			}
 		}
 

@@ -66,6 +66,17 @@ namespace Vsp
 		void DestroyTexture(RhiTextureHandle uTexture);
 		int32 GetTextureBindlessSlot(RhiTextureHandle uTexture) const;
 
+		// -------- Offscreen render targets --------
+		RhiRenderTargetHandle CreateRenderTarget(const RhiRenderTargetDescriptor& descriptor);
+		void DestroyRenderTarget(RhiRenderTargetHandle uRenderTarget);
+		int32 GetRenderTargetBindlessSlot(
+			RhiRenderTargetHandle uRenderTarget,
+			RhiRenderTargetAttachment eAttachment) const;
+		void GetRenderTargetExtent(
+			RhiRenderTargetHandle uRenderTarget,
+			uint32& outWidth,
+			uint32& outHeight) const;
+
 		// -------- Pipelines --------
 		RhiPipelineHandle CreateGraphicsPipeline(const RhiGraphicsPipelineState& state);
 		void DestroyGraphicsPipeline(RhiPipelineHandle uPipeline);

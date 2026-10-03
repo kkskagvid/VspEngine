@@ -1,0 +1,78 @@
+// ---------------------------------------------------------------------------
+// SceneView - THE ENGINE'S SCENE-VIEW PASS (.vsf).
+//
+// This shader belongs to the engine, not to a game: it draws a mesh in a flat,
+// lightly shaded colour so the EDITOR's Game and Scene views have a picture to
+// show. It is deliberately unlit in the shading-model sense (LightMode = "Unlit":
+// it reads no lighting block and samples no shadow map) while still shading by
+// the surface normal, because a flat silhouette tells a person much less about a
+// scene than a shaded one.
+//
+// A .vsf file holds everything one shader needs:
+//   Properties  the values the editor shows,
+//   Shader      the shader itself: its settings and its Pass blocks,
+//   Pass        the shader code - HLSL, with #include and with the entry points
+//               named by #pragma vertex / #pragma fragment.
+//
+//   LightMode = "Unlit"   what the pass is FOR, carried into the container's
+//                         metadata for the engine to read.
+//
+// HLSLCC turns this file into
+//   SceneView.vsfo                                the container the ENGINE loads
+//   SceneView.SceneView.vert.spv/.frag.spv        the modules, for a debugger
+//   SceneView.shader.json / SceneView.reflection.json   for tools
+// ---------------------------------------------------------------------------
+
+Properties
+{
+    _Color ("Colour", Color) = (0.72, 0.74, 0.78, 1)
+}
+
+Shader "Vsp/SceneView"
+{
+    Queue = "Geometry"
+
+    Pass "SceneView"
+    {
+        LightMode = "Unlit"
+
+        // Both stage entry points live in this one file.
+        #pragma vertex SceneViewVertex
+        #pragma fragment SceneViewFragment
+
+        #include "SceneViewCommon.hlsl"
+
+        // -------------------------------------------------------------------
+        // Entry point: vertex stage
+        // -------------------------------------------------------------------
+        SceneViewVertexOutput SceneViewVertex(SceneViewVertexInput input)
+        {
+            SceneViewVertexOutput output;
+
+            // Local -> world -> clip, exactly the way the engine's depth pass does
+            // it, so a scenic draw and a depth-only draw agree about where a vertex
+            // lands. The normal is carried in world space; a uniform scale leaves
+            // its direction alone, and an editor's view is not a correct-shading
+            // reference.
+            const float4 fWorldPosition = mul(WorldMatrix, float4(input.Position, 1.0f));
+            output.Position = mul(ViewProjectionMatrix, fWorldPosition);
+            output.Normal = normalize(mul(input.Normal, (float3x3)WorldMatrix));
+            return output;
+        }
+
+        // -------------------------------------------------------------------
+        // Entry point: fragment stage
+        // -------------------------------------------------------------------
+        float4 SceneViewFragment(SceneViewVertexOutput input) : SV_Target0
+        {
+            // A two-term shade - the pass's own light from above, and a floor of
+            // ambient - so a face turned away is dim rather than black and a shape
+            // stays readable against the view's background.
+            const float3 vToLight = normalize(k_vEditorViewLightDirection);
+            const float fDiffuse = saturate(dot(normalize(input.Normal), vToLight));
+            const float fShade = 0.35f + (0.65f * fDiffuse);
+
+            return float4(DiffuseColor.rgb * fShade, DiffuseColor.a);
+        }
+    }
+}

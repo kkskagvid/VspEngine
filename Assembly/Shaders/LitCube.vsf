@@ -12,11 +12,16 @@
 // straight down (90 degrees from the horizon), plus a small ambient term that
 // keeps the four sides visible.
 //
+// The shader holds TWO passes: the FORWARD pass that draws the lit cube, and a
+// SHADOW CASTER that draws the same geometry from the light. A renderer picks
+// between them by the pass's LightMode ("Forward" / "ShadowCaster"), which HLSLCC
+// carries into the container's metadata.
+//
 // HLSLCC turns this file into
-//   LitCube.vsfo                    the container the ENGINE loads
-//   LitCube.vert.spv / .frag.spv    the modules, for a graphics debugger
-//   LitCube.shader.json             the manifest, for tools
-//   LitCube.reflection.json         the full reflection
+//   LitCube.vsfo                                       the container the ENGINE loads
+//   LitCube.<Pass>.vert.spv / .frag.spv                the modules, for a debugger
+//   LitCube.shader.json                                the manifest, for tools
+//   LitCube.reflection.json                            the full reflection
 // ---------------------------------------------------------------------------
 
 Properties
@@ -33,8 +38,25 @@ Shader "Assembly/LitCube"
     // about, so a variant nobody uses never ships.
     Variant _UNLIT
 
-    Pass
+    Pass "Forward"
     {
+        // WHAT THIS PASS IS FOR. The forward pass is the one a material draws with
+        // by default, and the renderer selects it by this mode.
+        LightMode = "Forward"
+
+        // Receiving a shadow costs a texture read and a comparison, so it is a
+        // variant: a build that has no shadow map never compiles the sampling at
+        // all. It is a LOCAL keyword - a material turns it on and off.
+        //
+        // It is a MULTI variant on purpose. A "variant_local" keyword is
+        // STRIPPABLE: the build keeps only the states it is told the game uses, so
+        // a build nobody told anything about _SHADOWS_ENABLED keeps the DEFAULT
+        // state alone - and the compiled shader then contains no shadow sampling at
+        // all, however loudly a material turns the keyword on. A shadow-receiving
+        // pipeline needs BOTH states in the container, which is exactly what
+        // "multi_variant_local" means: always kept, in every build.
+        #pragma multi_variant_local _SHADOWS_ENABLED
+
         // Both stage entry points live in this one file.
         #pragma vertex LitCubeVertex
         #pragma fragment LitCubeFragment
@@ -79,11 +101,69 @@ Shader "Assembly/LitCube"
             float3 directionToLight = SafeNormalize(-LightDirection.xyz, float3(0.0f, 1.0f, 0.0f));
             float fDiffuse = saturate(dot(normal, directionToLight)) * LightDirection.w;
 
+        #if defined(_SHADOWS_ENABLED)
+            // How much of the light REACHES this fragment. The light's
+            // view-projection from VspShadow puts the world position into the
+            // shadow map, and the comparison in <Vsp/Shadow.hlsl> answers 1 when
+            // the fragment is lit. Only the DIRECT light is shadowed: the ambient
+            // term does not come from the light, so it stays.
+            fDiffuse *= GetShadowAttenuation(input.WorldPosition, normal);
+        #endif
+
             float3 lighting = AmbientColor.rgb + fDiffuse;
             float3 litColor = input.Color.rgb * BaseColor.rgb * lighting;
         #endif
 
             return float4(litColor, input.Color.a * BaseColor.a);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // The SHADOW CASTER: the same geometry, drawn from the LIGHT instead of the
+    // camera, so the map the forward pass samples is filled. It declares only
+    // what a depth pass needs - the draw's world matrix and the light's
+    // view-projection - and its fragment stage writes no colour.
+    // -----------------------------------------------------------------------
+    Pass "ShadowCaster"
+    {
+        LightMode = "ShadowCaster"
+
+        #pragma vertex LitCubeShadowVertex
+        #pragma fragment LitCubeShadowFragment
+
+        struct LitCubeShadowVertexInput
+        {
+            float3 Position : POSITION;
+        };
+
+        struct LitCubeShadowVertexOutput
+        {
+            float4 Position : SV_Position;
+        };
+
+        // The engine's shadow block, declared once for the whole engine
+        // (Engine/Shaders/Runtime/SHADOW_LAYOUT.md). It is included rather than
+        // repeated, so a caster can never disagree with the lit path about the
+        // light's matrix.
+        #include <Vsp/Shadow.hlsl>
+
+        // Per-draw constants: where this caster is. A caster needs no colour, so
+        // the world matrix is the whole block.
+        CONSTANT_BUFFER(PreDraw)
+            row_major float4x4 WorldMatrix;
+        CONSTANT_BUFFER_END
+
+        LitCubeShadowVertexOutput LitCubeShadowVertex(LitCubeShadowVertexInput input)
+        {
+            LitCubeShadowVertexOutput output;
+            const float4 fWorldPosition = mul(WorldMatrix, float4(input.Position, 1.0f));
+            output.Position = mul(LightViewProjectionMatrix, fWorldPosition);
+            return output;
+        }
+
+        void LitCubeShadowFragment()
+        {
+            // A caster writes no colour: the shadow map is a depth target.
         }
     }
 }

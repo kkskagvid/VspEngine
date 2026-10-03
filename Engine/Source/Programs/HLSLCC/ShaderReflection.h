@@ -111,10 +111,13 @@ namespace Hlslcc
 	// VspCore/Graphics/ShaderBindings.h). The engine numbers them the way the
 	// vocabulary reads:
 	//
-	//   CONSTANT_BUFFER(PerCamera)  the per-frame camera block, binding 0
-	//   every other name             the per-draw block of one draw, binding 1
+	//   a name the engine FIXES (CONSTANT_BUFFER(PerCamera) and the five beside
+	//   it)                          that name's own binding, 0 to 7
+	//   a block of the pass's OWN    the next free slot of the binding slot pool,
+	//   (any other name)             bindings 8 to 1023, in declaration order
 	//
-	// so a Pass declares at most one block of each. The block's members are kept
+	// so a Pass declares at most one block per fixed name, and as many of its own
+	// as the pool has slots. The block's members are kept
 	// in the stage's flat ConstantBufferMembers array, the first uMemberCount of
 	// them belonging to this block, in declaration order.
 	// -------------------------------------------------------------------------

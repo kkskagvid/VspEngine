@@ -96,6 +96,51 @@ namespace Hlslcc
 	bool IsNoKeywordState(const char* pKeywordStateName);
 
 	// -------------------------------------------------------------------------
+	// Light modes
+	// -------------------------------------------------------------------------
+	// WHAT a Pass is FOR: which pipeline of the renderer may draw it. It is a
+	// setting of the Pass block, next to the code,
+	//
+	//     Pass "ShadowCaster"
+	//     {
+	//         LightMode = "ShadowCaster"
+	//         ...
+	//     }
+	//
+	// and it travels all the way into the compiled pass, the manifest and the
+	// shader container's metadata, so the engine can pick the pass a shadow pass,
+	// a depth pass or the visible lit geometry needs without a second file. A Pass
+	// that says nothing is FORWARD.
+	enum class ShaderLightMode
+	{
+		// Lit geometry, drawn into the frame's colour target. The DEFAULT.
+		Forward = 0,
+
+		// A caster's depth, rendered FROM THE LIGHT (the light's view-projection).
+		ShadowCaster = 1,
+
+		// Depth only, rendered from the camera.
+		DepthOnly = 2,
+
+		// Geometry with no lighting at all.
+		Unlit = 3,
+	};
+
+	// The mode a Pass that declares none gets.
+	static constexpr ShaderLightMode k_eDefaultLightMode = ShaderLightMode::Forward;
+
+	// Text the .vsf setting and every report use ("Forward", "ShadowCaster", ...).
+	const char* ToLightModeName(ShaderLightMode eLightMode);
+
+	// Parses a light mode name, case-insensitively ("Forward" / "forward"). Returns
+	// false when it is not one of the accepted modes.
+	bool ParseLightMode(const std::string& sName, ShaderLightMode& outLightMode);
+
+	// Every accepted light mode in one list, for the failure a refused shader gets:
+	// a shader author should learn the vocabulary from the error.
+	const char* GetLightModeNameList();
+
+	// -------------------------------------------------------------------------
 	// Properties
 	// -------------------------------------------------------------------------
 	enum class ShaderPropertyType

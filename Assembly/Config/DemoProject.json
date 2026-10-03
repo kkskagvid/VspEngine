@@ -5,7 +5,7 @@
     "sceneBaseColor": [1.0, 1.0, 1.0, 1.0],
     "sceneAmbientProperty": "_Ambient",
     "ambientColor": [0.34, 0.35, 0.40],
-    "lightDirection": [0.0, -1.0, 0.0],
+    "lightDirection": [0.45, -1.0, 0.35],
     "lightIntensity": 1.0,
     "backgroundColor": [0.05, 0.06, 0.09, 1.0]
   },
@@ -30,6 +30,19 @@
     "cameraFieldOfView": 55.0,
     "cameraNearClipPlane": 0.1,
     "cameraFarClipPlane": 200.0
+  },
+
+  "shadows": {
+    "enabled": true,
+    "resolution": 1024,
+    "distance": 24.0
+  },
+
+  "postProcess": {
+    "bloom": true,
+    "bloomThreshold": 0.62,
+    "bloomKnee": 0.30,
+    "bloomIntensity": 0.75
   },
 
   "cameraRig": {

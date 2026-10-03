@@ -374,11 +374,19 @@ namespace Vsp
 
 		// Ask the managed bridge for every concrete ScriptBehaviour type, then
 		// create one instance of each. The InstanceID is generated here.
+		//
+		// NO BEHAVIOURS IS NOT AN ERROR. A game can do all of its work from its
+		// IGameModule - and the EDITOR, run as the game assembly of a standalone
+		// editor host, has no ScriptBehaviour at all - so a run that declares none
+		// simply has none to create. Treating that as fatal is what made the editor
+		// impossible to run as an application; the mistake it was guarding against
+		// (the wrong DLL) is caught where it belongs, when the assembly fails to
+		// load.
 		const int32 nScriptTypeCount = m_BridgeFunctions.GetScriptTypeCount();
 		if (nScriptTypeCount <= 0)
 		{
-			outErrorText = "No ScriptBehaviour types found in the game assembly.";
-			return false;
+			LOG_INFO(kLogTag, "The game assembly declares no ScriptBehaviour type; the run has no scripts to create.");
+			return true;
 		}
 
 		wchar_t sTypeNameBuffer[512];

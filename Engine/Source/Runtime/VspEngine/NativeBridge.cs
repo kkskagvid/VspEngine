@@ -37,6 +37,11 @@ namespace VspEngine
 		private static List<Type>? cachedScriptTypes;
 		private static IGameModule? gameModule;
 
+		// True once the bridge's load context knows how to find a managed module next
+		// to the executable (see EnsureDependencyResolver); the handler must not be
+		// added twice, or the same module would be resolved twice.
+		private static bool hasHookedDependencyResolver;
+
 		// -----------------------------------------------------------------
 		// Native entry-point delegates. The C++ host calls these through
 		// raw function pointers; the delegates below keep the thunks (and
@@ -159,6 +164,8 @@ namespace VspEngine
 				if (bridgeContext == null)
 					return 0;
 
+				EnsureDependencyResolver(bridgeContext);
+
 				cachedGameAssembly = bridgeContext.LoadFromAssemblyPath(assemblyPath);
 				cachedScriptTypes = null;
 				gameModule = null;
@@ -180,6 +187,51 @@ namespace VspEngine
 				cachedScriptTypes = null;
 				return 0;
 			}
+		}
+
+		/// <summary>
+		/// Teaches the bridge's load context to find a MANAGED MODULE NEXT TO THE
+		/// EXECUTABLE by name.
+		///
+		/// The native host hands the runtime the two assemblies it knows about - the
+		/// engine's and the game's - so a THIRD managed module of the project (the
+		/// editor, a game's own library) is not on the runtime's list of known
+		/// assemblies and asking for it fails with "could not load file or assembly",
+		/// even though the file sits right next to the executable. The resolver makes
+		/// "a managed module of the project" mean what a reader expects it to mean:
+		/// a .dll beside the executable, addressed by its assembly name.
+		///
+		/// It is installed once, and it answers ONLY with a file that exists, so a
+		/// genuinely missing module still fails - with the platform's own message.
+		/// </summary>
+		private static void EnsureDependencyResolver(AssemblyLoadContext context)
+		{
+			if (hasHookedDependencyResolver)
+			{
+				return;
+			}
+
+			hasHookedDependencyResolver = true;
+
+			context.Resolving += (AssemblyLoadContext loadContext, AssemblyName assemblyName) =>
+			{
+				string? executableDirectory =
+					System.IO.Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+				if (string.IsNullOrEmpty(executableDirectory) || string.IsNullOrEmpty(assemblyName.Name))
+				{
+					return null;
+				}
+
+				string candidatePath = System.IO.Path.Combine(executableDirectory, assemblyName.Name + ".dll");
+				if (!System.IO.File.Exists(candidatePath))
+				{
+					return null;
+				}
+
+				NativeApi.VspLog_Info("NativeBridge: resolved the managed module '" + assemblyName.Name
+					+ "' from the executable directory.");
+				return loadContext.LoadFromAssemblyPath(candidatePath);
+			};
 		}
 
 		/// <summary>

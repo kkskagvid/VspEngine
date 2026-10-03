@@ -40,6 +40,17 @@ namespace Vsp
 		static_cast<VkDeviceSize>(ShaderBindings::k_nMaxDrawConstantBufferCount) *
 		static_cast<VkDeviceSize>(ShaderBindings::k_nDrawConstantBufferByteSize);
 
+	// Range one slot of the frame's user block pool covers: the same range every
+	// uniform block is bound with, so a block that fits a draw block fits a pool
+	// slot.
+	static constexpr VkDeviceSize k_nUserBlockSlotByteSize =
+		static_cast<VkDeviceSize>(ShaderBindings::k_nDrawConstantBufferByteSize);
+
+	// The bindless slot a frame with NO shadow map writes into VspShadow. Zero is
+	// a legal texture slot, so "no map" must be a value no slot can have; a
+	// shadow-receiving shader compares against it and stays fully lit.
+	static constexpr uint32 k_nNoShadowMapSlot = 0xFFFFFFFFu;
+
 	// The camera block the engine fills has to fit the range it is bound with: a
 	// shader that declares a larger camera block is refused while loading it, so
 	// the two can never disagree.
@@ -92,26 +103,15 @@ namespace Vsp
 
 	uint32 VulkanRenderer::AcquireBindlessTextureSlot() const
 	{
-		// The lowest slot no live texture occupies; the bindless array has
-		// VulkanDescriptors::k_nMaxBindlessTextureCount entries.
-		for (uint32 uSlot = 0; uSlot < VulkanDescriptors::k_nMaxBindlessTextureCount; ++uSlot)
-		{
-			bool bIsOccupied = false;
-			for (size_t nTextureIndex = 0; nTextureIndex < m_Textures.GetSize(); ++nTextureIndex)
-			{
-				if (m_Textures[nTextureIndex].bIsActive && m_Textures[nTextureIndex].uBindlessSlot == uSlot)
-				{
-					bIsOccupied = true;
-					break;
-				}
-			}
-
-			if (!bIsOccupied)
-			{
-				return uSlot;
-			}
-		}
-		return UINT32_MAX;
+		// The lowest slot no live texture AND NO LIVE RENDER TARGET occupies.
+		//
+		// A render TARGET publishes its attachments into the same array a texture
+		// does, so a texture that took a target's slot would overwrite the
+		// descriptor a pass is about to sample - the scene would be sampled through
+		// whatever image was created last (a font atlas is a black image with white
+		// glyphs, which reads as a black frame). Slots are one namespace and every
+		// claim on one has to see every other claim.
+		return AcquireBindlessSlotExcluding(-1, -1);
 	}
 
 	// -------------------------------------------------------------------------
@@ -160,9 +160,14 @@ namespace Vsp
 			&m_Frames[0].MaterialUniformBuffer,
 			&m_Frames[1].MaterialUniformBuffer,
 		};
+		const VulkanBuffer* ppFrameUserBlockBuffers[k_nMaxFramesInFlight] =
+		{
+			&m_Frames[0].UserBlockUniformBuffer,
+			&m_Frames[1].UserBlockUniformBuffer,
+		};
 		if (!m_BindlessDescriptors.Create(
 			m_Context, k_nMaxFramesInFlight, ppFrameCameraBuffers, ppFrameDrawConstantBuffers,
-			ppFrameGlobalBuffers, ppFrameMaterialBuffers))
+			ppFrameGlobalBuffers, ppFrameMaterialBuffers, ppFrameUserBlockBuffers))
 		{
 			return false;
 		}
@@ -185,6 +190,7 @@ namespace Vsp
 		// Pipelines reference the swapchain render pass, the resources
 		// reference the descriptor sets and the frame resources own the
 		// per-frame uniform buffers, so teardown walks the graph backwards.
+		DestroyRenderTargets();
 		DestroyPipelines();
 		DestroyBuffers();
 		DestroyTextures();
@@ -199,24 +205,25 @@ namespace Vsp
 
 	void VulkanRenderer::OnWindowResize(uint32 uWidth, uint32 uHeight)
 	{
+		// The size is REMEMBERED, not acted on. The window reports its new size
+		// from the message pump, which runs between two frames, and the swapchain
+		// cannot be rebuilt there: the frame the engine is in the middle of may
+		// still be in flight, and the very next frame has to draw into a
+		// swapchain that matches the window. So the rebuild happens at the top of
+		// the next frame (ApplyPendingWindowSize), which is the one place that
+		// owns the swapchain's lifetime.
 		if (!m_bIsInitialized)
 		{
 			return;
 		}
 
-		m_bIsMinimized = (uWidth == 0 || uHeight == 0);
-		if (m_bIsMinimized)
-		{
-			return;
-		}
+		m_nPendingWindowWidth = uWidth;
+		m_nPendingWindowHeight = uHeight;
+		m_bHasPendingWindowSize = true;
 
-		if (!m_SwapChain.Recreate(uWidth, uHeight))
-		{
-			// The recreate failure was already logged inside the swapchain.
-			// Note: the render pass survives a recreate (same format, same
-			// sample count), so the pipelines the managed side created stay
-			// valid across resizes.
-		}
+		// A window with no client area (minimized) has no swapchain to rebuild,
+		// and no frame to draw: the flag is what the frame loop reads.
+		m_bIsMinimized = (uWidth == 0 || uHeight == 0);
 	}
 
 	void VulkanRenderer::DestroyBuffers()
@@ -646,6 +653,7 @@ namespace Vsp
 
 	bool VulkanRenderer::CreateFrameResources()
 	{
+		
 		const VkDevice device = m_Context.GetDevice();
 
 		VkCommandBufferAllocateInfo commandBufferAllocateInfo = {};
@@ -745,6 +753,19 @@ namespace Vsp
 			{
 				return false;
 			}
+
+			// The USER BLOCK POOL: one 256-byte slot per binding slot a shader's
+			// own constant buffer may take. It is zero-filled by the allocation, so
+			// a slot nothing wrote reads zeros rather than the previous frame's
+			// bytes.
+			if (!frame.UserBlockUniformBuffer.Allocate(
+				m_Context,
+				k_nUserBlockSlotByteSize * ShaderBindings::k_nMaxUserBlockSlotCount,
+				VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+				VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+			{
+				return false;
+			}
 		}
 		return true;
 	}
@@ -768,6 +789,7 @@ namespace Vsp
 			frame.DrawConstantBuffer.Destroy(m_Context);
 			frame.FrameGlobalsUniformBuffer.Destroy(m_Context);
 			frame.MaterialUniformBuffer.Destroy(m_Context);
+			frame.UserBlockUniformBuffer.Destroy(m_Context);
 		}
 
 		for (uint32 uImageIndex = 0; uImageIndex < k_nMaxSwapChainImageCount; ++uImageIndex)
@@ -874,11 +896,14 @@ namespace Vsp
 		float shadowMatrixData[32] = {};
 		float lightViewMatrix[16] = {};
 		float lightViewProjectionMatrix[16] = {};
+		float fLightDepthRange = 0.0f;
 		if (RenderCore::BuildLightSpaceMatrices(
 			RenderCore::Get().GetFrameCamera(),
 			RenderCore::Get().GetFrameLightDirection(),
 			lightViewMatrix,
-			lightViewProjectionMatrix))
+			lightViewProjectionMatrix,
+			RenderCore::Get().GetFrameShadowDistance(),
+			&fLightDepthRange))
 		{
 			memcpy(shadowMatrixData, lightViewProjectionMatrix, sizeof(lightViewProjectionMatrix));
 			memcpy(shadowMatrixData + 16u, lightViewMatrix, sizeof(lightViewMatrix));
@@ -897,6 +922,79 @@ namespace Vsp
 
 		uint8 sShadowBlock[ShaderBindings::k_nDrawConstantBufferByteSize] = {};
 		memcpy(sShadowBlock, shadowMatrixData, sizeof(shadowMatrixData));
+
+		// THE SHADOW MAP the frame's receiving draws read. The map is a RENDER
+		// TARGET the pipeline rendered the casters' depth into; what a shader
+		// needs to read it is its BINDLESS SLOT, so that is what goes into the
+		// block - at offset 128, the first uint of ShadowParameters, which is the
+		// layout Engine/Shaders/Builtin/Vsp/Shadow.hlsl declares and the contract
+		// between the engine and a shader (see Engine/Shaders/Runtime/SHADOW_LAYOUT.md).
+		//
+		// k_nNoShadowMapSlot is what a frame with no map says: ZERO would name the
+		// first texture of the bindless array, so "there is no shadow map" has to
+		// be a slot that cannot exist.
+		uint32 uShadowParameters[4] = { k_nNoShadowMapSlot, 0u, 0u, 0u };
+		const RhiRenderTargetHandle uShadowMap = RenderCore::Get().GetFrameShadowMap();
+		if (uShadowMap != k_nInvalidRhiHandle)
+		{
+			const int32 nDepthSlot = GetRenderTargetBindlessSlot(uShadowMap, RhiRenderTargetAttachment::Depth);
+			if (nDepthSlot >= 0)
+			{
+				uShadowParameters[0] = static_cast<uint32>(nDepthSlot);
+
+				// THE MAP'S SIZE TRAVELS WITH ITS SLOT. A shader could ask the
+				// texture, but the map is a DEPTH image reached through the same
+				// bindless array the colour textures use, and a dimension query on
+				// a depth view is not reliably answered (measured: it came back 0,
+				// which made every comparison bail out as "lit"). The frame already
+				// knows the size it rendered the map at, so it says so.
+				if (uShadowMap <= m_RenderTargets.GetSize() && m_RenderTargets[uShadowMap - 1u].bIsActive)
+				{
+					uShadowParameters[1] = m_RenderTargets[uShadowMap - 1u].Target.GetWidth();
+					uShadowParameters[2] = m_RenderTargets[uShadowMap - 1u].Target.GetHeight();
+				}
+				else
+				{
+					LOG_WARNING(kLogTag, "The frame's shadow map is not live; the frame is unshadowed.");
+					uShadowParameters[0] = k_nNoShadowMapSlot;
+				}
+			}
+			else
+			{
+				// A map the pipeline handed over but whose depth is not published
+				// cannot be sampled: the frame is lit rather than shadowed by a
+				// map that is not there, and the reason is in the log.
+				LOG_WARNING(kLogTag, "The frame's shadow map has no depth texture; the frame is unshadowed.");
+			}
+		}
+		memcpy(sShadowBlock + 128, uShadowParameters, sizeof(uShadowParameters));
+
+		// THE BIAS IS A DISTANCE, so it is written in the units the comparison uses
+		// (light-space [0, 1] depth) after being expressed in the units a human
+		// reasons about (world units). The depth a map stores is a world distance
+		// divided by the light's box depth, so a bias that is fixed in NORMALIZED
+		// units is a DIFFERENT world distance for every shadow distance: 0.0025 is
+		// 12 cm in a 48-unit box and 12.5 cm in a 400-unit one - but the shadow a
+		// 1-unit-tall caster throws is only ~2.4% deep in the tight box and ~0.3% in
+		// the wide one, so the same constant swallowed the wide case completely.
+		//
+		// Divided by the range, one number serves every shadow distance.
+		const float fNormalBiasWorld = 0.05f;
+		const float fDepthBiasWorld = 0.05f;
+		const float fDepthBiasNormalized = (fLightDepthRange > 1.0f)
+			? (fDepthBiasWorld / fLightDepthRange)
+			: 0.0f;
+		const float fShadowBias[4] = { fDepthBiasNormalized, fNormalBiasWorld, fLightDepthRange, 0.0f };
+		memcpy(sShadowBlock + 144, fShadowBias, sizeof(fShadowBias));
+
+		if (!m_hasLoggedShadowSetup)
+		{
+			m_hasLoggedShadowSetup = true;
+			LOG_INFO(kLogTag,
+				"Shadow: the light's box is {} world unit(s) deep over {} unit(s) across, bias {:.6f} ({} world unit(s)).",
+				fLightDepthRange, fLightDepthRange * 0.5f, fDepthBiasNormalized, fDepthBiasWorld);
+		}
+
 		frame.FrameGlobalsUniformBuffer.WriteData(
 			m_Context,
 			static_cast<VkDeviceSize>(2u) * ShaderBindings::k_nDrawConstantBufferByteSize,
@@ -910,42 +1008,45 @@ namespace Vsp
 	void VulkanRenderer::RecordFullExtentViewportAndScissor(VkCommandBuffer commandBuffer)
 	{
 		const VkExtent2D extent = m_SwapChain.GetExtent();
+		RecordFullExtentViewportAndScissor(commandBuffer, extent.width, extent.height);
+	}
 
+	void VulkanRenderer::RecordFullExtentViewportAndScissor(
+		VkCommandBuffer commandBuffer,
+		uint32 uWidth,
+		uint32 uHeight)
+	{
 		VkViewport viewport = {};
 		viewport.x = 0.0f;
 		viewport.y = 0.0f;
-		viewport.width = static_cast<float>(extent.width);
-		viewport.height = static_cast<float>(extent.height);
+		viewport.width = static_cast<float>(uWidth);
+		viewport.height = static_cast<float>(uHeight);
 		viewport.minDepth = 0.0f;
 		viewport.maxDepth = 1.0f;
 		vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 
 		VkRect2D scissor = {};
 		scissor.offset = { 0, 0 };
-		scissor.extent = extent;
+		scissor.extent = { uWidth, uHeight };
 		vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 	}
 
-	void VulkanRenderer::RecordRenderPassBegin(VkCommandBuffer commandBuffer, uint32 uImageIndex)
+	void VulkanRenderer::RecordRenderPassBegin(VkCommandBuffer commandBuffer, const RenderPassTarget& target)
 	{
-		// The clear color is the frame's clear color: BeginFrame /
-		// SetClearColor / EndFrame wrap the whole command list, so it applies
-		// to every render pass the pipeline opens.
-		const RenderCore::FrameClearColor& clearColor = RenderCore::Get().GetClearColor();
-
-		const VkExtent2D extent = m_SwapChain.GetExtent();
-
 		VkRenderPassBeginInfo renderPassBeginInfo = {};
 		renderPassBeginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-		renderPassBeginInfo.renderPass = m_SwapChain.GetRenderPass();
-		renderPassBeginInfo.framebuffer = m_SwapChain.GetFramebuffer(uImageIndex);
+		renderPassBeginInfo.renderPass = target.vkRenderPass;
+		renderPassBeginInfo.framebuffer = target.vkFramebuffer;
 		renderPassBeginInfo.renderArea.offset = { 0, 0 };
-		renderPassBeginInfo.renderArea.extent = extent;
+		renderPassBeginInfo.renderArea.extent = { target.uWidth, target.uHeight };
 
 		// One clear value per attachment: the color target and the depth buffer
 		// (cleared to the far plane, which is 1 in Vulkan's depth convention).
+		// The color is the TARGET's, which is the frame's for the back buffer and
+		// the pass's own for a render target - two passes of one frame clear to
+		// different colors and each says which.
 		VkClearValue clearValues[2] = {};
-		clearValues[0].color = { { clearColor.fColorR, clearColor.fColorG, clearColor.fColorB, clearColor.fColorA } };
+		clearValues[0].color = { { target.fClearColor[0], target.fClearColor[1], target.fClearColor[2], target.fClearColor[3] } };
 		clearValues[1].depthStencil = { 1.0f, 0 };
 		renderPassBeginInfo.clearValueCount = 2;
 		renderPassBeginInfo.pClearValues = clearValues;
@@ -954,7 +1055,7 @@ namespace Vsp
 
 		// A render pass starts with the viewport and scissor covering the whole
 		// attachment; the pipeline may override them per frame.
-		RecordFullExtentViewportAndScissor(commandBuffer);
+		RecordFullExtentViewportAndScissor(commandBuffer, target.uWidth, target.uHeight);
 	}
 
 	void VulkanRenderer::RecordDefaultRenderPass(VkCommandBuffer commandBuffer, uint32 uImageIndex)
@@ -962,7 +1063,18 @@ namespace Vsp
 		// Used when the managed render pipeline submitted no usable frame (or
 		// a frame without a render pass): the window still clears to the
 		// frame's clear color instead of showing stale pixels.
-		RecordRenderPassBegin(commandBuffer, uImageIndex);
+		const RenderCore::FrameClearColor& clearColor = RenderCore::Get().GetClearColor();
+		const float fClearColor[4] =
+		{
+			clearColor.fColorR,
+			clearColor.fColorG,
+			clearColor.fColorB,
+			clearColor.fColorA,
+		};
+
+		RenderPassTarget defaultTarget;
+		ResolveRenderPassTarget(k_nInvalidRhiHandle, uImageIndex, fClearColor, defaultTarget);
+		RecordRenderPassBegin(commandBuffer, defaultTarget);
 		vkCmdEndRenderPass(commandBuffer);
 	}
 
@@ -977,6 +1089,19 @@ namespace Vsp
 		// whether one was bound at all. The set is re-bound only when the offset
 		// changes, so a run of draws sharing a block binds once.
 		bool bHasBoundDrawConstants = false;
+
+		// WHERE the next render pass draws and what it clears to. The back buffer
+		// until a SetRenderTarget says otherwise, so a frame that records none
+		// behaves exactly as it always did.
+		RhiRenderTargetHandle uCurrentRenderTarget = k_nInvalidRhiHandle;
+		const RenderCore::FrameClearColor& frameClearColor = RenderCore::Get().GetClearColor();
+		float fCurrentClearColor[4] =
+		{
+			frameClearColor.fColorR,
+			frameClearColor.fColorG,
+			frameClearColor.fColorB,
+			frameClearColor.fColorA,
+		};
 
 		// Whether the command list opened a render pass at all: when it did,
 		// the caller must not add its fallback clear pass on top of it.
@@ -1000,10 +1125,26 @@ namespace Vsp
 			case RhiCommandType::BeginRenderPass:
 				if (!bRenderPassActive)
 				{
-					RecordRenderPassBegin(commandBuffer, uImageIndex);
+					// The pass records into whatever SetRenderTarget last named:
+					// the back buffer, or a target the pipeline created.
+					RenderPassTarget passTarget;
+					ResolveRenderPassTarget(uCurrentRenderTarget, uImageIndex, fCurrentClearColor, passTarget);
+					RecordRenderPassBegin(commandBuffer, passTarget);
 					bRenderPassActive = true;
 					bRenderPassSeen = true;
 				}
+				break;
+
+			case RhiCommandType::SetRenderTarget:
+				// WHERE the next pass draws, and what it clears to. It is
+				// remembered rather than acted on: a render pass may only be
+				// begun inside a frame, and this command is what a pipeline
+				// records BEFORE it opens one.
+				uCurrentRenderTarget = command.uResourceHandle;
+				fCurrentClearColor[0] = command.fValue[0];
+				fCurrentClearColor[1] = command.fValue[1];
+				fCurrentClearColor[2] = command.fValue[2];
+				fCurrentClearColor[3] = command.fValue[3];
 				break;
 
 			case RhiCommandType::EndRenderPass:
@@ -1164,7 +1305,9 @@ namespace Vsp
 		// One offset per DYNAMIC binding of the set, in BINDING order: the camera
 		// block (binding 0) is the first slot of its own buffer, the per-draw block
 		// (binding 1) is the slot the draw set, and the material block (binding 4)
-		// is the slot the draw's material was written to.
+		// is the slot the draw's material was written to. The user block pool's
+		// slots are STATIC descriptors - each names its own fixed offset into the
+		// frame's user block buffer - so they add no offset here.
 		const uint32 uDynamicOffsets[3] = { 0u, uDrawConstantByteOffset, uMaterialConstantByteOffset };
 
 		const VkDescriptorSet descriptorSet = m_BindlessDescriptors.GetSet(m_nCurrentFrameIndex);
@@ -1265,9 +1408,89 @@ namespace Vsp
 		vkEndCommandBuffer(commandBuffer);
 	}
 
+	// Rebuilds the swapchain for the size the window last reported. Called at the
+	// TOP of a frame, so the frame that follows a resize draws into the new
+	// swapchain instead of into the one the window already outgrew - which is
+	// what a resize has to do before it does anything else, and why the size is
+	// remembered rather than acted on where the message arrives.
+	bool VulkanRenderer::ApplyPendingWindowSize()
+	{
+		if (!m_bHasPendingWindowSize)
+		{
+			return true;
+		}
+
+		m_bHasPendingWindowSize = false;
+
+		if (m_bIsMinimized)
+		{
+			// A window with no client area has no swapchain to build: the frame
+			// loop keeps turning and reports nothing to draw until the window has
+			// a size again.
+			return true;
+		}
+
+		// The formats the offscreen pass was built with, so a swapchain that
+		// came back with DIFFERENT ones can be noticed: the offscreen pass has to
+		// be rebuilt then, and every render target with it, or a pipeline would
+		// name a pass that is no longer compatible with the window's.
+		const VkFormat eColorFormatBefore = m_SwapChain.GetImageFormat();
+		const VkFormat eDepthFormatBefore = m_SwapChain.GetDepthFormat();
+
+		if (!m_SwapChain.Recreate(m_nPendingWindowWidth, m_nPendingWindowHeight))
+		{
+			return false;
+		}
+
+		// The rebuild threw every image away: nothing this swapchain owns has been
+		// presented, so a capture right after a resize knows its image is in the
+		// UNDEFINED layout rather than in PRESENT_SRC_KHR.
+		ClearPresentedSwapChainImages();
+
+		if (m_VkOffscreenRenderPass != VK_NULL_HANDLE &&
+			(m_SwapChain.GetImageFormat() != eColorFormatBefore ||
+				m_SwapChain.GetDepthFormat() != eDepthFormatBefore))
+		{
+			m_Context.WaitIdle();
+			vkDestroyRenderPass(m_Context.GetDevice(), m_VkOffscreenRenderPass, nullptr);
+			m_VkOffscreenRenderPass = VK_NULL_HANDLE;
+
+			LOG_WARNING(kLogTag,
+				"The swapchain's attachment formats changed; the offscreen render pass and every render "
+				"target are rebuilt around the new ones.");
+		}
+
+		// A render target is a view of the frame, so it follows the frame's size.
+		RebuildRenderTargets();
+		return true;
+	}
+
 	bool VulkanRenderer::RenderFrame()
 	{
-		if (!m_bIsInitialized || m_bIsMinimized)
+		if (!m_bIsInitialized)
+		{
+			return true;
+		}
+
+		// A frame that REBUILDS the swapchain does not also draw: the rebuild is
+		// what the resize costs, the new images have never been presented, and the
+		// very next frame picks one of them up and renders into it. Saying so here
+		// is also what stops the frame from acquiring an image the presentation
+		// engine has not caught up with yet - which is what used to make it rebuild
+		// the swapchain a SECOND time in the same frame.
+		const bool bIsApplyingWindowSize = m_bHasPendingWindowSize && !m_bIsMinimized;
+
+		if (!ApplyPendingWindowSize())
+		{
+			return false;   // The failure was already logged inside the swapchain.
+		}
+
+		if (bIsApplyingWindowSize)
+		{
+			return true;
+		}
+
+		if (m_bIsMinimized)
 		{
 			return true;   // Nothing to do while minimized.
 		}
@@ -1280,8 +1503,14 @@ namespace Vsp
 
 		FrameResources& frame = m_Frames[m_nCurrentFrameIndex];
 
+		// The frame's fence is waited on - and NOT reset - before the image is
+		// acquired. The reset happens below, immediately before the submit that
+		// signals it again, because a frame that acquires no image and submits
+		// nothing must LEAVE ITS FENCE SIGNALED: resetting here and returning on
+		// an out-of-date swapchain would leave the next frame waiting forever on
+		// a fence nothing will ever signal - which is exactly what froze the
+		// engine when the window was resized.
 		vkWaitForFences(m_Context.GetDevice(), 1, &frame.inFlightFence, VK_TRUE, UINT64_MAX);
-		vkResetFences(m_Context.GetDevice(), 1, &frame.inFlightFence);
 
 		const SwapChainAcquireResult eAcquireResult =
 			m_SwapChain.AcquireNextImage(frame.imageAvailableSemaphore);
@@ -1291,12 +1520,27 @@ namespace Vsp
 		}
 		if (eAcquireResult == SwapChainAcquireResult::OutOfDate)
 		{
-			// Out of date (resized): rebuild and retry next frame.
-			VkExtent2D extent = m_SwapChain.GetExtent();
-			if (!m_SwapChain.Recreate(extent.width, extent.height))
+			// The swapchain no longer matches the window: rebuild it for the size
+			// the window reported (or the extent it has, when the resize came
+			// from the surface rather than from the window) and retry next frame.
+			// Nothing was submitted, so the fence stays signaled and the next
+			// frame's wait passes.
+			const VkExtent2D extent = m_SwapChain.GetExtent();
+			const uint32 uWidth = m_bHasPendingWindowSize ? m_nPendingWindowWidth : extent.width;
+			const uint32 uHeight = m_bHasPendingWindowSize ? m_nPendingWindowHeight : extent.height;
+			m_bHasPendingWindowSize = false;
+
+			if (uWidth == 0 || uHeight == 0)
+			{
+				m_bIsMinimized = true;
+				return true;
+			}
+			if (!m_SwapChain.Recreate(uWidth, uHeight))
 			{
 				return false;
 			}
+			ClearPresentedSwapChainImages();
+			RebuildRenderTargets();
 			return true;
 		}
 
@@ -1314,6 +1558,14 @@ namespace Vsp
 		vkResetCommandBuffer(frame.commandBuffer, 0);
 		RecordCommandBuffer(frame.commandBuffer, uImageIndex);
 
+		// THE FENCE IS RESET HERE, and only here: the frame has an image and is
+		// about to be submitted, which is the one thing that signals the fence
+		// again. Resetting it any earlier would leave a frame that acquires no
+		// image (an out-of-date swapchain) with a fence nothing ever signals, and
+		// the next frame would wait on it forever - the freeze a window resize
+		// used to cause.
+		vkResetFences(m_Context.GetDevice(), 1, &frame.inFlightFence);
+
 		bool bIsOutOfDate = false;
 		if (!m_SwapChain.SubmitAndPresent(
 			frame.commandBuffer,
@@ -1327,11 +1579,516 @@ namespace Vsp
 
 		if (bIsOutOfDate)
 		{
-			VkExtent2D extent = m_SwapChain.GetExtent();
-			m_SwapChain.Recreate(extent.width, extent.height);
+			// The submit already signaled the frame's fence, so the rebuild is
+			// safe here and the frame is still a completed frame.
+			const VkExtent2D extent = m_SwapChain.GetExtent();
+			const uint32 uWidth = m_bHasPendingWindowSize ? m_nPendingWindowWidth : extent.width;
+			const uint32 uHeight = m_bHasPendingWindowSize ? m_nPendingWindowHeight : extent.height;
+			m_bHasPendingWindowSize = false;
+			m_SwapChain.Recreate(uWidth, uHeight);
+			ClearPresentedSwapChainImages();
+			RebuildRenderTargets();
+		}
+		else
+		{
+			// The frame was presented on the swapchain the renderer is STILL using,
+			// so THAT image is now in the layout a later acquire finds it in. The
+			// other images of the swapchain are untouched, which is exactly why the
+			// record is kept per image rather than per swapchain.
+			m_bSwapChainImagePresented[uImageIndex] = true;
 		}
 
 		m_nCurrentFrameIndex = (m_nCurrentFrameIndex + 1) % k_nMaxFramesInFlight;
+		return true;
+	}
+
+	// -------------------------------------------------------------------------
+	// Offscreen render targets
+	// -------------------------------------------------------------------------
+	// A render target is what makes a frame's pixels exist somewhere other than
+	// the window: a post-processing pass samples the colour a scene pass wrote, a
+	// shadow-receiving shader samples the depth a shadow pass wrote, and a depth
+	// texture is read from the same place.
+	//
+	// The engine owns ONE offscreen render pass. Its attachment FORMATS and its
+	// subpass attachment indices are the swapchain's, which is what makes it
+	// COMPATIBLE with the pipelines the managed side already created for the
+	// window: compatibility is about formats, sample counts and attachment
+	// references, never about layouts, so a pipeline built for the back buffer
+	// renders into a target with no second pipeline. What differs is where the
+	// attachments END - in the layout a shader reads them in - so a target is
+	// sampled after the pass that wrote it with no explicit transition.
+	// -------------------------------------------------------------------------
+
+	bool VulkanRenderer::EnsureOffscreenRenderPass()
+	{
+		if (m_VkOffscreenRenderPass != VK_NULL_HANDLE)
+		{
+			return true;
+		}
+
+		VkAttachmentDescription colorAttachment = {};
+		colorAttachment.format = m_SwapChain.GetImageFormat();
+		colorAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+		colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+		colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+		colorAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+		colorAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+		colorAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		// A target exists to be READ, so its colour ends where a shader samples it.
+		colorAttachment.finalLayout = VulkanRenderTarget::GetColorSampledLayout();
+
+		VkAttachmentDescription depthAttachment = {};
+		depthAttachment.format = m_SwapChain.GetDepthFormat();
+		depthAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+		depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+		depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+		depthAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+		depthAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+		depthAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		// The depth is what a shadow map and a depth texture ARE, so it is stored
+		// and ends in the read-only depth layout a fetch reads it from.
+		depthAttachment.finalLayout = VulkanRenderTarget::GetDepthSampledLayout();
+
+		VkAttachmentReference colorAttachmentReference = {};
+		colorAttachmentReference.attachment = 0;
+		colorAttachmentReference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+		VkAttachmentReference depthAttachmentReference = {};
+		depthAttachmentReference.attachment = 1;
+		depthAttachmentReference.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+		VkSubpassDescription subpass = {};
+		subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+		subpass.colorAttachmentCount = 1;
+		subpass.pColorAttachments = &colorAttachmentReference;
+		subpass.pDepthStencilAttachment = &depthAttachmentReference;
+
+		// THE SUBPASS DEPENDENCIES ARE PART OF RENDER PASS COMPATIBILITY: this pass
+		// must declare the SAME two, field for field, as the swapchain's
+		// (VulkanSwapChain::CreateRenderPass) or a pipeline built for the window
+		// cannot be bound here - the validation layer reports that at DRAW time as
+		// "dependencyCount is incompatible", not when either pass is created.
+		//
+		// The first makes the pass wait for the reads that came before it, the second
+		// makes the reads that follow it wait for its writes: together they are what
+		// makes a render TARGET readable by the next pass. If you change one pass's
+		// dependencies, change the other's the same way.
+		VkSubpassDependency dependencies[2] = {};
+		dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+		dependencies[0].dstSubpass = 0;
+		dependencies[0].srcStageMask =
+			VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+			VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+		dependencies[0].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+		dependencies[0].dstStageMask =
+			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+		dependencies[0].dstAccessMask =
+			VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+		dependencies[1].srcSubpass = 0;
+		dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+		dependencies[1].srcStageMask =
+			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+		dependencies[1].srcAccessMask =
+			VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+		dependencies[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+		dependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+		const VkAttachmentDescription attachments[] = { colorAttachment, depthAttachment };
+
+		VkRenderPassCreateInfo renderPassCreateInfo = {};
+		renderPassCreateInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+		renderPassCreateInfo.attachmentCount = 2;
+		renderPassCreateInfo.pAttachments = attachments;
+		renderPassCreateInfo.subpassCount = 1;
+		renderPassCreateInfo.pSubpasses = &subpass;
+		renderPassCreateInfo.dependencyCount = 2;
+		renderPassCreateInfo.pDependencies = dependencies;
+
+		const VkResult eResult = vkCreateRenderPass(
+			m_Context.GetDevice(), &renderPassCreateInfo, nullptr, &m_VkOffscreenRenderPass);
+		if (eResult != VK_SUCCESS)
+		{
+			LOG_ERROR(kLogTag, "vkCreateRenderPass failed for the offscreen render pass (VkResult {}).",
+				static_cast<int32>(eResult));
+			return false;
+		}
+
+		LOG_INFO(kLogTag, "Offscreen render pass ready (colour format {}, depth format {}).",
+			static_cast<int32>(m_SwapChain.GetImageFormat()), static_cast<int32>(m_SwapChain.GetDepthFormat()));
+		return true;
+	}
+
+	uint32 VulkanRenderer::AcquireBindlessSlotExcluding(
+		int32 nExcludedColorSlot,
+		int32 nExcludedDepthSlot) const
+	{
+		// The lowest slot neither a live TEXTURE nor a live TARGET occupies, with
+		// up to two slots the caller is reserving in the same call skipped: a
+		// render target claims a colour slot and a depth slot at once, and the
+		// second must not land on the first.
+		for (uint32 uSlot = 0; uSlot < VulkanDescriptors::k_nMaxBindlessTextureCount; ++uSlot)
+		{
+			if (static_cast<int32>(uSlot) == nExcludedColorSlot ||
+				static_cast<int32>(uSlot) == nExcludedDepthSlot)
+			{
+				continue;
+			}
+
+			bool bIsOccupied = false;
+			for (size_t nTextureIndex = 0; nTextureIndex < m_Textures.GetSize(); ++nTextureIndex)
+			{
+				if (m_Textures[nTextureIndex].bIsActive && m_Textures[nTextureIndex].uBindlessSlot == uSlot)
+				{
+					bIsOccupied = true;
+					break;
+				}
+			}
+
+			if (!bIsOccupied)
+			{
+				for (size_t nTargetIndex = 0; nTargetIndex < m_RenderTargets.GetSize(); ++nTargetIndex)
+				{
+					const RenderTargetEntry& entry = m_RenderTargets[nTargetIndex];
+					if (!entry.bIsActive)
+					{
+						continue;
+					}
+					if (entry.nColorBindlessSlot == static_cast<int32>(uSlot) ||
+						(entry.bPublishDepth && entry.nDepthBindlessSlot == static_cast<int32>(uSlot)))
+					{
+						bIsOccupied = true;
+						break;
+					}
+				}
+			}
+
+			if (!bIsOccupied)
+			{
+				return uSlot;
+			}
+		}
+		return UINT32_MAX;
+	}
+
+	bool VulkanRenderer::PublishRenderTargetViews(uint32 uRenderTargetIndex)
+	{
+		if (uRenderTargetIndex >= m_RenderTargets.GetSize())
+		{
+			LOG_ERROR(kLogTag, "Render target index {} is out of range.", uRenderTargetIndex + 1u);
+			return false;
+		}
+
+		RenderTargetEntry& entry = m_RenderTargets[uRenderTargetIndex];
+		if (!entry.bIsActive || !entry.Target.IsValid())
+		{
+			LOG_ERROR(kLogTag, "Render target {} is not live, so its views cannot be published.",
+				uRenderTargetIndex + 1u);
+			return false;
+		}
+
+		// The sets may be in flight, so the device is drained first: a descriptor
+		// a frame is still reading must not be rewritten under it.
+		m_Context.WaitIdle();
+
+		if (entry.nColorBindlessSlot >= 0 &&
+			!m_BindlessDescriptors.WriteTextureSlot(m_Context, static_cast<uint32>(entry.nColorBindlessSlot),
+				entry.Target.GetColorView(), VulkanRenderTarget::GetColorSampledLayout()))
+		{
+			return false;
+		}
+
+		if (entry.bPublishDepth && entry.nDepthBindlessSlot >= 0 &&
+			!m_BindlessDescriptors.WriteTextureSlot(m_Context, static_cast<uint32>(entry.nDepthBindlessSlot),
+				entry.Target.GetDepthSampledView(), VulkanRenderTarget::GetDepthSampledLayout()))
+		{
+			return false;
+		}
+		return true;
+	}
+
+	RhiRenderTargetHandle VulkanRenderer::CreateRenderTarget(const RhiRenderTargetDescriptor& descriptor)
+	{
+		if (descriptor.uWidth == 0 || descriptor.uHeight == 0)
+		{
+			LOG_ERROR(kLogTag, "A render target needs a size; {}x{} was asked for.",
+				descriptor.uWidth, descriptor.uHeight);
+			return k_nInvalidRhiHandle;
+		}
+
+		if (!EnsureOffscreenRenderPass())
+		{
+			return k_nInvalidRhiHandle;
+		}
+
+		const uint32 uColorSlot = AcquireBindlessSlotExcluding(-1, -1);
+		if (uColorSlot == UINT32_MAX)
+		{
+			LOG_ERROR(kLogTag, "The bindless texture array has no free slot for a render target.");
+			return k_nInvalidRhiHandle;
+		}
+
+		// The depth claims the NEXT free slot, skipping the colour this very call
+		// is about to take.
+		uint32 uDepthSlot = UINT32_MAX;
+		if (descriptor.bHasDepth)
+		{
+			uDepthSlot = AcquireBindlessSlotExcluding(static_cast<int32>(uColorSlot), -1);
+			if (uDepthSlot == UINT32_MAX)
+			{
+				LOG_ERROR(kLogTag, "The bindless texture array has no free slot for a depth texture.");
+				return k_nInvalidRhiHandle;
+			}
+		}
+
+		RenderTargetEntry entry;
+		entry.bIsActive = true;
+		entry.bPublishDepth = descriptor.bHasDepth;
+		entry.nColorBindlessSlot = static_cast<int32>(uColorSlot);
+		entry.nDepthBindlessSlot = (uDepthSlot == UINT32_MAX) ? -1 : static_cast<int32>(uDepthSlot);
+
+		if (!entry.Target.Create(m_Context, m_VkOffscreenRenderPass, descriptor.uWidth, descriptor.uHeight,
+			m_SwapChain.GetImageFormat(), m_SwapChain.GetDepthFormat()))
+		{
+			// Create() logged the reason.
+			return k_nInvalidRhiHandle;
+		}
+
+		// A RELEASED SLOT IS REUSED. Every resize rebuilds the frame's target and the
+		// post-processing chain's targets, so a long run creates and releases them
+		// over and over; appending every time would grow the table (and the memory it
+		// holds) with entries nothing can ever reach again. The first inactive entry
+		// is taken, and only a table with none free grows.
+		uint32 uRenderTargetIndex = UINT32_MAX;
+		for (size_t nTargetIndex = 0; nTargetIndex < m_RenderTargets.GetSize(); ++nTargetIndex)
+		{
+			if (!m_RenderTargets[nTargetIndex].bIsActive)
+			{
+				uRenderTargetIndex = static_cast<uint32>(nTargetIndex);
+				break;
+			}
+		}
+
+		if (uRenderTargetIndex == UINT32_MAX)
+		{
+			m_RenderTargets.Add(entry);
+			uRenderTargetIndex = static_cast<uint32>(m_RenderTargets.GetSize() - 1u);
+		}
+		else
+		{
+			m_RenderTargets[uRenderTargetIndex] = entry;
+		}
+
+		if (!PublishRenderTargetViews(uRenderTargetIndex))
+		{
+			RenderTargetEntry& storedEntry = m_RenderTargets[uRenderTargetIndex];
+			storedEntry.Target.Destroy(m_Context);
+			storedEntry.bIsActive = false;
+			return k_nInvalidRhiHandle;
+		}
+
+		LOG_INFO(kLogTag, "Render target {} created ({}x{}, colour slot {}, depth slot {}).",
+			uRenderTargetIndex + 1u, descriptor.uWidth, descriptor.uHeight,
+			entry.nColorBindlessSlot, entry.nDepthBindlessSlot);
+		return uRenderTargetIndex + 1u;
+	}
+
+	void VulkanRenderer::DestroyRenderTarget(RhiRenderTargetHandle uRenderTarget)
+	{
+		if (uRenderTarget == k_nInvalidRhiHandle || uRenderTarget > m_RenderTargets.GetSize())
+		{
+			LOG_ERROR(kLogTag, "The render target handle {} is not live.", uRenderTarget);
+			return;
+		}
+
+		RenderTargetEntry& entry = m_RenderTargets[uRenderTarget - 1u];
+		if (!entry.bIsActive)
+		{
+			LOG_ERROR(kLogTag, "The render target handle {} was already released.", uRenderTarget);
+			return;
+		}
+
+		// A frame may still be sampling these views, so the device is drained
+		// before the attachments go away - the same rule CreateTexture follows.
+		m_Context.WaitIdle();
+		entry.Target.Destroy(m_Context);
+		entry.bIsActive = false;
+		entry.nColorBindlessSlot = -1;
+		entry.nDepthBindlessSlot = -1;
+	}
+
+	int32 VulkanRenderer::GetRenderTargetBindlessSlot(
+		RhiRenderTargetHandle uRenderTarget,
+		RhiRenderTargetAttachment eAttachment) const
+	{
+		if (uRenderTarget == k_nInvalidRhiHandle || uRenderTarget > m_RenderTargets.GetSize())
+		{
+			return -1;
+		}
+
+		const RenderTargetEntry& entry = m_RenderTargets[uRenderTarget - 1u];
+		if (!entry.bIsActive)
+		{
+			return -1;
+		}
+		return (eAttachment == RhiRenderTargetAttachment::Depth) ? entry.nDepthBindlessSlot
+			: entry.nColorBindlessSlot;
+	}
+
+	void VulkanRenderer::GetRenderTargetExtent(
+		RhiRenderTargetHandle uRenderTarget,
+		uint32& outWidth,
+		uint32& outHeight) const
+	{
+		outWidth = 0;
+		outHeight = 0;
+
+		if (uRenderTarget == k_nInvalidRhiHandle || uRenderTarget > m_RenderTargets.GetSize())
+		{
+			return;
+		}
+
+		const RenderTargetEntry& entry = m_RenderTargets[uRenderTarget - 1u];
+		if (!entry.bIsActive)
+		{
+			return;
+		}
+		outWidth = entry.Target.GetWidth();
+		outHeight = entry.Target.GetHeight();
+	}
+
+	void VulkanRenderer::RebuildRenderTargets()
+	{
+		if (!m_Context.IsInitialized() || m_RenderTargets.GetSize() == 0)
+		{
+			return;
+		}
+
+		// The size the swapchain now has is the size a target should have: a
+		// target is a view of the frame, and a frame that changed size must not
+		// be sampled at the old one.
+		const VkExtent2D extent = m_SwapChain.GetExtent();
+		if (extent.width == 0 || extent.height == 0)
+		{
+			return;
+		}
+
+		// The render pass first: a target's framebuffer names it, and a resize can
+		// have thrown the old one away.
+		if (!EnsureOffscreenRenderPass())
+		{
+			LOG_ERROR(kLogTag, "The offscreen render pass is unavailable; the render target(s) keep their size.");
+			return;
+		}
+
+		m_Context.WaitIdle();
+
+		for (size_t nTargetIndex = 0; nTargetIndex < m_RenderTargets.GetSize(); ++nTargetIndex)
+		{
+			RenderTargetEntry& entry = m_RenderTargets[nTargetIndex];
+			if (!entry.bIsActive)
+			{
+				continue;
+			}
+
+			if (!entry.Target.Recreate(m_Context, m_VkOffscreenRenderPass, extent.width, extent.height))
+			{
+				LOG_ERROR(kLogTag, "Render target {} could not be rebuilt at {}x{}; it keeps its old size.",
+					nTargetIndex + 1u, extent.width, extent.height);
+				continue;
+			}
+			PublishRenderTargetViews(static_cast<uint32>(nTargetIndex));
+		}
+
+		// The LIVE count, not the table's size: a released entry stays in the table
+		// (its slot is reused by the next target) and reporting it as live would
+		// make a run that recreates its targets look like it never releases them.
+		uint32 uLiveTargetCount = 0;
+		for (size_t nTargetIndex = 0; nTargetIndex < m_RenderTargets.GetSize(); ++nTargetIndex)
+		{
+			if (m_RenderTargets[nTargetIndex].bIsActive)
+			{
+				++uLiveTargetCount;
+			}
+		}
+
+		LOG_INFO(kLogTag, "Rebuilt {} live render target(s) at {}x{}.",
+			uLiveTargetCount, extent.width, extent.height);
+	}
+
+	void VulkanRenderer::ClearPresentedSwapChainImages()
+	{
+		for (uint32 uImageIndex = 0; uImageIndex < k_nMaxSwapChainImageCount; ++uImageIndex)
+		{
+			m_bSwapChainImagePresented[uImageIndex] = false;
+		}
+	}
+
+	void VulkanRenderer::DestroyRenderTargets()
+	{
+		if (!m_Context.IsInitialized())
+		{
+			m_RenderTargets.Clear();
+			return;
+		}
+
+		for (size_t nTargetIndex = 0; nTargetIndex < m_RenderTargets.GetSize(); ++nTargetIndex)
+		{
+			RenderTargetEntry& entry = m_RenderTargets[nTargetIndex];
+			if (entry.bIsActive)
+			{
+				entry.Target.Destroy(m_Context);
+				entry.bIsActive = false;
+			}
+		}
+		m_RenderTargets.Clear();
+
+		if (m_VkOffscreenRenderPass != VK_NULL_HANDLE)
+		{
+			vkDestroyRenderPass(m_Context.GetDevice(), m_VkOffscreenRenderPass, nullptr);
+			m_VkOffscreenRenderPass = VK_NULL_HANDLE;
+		}
+	}
+
+	bool VulkanRenderer::ResolveRenderPassTarget(
+		RhiRenderTargetHandle uRenderTarget,
+		uint32 uImageIndex,
+		const float* pClearColor,
+		RenderPassTarget& outTarget) const
+	{
+		for (uint32 uComponent = 0; uComponent < 4u; ++uComponent)
+		{
+			outTarget.fClearColor[uComponent] = (pClearColor != nullptr) ? pClearColor[uComponent] : 0.0f;
+		}
+
+		if (uRenderTarget != k_nInvalidRhiHandle)
+		{
+			if (uRenderTarget > m_RenderTargets.GetSize() || !m_RenderTargets[uRenderTarget - 1u].bIsActive)
+			{
+				LOG_WARNING(kLogTag, "Frame playback: render target {} is not live; the back buffer is used.",
+					uRenderTarget);
+			}
+			else
+			{
+				const RenderTargetEntry& entry = m_RenderTargets[uRenderTarget - 1u];
+				outTarget.vkRenderPass = m_VkOffscreenRenderPass;
+				outTarget.vkFramebuffer = entry.Target.GetFramebuffer();
+				outTarget.uWidth = entry.Target.GetWidth();
+				outTarget.uHeight = entry.Target.GetHeight();
+				outTarget.uBindlessColorSlot = (entry.nColorBindlessSlot >= 0)
+					? static_cast<uint32>(entry.nColorBindlessSlot)
+					: UINT32_MAX;
+				return true;
+			}
+		}
+
+		const VkExtent2D extent = m_SwapChain.GetExtent();
+		outTarget.vkRenderPass = m_SwapChain.GetRenderPass();
+		outTarget.vkFramebuffer = m_SwapChain.GetFramebuffer(uImageIndex);
+		outTarget.uWidth = extent.width;
+		outTarget.uHeight = extent.height;
+		outTarget.uBindlessColorSlot = UINT32_MAX;
 		return true;
 	}
 
@@ -1455,8 +2212,19 @@ namespace Vsp
 		bool bSuccess = true;
 		// After a successful acquire the content is available with no pending
 		// accesses: srcAccess = 0, srcStage = TOP_OF_PIPE.
+		// The layout the acquired image is in, which its OWN history decides: an
+		// image this swapchain has already presented is in PRESENT_SRC_KHR - that is
+		// what the semantics of an acquire guarantee - while one it has never
+		// presented is still in UNDEFINED. Every image is asked separately, because
+		// after a resize the first frame presents one of them and leaves the other
+		// untouched, and the capture can acquire either.
+		const VkImageLayout ePresentedLayout =
+			(uImageIndex < k_nMaxSwapChainImageCount && m_bSwapChainImagePresented[uImageIndex])
+			? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
+			: VK_IMAGE_LAYOUT_UNDEFINED;
+
 		bSuccess = bSuccess && TransitionForCopy(
-			VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+			ePresentedLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 			0, VK_ACCESS_TRANSFER_READ_BIT,
 			VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
@@ -1484,13 +2252,18 @@ namespace Vsp
 			}
 		}
 
+		// The image is handed BACK in the layout the PRESENT below requires, always:
+		// presenting an image that is not in PRESENT_SRC_KHR is invalid whatever its
+		// history, so this end of the round trip is not conditional on it.
 		bSuccess = bSuccess && TransitionForCopy(
 			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
 			VK_ACCESS_TRANSFER_READ_BIT, 0,
 			VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
 
 		// Present the acquired image again so the render loop never deadlocks
-		// waiting for a free swapchain image.
+		// waiting for a free swapchain image. That present is also what puts the
+		// image back in the layout the engine's next acquire will find it in, so
+		// the record follows it.
 		if (bSuccess)
 		{
 			VkSwapchainKHR swapchain = m_SwapChain.GetSwapchain();
@@ -1500,6 +2273,14 @@ namespace Vsp
 			presentInfo.pSwapchains = &swapchain;
 			presentInfo.pImageIndices = &uImageIndex;
 			vkQueuePresentKHR(m_Context.GetGraphicsQueue(), &presentInfo);
+
+			// The capture presented the image it acquired, so that image is now one
+			// this swapchain has presented - the same record the frame loop keeps,
+			// so a later acquire of it knows its layout.
+			if (uImageIndex < k_nMaxSwapChainImageCount)
+			{
+				m_bSwapChainImagePresented[uImageIndex] = true;
+			}
 		}
 
 		if (bSuccess)

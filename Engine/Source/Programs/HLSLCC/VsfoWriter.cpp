@@ -266,7 +266,8 @@ namespace Hlslcc
 		// ---- 4. Assemble the container ----
 		Vsfo::Header header = {};
 		header.uMagic = Vsfo::k_nMagic;
-		header.uVersion = Vsfo::k_nVersion;
+		header.uVersion = Vsfo::k_nVersionMajor;
+		header.uVersionMinor = static_cast<uint16_t>(Vsfo::k_nVersionMinor);
 		header.uHeaderByteSize = sizeof(Vsfo::Header);
 		header.uEntryCount = static_cast<uint32_t>(modules.size());
 
@@ -319,10 +320,18 @@ namespace Hlslcc
 		return HlslccResult::Success;
 	}
 
+	std::string VsfoWriter::BuildVersionText()
+	{
+		return std::to_string(Vsfo::k_nVersionMajor) + "." + std::to_string(Vsfo::k_nVersionMinor);
+	}
+
 	std::string VsfoWriter::BuildContainerSummary(const CompiledShader& shader, const std::string& sBaseName)
 	{
 		char sBuffer[512] = {};
 		std::string sSummary;
+
+		sSummary += "  container: VSFO " + BuildVersionText() + ", " +
+			std::to_string(shader.Variants.size()) + " variant(s)\n";
 
 		for (const CompiledVariant& variant : shader.Variants)
 		{

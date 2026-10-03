@@ -100,6 +100,13 @@ namespace Hlslcc
 		char Name[k_nMaxShaderKeywordLength] = {};
 		std::string VertexEntryPoint;
 		std::string FragmentEntryPoint;
+
+		// What the Pass block declared with "LightMode = ..." (Forward when it
+		// declared nothing). It reaches the writers, the manifest and the
+		// container's metadata, so the engine can pick a shadow or a depth pass
+		// without a second file.
+		ShaderLightMode eLightMode = k_eDefaultLightMode;
+
 		CompiledStage Stages[k_nShaderStageCount];
 
 		bool IsValid() const { return Stages[0].IsValid() || Stages[1].IsValid(); }
@@ -202,13 +209,16 @@ namespace Hlslcc
 			CompiledPass& outPass,
 			std::string& outErrorText);
 
-		// Compiles both stages of one pass for one variant.
+		// Compiles both stages of one pass for one variant. sSourceDirectory is the
+		// directory of the shader file, which is where a QUOTED include of the Pass
+		// body is looked for first.
 		static bool CompilePass(
 			const ShaderPass& pass,
 			const ShaderVariantKey& variantKey,
 			const CompileOptions& options,
 			const std::vector<std::string>& sIncludeDirectories,
 			const std::string& sSourceName,
+			const std::string& sSourceDirectory,
 			uint32_t uPassIndex,
 			CompiledPass& outPass,
 			std::string& outErrorText);

@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "FilePathUtility.h"
+#include "IncludeResolver.h"
 
 namespace Hlslcc
 {
@@ -181,6 +182,7 @@ namespace Hlslcc
 	{
 		outErrorText.clear();
 
+		m_sParseErrorText.clear();
 		m_sSourceText = sSourceText;
 		m_sDisplayName = sDisplayName.empty() ? std::string("<memory>") : sDisplayName;
 		m_sShaderName = m_sDisplayName;
@@ -191,6 +193,16 @@ namespace Hlslcc
 		m_Passes.clear();
 
 		ParseBlocks();
+
+		// A block parse that found a SEMANTIC error - an unknown LightMode, say -
+		// refuses the shader HERE, where the error was detected, instead of letting
+		// it through as HLSL the compiler would have to reject later with a worse
+		// message.
+		if (!m_sParseErrorText.empty())
+		{
+			outErrorText = m_sParseErrorText;
+			return HlslccResult::FailInvalidArgument;
+		}
 
 		if (m_bHasShaderBlock && m_Passes.empty())
 		{
@@ -248,41 +260,10 @@ namespace Hlslcc
 
 	bool ShaderFile::SourceDeclaresFunction(const std::string& sSourceText, const std::string& sFunctionName)
 	{
-		if (sFunctionName.empty())
-		{
-			return false;
-		}
-
-		size_t nSearchOffset = 0;
-		while (nSearchOffset < sSourceText.size())
-		{
-			const size_t nNameOffset = sSourceText.find(sFunctionName, nSearchOffset);
-			if (nNameOffset == std::string::npos)
-			{
-				return false;
-			}
-			nSearchOffset = nNameOffset + sFunctionName.size();
-
-			if (nNameOffset > 0 && IsIdentifierCharacter(sSourceText[nNameOffset - 1]))
-			{
-				continue;
-			}
-			if (nSearchOffset < sSourceText.size() && IsIdentifierCharacter(sSourceText[nSearchOffset]))
-			{
-				continue;
-			}
-
-			size_t nCursor = nSearchOffset;
-			while (nCursor < sSourceText.size() && IsWhitespace(sSourceText[nCursor]))
-			{
-				++nCursor;
-			}
-			if (nCursor < sSourceText.size() && sSourceText[nCursor] == '(')
-			{
-				return true;
-			}
-		}
-		return false;
+		// The scan itself lives in IncludeResolver, which is also what asks it of a
+		// fully expanded source: one implementation, two callers, so "declares the
+		// entry point" can never mean two different things.
+		return IncludeResolver::DoesTextDeclareFunction(sSourceText, sFunctionName);
 	}
 
 	bool ShaderFile::ParsePragmaLine(
@@ -886,6 +867,45 @@ namespace Hlslcc
 				continue;
 			}
 
+			// "LightMode = "Forward"": WHAT the pass is for. It is a setting of the
+			// Pass block, not HLSL, so it is read here and left out of the source
+			// (replaced by an empty line, so the compiler's line numbers still match
+			// the file). An unknown mode refuses the shader, naming the accepted ones.
+			std::vector<std::string> sSettingTokens;
+			SplitTokens(TrimLine(sRawLine), sSettingTokens);
+			if (!sSettingTokens.empty() && sSettingTokens[0] == "LightMode")
+			{
+				std::string sLightModeName;
+				for (size_t nTokenIndex = 1; nTokenIndex < sSettingTokens.size(); ++nTokenIndex)
+				{
+					if (sSettingTokens[nTokenIndex] == "=")
+					{
+						continue;
+					}
+					sLightModeName = sSettingTokens[nTokenIndex];
+					break;
+				}
+
+				// The value is a quoted string in a shader file; an unquoted one is
+				// accepted too, so the setting can be read as plainly as Queue is.
+				if (sLightModeName.size() >= 2 && sLightModeName.front() == '"' && sLightModeName.back() == '"')
+				{
+					sLightModeName = sLightModeName.substr(1, sLightModeName.size() - 2);
+				}
+
+				if (!ParseLightMode(sLightModeName, pass.eLightMode))
+				{
+					m_sParseErrorText = "the Pass block '" + std::string(pass.Name) + "' of '" + m_sDisplayName +
+						"' declares LightMode '" + sLightModeName + "', which is not one of the accepted modes: " +
+						GetLightModeNameList();
+					std::fprintf(stderr, "error: %s\n", m_sParseErrorText.c_str());
+					return;
+				}
+
+				pass.SourceText += "\n";
+				continue;
+			}
+
 			pass.SourceText += sRawLine;
 			pass.SourceText += "\n";
 		}
@@ -945,17 +965,47 @@ namespace Hlslcc
 		}
 	}
 
-	bool ShaderFile::HasEntryPoint(ShaderStage eStage) const
+	HlslccResult ShaderFile::HasEntryPoint(
+		ShaderStage eStage,
+		const std::vector<std::string>& sIncludeDirectories,
+		bool& outHasEntryPoint,
+		std::string& outErrorText) const
 	{
+		outHasEntryPoint = false;
+		outErrorText.clear();
+
+		// A Pass body's quoted includes resolve against the directory of the .vsf
+		// file itself, which is also where the compiler looks first.
+		const std::string sSourceDirectory = GetSourceDirectory();
+
 		for (const ShaderPass& pass : m_Passes)
 		{
 			const std::string& sEntryPointName =
 				(eStage == ShaderStage::Vertex) ? pass.VertexEntryPoint : pass.FragmentEntryPoint;
-			if (SourceDeclaresFunction(pass.SourceText, sEntryPointName))
+
+			// A Pass may define its entry point in a file it INCLUDES, so the
+			// question is asked of the fully expanded source. The expansion is only
+			// used to decide: the compiler still receives the Pass's own text.
+			bool bDeclaresFunction = false;
+			const HlslccResult eResolveResult = IncludeResolver::SourceDeclaresFunction(
+				pass.SourceText,
+				m_sDisplayName + " (Pass '" + std::string(pass.Name) + "')",
+				sSourceDirectory,
+				sIncludeDirectories,
+				sEntryPointName,
+				bDeclaresFunction,
+				outErrorText);
+			if (eResolveResult != HlslccResult::Success)
 			{
-				return true;
+				return eResolveResult;
+			}
+
+			if (bDeclaresFunction)
+			{
+				outHasEntryPoint = true;
+				return HlslccResult::Success;
 			}
 		}
-		return false;
+		return HlslccResult::Success;
 	}
 }

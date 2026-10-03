@@ -47,5 +47,10 @@ namespace Hlslcc
 
 		// One line per module of a written container, for the console summary.
 		static std::string BuildContainerSummary(const CompiledShader& shader, const std::string& sBaseName);
+
+		// The version of the container the writer produces, as "MAJOR.MINOR" (see
+		// VsfoFormat.h). The engine checks the same pair, so the tool reports the
+		// number a reader compares and the one it only reports beside it.
+		static std::string BuildVersionText();
 	};
 }

@@ -62,6 +62,7 @@
     <ClInclude Include="Core\Json\JsonWriter.h" />
     <ClInclude Include="Core\Defines.h" />
     <ClInclude Include="Core\Engine.h" />
+    <ClInclude Include="Editor\EditorEngine.h" />
     <ClInclude Include="Core\EngineConfiguration.h" />
     <ClInclude Include="Core\EngineServices.h" />
     <ClInclude Include="Core\Logging\Log.h" />
@@ -98,6 +99,7 @@
     <ClInclude Include="Platforms\Vulkan\VulkanDevice.h" />
     <ClInclude Include="Platforms\Vulkan\VulkanBuffer.h" />
     <ClInclude Include="Platforms\Vulkan\VulkanImage.h" />
+    <ClInclude Include="Platforms\Vulkan\VulkanRenderTarget.h" />
     <ClInclude Include="Platforms\Vulkan\VulkanPipeline.h" />
     <ClInclude Include="Platforms\Vulkan\VulkanDescriptors.h" />
     <ClInclude Include="Platforms\Vulkan\VulkanRHI.h" />
@@ -138,6 +140,7 @@
     <ClCompile Include="Classes\Particles.cpp" />
     <ClCompile Include="Core\WindowHost.cpp" />
     <ClCompile Include="Core\Engine.cpp" />
+    <ClCompile Include="Editor\EditorEngine.cpp" />
     <ClCompile Include="Core\EngineConfiguration.cpp" />
     <ClCompile Include="Core\Json\JsonWriter.cpp" />
     <ClCompile Include="Classes\Resource.cpp" />
@@ -183,6 +186,7 @@
     <ClCompile Include="Platforms\Vulkan\VulkanDevice.cpp" />
     <ClCompile Include="Platforms\Vulkan\VulkanBuffer.cpp" />
     <ClCompile Include="Platforms\Vulkan\VulkanImage.cpp" />
+    <ClCompile Include="Platforms\Vulkan\VulkanRenderTarget.cpp" />
     <ClCompile Include="Platforms\Vulkan\VulkanPipeline.cpp" />
     <ClCompile Include="Platforms\Vulkan\VulkanDescriptors.cpp" />
     <ClCompile Include="Platforms\Vulkan\VulkanRHI.cpp" />

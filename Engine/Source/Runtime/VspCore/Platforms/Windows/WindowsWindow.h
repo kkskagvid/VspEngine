@@ -89,6 +89,11 @@ namespace Vsp
         // ── State guards ────────────────────────────────────────────────
         bool m_DisplaySettingsChanged = false;   ///< True when ChangeDisplaySettings was used
         bool m_IsTransitioning = false;   ///< Suppresses erroneous WM_SIZE during mode transitions
+        ///< True between WM_ENTERSIZEMOVE and WM_EXITSIZEMOVE - the modal move/
+        ///< size loop Windows runs while the user drags the frame. The sizes the
+        ///< loop reports in between are intermediate, so only the size the user
+        ///< settles on is reported (see HandleMessage).
+        bool m_IsSizeMoveActive = false;
 
         // ═══════════════════════════════════════════════════════════════
         //  Internal Helpers

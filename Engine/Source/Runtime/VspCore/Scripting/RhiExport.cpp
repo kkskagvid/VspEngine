@@ -216,6 +216,35 @@ CSHARP_EXPORT void VspRhi_SetFrameCamera(uint32 uCameraHandle)
 	Vsp::RenderCore::Get().SetFrameCamera(frameCamera);
 }
 
+// WHERE the render pass the next BeginRenderPass opens draws, and the colour it
+// clears to. Handle 0 is the BACK BUFFER, so a pipeline that never calls this
+// records exactly the frame it always did; any other handle is a render target
+// the pipeline created through VspRhi_CreateRenderTarget.
+CSHARP_EXPORT void VspRhi_CmdSetRenderTarget(int32 uRenderTarget, float fClearR, float fClearG, float fClearB, float fClearA)
+{
+	Vsp::RenderCore::Get().SetRenderTarget(
+		(uRenderTarget > 0) ? static_cast<Vsp::RhiRenderTargetHandle>(uRenderTarget) : 0u,
+		fClearR, fClearG, fClearB, fClearA);
+}
+
+// How far from the camera the frame's shadows are drawn, in world units. 0 keeps
+// the camera's far plane, which is the widest (and blurriest) box the light can be
+// fitted to; a pipeline that sets a distance gets a map that resolves what is near.
+CSHARP_EXPORT void VspRhi_SetFrameShadowDistance(float fShadowDistance)
+{
+	Vsp::RenderCore::Get().SetFrameShadowDistance(fShadowDistance);
+}
+
+// The shadow map the frame's receiving draws read. The engine hands its depth
+// texture to every shader through the VspShadow block, so a pipeline renders the
+// map once and every lit draw of the frame sees it. Handle 0 means "this frame
+// has no shadow map" and is the default.
+CSHARP_EXPORT void VspRhi_SetFrameShadowMap(int32 uRenderTarget)
+{
+	Vsp::RenderCore::Get().SetFrameShadowMap(
+		(uRenderTarget > 0) ? static_cast<Vsp::RhiRenderTargetHandle>(uRenderTarget) : 0u);
+}
+
 CSHARP_EXPORT void VspRhi_CmdBeginRenderPass()
 {
 	Vsp::RenderCore::Get().BeginRenderPass();
@@ -274,6 +303,65 @@ CSHARP_EXPORT void VspRhi_CmdDraw(uint32 uVertexCount, uint32 uFirstVertex)
 CSHARP_EXPORT void VspRhi_CmdDrawIndexed(uint32 uIndexCount, uint32 uFirstIndex, uint32 uFirstVertex)
 {
 	Vsp::RenderCore::Get().DrawIndexed(uIndexCount, uFirstIndex, uFirstVertex);
+}
+
+// -------- Offscreen render targets --------
+// A render target is an image a pass draws INTO and a shader then reads back.
+// The colour attachment and the depth attachment each get a BINDLESS SLOT of
+// their own, which is the whole hand-off: a post-processing pass samples the
+// colour, a shadow-receiving shader fetches the depth, and neither needs a second
+// binding. The engine owns the render pass they are drawn with, so a pipeline
+// built for the window renders into them unchanged.
+
+CSHARP_EXPORT int32 VspRhi_CreateRenderTarget(uint32 uWidth, uint32 uHeight, int32 nHasDepth)
+{
+	Vsp::RhiRenderTargetDescriptor descriptor;
+	descriptor.uWidth = uWidth;
+	descriptor.uHeight = uHeight;
+	descriptor.bHasColor = true;
+	descriptor.bHasDepth = (nHasDepth != 0);
+
+	return static_cast<int32>(Vsp::GraphicsSystem::Get().CreateRenderTarget(descriptor));
+}
+
+CSHARP_EXPORT void VspRhi_DestroyRenderTarget(int32 uRenderTarget)
+{
+	if (uRenderTarget > 0)
+	{
+		Vsp::GraphicsSystem::Get().DestroyRenderTarget(static_cast<Vsp::RhiRenderTargetHandle>(uRenderTarget));
+	}
+}
+
+// Bindless slot of one attachment of a live target, or -1 when there is none.
+// 0 is the colour attachment and 1 the depth attachment.
+CSHARP_EXPORT int32 VspRhi_GetRenderTargetBindlessSlot(int32 uRenderTarget, int32 nAttachment)
+{
+	const Vsp::RhiRenderTargetAttachment eAttachment =
+		(nAttachment == 1) ? Vsp::RhiRenderTargetAttachment::Depth : Vsp::RhiRenderTargetAttachment::Color;
+
+	return Vsp::GraphicsSystem::Get().GetRenderTargetBindlessSlot(
+		(uRenderTarget > 0) ? static_cast<Vsp::RhiRenderTargetHandle>(uRenderTarget) : 0u,
+		eAttachment);
+}
+
+CSHARP_EXPORT int32 VspRhi_GetRenderTargetWidth(int32 uRenderTarget)
+{
+	uint32 uWidth = 0;
+	uint32 uHeight = 0;
+	Vsp::GraphicsSystem::Get().GetRenderTargetExtent(
+		(uRenderTarget > 0) ? static_cast<Vsp::RhiRenderTargetHandle>(uRenderTarget) : 0u,
+		uWidth, uHeight);
+	return static_cast<int32>(uWidth);
+}
+
+CSHARP_EXPORT int32 VspRhi_GetRenderTargetHeight(int32 uRenderTarget)
+{
+	uint32 uWidth = 0;
+	uint32 uHeight = 0;
+	Vsp::GraphicsSystem::Get().GetRenderTargetExtent(
+		(uRenderTarget > 0) ? static_cast<Vsp::RhiRenderTargetHandle>(uRenderTarget) : 0u,
+		uWidth, uHeight);
+	return static_cast<int32>(uHeight);
 }
 
 // -------- Back buffer --------

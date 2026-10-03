@@ -59,11 +59,16 @@ namespace Vsp
 			outErrorText = "the shader container '" + sFilePath + "' does not start with the VSFO magic number";
 			return false;
 		}
-		if (header.uVersion != Vsfo::k_nVersion)
+		// The version is a MAJOR.MINOR pair and the rule is the one VsfoFormat.h
+		// documents: a container whose MAJOR is unknown cannot be read, because a
+		// major change is what MOVES a field; a NEWER MINOR only adds to what the
+		// format already carries, so it is read exactly as the reader's own minor is.
+		if (!Vsfo::IsReadableVersion(header.uVersion, header.uVersionMinor))
 		{
 			outErrorText = "the shader container '" + sFilePath + "' has version " +
-				VspFormat::Format("{}", header.uVersion) + ", but this engine reads version " +
-				VspFormat::Format("{}", Vsfo::k_nVersion);
+				VspFormat::Format("{}.{}", header.uVersion, header.uVersionMinor) +
+				", but this engine reads version " +
+				VspFormat::Format("{}.{}", Vsfo::k_nVersionMajor, Vsfo::k_nVersionMinor);
 			return false;
 		}
 		if (header.uEntryCount == 0)

@@ -59,7 +59,9 @@ namespace Hlslcc
 			"\n"
 			"A .vsf file holds the Properties block, the Shader block with its queue and\n"
 			"keyword groups, and the Pass blocks with the HLSL. The entry points are named\n"
-			"with '#pragma vertex <name>' and '#pragma fragment <name>'.\n"
+			"with '#pragma vertex <name>' and '#pragma fragment <name>'; a Pass says what\n"
+			"it is for with 'LightMode = \"Forward\" | \"ShadowCaster\" | \"DepthOnly\" | \"Unlit\"'\n"
+			"(default: Forward).\n"
 			"\n"
 			"outputs: <name>.vsfo (the shader container the engine loads: every module\n"
 			"         with its reflection), <name>[.<pass>][.<variant>].vert.spv and\n"
@@ -306,10 +308,12 @@ namespace Hlslcc
 			for (uint32_t uPassIndex = 0; uPassIndex < shaderFile.GetPassCount(); ++uPassIndex)
 			{
 				const ShaderPass& pass = shaderFile.GetPass(uPassIndex);
-				std::printf("    pass '%s': vertex '%s', fragment '%s'\n",
-					pass.Name, pass.VertexEntryPoint.c_str(), pass.FragmentEntryPoint.c_str());
+				std::printf("    pass '%s': LightMode %s, vertex '%s', fragment '%s'\n",
+					pass.Name, ToLightModeName(pass.eLightMode),
+					pass.VertexEntryPoint.c_str(), pass.FragmentEntryPoint.c_str());
 			}
 			std::printf("  target environment   : %s\n", resolvedOptions.TargetEnvironment.c_str());
+			std::printf("  container version    : %s\n", VsfoWriter::BuildVersionText().c_str());
 			if (!sBuiltinDirectory.empty())
 			{
 				std::printf("  builtin library      : %s\n", sBuiltinDirectory.c_str());

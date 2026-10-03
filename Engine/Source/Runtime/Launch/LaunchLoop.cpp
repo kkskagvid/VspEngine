@@ -14,6 +14,7 @@
 #include "Core/Logging/LogBackend.h"
 #include "Core/Output/OutputDevice.h"
 #include "Core/String/VspString.h"
+#include "Editor/EditorEngine.h"
 
 #include "LaunchPlatform.h"
 
@@ -34,7 +35,8 @@ namespace Vsp
 		float fFixedDeltaMilliseconds = 0.0f;    // 0 = wall clock; > 0 = fixed frame step (deterministic runs)
 		bool bShowErrorDialog = true;            // false = write errors to the log only (automation)
 		bool bAllowCursorLock = true;            // false = never take the user's pointer (automation)
-	bool bIsEditorEnabled = false;           // true = the in-game editor's views are drawn
+	    bool bIsEditorEnabled = false;           // true = the in-game editor's views are drawn
+		bool bIsEditorHostRequested = false;     // true = the editor IS the application (VspEditor.dll is the game assembly)
 		VspString sPathConfigurationPath;        // explicit VspPaths.json; empty = search for it
 		VspString sEngineAssemblyPath;           // defaults to the configured location
 		VspString sAssemblyPath;                 // defaults to the configured location (game Assembly)
@@ -42,6 +44,8 @@ namespace Vsp
 		VspString sDotNetRootPath;               // defaults to the configured location
 		ArrayList<GameEngineConfig::KeySimulationStep> KeySimulationSteps;
 		ArrayList<GameEngineConfig::MouseSimulationStep> MouseSimulationSteps;
+		ArrayList<GameEngineConfig::ResizeSimulationStep> ResizeSimulationSteps;
+		uint32 uResizeScriptCursorMilliseconds = 1500;   // First synthetic resize fires 1500 ms in.
 		uint32 uKeyScriptCursorMilliseconds = 800;   // First synthetic key fires 800 ms in.
 		uint32 uMouseScriptCursorMilliseconds = 800; // First synthetic mouse move fires 800 ms in.
 		ArrayList<GameEngineConfig::FrameCapture> FrameCaptures;
@@ -107,6 +111,53 @@ namespace Vsp
 		return true;
 	}
 
+	// Parses "WIDTHxHEIGHT" or "WIDTHxHEIGHT:MS" into a scheduled window resize.
+	// Both spellings of the separator are accepted ("x" and "X"), because a size
+	// is written both ways in the wild.
+	static bool ParseResizeSimulationValue(const wchar_t* pValue, GameEngineConfig::ResizeSimulationStep& outStep)
+	{
+		if (pValue == nullptr)
+		{
+			return false;
+		}
+
+		VspString sValue(pValue);
+		const size_t nSeparatorIndex = sValue.Find("x") != VspString::InvalidIndex
+			? sValue.Find("x")
+			: sValue.Find("X");
+		if (nSeparatorIndex == VspString::InvalidIndex)
+		{
+			return false;
+		}
+
+		const size_t nTimeIndex = sValue.Find(":", nSeparatorIndex + 1);
+		const size_t nHeightEndIndex =
+			(nTimeIndex == VspString::InvalidIndex) ? sValue.GetByteLength() : nTimeIndex;
+
+		const VspString sWidthPart = sValue.GetSubString(0, nSeparatorIndex);
+		const VspString sHeightPart =
+			sValue.GetSubString(nSeparatorIndex + 1, nHeightEndIndex - nSeparatorIndex - 1);
+		if (sWidthPart.IsEmpty() || sHeightPart.IsEmpty())
+		{
+			return false;
+		}
+
+		outStep.uClientWidth = static_cast<uint32>(wcstoul(sWidthPart.ToWideText().GetData(), nullptr, 10));
+		outStep.uClientHeight = static_cast<uint32>(wcstoul(sHeightPart.ToWideText().GetData(), nullptr, 10));
+		if (outStep.uClientWidth == 0 || outStep.uClientHeight == 0)
+		{
+			return false;
+		}
+
+		if (nTimeIndex != VspString::InvalidIndex)
+		{
+			const VspString sTimePart =
+				sValue.GetSubString(nTimeIndex + 1, sValue.GetByteLength() - nTimeIndex - 1);
+			outStep.uStartMilliseconds = static_cast<uint32>(wcstoul(sTimePart.ToWideText().GetData(), nullptr, 10));
+		}
+		return true;
+	}
+
 	// Parses "FRAME:PATH" into a capture request.
 	static bool ParseCaptureValue(const wchar_t* pValue, GameEngineConfig::FrameCapture& outCapture)
 	{
@@ -150,7 +201,7 @@ namespace Vsp
 			"--frames", "--width", "--height", "--fixed-delta-time", "--title",
 			"--engine-assembly", "--assembly", "--runtime-config", "--dotnet-root",
 			"--paths",
-			"--key", "--mouse", "--capture", "--silent", "--no-cursor-lock",
+			"--key", "--mouse", "--capture", "--resize", "--silent", "--no-cursor-lock",
 		};
 
 		// The name ends where an "=" starts: "--title=Foo" is the option "--title".
@@ -232,6 +283,16 @@ namespace Vsp
 			// The in-game editor is a property of the RUN: an automated run that must
 			// stay clear of the screen leaves it off, and a run that wants the views
 			// asks for them here.
+			options.bIsEditorEnabled = true;
+		}
+		else if (sArgument.Equals("--editor-host"))
+		{
+			// START THE EDITOR ITSELF. This run has no game: the editor assembly
+			// (VspEditor.dll) becomes the run's application, so what the window shows
+			// is the editor - its Hierarchy, Scene view, Game view, Inspector and
+			// Project panel - and nothing else. VspCore's EditorEngine decides what
+			// that means; this only says that it was asked for.
+			options.bIsEditorHostRequested = true;
 			options.bIsEditorEnabled = true;
 		}
 		else if (sArgument.Equals("--no-cursor-lock"))
@@ -321,8 +382,10 @@ namespace Vsp
 		options.bAllowCursorLock = window.GetMemberBool("allowCursorLock", options.bAllowCursorLock);
 		options.bShowErrorDialog = window.GetMemberBool("showErrorDialog", options.bShowErrorDialog);
 
-		// Top level, beside "window" and "runtime": whether the run has an editor.
+		// Top level, beside "window" and "runtime": whether the run has an editor, and
+		// whether the editor IS the run (a standalone editor host has no game).
 		options.bIsEditorEnabled = configuration.GetMemberBool("editor", options.bIsEditorEnabled);
+		options.bIsEditorHostRequested = configuration.GetMemberBool("editorHost", options.bIsEditorHostRequested);
 
 		const JsonValue& runtime = configuration["runtime"];
 		ApplyOptionalStringMember(runtime, "dotNetRoot", options.sDotNetRootPath);
@@ -503,7 +566,8 @@ namespace Vsp
 				sArgument.Equals("--title") || sArgument.Equals("--engine-assembly") ||
 				sArgument.Equals("--assembly") ||
 				sArgument.Equals("--runtime-config") || sArgument.Equals("--dotnet-root") ||
-				sArgument.Equals("--key") || sArgument.Equals("--mouse") || sArgument.Equals("--capture");
+				sArgument.Equals("--key") || sArgument.Equals("--mouse") || sArgument.Equals("--capture") ||
+				sArgument.Equals("--resize");
 			if (bNeedsValue && nIndex + 1 < nArgumentCount)
 			{
 				const wchar_t* pValue = pArguments[nIndex + 1];
@@ -578,6 +642,27 @@ namespace Vsp
 							VspString(pValue).GetData());
 					}
 				}
+				else if (sArgument.Equals("--resize"))
+				{
+					// "WIDTHxHEIGHT[:START_MS]" - the client size the window is
+					// resized to, and when. The moment is on the ENGINE clock, so a
+					// fixed-step run resizes at the same frame on every machine.
+					GameEngineConfig::ResizeSimulationStep resizeStep;
+					if (ParseResizeSimulationValue(pValue, resizeStep))
+					{
+						if (resizeStep.uStartMilliseconds == 0)
+						{
+							resizeStep.uStartMilliseconds = options.uResizeScriptCursorMilliseconds;
+							options.uResizeScriptCursorMilliseconds += 500;
+						}
+						options.ResizeSimulationSteps.Add(resizeStep);
+					}
+					else
+					{
+						LOG_ERROR(kLogTag, "--resize expects WIDTHxHEIGHT[:START_MS], got '{}'; the step is ignored.",
+							VspString(pValue).GetData());
+					}
+				}
 				else if (sArgument.Equals("--capture"))
 				{
 					GameEngineConfig::FrameCapture capture;
@@ -604,6 +689,17 @@ namespace Vsp
 			LOG_INFO(kLogTag, "Available output device [{}]: {}", uIndex, deviceRegistry.GetDeviceAt(uIndex)->GetDeviceName());
 		}
 
+		// WHERE A RUN BECOMES THE EDITOR. The core decides what "host the editor" means
+		// - which assembly is the application, what the window is called, that a run
+		// hosting the editor cannot have it switched off - and the host only reports
+		// what it was asked for. A run that asked and cannot have it is told why, and
+		// carries on as the game it configured rather than as something it is not.
+		if (EditorEngine::Get().ApplyLaunchDefaults(
+			options.bIsEditorHostRequested, options.bIsEditorEnabled, options.sAssemblyPath, options.sWindowTitle))
+		{
+			LOG_INFO(kLogTag, "Launch is hosting the editor; the editor's codecs, project and views are the run.");
+		}
+
 		LOG_INFO(kLogTag, "Launch starting (engine assembly: {}, game assembly: {}, dotnet root: {}).",
 			options.sEngineAssemblyPath.GetData(), options.sAssemblyPath.GetData(), options.sDotNetRootPath.GetData());
 
@@ -623,6 +719,7 @@ namespace Vsp
 		config.sDotNetRootPath = options.sDotNetRootPath;
 		config.KeySimulationSteps = options.KeySimulationSteps;
 		config.MouseSimulationSteps = options.MouseSimulationSteps;
+		config.ResizeSimulationSteps = options.ResizeSimulationSteps;
 		config.FrameCaptures = options.FrameCaptures;
 
 		// The HOST owns the process environment, not the engine: this is the

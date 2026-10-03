@@ -23,6 +23,7 @@ namespace Vsp
 	using RhiTextureHandle = uint32;
 	using RhiPipelineHandle = uint32;
 	using RhiPipelineBuilderHandle = uint32;
+	using RhiRenderTargetHandle = uint32;
 
 	static constexpr uint32 k_nInvalidRhiHandle = 0;
 
@@ -100,6 +101,15 @@ namespace Vsp
 		// material carry the same block, and the engine gives each of them its own
 		// slot in the frame's material buffer, addressed by a dynamic offset.
 		SetMaterialConstants = 11,
+
+		// WHERE the render pass the next BeginRenderPass opens draws into. The
+		// engine's frames used to have exactly one target - the window - and this
+		// is what makes an OFFSCREEN target possible at all: handle 0 means the
+		// back buffer, any other value is the RhiRenderTargetHandle a pipeline
+		// created, and fValue[0..3] is the colour that pass clears to. A frame
+		// that records no SetRenderTarget draws into the back buffer exactly as
+		// it always did.
+		SetRenderTarget = 12,
 	};
 
 	// -------------------------------------------------------------------------
@@ -167,6 +177,44 @@ namespace Vsp
 	{
 		uint32 uWidth = 0;
 		uint32 uHeight = 0;
+	};
+
+	// Which attachment of a render target a caller wants the bindless slot of.
+	enum class RhiRenderTargetAttachment : int32
+	{
+		Color = 0,
+		Depth = 1,
+	};
+
+	// -------------------------------------------------------------------------
+	// RhiRenderTargetDescriptor
+	// -------------------------------------------------------------------------
+	// An OFFSCREEN render target: a colour image and (optionally) a depth image
+	// the engine renders a pass INTO and a shader reads back as a bindless
+	// texture. It is what a shadow map, a depth texture and a post-processing
+	// chain all need, and it is the only way a frame's pixels exist somewhere
+	// other than the window.
+	//
+	// The colour attachment uses the swapchain's colour format and the depth
+	// attachment its depth format, so a pipeline built for the window is
+	// COMPATIBLE with a target's render pass and needs no second pipeline. The
+	// attachments end in the layout a shader samples them in, so a target is
+	// read after the pass that wrote it, with no explicit transition.
+	// -------------------------------------------------------------------------
+	struct RhiRenderTargetDescriptor
+	{
+		uint32 uWidth = 0;
+		uint32 uHeight = 0;
+
+		// A target always has a colour attachment; bHasColor exists so a DUAL
+		// request reads as "what this target is made of" rather than as a switch
+		// that turns a target into something else.
+		bool bHasColor = true;
+
+		// True when the target owns a depth attachment. A SHADOW MAP is a target
+		// whose depth attachment is the map and whose colour attachment is the
+		// scratch the pass clears; a depth texture is read from the same place.
+		bool bHasDepth = true;
 	};
 
 	// Everything needed to create one graphics pipeline. The render pass and

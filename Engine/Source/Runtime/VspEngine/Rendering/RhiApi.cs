@@ -96,6 +96,26 @@ namespace VspEngine.Rendering
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspRhi_GetTextureBindlessSlot(uint texture);
 
+		// ---- Offscreen render targets ----
+		// A render target is an image a pass draws INTO and a shader then reads
+		// back: the colour attachment and the depth attachment each get a BINDLESS
+		// SLOT of their own, which is the whole hand-off. It is what a shadow map,
+		// a depth texture and a post-processing chain are built from.
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspRhi_CreateRenderTarget(uint width, uint height, int hasDepth);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspRhi_DestroyRenderTarget(int renderTarget);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspRhi_GetRenderTargetBindlessSlot(int renderTarget, int attachment);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspRhi_GetRenderTargetWidth(int renderTarget);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspRhi_GetRenderTargetHeight(int renderTarget);
+
 		// ---- Pipeline state builders ----
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspRhi_CreatePipelineBuilder();
@@ -148,6 +168,24 @@ namespace VspEngine.Rendering
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspRhi_SetFrameLight(float lightX, float lightY, float lightZ, float lightW);
+
+		// WHERE the next render pass draws and what it clears to. Handle 0 is the
+		// BACK BUFFER, so a pipeline that never calls this records exactly the
+		// frame it always did.
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspRhi_CmdSetRenderTarget(int renderTarget, float clearR, float clearG, float clearB, float clearA);
+
+		// The shadow map the frame's receiving draws read: the engine hands its
+		// depth texture to every shader through the VspShadow block. 0 means "this
+		// frame has no shadow map" and is the default - it is per-frame state, so a
+		// pipeline that casts shadows sets it every frame.
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspRhi_SetFrameShadowMap(int renderTarget);
+
+		// How far from the camera the frame's shadows are drawn. It belongs to the
+		// frame like the light does, because the engine fits the light's box to it.
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspRhi_SetFrameShadowDistance(float shadowDistance);
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspRhi_CmdBeginRenderPass();

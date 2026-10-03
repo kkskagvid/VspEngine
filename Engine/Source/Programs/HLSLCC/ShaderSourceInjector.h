@@ -88,7 +88,14 @@ namespace Hlslcc
 		// Looks for "<dxcRoot>/inc/hlsl/vk/spirv.h". Returns false when the
 		// compiler installation has no Vulkan namespace header; outIncludeDirectory
 		// then stays empty.
-		static bool FindVulkanNamespaceIncludeDirectory(std::string& outIncludeDirectory);
+		//
+		// bReportProbedRoots controls the "probed include root" lines a FAILED
+		// lookup prints: a caller that only wants the directory (the entry-point
+		// check, which is not the place a missing namespace is reported) passes
+		// false and asks quietly.
+		static bool FindVulkanNamespaceIncludeDirectory(
+			std::string& outIncludeDirectory,
+			bool bReportProbedRoots = true);
 
 		// True when the source text already asks for the injection to be skipped.
 		static bool IsInjectionDisabled(const std::string& sSourceText);

@@ -1,0 +1,9 @@
+guid: 1c7d5a90-2b64-4f18-9e35-6a0d84b2c1f7
+type: Texture
+importer:
+  name: EditorCreated
+  settings:
+    sRGB: "true"
+    wrapMode: Repeat
+references:
+  - 7a1b2c3d-4e5f-4061-8273-8495a6b7c8d9

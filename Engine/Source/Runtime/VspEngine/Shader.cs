@@ -125,24 +125,103 @@ namespace VspEngine
 		public string GetVariantKey(int variantIndex) =>
 			ReadText((buffer, capacity) => NativeApi.VspShaderAsset_GetVariantKey(NativeHandle, (uint)variantIndex, buffer, capacity));
 
-		/// <summary>Entry point the given stage of a variant was compiled from.</summary>
-		public string GetEntryPointName(int variantIndex, Rendering.ShaderStage stage) =>
-			ReadText((buffer, capacity) =>
-				NativeApi.VspShaderAsset_GetEntryPointName(NativeHandle, (uint)variantIndex, (int)stage, buffer, capacity));
+		/// <summary>
+		/// The light mode a Pass has when it declares none, which is what the
+		/// compiler's default is and therefore what a single-pass shader's pass is.
+		/// A caller that wants "the pass this shader draws with" asks for this.
+		/// </summary>
+		public const string DefaultLightMode = "Forward";
 
-		/// <summary>Size of the SPIR-V module of one stage in bytes.</summary>
-		public int GetStageSpirvSize(int variantIndex, Rendering.ShaderStage stage) =>
-			NativeApi.VspShaderAsset_GetStageSpirvByteCount(NativeHandle, (uint)variantIndex, (int)stage);
+		/// <summary>
+		/// Number of Pass blocks the shader compiled for a variant. A .vsf shader
+		/// may hold several - a lit pass and a shadow-caster pass of one shader are
+		/// the usual reason - and each of them is a complete pair of stages, so a
+		/// pipeline is built PER PASS.
+		/// </summary>
+		public int GetPassCount(int variantIndex) =>
+			NativeApi.VspShaderAsset_GetPassCount(NativeHandle, (uint)variantIndex);
 
-		/// <summary>Copies the SPIR-V module of one stage into the given buffer.</summary>
-		public bool CopyStageSpirv(int variantIndex, Rendering.ShaderStage stage, byte[] buffer)
+		/// <summary>Name of one Pass, as the shader file writes it.</summary>
+		public string GetPassName(int variantIndex, int passIndex) =>
+			ReadText((buffer, capacity) => NativeApi.VspShaderAsset_GetPassName(
+				NativeHandle, (uint)variantIndex, (uint)passIndex, buffer, capacity));
+
+		/// <summary>
+		/// What one Pass is FOR, as its <c>LightMode</c> setting states:
+		/// "Forward", "ShadowCaster", "DepthOnly" or "Unlit" (Forward is the
+		/// default). A pipeline reads it to find the pass that renders a shadow map
+		/// or a depth texture instead of assuming that pass 0 is the lit one.
+		/// </summary>
+		public string GetPassLightMode(int variantIndex, int passIndex) =>
+			ReadText((buffer, capacity) => NativeApi.VspShaderAsset_GetPassLightMode(
+				NativeHandle, (uint)variantIndex, (uint)passIndex, buffer, capacity));
+
+		/// <summary>
+		/// Index of the first Pass with the given light mode, or -1 when the shader
+		/// has none. It is the lookup a shadow pass is found with.
+		/// </summary>
+		public int FindPassByLightMode(int variantIndex, string lightMode)
+		{
+			if (string.IsNullOrEmpty(lightMode))
+			{
+				return -1;
+			}
+
+			int passCount = GetPassCount(variantIndex);
+			for (int passIndex = 0; passIndex < passCount; ++passIndex)
+			{
+				if (string.Equals(GetPassLightMode(variantIndex, passIndex), lightMode,
+					StringComparison.OrdinalIgnoreCase))
+				{
+					return passIndex;
+				}
+			}
+			return -1;
+		}
+
+		/// <summary>
+		/// The pass a light mode names, falling back to the FIRST pass when the
+		/// shader declares none: a single-pass shader usually states no mode at all,
+		/// and "the only pass it has" is what such a caller means. A shader that
+		/// draws more than one way states the modes and gets the pass it asked for.
+		/// </summary>
+		public int ResolvePassIndex(int variantIndex, string lightMode)
+		{
+			int passIndex = FindPassByLightMode(variantIndex, lightMode);
+			return (passIndex >= 0) ? passIndex : 0;
+		}
+
+		/// <summary>Entry point the given stage of ONE PASS was compiled from.</summary>
+		public string GetPassEntryPointName(int variantIndex, int passIndex, Rendering.ShaderStage stage) =>
+			ReadText((buffer, capacity) => NativeApi.VspShaderAsset_GetPassEntryPointName(
+				NativeHandle, (uint)variantIndex, (uint)passIndex, (int)stage, buffer, capacity));
+
+		/// <summary>Size of the SPIR-V module of one stage of one pass, in bytes.</summary>
+		public int GetPassStageSpirvSize(int variantIndex, int passIndex, Rendering.ShaderStage stage) =>
+			NativeApi.VspShaderAsset_GetPassStageSpirvByteCount(
+				NativeHandle, (uint)variantIndex, (uint)passIndex, (int)stage);
+
+		/// <summary>Copies the SPIR-V module of one stage of one pass into a buffer.</summary>
+		public bool CopyPassStageSpirv(int variantIndex, int passIndex, Rendering.ShaderStage stage, byte[] buffer)
 		{
 			if (buffer == null)
 			{
 				throw new ArgumentNullException(nameof(buffer));
 			}
-			return NativeApi.VspShaderAsset_CopyStageSpirv(
-				NativeHandle, (uint)variantIndex, (int)stage, buffer, (uint)buffer.Length) > 0;
+			return NativeApi.VspShaderAsset_CopyPassStageSpirv(
+				NativeHandle, (uint)variantIndex, (uint)passIndex, (int)stage, buffer, (uint)buffer.Length) > 0;
+		}
+
+		/// <summary>Reflection counters of one stage of one pass, as HLSLCC reported them.</summary>
+		public ShaderStageReflectionSummary GetPassStageReflection(
+			int variantIndex,
+			int passIndex,
+			Rendering.ShaderStage stage)
+		{
+			uint[] values = new uint[5];
+			NativeApi.VspShaderAsset_GetPassStageReflectionSummary(
+				NativeHandle, (uint)variantIndex, (uint)passIndex, (int)stage, values);
+			return new ShaderStageReflectionSummary(values);
 		}
 
 		/// <summary>Reflection counters of one stage, as HLSLCC reported them.</summary>

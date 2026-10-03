@@ -2,7 +2,7 @@ using System.Numerics;
 using VspEngine.UI;
 using VspEngine.UI.IMGUI;
 
-namespace VspEngine.Editor
+namespace VspEditor
 {
 	/// <summary>
 	/// THE SHARED SHAPE OF THE EDITOR'S VIEWS.

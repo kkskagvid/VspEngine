@@ -1,0 +1,28 @@
+// ---------------------------------------------------------------------------
+// EntryPointInIncludeTest - a Pass whose ENTRY POINTS live in the included file.
+//
+// The Pass block names IncludedPassVertex / IncludedPassFragment with the
+// entry-point pragmas, but defines NEITHER: both are declared in the .hlsl file
+// the Pass includes. That is a valid shader, and the acceptance run proves the
+// compiler agrees - the entry-point check follows #include (see
+// Programs/HLSLCC/IncludeResolver) instead of scanning only the Pass's own text.
+// ---------------------------------------------------------------------------
+
+Properties
+{
+    _Tint ("Tint", Color) = (1, 1, 1, 1)
+}
+
+Shader "Vsp/EntryPointInIncludeTest"
+{
+    Queue = "Geometry"
+
+    Pass
+    {
+        #pragma vertex IncludedPassVertex
+        #pragma fragment IncludedPassFragment
+
+        // The whole shader - both entry points and the camera block - is here.
+        #include "EntryPointInIncludeCommon.hlsl"
+    }
+}

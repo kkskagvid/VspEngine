@@ -40,13 +40,37 @@ namespace Vsfo
 	// "VSFO" as a little-endian 32-bit value.
 	inline constexpr uint32_t k_nMagic = 0x4F465356u;
 
-	// Bumped whenever the layout below changes incompatibly. A reader refuses a
-	// container it does not know.
+	// The version of the container, as a MAJOR.MINOR pair.
 	//
-	// Version 2: the reflection record describes the uniform BLOCKS a stage
-	// declares (Vsfo::ConstantBuffer + their members) instead of one push-constant
-	// block, which is what the engine binds for a draw.
-	inline constexpr uint32_t k_nVersion = 2;
+	// A MAJOR change MOVES a field: a reader refuses a container whose major it
+	// does not know, because it cannot know what the moved fields mean. A MINOR
+	// change only ADDS to what the format already carries - a metadata member, a
+	// meaning for spare room - so a reader reads a newer minor just as well as its
+	// own. That is exactly what version 2.1 is.
+	//
+	// Version 2:   the reflection record describes the uniform BLOCKS a stage
+	//              declares (Vsfo::ConstantBuffer + their members) instead of one
+	//              push-constant block, which is what the engine binds for a draw.
+	// Version 2.1: the version became a MAJOR.MINOR pair whose minor half lives in
+	//              the spare room the 48-byte header always had (see Header), and
+	//              the container metadata gained each Pass's lightMode. No field
+	//              moved, so the MAJOR stays 2 and a version-2 reader still reads
+	//              every field it knows.
+	inline constexpr uint32_t k_nVersionMajor = 2;
+	inline constexpr uint32_t k_nVersionMinor = 1;
+
+	// The MAJOR version alone, under the name readers used while the version was a
+	// single number. It is the field a reader compares; the minor is reported
+	// beside it. Kept so an existing reader keeps compiling - and keeps REFUSING a
+	// major it does not know.
+	inline constexpr uint32_t k_nVersion = k_nVersionMajor;
+
+	// True when a container with this MAJOR and MINOR can be read: the major has to
+	// be the one this header describes (a newer minor only adds).
+	inline bool IsReadableVersion(uint32_t uFileMajor, uint32_t /*uFileMinor*/)
+	{
+		return uFileMajor == k_nVersionMajor;
+	}
 
 	// Stage a module belongs to. The values are the stage indices of the engine
 	// and of SPIR-V's execution models for a graphics pipeline.
@@ -72,7 +96,7 @@ namespace Vsfo
 	struct Header
 	{
 		uint32_t uMagic;                 // k_nMagic
-		uint32_t uVersion;               // k_nVersion
+		uint32_t uVersion;               // k_nVersionMajor
 		uint32_t uHeaderByteSize;        // sizeof(Header)
 		uint32_t uEntryCount;            // IndexEntry count
 
@@ -84,7 +108,17 @@ namespace Vsfo
 		uint32_t uMetadataByteOffset;    // UTF-8 JSON, not NUL terminated
 		uint32_t uMetadataByteSize;
 		uint32_t uTotalByteSize;
-		uint32_t uFlags;                 // k_nFlagDebugInfo, ...
+
+		// The MINOR half of the version, and the flags: two 16-bit fields inside the
+		// 32-bit word uFlags alone used to occupy.
+		//
+		// This is the spare room that keeps the layout EXACTLY as version 2 wrote it.
+		// uFlags only ever used bit 0, and every field above keeps its offset, so
+		// adding the minor did not move a single byte and sizeof(Header) stays 48. A
+		// version-2 reader reads the same fields from the same offsets; it only has to
+		// read uVersionMinor back to REPORT the version as major.minor.
+		uint16_t uVersionMinor;          // k_nVersionMinor
+		uint16_t uFlags;                 // k_nFlagDebugInfo, ...
 	};
 
 	inline constexpr uint32_t k_nFlagDebugInfo = 1u << 0;

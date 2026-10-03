@@ -85,6 +85,21 @@ namespace Vsp
 		};
 		ArrayList<MouseSimulationStep> MouseSimulationSteps;
 
+		// RESIZES the window's client area at a scheduled moment. It is what makes
+		// the resize path testable without a hand on the frame: the platform resizes
+		// the window, the platform's resize MESSAGE travels the whole path the engine
+		// has (window -> event -> the renderer's pending size -> the swapchain rebuilt
+		// at the top of the next frame), and the frames after it have to draw into the
+		// new swapchain. A run that resizes and keeps rendering is the evidence that a
+		// resize does not wedge the engine.
+		struct ResizeSimulationStep
+		{
+			uint32 uClientWidth = 0;
+			uint32 uClientHeight = 0;
+			uint32 uStartMilliseconds = 0;   // Elapsed-time offset from loop start.
+		};
+		ArrayList<ResizeSimulationStep> ResizeSimulationSteps;
+
 		// Saves the presented framebuffer (BMP) after the given frame index.
 		struct FrameCapture
 		{

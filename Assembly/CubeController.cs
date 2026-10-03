@@ -181,6 +181,29 @@ namespace Assembly
 				return;
 			}
 
+			// THE CUBE'S GEOMETRY, IN THE ENGINE'S OWN TERMS. The demo draws this cube
+			// through its own buffers, but the frame's DRAW LIST is built from
+			// COMPONENTS: an object whose geometry lives in a mesh filter, drawn by a
+			// mesh renderer, is what another renderer - the editor's viewports, or any
+			// future pipeline - can read the cube from. Without them the cube is a
+			// collider and a body that nothing but this demo can draw.
+			MeshFilter? meshFilter = MeshFilter.Create(GameObject);
+			if (meshFilter == null)
+			{
+				Debug.LogError("CubeController: the cube's mesh filter could not be created, so the object's "
+					+ "geometry is not readable from the scene.");
+			}
+			else
+			{
+				meshFilter.Mesh = Mesh.CreateCube(cubeSize);
+			}
+
+			if (MeshRenderer.Create(GameObject) == null)
+			{
+				Debug.LogError("CubeController: the cube's mesh renderer could not be created, so nothing that "
+					+ "draws the scene's components can draw the cube.");
+			}
+
 			physicsBody.Mass = project.CubeMass;
 
 			// The demo wants the plainest fall there is: no drag in the air, so

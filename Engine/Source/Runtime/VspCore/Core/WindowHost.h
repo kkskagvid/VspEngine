@@ -42,6 +42,12 @@ namespace Vsp
 		bool m_IsRunning = true;
 		EventDispatcher m_EventDispatcher;
 		std::unique_ptr<Window> m_Window;
+
+		// The size the last resize event carried. The window host owns the RECORD
+		// of the size; rebuilding the swapchain belongs to the renderer, which
+		// does it at the top of the next frame rather than from a message handler.
+		uint32 m_nWindowWidth = 0;
+		uint32 m_nWindowHeight = 0;
 	};
 #pragma warning(pop)
 }

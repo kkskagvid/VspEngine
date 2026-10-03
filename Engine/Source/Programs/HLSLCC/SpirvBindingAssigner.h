@@ -30,22 +30,33 @@ namespace Hlslcc
 	// Kinds the engine does not number (storage buffers, storage images, combined
 	// image samplers) keep the binding the HLSL compiler gave them.
 	//
-	// WHICH uniform block is which comes from the vocabulary: the block a Pass
-	// declares with CONSTANT_BUFFER(PerCamera) compiles to the cbuffer this file
-	// knows by name (k_sCameraBlockName) and takes binding 0; every other uniform
-	// block is the per-draw block and takes binding 1. The engine binds ONE
-	// per-draw block per draw, so a Pass that declares more than one is refused
-	// here instead of producing a module the engine cannot draw with.
+	// THE FIXED BLOCKS. WHICH uniform block is which comes from the vocabulary: a
+	// block whose name the engine fixes (CONSTANT_BUFFER(PerCamera), (PreDraw),
+	// (PerMaterial), (PerFrame), (Lighting), (Shadow)) takes that name's binding,
+	// so the name - never the declaration order - decides where it lands. A name
+	// the engine fixes but does not bind is REFUSED: compiling it would produce a
+	// module against a binding the engine will never fill. The table of fixed
+	// names below is what answers "is this name one of the engine's?".
+	//
+	// THE BINDING SLOT POOL. A block whose name is NOT one of the six fixed names
+	// is not an error any more: it is a block of the PASS'S OWN, and it takes the
+	// next free slot of the pool - bindings k_nUserBlockBindingBase (8) to
+	// k_nMaxBindingSlotCount - 1 (1023) - in DECLARATION ORDER. The first such
+	// block of a pass is slot 0 (binding 8), the next slot 1 (binding 9), and so
+	// on. The slot is what the pipeline binds the block with, so the order is part
+	// of the contract between this tool and the engine, and a pass that declares
+	// more blocks of its own than the pool has slots is REFUSED here.
+	//
+	// The numbering runs over the WHOLE PASS, not over one stage: the vertex and
+	// the fragment stage of a pass share one descriptor set, so a resource both
+	// stages use gets one binding, and a pass's own blocks are numbered in one
+	// order across both stages. Resources are matched by kind and name, which is
+	// exactly how the two stages refer to the same resource.
 	//
 	// More than one resource of one numbered kind is numbered on from that kind's
 	// binding, so a shader that declares two sampled images puts them at 2 and 3.
 	// The engine only ever provides one of each, which is what the runtime check
 	// on load is for.
-	//
-	// The numbering runs over the WHOLE PASS, not over one stage: the vertex and
-	// the fragment stage of a pass share one descriptor set, so a resource both
-	// stages use gets one binding. Resources are matched by kind and name, which
-	// is exactly how the two stages refer to the same resource.
 	//
 	// Nothing throws: a module that cannot be read is reported through a
 	// HlslccResult and a message.

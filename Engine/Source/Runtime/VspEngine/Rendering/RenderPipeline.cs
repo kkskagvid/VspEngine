@@ -26,7 +26,38 @@ namespace VspEngine.Rendering
 		/// </summary>
 		public virtual Camera? Camera => null;
 
-		/// <summary>Builds and records the frame.</summary>
+		/// <summary>
+		/// The POST-PROCESSING chain the frame runs after this pipeline's own
+		/// passes, or null for a pipeline that draws straight into the frame.
+		///
+		/// When there is one, the engine renders the pipeline's passes into an
+		/// OFFSCREEN target instead of the back buffer and hands that target to the
+		/// chain, so an effect can sample what the pipeline drew. The chain's own
+		/// intermediate passes run on targets of its own, and its last step draws
+		/// into the frame's back buffer - which the engine opens for it, exactly as
+		/// it opens the pass the pipeline's passes ran in.
+		/// </summary>
+		public virtual PostProcessStack? PostProcess => null;
+
+		/// <summary>
+		/// Runs the frame's OFF-SCREEN prepasses, BEFORE the engine opens the frame's
+		/// own render pass. A shadow map is the reason this exists: it is a pass of
+		/// its own on a render target, and a pass may only be opened while no other
+		/// pass is, so it has to happen before the frame's pass - which is exactly
+		/// where the engine calls this.
+		///
+		/// What a prepass leaves behind is frame state, not pixels: the shadow pass
+		/// hands its map to the frame (<see cref="CommandBuffer.SetShadowMap"/>), and
+		/// every lit draw of the frame then reads it. A pipeline without prepasses
+		/// does nothing here, which is the default.
+		/// </summary>
+		public virtual void RenderPrepasses(ScriptableRenderContext context) { }
+
+		/// <summary>
+		/// Builds and records the frame's passes into whatever target the engine
+		/// chose: the back buffer for a pipeline with no post-processing chain, or
+		/// an offscreen target its chain then reads.
+		/// </summary>
 		public abstract void Render(ScriptableRenderContext context);
 
 		/// <summary>Releases the graphics resources the pipeline created.</summary>

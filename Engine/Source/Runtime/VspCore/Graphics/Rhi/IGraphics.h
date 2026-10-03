@@ -54,6 +54,27 @@ namespace Vsp
 		// a live texture. Shaders index the bindless array with this value.
 		virtual int32 GetTextureBindlessSlot(RhiTextureHandle uTexture) const = 0;
 
+		// -------- Wrapped graphics API: offscreen render targets --------
+		// A render target is an image a pass draws INTO and a shader then reads
+		// back: the colour attachment and the depth attachment each get a bindless
+		// slot of their own, so a post-processing pass samples the colour a scene
+		// pass wrote and a shadow-receiving shader samples the depth a shadow pass
+		// wrote, with no other hand-off.
+		virtual RhiRenderTargetHandle CreateRenderTarget(const RhiRenderTargetDescriptor& descriptor) = 0;
+		virtual void DestroyRenderTarget(RhiRenderTargetHandle uRenderTarget) = 0;
+
+		// Bindless slot of one attachment of a live target, or -1 when there is
+		// none (an unknown handle, or a target without that attachment).
+		virtual int32 GetRenderTargetBindlessSlot(
+			RhiRenderTargetHandle uRenderTarget,
+			RhiRenderTargetAttachment eAttachment) const = 0;
+
+		// Pixel size of a live target; both outputs stay 0 for an unknown handle.
+		virtual void GetRenderTargetExtent(
+			RhiRenderTargetHandle uRenderTarget,
+			uint32& outWidth,
+			uint32& outHeight) const = 0;
+
 		// -------- Wrapped graphics API: pipelines --------
 		virtual RhiPipelineHandle CreateGraphicsPipeline(const RhiGraphicsPipelineState& state) = 0;
 		virtual void DestroyGraphicsPipeline(RhiPipelineHandle uPipeline) = 0;

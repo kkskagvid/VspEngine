@@ -138,88 +138,6 @@ CSHARP_EXPORT int32 VspShaderAsset_GetCompiledVariantIndex(uint32 uShaderHandle,
 	return pVariant != nullptr ? static_cast<int32>(pVariant->uVariantIndex) : -1;
 }
 
-CSHARP_EXPORT int32 VspShaderAsset_GetEntryPointName(
-	uint32 uShaderHandle,
-	uint32 uVariantIndex,
-	int32 nStage,
-	char* pBufferUtf8,
-	int32 nCapacityBytes)
-{
-	if (!IsValidStageIndex(nStage))
-	{
-		return 0;
-	}
-
-	const Vsp::Shader* pShader = Vsp::Scene::Get().FindShader(uShaderHandle);
-	if (pShader == nullptr)
-	{
-		return 0;
-	}
-
-	const Vsp::Shader::VariantModule* pVariant = ResolveVariantByIndex(*pShader, uVariantIndex);
-	if (pVariant == nullptr || pVariant->uPassCount == 0)
-	{
-		return 0;
-	}
-	return CopyTextToBuffer(pVariant->Passes[0].Stages[nStage].EntryPointName, pBufferUtf8, nCapacityBytes);
-}
-
-CSHARP_EXPORT int32 VspShaderAsset_GetStageSpirvByteCount(uint32 uShaderHandle, uint32 uVariantIndex, int32 nStage)
-{
-	if (!IsValidStageIndex(nStage))
-	{
-		return 0;
-	}
-
-	const Vsp::Shader* pShader = Vsp::Scene::Get().FindShader(uShaderHandle);
-	if (pShader == nullptr)
-	{
-		return 0;
-	}
-
-	const Vsp::Shader::VariantModule* pVariant = ResolveVariantByIndex(*pShader, uVariantIndex);
-	if (pVariant == nullptr || pVariant->uPassCount == 0)
-	{
-		return 0;
-	}
-	return static_cast<int32>(pVariant->Passes[0].Stages[nStage].GetSpirvByteCount());
-}
-
-CSHARP_EXPORT int32 VspShaderAsset_CopyStageSpirv(
-	uint32 uShaderHandle,
-	uint32 uVariantIndex,
-	int32 nStage,
-	void* pBuffer,
-	uint32 uBufferCapacity)
-{
-	if (!IsValidStageIndex(nStage) || pBuffer == nullptr)
-	{
-		return 0;
-	}
-
-	const Vsp::Shader* pShader = Vsp::Scene::Get().FindShader(uShaderHandle);
-	if (pShader == nullptr)
-	{
-		return 0;
-	}
-
-	const Vsp::Shader::VariantModule* pVariant = ResolveVariantByIndex(*pShader, uVariantIndex);
-	if (pVariant == nullptr || pVariant->uPassCount == 0)
-	{
-		return 0;
-	}
-
-	const Vsp::Shader::StageModule& stage = pVariant->Passes[0].Stages[nStage];
-	const uint32 uByteCount = stage.GetSpirvByteCount();
-	if (uByteCount == 0 || uByteCount > uBufferCapacity)
-	{
-		return 0;
-	}
-
-	memcpy(pBuffer, stage.SpirvWords.data(), uByteCount);
-	return static_cast<int32>(uByteCount);
-}
-
 CSHARP_EXPORT int32 VspShaderAsset_GetStageReflectionSummary(
 	uint32 uShaderHandle,
 	uint32 uVariantIndex,
@@ -358,6 +276,172 @@ CSHARP_EXPORT int32 VspShaderAsset_GetKeywordGroupState(
 		return 0;
 	}
 	return CopyTextToBuffer(pGroup->KeywordStates[uStateIndex], pBufferUtf8, nCapacityBytes);
+}
+
+// -------------------------------------------------------------------------
+// Pass-aware shader accessors
+// -------------------------------------------------------------------------
+// A .vsf shader may hold SEVERAL Pass blocks and every one of them is compiled
+// and stored - a lit pass and a shadow-caster pass of one shader are the usual
+// reason. The accessors above address the FIRST pass, which is all a single-pass
+// shader has; the ones below name the pass, so managed code can build one
+// pipeline per pass instead of only ever seeing the first one.
+
+// The pass a caller named, or nullptr when the handle, the variant or the pass
+// is not live. Every pass-aware accessor resolves through it, so "which pass is
+// this?" is answered in exactly one place.
+static const Vsp::Shader::PassModule* ResolvePass(
+	uint32 uShaderHandle,
+	uint32 uVariantIndex,
+	uint32 uPassIndex)
+{
+	const Vsp::Shader* pShader = Vsp::Scene::Get().FindShader(uShaderHandle);
+	if (pShader == nullptr)
+	{
+		return nullptr;
+	}
+
+	const Vsp::Shader::VariantModule* pVariant = ResolveVariantByIndex(*pShader, uVariantIndex);
+	if (pVariant == nullptr || uPassIndex >= pVariant->uPassCount)
+	{
+		return nullptr;
+	}
+	return &pVariant->Passes[uPassIndex];
+}
+
+CSHARP_EXPORT int32 VspShaderAsset_GetPassCount(uint32 uShaderHandle, uint32 uVariantIndex)
+{
+	const Vsp::Shader* pShader = Vsp::Scene::Get().FindShader(uShaderHandle);
+	if (pShader == nullptr)
+	{
+		return 0;
+	}
+
+	const Vsp::Shader::VariantModule* pVariant = ResolveVariantByIndex(*pShader, uVariantIndex);
+	return (pVariant != nullptr) ? static_cast<int32>(pVariant->uPassCount) : 0;
+}
+
+CSHARP_EXPORT int32 VspShaderAsset_GetPassName(
+	uint32 uShaderHandle,
+	uint32 uVariantIndex,
+	uint32 uPassIndex,
+	char* pBufferUtf8,
+	int32 nCapacityBytes)
+{
+	const Vsp::Shader::PassModule* pPass = ResolvePass(uShaderHandle, uVariantIndex, uPassIndex);
+	if (pPass == nullptr)
+	{
+		return 0;
+	}
+	return CopyTextToBuffer(pPass->Name, pBufferUtf8, nCapacityBytes);
+}
+
+CSHARP_EXPORT int32 VspShaderAsset_GetPassLightMode(
+	uint32 uShaderHandle,
+	uint32 uVariantIndex,
+	uint32 uPassIndex,
+	char* pBufferUtf8,
+	int32 nCapacityBytes)
+{
+	const Vsp::Shader::PassModule* pPass = ResolvePass(uShaderHandle, uVariantIndex, uPassIndex);
+	if (pPass == nullptr)
+	{
+		return 0;
+	}
+	return CopyTextToBuffer(pPass->LightMode, pBufferUtf8, nCapacityBytes);
+}
+
+CSHARP_EXPORT int32 VspShaderAsset_GetPassEntryPointName(
+	uint32 uShaderHandle,
+	uint32 uVariantIndex,
+	uint32 uPassIndex,
+	int32 nStage,
+	char* pBufferUtf8,
+	int32 nCapacityBytes)
+{
+	if (!IsValidStageIndex(nStage))
+	{
+		return 0;
+	}
+
+	const Vsp::Shader::PassModule* pPass = ResolvePass(uShaderHandle, uVariantIndex, uPassIndex);
+	if (pPass == nullptr)
+	{
+		return 0;
+	}
+	return CopyTextToBuffer(pPass->Stages[nStage].EntryPointName, pBufferUtf8, nCapacityBytes);
+}
+
+CSHARP_EXPORT int32 VspShaderAsset_GetPassStageSpirvByteCount(
+	uint32 uShaderHandle,
+	uint32 uVariantIndex,
+	uint32 uPassIndex,
+	int32 nStage)
+{
+	if (!IsValidStageIndex(nStage))
+	{
+		return 0;
+	}
+
+	const Vsp::Shader::PassModule* pPass = ResolvePass(uShaderHandle, uVariantIndex, uPassIndex);
+	return (pPass != nullptr) ? static_cast<int32>(pPass->Stages[nStage].GetSpirvByteCount()) : 0;
+}
+
+CSHARP_EXPORT int32 VspShaderAsset_CopyPassStageSpirv(
+	uint32 uShaderHandle,
+	uint32 uVariantIndex,
+	uint32 uPassIndex,
+	int32 nStage,
+	void* pBuffer,
+	uint32 uBufferCapacity)
+{
+	if (!IsValidStageIndex(nStage) || pBuffer == nullptr)
+	{
+		return 0;
+	}
+
+	const Vsp::Shader::PassModule* pPass = ResolvePass(uShaderHandle, uVariantIndex, uPassIndex);
+	if (pPass == nullptr)
+	{
+		return 0;
+	}
+
+	const Vsp::Shader::StageModule& stage = pPass->Stages[nStage];
+	const uint32 uByteCount = stage.GetSpirvByteCount();
+	if (uByteCount == 0 || uByteCount > uBufferCapacity)
+	{
+		return 0;
+	}
+
+	memcpy(pBuffer, stage.SpirvWords.data(), uByteCount);
+	return static_cast<int32>(uByteCount);
+}
+
+CSHARP_EXPORT int32 VspShaderAsset_GetPassStageReflectionSummary(
+	uint32 uShaderHandle,
+	uint32 uVariantIndex,
+	uint32 uPassIndex,
+	int32 nStage,
+	uint32* pOutValues)
+{
+	if (!IsValidStageIndex(nStage) || pOutValues == nullptr)
+	{
+		return 0;
+	}
+
+	const Vsp::Shader::PassModule* pPass = ResolvePass(uShaderHandle, uVariantIndex, uPassIndex);
+	if (pPass == nullptr)
+	{
+		return 0;
+	}
+
+	const Vsp::Shader::StageModule& stage = pPass->Stages[nStage];
+	pOutValues[0] = stage.uInputCount;
+	pOutValues[1] = stage.uOutputCount;
+	pOutValues[2] = stage.uResourceCount;
+	pOutValues[3] = stage.uConstantBufferCount;
+	pOutValues[4] = stage.uLargestConstantBufferByteSize;
+	return 1;
 }
 
 // -------- Materials --------

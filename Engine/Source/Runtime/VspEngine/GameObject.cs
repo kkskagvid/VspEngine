@@ -27,6 +27,25 @@ namespace VspEngine
 			return nativeHandle != 0 ? new GameObject(nativeHandle) : null;
 		}
 
+		/// <summary>
+		/// The object a scene handle names, or null when there is none: 0 is "no
+		/// object", and a handle whose transform is gone names an object that no
+		/// longer exists.
+		///
+		/// A handle is what a scene walk, the hierarchy and a selection carry, and
+		/// the editor is a SEPARATE assembly - it cannot reach the engine's internal
+		/// constructor - so this is how a caller turns a selection back into
+		/// something it can read and edit.
+		/// </summary>
+		public static GameObject? FromHandle(uint nativeHandle)
+		{
+			if (nativeHandle == 0u || NativeApi.VspGameObject_GetTransform(nativeHandle) == 0u)
+			{
+				return null;
+			}
+			return new GameObject(nativeHandle);
+		}
+
 		/// <summary>Whether this object itself is active (ignores its parents).</summary>
 		public bool ActiveSelf
 		{

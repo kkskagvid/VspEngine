@@ -1,0 +1,67 @@
+// ---------------------------------------------------------------------------
+// DepthOnly - THE ENGINE'S DEPTH PASS (.vsf).
+//
+// This shader belongs to the engine, not to a game: it writes the scene's DEPTH
+// from the CAMERA - the depth pre-pass a renderer uses before the expensive
+// shading, and the pass a depth-based effect reads. The pipeline that draws with
+// it selects the pass by its LightMode ("DepthOnly").
+//
+// A .vsf file holds everything one shader needs:
+//   Properties  the values the editor shows,
+//   Shader      the shader itself: its settings and its Pass blocks,
+//   Pass        the shader code - HLSL, with #include and with the entry points
+//               named by #pragma vertex / #pragma fragment.
+//
+//   LightMode = "DepthOnly"   what the pass is FOR, carried into the container's
+//                             metadata for the engine to read.
+//
+// HLSLCC turns this file into
+//   DepthOnly.vsfo                                the container the ENGINE loads
+//   DepthOnly.DepthOnly.vert.spv/.frag.spv        the modules, for a debugger
+//   DepthOnly.shader.json / DepthOnly.reflection.json   for tools
+// ---------------------------------------------------------------------------
+
+Properties
+{
+    _DepthBias ("Depth Bias", Float) = 0.0
+}
+
+Shader "Vsp/DepthOnly"
+{
+    Queue = "Geometry"
+
+    Pass "DepthOnly"
+    {
+        LightMode = "DepthOnly"
+
+        // Both stage entry points live in this one file.
+        #pragma vertex DepthOnlyVertex
+        #pragma fragment DepthOnlyFragment
+
+        #include "DepthPassCommon.hlsl"
+
+        // -------------------------------------------------------------------
+        // Entry point: vertex stage
+        // -------------------------------------------------------------------
+        DepthPassVertexOutput DepthOnlyVertex(DepthPassVertexInput input)
+        {
+            DepthPassVertexOutput output;
+
+            // Local -> world -> clip, exactly the way the demo's lit shader does it,
+            // so the depth this pass writes matches the depth the lit pass tests
+            // against to the bit.
+            const float4 fWorldPosition = mul(WorldMatrix, float4(input.Position, 1.0f));
+            output.Position = mul(ViewProjectionMatrix, fWorldPosition);
+            return output;
+        }
+
+        // -------------------------------------------------------------------
+        // Entry point: fragment stage
+        // -------------------------------------------------------------------
+        void DepthOnlyFragment()
+        {
+            // A depth pass writes NO colour: the depth buffer is the whole output,
+            // and an empty fragment stage is exactly that.
+        }
+    }
+}

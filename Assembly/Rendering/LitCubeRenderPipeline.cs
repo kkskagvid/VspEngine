@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using Assembly.UI;
 
 using VspEngine;
-using VspEngine.Editor;
+using VspEditor;
 using VspEngine.Rendering;
 using VspEngine.UI;
 using VspEngine.UI.IMGUI;
@@ -44,6 +44,20 @@ namespace Assembly.Rendering
     {
         private const uint WhiteTextureSize = 8;
 
+        /// <summary>
+        /// The shader keyword the demo's lit shader uses for its shadow branch. A
+        /// material that sets it resolves to the variant that CONTAINS the shadow
+        /// code, which is what makes "shader variant + ShadowCaster pass" the two
+        /// halves of casting a shadow.
+        /// </summary>
+        private const string ShadowKeyword = "_SHADOWS_ENABLED";
+
+        /// <summary>Container name of the engine's shadow-caster shader.</summary>
+        private const string EngineShadowShaderName = "ShadowMap";
+
+        /// <summary>The LightMode of the pass a lit draw is rendered with.</summary>
+        private const string ForwardLightMode = "Forward";
+
         // -------- Project parameters --------
         // Every value this pipeline draws with - the shader, the light, the
         // ambient fill, the clear colour, the ground, the camera and when the sky
@@ -57,9 +71,9 @@ namespace Assembly.Rendering
         private Texture2D? whiteTexture;
 
         // -------- The in-game editor (only when the RUN asked for it) --------
-        private EditorWindow? editorWindow;
-        private Font? editorFont;
-        private bool hasReportedEditor;
+        // The editor lives in its own module (VspEditor.dll) now. The demo only
+        // remembers whether IT started the editor, so disposal stops what it started.
+        private bool hasStartedEditor;
 
         private DemoMesh? cubeMesh;
         private DemoMesh? groundMesh;
@@ -82,6 +96,22 @@ namespace Assembly.Rendering
         // drawn in belong to the engine (VspEngine.UI.UiSystem).
         private DemoHud? hud;
 
+        // -------- Shadows --------
+        // The shadow map is a render target of the ENGINE's shadow shader, drawn in
+        // a pass of its own before the frame's pass opens. The pipeline owns what a
+        // shadow map is FOR - the casters - and the engine owns the map, the pass
+        // brackets and the hand-off to every lit draw of the frame.
+        private ShadowMapRenderer? shadowRenderer;
+        private Shader? shadowCasterShader;
+        private GraphicsPipeline? shadowCasterPipeline;
+
+        // -------- Post-processing --------
+        // The chain the engine runs after this pipeline's own passes. When there is
+        // one, the engine renders the scene into an offscreen target and hands it
+        // to the chain, which is what lets an effect sample the finished picture.
+        private BloomEffect? bloomEffect;
+        private PostProcessStack? postProcessStack;
+
         // -------- Frame assembly --------
         private readonly RenderGraph frameGraph = new RenderGraph("LitCubeFrame");
         private readonly Dictionary<int, GraphicsPipeline> pipelinesByVariant = new Dictionary<int, GraphicsPipeline>();
@@ -97,8 +127,80 @@ namespace Assembly.Rendering
         /// <summary>The third-person rig that places the camera.</summary>
         public ThirdPersonCameraRig? CameraRig => cameraRig;
 
+        /// <summary>
+        /// The post-processing chain of this frame: bloom, when the project asked for
+        /// it. Returning null is how a pipeline says "draw straight into the frame",
+        /// and it is what the engine does when the effect could not be created.
+        /// </summary>
+        public override PostProcessStack? PostProcess => postProcessStack;
+
+        /// <summary>The shadow map this pipeline's frame is drawn with, or null.</summary>
+        public RenderTarget? ShadowMap => shadowRenderer?.ShadowMap;
+
         /// <summary>The interface the pipeline draws.</summary>
         public DemoHud? Hud => hud;
+
+        /// <summary>
+        /// The frame's OFF-SCREEN prepass: the shadow map. It runs before the engine
+        /// opens the frame's render pass, because a render pass may only be opened
+        /// while no other one is - and it ends by handing the map to the frame, which
+        /// is what makes every lit draw of the frame read it.
+        ///
+        /// The matrices the caster transforms by come from the frame's camera, which
+        /// the engine has already been given by the time this runs, so the light's
+        /// box fits the view the frame is about to be drawn from.
+        /// </summary>
+        public override void RenderPrepasses(ScriptableRenderContext context)
+        {
+            EnsureResources();
+
+            if (!resourcesReady || shadowRenderer == null || !shadowRenderer.IsValid)
+            {
+                return;
+            }
+
+            if (shadowCasterPipeline == null)
+            {
+                shadowCasterPipeline = shadowRenderer.GetOrCreateCasterPipeline(
+                    shadowCasterShader, DemoVertex.Stride);
+                if (shadowCasterPipeline == null)
+                {
+                    // The reason is in the log; the frame is drawn unshadowed rather
+                    // than not drawn at all.
+                    return;
+                }
+
+                Debug.Log("LitCubeRenderPipeline: the shadow pass draws with the engine's '"
+                    + ShadowMapRenderer.ShadowCasterLightMode + "' pass of shader '"
+                    + (shadowCasterShader?.ShaderName ?? "-") + "'.");
+            }
+
+            CommandBuffer commandBuffer = context.CommandBuffer;
+            if (!shadowRenderer.BeginShadowPass(commandBuffer))
+            {
+                return;
+            }
+
+            int mapSize = shadowRenderer.Resolution;
+            commandBuffer.SetViewport(0.0f, 0.0f, mapSize, mapSize);
+            commandBuffer.SetScissor(0, 0, (uint)mapSize, (uint)mapSize);
+            commandBuffer.BindPipeline(shadowCasterPipeline);
+            commandBuffer.BindVertexBuffer(cubeVertexBuffer!);
+            commandBuffer.BindIndexBuffer(cubeIndexBuffer!);
+
+            // Every drawable of the scene casts: the same list the frame's own passes
+            // draw, transformed into the light's space by the shader.
+            foreach (RenderDrawItem drawItem in context.DrawItems)
+            {
+                LitCubeDrawConstants drawConstants = BuildDrawConstants(drawItem.WorldMatrix);
+                commandBuffer.SetDrawConstants(in drawConstants);
+                commandBuffer.DrawIndexed((uint)cubeMesh!.Indices.Length);
+            }
+
+            // Hands the map to the frame and returns to it, so the passes that follow
+            // draw into the window and read the shadow just rendered.
+            shadowRenderer.EndShadowPass(commandBuffer);
+        }
 
         public override void Render(ScriptableRenderContext context)
         {
@@ -216,6 +318,21 @@ namespace Assembly.Rendering
             }
             pipelinesByVariant.Clear();
 
+            // The shadow map and its caster pipeline, then the post-processing chain:
+            // the map is a render target the engine owns and the chain owns its own
+            // targets and pipelines, so each releases what it created.
+            shadowCasterPipeline?.Dispose();
+            shadowCasterPipeline = null;
+            // A Shader is a handle into the engine's shader library, which owns the
+            // loaded container: the pipeline drops the reference and nothing more.
+            shadowCasterShader = null;
+            shadowRenderer?.Dispose();
+            shadowRenderer = null;
+
+            postProcessStack?.Dispose();
+            postProcessStack = null;
+            bloomEffect = null;
+
             cubeVertexBuffer?.Dispose();
             cubeVertexBuffer = null;
             cubeIndexBuffer?.Dispose();
@@ -249,6 +366,13 @@ namespace Assembly.Rendering
             shader = null;
             cubeMaterial = null;
 
+            if (hasStartedEditor)
+            {
+                // Take the overlay back before the UI renderer goes away.
+                EditorApplication.Shutdown();
+                hasStartedEditor = false;
+            }
+
             resourcesReady = false;
             resourceCreationFailed = false;
             hasLoggedGraphSummary = false;
@@ -279,6 +403,17 @@ namespace Assembly.Rendering
                 return;
             }
             cubeMaterial.SetVector(project.SceneBaseColorProperty, project.SceneBaseColor);
+
+            // A material that RECEIVES a shadow says so with a keyword, exactly like
+            // the shader's shadow branch does: the variant the material resolves to
+            // contains the shadow code, and the variant every draw of this pipeline
+            // uses is that one - the cube AND the plate it lands on.
+            bool hasShadowKeyword = cubeMaterial.SetKeywordEnabled(ShadowKeyword, project.ShadowsEnabled);
+            if (project.ShadowsEnabled && !hasShadowKeyword)
+            {
+                Debug.LogWarning("LitCubeRenderPipeline: shader '" + project.SceneShaderName
+                    + "' declares no '" + ShadowKeyword + "' keyword, so the scene is lit without shadows.");
+            }
 
             // The demo textures nothing, but the bindless array is still exercised:
             // a white texture keeps the sampled value exact.
@@ -401,6 +536,13 @@ namespace Assembly.Rendering
             // same light and this pipeline no longer hands one to the shader.
             RenderSettings.LightDirection = new Vector4(project.LightDirection, project.LightIntensity);
 
+            // How far from the camera shadows are drawn. It is the frame's, like the
+            // light: the engine fits the light's box to it, so this is what decides
+            // how much of the map's resolution reaches the geometry near the camera.
+            RenderSettings.ShadowDistance = project.ShadowsEnabled ? project.ShadowDistance : 0.0f;
+
+            CreateShadowsAndPostProcess();
+
             resourcesReady = true;
             Debug.LogInfo("LitCubeRenderPipeline: shader '" + shader.ShaderName + "' ready ("
                 + shader.VariantCount + " variant(s), queue " + shader.RenderQueue + ").");
@@ -409,6 +551,71 @@ namespace Assembly.Rendering
                 + project.LightDirection.X + ", " + project.LightDirection.Y + ", " + project.LightDirection.Z + ")).");
             Debug.LogInfo("LitCubeRenderPipeline: the frame's sky is the engine's (RenderSettings.Skybox is "
                 + (RenderSettings.Skybox == null ? "the engine's default" : "a material the game replaced") + ").");
+        }
+
+        /// <summary>
+        /// Builds the two things the frame runs BESIDE its own passes: the shadow map
+        /// (an off-screen pass before the frame's) and the post-processing chain (a
+        /// set of passes after it). Both are optional by construction - a failure in
+        /// either is reported and the frame is drawn without it, because a shadow or
+        /// a glow is not worth losing the picture over.
+        /// </summary>
+        private void CreateShadowsAndPostProcess()
+        {
+            if (project.ShadowsEnabled)
+            {
+                shadowRenderer = ShadowMapRenderer.Create(project.ShadowResolution);
+                if (shadowRenderer == null)
+                {
+                    Debug.LogError("LitCubeRenderPipeline: the shadow map could not be created; "
+                        + "the scene is drawn unshadowed.");
+                }
+                else
+                {
+                    // The CASTER is the engine's own shadow shader: its pass says
+                    // LightMode = "ShadowCaster", so the renderer finds it by what it is
+                    // FOR rather than by its index. The demo's shader has a caster pass
+                    // too; using the engine's is what "the engine provides the shadow-map
+                    // shader" means.
+                    shadowCasterShader = Shader.Load(EngineShadowShaderName);
+                    if (shadowCasterShader == null || !shadowCasterShader.IsValid)
+                    {
+                        Debug.LogError("LitCubeRenderPipeline: the engine's shadow shader '"
+                            + EngineShadowShaderName + "' could not be loaded; the scene is drawn unshadowed.");
+                        shadowRenderer.Dispose();
+                        shadowRenderer = null;
+                    }
+                    else
+                    {
+                        Debug.Log("LitCubeRenderPipeline: shadows are on (map "
+                            + project.ShadowResolution + "x" + project.ShadowResolution + ", distance "
+                            + project.ShadowDistance + " world unit(s)).");
+                    }
+                }
+            }
+
+            if (!project.BloomEnabled)
+            {
+                return;
+            }
+
+            bloomEffect = BloomEffect.Create();
+            if (bloomEffect == null)
+            {
+                // The reason is in the log from the effect itself.
+                return;
+            }
+
+            bloomEffect.Threshold = project.BloomThreshold;
+            bloomEffect.Knee = project.BloomKnee;
+            bloomEffect.Intensity = project.BloomIntensity;
+
+            postProcessStack = new PostProcessStack();
+            postProcessStack.Add(bloomEffect);
+
+            Debug.Log("LitCubeRenderPipeline: post-processing is on (bloom threshold "
+                + project.BloomThreshold + ", knee " + project.BloomKnee
+                + ", intensity " + project.BloomIntensity + ").");
         }
 
         private bool CreateMeshes()
@@ -489,6 +696,27 @@ namespace Assembly.Rendering
             groundCollider.Restitution = project.GroundRestitution;
             groundCollider.Friction = project.GroundFriction;
 
+            // THE GROUND'S GEOMETRY, IN THE ENGINE'S OWN TERMS, for the same reason the
+            // cube carries its own: the frame's DRAW LIST is built from components, and a
+            // plate whose shape nothing can read is a plate only this demo can draw.
+            MeshFilter? meshFilter = MeshFilter.Create(groundObject);
+            if (meshFilter == null)
+            {
+                Debug.LogError("LitCubeRenderPipeline: the ground's mesh filter could not be created, so the "
+                    + "object's geometry is not readable from the scene.");
+            }
+            else
+            {
+                meshFilter.Mesh = Mesh.CreatePlane(
+                    project.GroundHalfExtent * 2.0f, project.GroundHalfExtent * 2.0f, 1u, 1u);
+            }
+
+            if (MeshRenderer.Create(groundObject) == null)
+            {
+                Debug.LogError("LitCubeRenderPipeline: the ground's mesh renderer could not be created, so "
+                    + "nothing that draws the scene's components can draw the ground.");
+            }
+
             Debug.LogInfo("LitCubeRenderPipeline: ground ready (mesh collider with "
                 + groundCollider.TriangleCount + " triangle(s) at y "
                 + FormatFloat(project.GroundSurfaceHeight) + ").");
@@ -528,31 +756,6 @@ namespace Assembly.Rendering
             return true;
         }
 
-        /// <summary>
-        /// The editor's overlay, called by the engine once per frame with the frame's
-        /// immediate-mode interface. It reports what the views drew ONCE, so a run
-        /// that asked for the editor is told that it was there - and which views
-        /// answered with how much.
-        /// </summary>
-        private void DrawEditorOverlay(ImmediateUi ui, UiInputState input, int width, int height)
-        {
-            if (editorWindow == null)
-            {
-                return;
-            }
-
-            editorWindow.Draw(ui, editorFont, width, height);
-
-            if (!hasReportedEditor)
-            {
-                hasReportedEditor = true;
-                Debug.Log("Editor: hierarchy " + editorWindow.HierarchyObjectCount
-                    + " object(s), inspector " + editorWindow.InspectorFieldCount
-                    + " field(s), project " + editorWindow.ProjectItemCount
-                    + " item(s), drawn by the immediate-mode UI layer.");
-            }
-        }
-
         private bool CreateInterface()
         {
             hud = new DemoHud();
@@ -571,11 +774,12 @@ namespace Assembly.Rendering
             // demo's interface: it is an overlay of the engine's UI frame, drawn
             // through the immediate-mode layer into the same draw list, so all the
             // demo hands it is the frame.
+            // The editor is a SEPARATE module now: the demo only asks it to start,
+            // and VspEditor.EditorApplication publishes the overlay and draws every
+            // view the editor owns (hierarchy, inspector, project, scene and game).
             if (Application.IsEditorEnabled)
             {
-                editorWindow = new EditorWindow();
-                editorFont = Font.LoadDefault(14.0f);
-                UiSystem.ImmediateOverlay = DrawEditorOverlay;
+                hasStartedEditor = EditorApplication.Start();
             }
 
             // The panel, its buttons and its title are not built in code: they are
@@ -687,7 +891,12 @@ namespace Assembly.Rendering
             commandBuffer.SetViewport(0.0f, 0.0f, graphContext.BackbufferWidth, graphContext.BackbufferHeight);
             commandBuffer.SetScissor(0, 0, (uint)graphContext.BackbufferWidth, (uint)graphContext.BackbufferHeight);
 
-            GraphicsPipeline? pipeline = GetOrCreatePipeline(0);
+            // The plate is drawn with the SAME material variant the cube is, so it
+            // RECEIVES the shadow the caster pass wrote: a plate that used the
+            // unshadowed variant would be lit as if nothing were above it.
+            int groundVariantIndex = (cubeMaterial != null) ? cubeMaterial.ResolveVariantIndex() : 0;
+
+            GraphicsPipeline? pipeline = GetOrCreatePipeline(groundVariantIndex);
             if (pipeline == null || groundMesh == null)
             {
                 return;
@@ -794,6 +1003,31 @@ namespace Assembly.Rendering
         // Pipelines
         // -----------------------------------------------------------------
 
+        /// <summary>
+        /// The index of the pass a light mode names, and -1 when the variant has
+        /// no such pass. A variant that cannot say which pass it draws with
+        /// cannot be drawn: guessing one would bind a pipeline built from
+        /// another pass's modules, which is exactly the kind of mismatch that
+        /// looks like a shader bug from a distance.
+        /// </summary>
+        private int ResolvePassIndex(int variantIndex, string lightMode)
+        {
+            if (shader == null)
+            {
+                return -1;
+            }
+
+            int passIndex = shader.FindPassByLightMode(variantIndex, lightMode);
+            if (passIndex >= 0)
+            {
+                return passIndex;
+            }
+
+            Debug.LogError("LitCubeRenderPipeline: shader '" + shader.ShaderName + "' variant "
+                + variantIndex + " has no pass with LightMode = \"" + lightMode + "\".");
+            return -1;
+        }
+
         private GraphicsPipeline? GetOrCreatePipeline(int variantIndex)
         {
             if (shader == null)
@@ -810,8 +1044,19 @@ namespace Assembly.Rendering
                 variantIndex = 0;
             }
 
-            ShaderModule? vertexShader = CreateStageShader(shader, variantIndex, ShaderStage.Vertex);
-            ShaderModule? fragmentShader = CreateStageShader(shader, variantIndex, ShaderStage.Fragment);
+            // THE PASS IS CHOSEN BY WHAT IT IS FOR, not by its position: the
+            // renderer draws the Forward pass of the variant the material
+            // resolved to, so the module has to come from THAT pass. Reading
+            // "the first pass" instead is how a draw ends up with a pipeline that
+            // does not match the variant it asked for.
+            int passIndex = ResolvePassIndex(variantIndex, ForwardLightMode);
+            if (passIndex < 0)
+            {
+                return null;
+            }
+
+            ShaderModule? vertexShader = CreateStageShader(shader, variantIndex, passIndex, ShaderStage.Vertex);
+            ShaderModule? fragmentShader = CreateStageShader(shader, variantIndex, passIndex, ShaderStage.Fragment);
             if (vertexShader == null || fragmentShader == null)
             {
                 vertexShader?.Dispose();
@@ -865,30 +1110,35 @@ namespace Assembly.Rendering
         /// the sky's - goes through here, so a module can only ever come from a
         /// compiled shader.
         /// </summary>
-        private static ShaderModule? CreateStageShader(Shader sourceShader, int variantIndex, ShaderStage stage)
+        private static ShaderModule? CreateStageShader(
+            Shader sourceShader, int variantIndex, int passIndex, ShaderStage stage)
         {
-            int byteCount = sourceShader.GetStageSpirvSize(variantIndex, stage);
+            // The PASS-AWARE accessors: the variant picks the keyword states and
+            // the pass picks the entry point, and a module only means anything
+            // when both are named.
+            int byteCount = sourceShader.GetPassStageSpirvSize(variantIndex, passIndex, stage);
             if (byteCount <= 0)
             {
                 Debug.LogError("LitCubeRenderPipeline: shader '" + sourceShader.ShaderName
-                    + "' variant " + variantIndex + " has no " + stage + " module.");
+                    + "' variant " + variantIndex + " pass " + passIndex + " has no " + stage + " module.");
                 return null;
             }
 
             byte[] spirvCode = new byte[byteCount];
-            if (!sourceShader.CopyStageSpirv(variantIndex, stage, spirvCode))
+            if (!sourceShader.CopyPassStageSpirv(variantIndex, passIndex, stage, spirvCode))
             {
                 Debug.LogError("LitCubeRenderPipeline: the " + stage + " module of shader '" + sourceShader.ShaderName
-                    + "' variant " + variantIndex + " could not be read.");
+                    + "' variant " + variantIndex + " pass " + passIndex + " could not be read.");
                 return null;
             }
 
             ShaderModule compiledStageShader = new ShaderModule(
-                stage, sourceShader.GetEntryPointName(variantIndex, stage), spirvCode);
+                stage, sourceShader.GetPassEntryPointName(variantIndex, passIndex, stage), spirvCode);
             if (!compiledStageShader.IsValid)
             {
                 Debug.LogError("LitCubeRenderPipeline: the backend rejected the " + stage
-                    + " module of shader '" + sourceShader.ShaderName + "' variant " + variantIndex + ".");
+                    + " module of shader '" + sourceShader.ShaderName + "' variant " + variantIndex
+                    + " pass " + passIndex + ".");
                 return null;
             }
             return compiledStageShader;

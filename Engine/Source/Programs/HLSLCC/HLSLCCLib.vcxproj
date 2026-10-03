@@ -84,6 +84,7 @@
     <ClCompile Include="Compiler.cpp" />
     <ClCompile Include="DxcCompilerApi.cpp" />
     <ClCompile Include="FilePathUtility.cpp" />
+    <ClCompile Include="IncludeResolver.cpp" />
     <ClCompile Include="PathConfiguration.cpp" />
     <ClCompile Include="ShaderDefinition.cpp" />
     <ClCompile Include="Result.cpp" />
@@ -100,6 +101,7 @@
     <ClInclude Include="Compiler.h" />
     <ClInclude Include="DxcCompilerApi.h" />
     <ClInclude Include="FilePathUtility.h" />
+    <ClInclude Include="IncludeResolver.h" />
     <ClInclude Include="PathConfiguration.h" />
     <ClInclude Include="ShaderDefinition.h" />
     <ClInclude Include="Result.h" />
@@ -110,7 +112,7 @@
     <ClInclude Include="SpirvReflectionReader.h" />
     <ClInclude Include="VspShaderFile.h" />
     <ClInclude Include="VsfoWriter.h" />
-    <ClInclude Include="$(SolutionDir)Engine\Source\Shared\VsfoFormat.h" />
+    <ClInclude Include="$(SolutionDir)Engine\Source\Runtime\VspCore\Common\VsfoFormat.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

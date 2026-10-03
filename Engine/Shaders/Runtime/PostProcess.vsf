@@ -1,0 +1,119 @@
+// ---------------------------------------------------------------------------
+// PostProcess - THE ENGINE'S POST-PROCESSING SHADER (.vsf).
+//
+// This shader belongs to the engine, not to a game: it is the SHADER half of the
+// post-processing item, and the C# side supplies the effect - which targets to
+// bind, what the blur direction is and when each pass runs. The pipeline that
+// draws with it selects a pass by its LightMode ("Unlit" for all three).
+//
+// A .vsf file holds everything one shader needs:
+//   Properties  the values the editor shows,
+//   Shader      the shader itself: its settings and its Pass blocks,
+//   Pass        the shader code - HLSL, with #include and with the entry points
+//               named by #pragma vertex / #pragma fragment.
+//
+// THREE PASSES, one bloom effect:
+//   BloomPrefilter   thresholds the scene into the bloom target (soft knee)
+//   BloomBlur        a 9-tap gaussian along BlurDirection.xy, run twice by the
+//                    engine (once per direction) to stay separable
+//   BloomComposite   adds the blurred bloom to the scene
+//
+// The VERTEX entry point is NOT defined in any Pass block: it is PostVertex, in
+// PostProcessCommon.hlsl, which every Pass includes. That is deliberate - it is
+// the include-aware entry-point rule in use.
+//
+// HLSLCC turns this file into
+//   PostProcess.vsfo                               the container the ENGINE loads
+//   PostProcess.<Pass>.vert.spv / .frag.spv        the modules, for a debugger
+//   PostProcess.shader.json                        the manifest, for tools
+//   PostProcess.reflection.json                    the full reflection
+// ---------------------------------------------------------------------------
+
+Properties
+{
+    _Intensity ("Bloom Intensity", Float) = 1.0
+}
+
+Shader "Vsp/PostProcess"
+{
+    // Post-processing runs after everything the scene drew: the overlay queue is
+    // the last one.
+    Queue = "Overlay"
+
+    // -----------------------------------------------------------------------
+    // 1. Threshold the scene into the bloom target.
+    // -----------------------------------------------------------------------
+    Pass "BloomPrefilter"
+    {
+        LightMode = "Unlit"
+
+        // PostVertex is defined in the included file, not here.
+        #pragma vertex PostVertex
+        #pragma fragment BloomPrefilterFragment
+
+        #include "PostProcessCommon.hlsl"
+
+        float4 BloomPrefilterFragment(PostProcessFragmentInput input) : SV_Target0
+        {
+            // The scene is an ordinary colour target, so ordinary sampling is
+            // correct here: the bindless array and its shared sampler come from
+            // <Vsp/Texture.hlsl>, and no binding is written anywhere.
+            const float3 fScene = SampleTexture(PostProcessSlots.x, input.Uv).rgb;
+            return float4(ApplyBloomThreshold(fScene), 1.0f);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. A 9-tap gaussian along BlurDirection.xy. The engine runs this pass
+    //    twice with a horizontal and a vertical direction, which is what makes
+    //    the blur separable.
+    // -----------------------------------------------------------------------
+    Pass "BloomBlur"
+    {
+        LightMode = "Unlit"
+
+        #pragma vertex PostVertex
+        #pragma fragment BloomBlurFragment
+
+        #include "PostProcessCommon.hlsl"
+
+        // The weights of a normalised 9-tap gaussian, outermost tap first; the
+        // taps run -4 .. +4 along BlurDirection.xy.
+        static const float k_fBloomTapWeights[9] =
+        {
+            0.0162f, 0.0540f, 0.1216f, 0.1946f, 0.2270f, 0.1946f, 0.1216f, 0.0540f, 0.0162f
+        };
+
+        float4 BloomBlurFragment(PostProcessFragmentInput input) : SV_Target0
+        {
+            float3 fBlurred = 0.0f;
+            for (int nTap = -4; nTap <= 4; ++nTap)
+            {
+                const float2 fOffset = BlurDirection.xy * (float)nTap;
+                fBlurred += SampleTexture(PostProcessSlots.x, input.Uv + fOffset).rgb
+                    * k_fBloomTapWeights[nTap + 4];
+            }
+            return float4(fBlurred, 1.0f);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. Add the blurred bloom to the scene.
+    // -----------------------------------------------------------------------
+    Pass "BloomComposite"
+    {
+        LightMode = "Unlit"
+
+        #pragma vertex PostVertex
+        #pragma fragment BloomCompositeFragment
+
+        #include "PostProcessCommon.hlsl"
+
+        float4 BloomCompositeFragment(PostProcessFragmentInput input) : SV_Target0
+        {
+            const float3 fScene = SampleTexture(PostProcessSlots.x, input.Uv).rgb;
+            const float3 fBloom = SampleTexture(PostProcessSlots.y, input.Uv).rgb;
+            return float4(fScene + (fBloom * BloomParameters.z), 1.0f);
+        }
+    }
+}

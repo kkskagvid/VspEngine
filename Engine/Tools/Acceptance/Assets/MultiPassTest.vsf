@@ -69,7 +69,7 @@ Shader "Vsp/MultiPassTest"
             float4 BaseColor;                 // offset 64
             float4 LightDirection;            // offset 80
             float4 AmbientColor;              // offset 96
-        CONSTANT_BUFFER_END(PreDraw)
+        CONSTANT_BUFFER_END
 
         // The engine's per-frame camera block: opened with the engine's own name,
         // which is what puts it on the frame's binding rather than on the draw's.
@@ -78,7 +78,7 @@ Shader "Vsp/MultiPassTest"
             column_major float4x4 ViewMatrix;
             column_major float4x4 ProjectionMatrix;
             column_major float4x4 CameraToWorldMatrix;
-        CONSTANT_BUFFER_END(PerCamera)
+        CONSTANT_BUFFER_END
 
         // The engine's shadow matrices: the light-space transform of the frame, which
         // the engine fits to the camera and the light. Declared (and read) here so the
@@ -87,7 +87,7 @@ Shader "Vsp/MultiPassTest"
         CONSTANT_BUFFER(Shadow)
             column_major float4x4 LightViewProjectionMatrix;
             column_major float4x4 LightViewMatrix;
-        CONSTANT_BUFFER_END(Shadow)
+        CONSTANT_BUFFER_END
 
         #include <Vsp/Common.hlsl>
 
@@ -147,14 +147,14 @@ Shader "Vsp/MultiPassTest"
             float4 BaseColor;                 // offset 64
             float4 LightDirection;            // offset 80
             float4 AmbientColor;              // offset 96
-        CONSTANT_BUFFER_END(PreDraw)
+        CONSTANT_BUFFER_END
 
         CONSTANT_BUFFER(PerCamera)
             column_major float4x4 ViewProjectionMatrix;
             column_major float4x4 ViewMatrix;
             column_major float4x4 ProjectionMatrix;
             column_major float4x4 CameraToWorldMatrix;
-        CONSTANT_BUFFER_END(PerCamera)
+        CONSTANT_BUFFER_END
 
         // The engine's shadow matrices: the light-space transform of the frame, which
         // the engine fits to the camera and the light. Declared (and read) here so the
@@ -163,7 +163,7 @@ Shader "Vsp/MultiPassTest"
         CONSTANT_BUFFER(Shadow)
             column_major float4x4 LightViewProjectionMatrix;
             column_major float4x4 LightViewMatrix;
-        CONSTANT_BUFFER_END(Shadow)
+        CONSTANT_BUFFER_END
 
         #include <Vsp/Common.hlsl>
 

@@ -34,10 +34,26 @@
 
         <!-- Never compile anything from stale local obj/bin folders. -->
         <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+
     </PropertyGroup>
 
     <ItemGroup>
+        <!--
+          THE ASSETS FOLDER IS THE PROJECT'S RESOURCES, NOT ITS CODE. Its .cs files are
+          script ASSETS - what the editor's Project panel browses - so they are kept out
+          of the game assembly, which is built from the project root (Assembly/*.cs).
+          Without this the default SDK glob would compile a resource into the game.
+        -->
+        <Compile Remove="Assets\**\*.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\Engine\Source\Runtime\VspEngine\VspEngine.csproj" />
+        <!--
+          The game names the editor module to open it. The reference is one way:
+          the editor references the engine, and the game references both.
+        -->
+        <ProjectReference Include="..\Engine\Source\Runtime\Editor\VspEditor.csproj" />
     </ItemGroup>
 
     <!--
@@ -98,6 +114,29 @@
         </ItemGroup>
         <Copy SourceFiles="@(GameConfigFiles)"
               DestinationFolder="$(EngineIntermediateRoot)\Binaries\$(Configuration)_$(Platform)\Config"
+              SkipUnchangedFiles="true"
+              ContinueOnError="true" />
+    </Target>
+
+    <!--
+      The game owns its PROJECT FILE too. Assembly.vproject is what the editor
+      opens: its identity, its paths, its generation settings and what a build
+      ships. It is staged under Config, next to the demo's parameters, and its
+      ASSETS are staged under Assets with their folder structure kept - the
+      .vproject names that directory, so the editor finds the same tree the game
+      shipped.
+    -->
+    <Target Name="CopyGameProject" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+        <ItemGroup>
+            <GameProjectFiles Include="$(MSBuildProjectDirectory)\Assembly.vproject" />
+            <GameAssetFiles Include="$(MSBuildProjectDirectory)\Assets\**\*.*" />
+        </ItemGroup>
+        <Copy SourceFiles="@(GameProjectFiles)"
+              DestinationFolder="$(EngineIntermediateRoot)\Binaries\$(Configuration)_$(Platform)\Config"
+              SkipUnchangedFiles="true"
+              ContinueOnError="true" />
+        <Copy SourceFiles="@(GameAssetFiles)"
+              DestinationFiles="@(GameAssetFiles->'$(EngineIntermediateRoot)\Binaries\$(Configuration)_$(Platform)\Assets\%(RecursiveDir)%(Filename)%(Extension)')"
               SkipUnchangedFiles="true"
               ContinueOnError="true" />
     </Target>

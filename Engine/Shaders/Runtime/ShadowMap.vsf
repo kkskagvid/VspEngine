@@ -1,0 +1,82 @@
+// ---------------------------------------------------------------------------
+// ShadowMap - THE ENGINE'S SHADOW CASTER (.vsf).
+//
+// This shader belongs to the engine, not to a game: it renders a caster's DEPTH
+// from the LIGHT, into the shadow map a lit shader then samples through
+// <Vsp/Shadow.hlsl>. The pipeline that draws with it selects the pass by its
+// LightMode ("ShadowCaster"), not by its index.
+//
+// A .vsf file holds everything one shader needs:
+//   Properties  the values the editor shows,
+//   Shader      the shader itself: its settings and its Pass blocks,
+//   Pass        the shader code - HLSL, with #include and with the entry points
+//               named by #pragma vertex / #pragma fragment.
+//
+//   LightMode = "ShadowCaster"   what the pass is FOR, carried into the
+//                                container's metadata for the engine to read.
+//
+// HLSLCC turns this file into
+//   ShadowMap.vsfo                          the container the ENGINE loads
+//   ShadowMap.ShadowCaster.vert.spv/.frag.spv   the modules, for a debugger
+//   ShadowMap.shader.json / ShadowMap.reflection.json   for tools
+// ---------------------------------------------------------------------------
+
+Properties
+{
+    // A bias the engine's shadow pass may apply. It is declared here so the
+    // material has something to configure; the value the SHADER reads travels in
+    // VspShadow's ShadowBias member, which the engine fills.
+    _DepthBias ("Depth Bias", Float) = 0.0
+}
+
+Shader "Vsp/ShadowMap"
+{
+    Queue = "Geometry"
+
+    Pass "ShadowCaster"
+    {
+        LightMode = "ShadowCaster"
+
+        // Both stage entry points live in this one file.
+        #pragma vertex ShadowMapVertex
+        #pragma fragment ShadowMapFragment
+
+        // The shared blocks of a depth pass (PreDraw, PerCamera) and the engine's
+        // shadow block, whose layout is the contract with Shadow.hlsl.
+        #include "DepthPassCommon.hlsl"
+        #include <Vsp/Shadow.hlsl>
+
+        // -------------------------------------------------------------------
+        // Entry point: vertex stage
+        // -------------------------------------------------------------------
+        DepthPassVertexOutput ShadowMapVertex(DepthPassVertexInput input)
+        {
+            DepthPassVertexOutput output;
+
+            const float4 fWorldPosition = mul(WorldMatrix, float4(input.Position, 1.0f));
+
+            // Into the light's space. The engine's light view-projection is
+            // ORTHOGRAPHIC, so the position needs no perspective divide.
+            const float4 fLightClipPosition = mul(LightViewProjectionMatrix, fWorldPosition);
+
+            // A light matrix the frame has not fitted yet (an all-zero block) would
+            // collapse every caster onto one point. The camera's view-projection is
+            // the honest fallback: the caster still writes depth instead of
+            // producing a degenerate shadow.
+            output.Position = (fLightClipPosition.w != 0.0f)
+                ? fLightClipPosition
+                : mul(ViewProjectionMatrix, fWorldPosition);
+            return output;
+        }
+
+        // -------------------------------------------------------------------
+        // Entry point: fragment stage
+        // -------------------------------------------------------------------
+        void ShadowMapFragment()
+        {
+            // A depth caster writes NO colour: the depth buffer is the whole output,
+            // and an empty fragment stage is exactly that. The engine's shadow pass
+            // is a depth-only render pass, so there is no render target to write.
+        }
+    }
+}

@@ -14,6 +14,7 @@
   <Folder Name="/Runtime/">
     <Project Path="Engine/Source/Runtime/Launch/Launch.vcxproj" Id="7d9ae143-94ef-4137-9659-d25c0652c16e">
       <BuildDependency Project="Assembly/Assembly.csproj" />
+      <BuildDependency Project="Engine/Source/Runtime/Editor/VspEditor.csproj" />
       <BuildDependency Project="Engine/Source/Runtime/VspEngine/VspEngine.csproj" />
       <Platform Project="x64" />
     </Project>
@@ -26,11 +27,21 @@
       <BuildDependency Project="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" />
       <Platform Project="x64" />
     </Project>
+    <Project Path="Engine/Source/Runtime/Editor/VspEditor.csproj">
+      <!--
+        The editor is a managed module that references the engine - never the
+        other way round - and the launcher stages its DLL next to VspEngine.dll.
+      -->
+      <BuildDependency Project="Engine/Source/Runtime/VspEngine/VspEngine.csproj" />
+      <Platform Project="x64" />
+    </Project>
   </Folder>
   <Folder Name="/Game/">
     <Project Path="Assembly/Assembly.csproj">
       <!-- The game's shaders are compiled by HLSLCC while the Assembly builds. -->
       <BuildDependency Project="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" />
+      <!-- The game names the editor module to open the editor. -->
+      <BuildDependency Project="Engine/Source/Runtime/Editor/VspEditor.csproj" />
       <Platform Project="x64" />
     </Project>
   </Folder>

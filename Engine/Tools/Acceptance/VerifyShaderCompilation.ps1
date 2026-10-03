@@ -51,10 +51,20 @@
 param(
     [string]$Configuration = "Debug",
     [string]$Platform = "x64",
-    # The game's shaders, relative to the repository root. Every one of them is a
-    # .vsf file of the game Assembly's Shaders folder; adding a shader to the demo
-    # means adding its name here.
-    [string[]]$ShaderFiles = @("Assembly\Shaders\LitCube.vsf", "Assembly\Shaders\UiQuad.vsf", "Engine\Shaders\Runtime\Skybox.vsf")
+    # The shaders, relative to the repository root: the game's and the engine's.
+    # Every one of them is a .vsf file; adding a shader to the demo or shipping one
+    # with the engine means adding its name here.
+    [string[]]$ShaderFiles = @(
+        "Assembly\Shaders\LitCube.vsf",
+        "Assembly\Shaders\UiQuad.vsf",
+        "Engine\Shaders\Runtime\Skybox.vsf",
+        "Engine\Shaders\Runtime\ShadowMap.vsf",
+        "Engine\Shaders\Runtime\DepthOnly.vsf",
+        "Engine\Shaders\Runtime\PostProcess.vsf"),
+
+    # The run tree the compiled shaders are written into and read back from.
+    # Empty means the standard "Engine\Intermediate".
+    [string]$OutputRoot = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -66,7 +76,11 @@ if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction Sile
 }
 
 $repositoryRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
-$runDirectory = Join-Path $repositoryRoot "Engine\Intermediate\Binaries\$($Configuration)_$($Platform)"
+if (-not $OutputRoot) {
+    $OutputRoot = Join-Path $repositoryRoot "Engine\Intermediate"
+}
+$OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
+$runDirectory = Join-Path $OutputRoot "Binaries\$($Configuration)_$($Platform)"
 $hlslccPath = Join-Path $runDirectory "HLSLCC.exe"
 
 # Where the engine loads its shaders from: HLSLCC writes the .vsfo container, the
@@ -75,7 +89,7 @@ $outputDirectory = Join-Path $runDirectory "Shaders"
 
 # Scratch directory of the variant comparison runs and of the standalone asset
 # tests, so the engine's own compiled shaders are never disturbed.
-$variantOutputDirectory = Join-Path $repositoryRoot "Engine\Intermediate\ShaderVariants"
+$variantOutputDirectory = Join-Path $OutputRoot "ShaderVariants"
 
 # The engine's path configuration: WHERE the compiler looks (the DXC headers,
 # dxcompiler.dll and the builtin library) is read from it, so the layout is data
@@ -432,12 +446,13 @@ if (Test-Path $bindingsHeaderPath) {
     # of the contract a compiled shader is checked against, so all of them are read.
     foreach ($constantName in @(
         "k_nDescriptorSet", "k_nCameraUniformBuffer", "k_nDrawConstantBuffer", "k_nBindlessTextures", "k_nBindlessSampler",
-        "k_nPerMaterialUniformBuffer", "k_nPerFrameUniformBuffer", "k_nLightingUniformBuffer", "k_nShadowUniformBuffer")) {
+        "k_nPerMaterialUniformBuffer", "k_nPerFrameUniformBuffer", "k_nLightingUniformBuffer", "k_nShadowUniformBuffer",
+        "k_nUserBlockBindingBase", "k_nMaxBindingSlotCount")) {
         $match = [regex]::Match($bindingsHeader, "$constantName\s*=\s*(\d+)")
         if ($match.Success) { $engineBindings[$constantName] = [int]$match.Groups[1].Value }
     }
 }
-Add-Check "the engine's binding table was read" ($engineBindings.Count -eq 9)
+Add-Check "the engine's binding table was read" ($engineBindings.Count -eq 11)
 
 # Every binding a uniform BLOCK may sit at: the engine binds six of them (see
 # Graphics/ShaderBindings.h - the fixed-name blocks a shader declares).
@@ -448,6 +463,19 @@ $engineBlockBindings = @(
     $engineBindings["k_nPerFrameUniformBuffer"],
     $engineBindings["k_nLightingUniformBuffer"],
     $engineBindings["k_nShadowUniformBuffer"])
+
+# THE BINDING SLOT POOL. A block whose name is not one of the engine's six fixed
+# names is a block of the shader's OWN, and HLSLCC places it in the pool -
+# bindings k_nUserBlockBindingBase .. k_nMaxBindingSlotCount - 1, in declaration
+# order - for a pipeline to fill by slot. A uniform block therefore sits on a
+# fixed engine binding OR on a pool slot, and nowhere else.
+$userBlockBindingBase = $engineBindings["k_nUserBlockBindingBase"]
+$maxBindingSlotCount = $engineBindings["k_nMaxBindingSlotCount"]
+
+function Test-BlockBinding([int]$binding) {
+    return (($engineBlockBindings -contains $binding) -or
+        ($binding -ge $userBlockBindingBase -and $binding -lt $maxBindingSlotCount))
+}
 
 # Which binding serves which resource kind. A uniform buffer is the one kind the
 # engine provides TWICE - the per-frame camera block on one binding and the
@@ -605,8 +633,8 @@ function Test-ResourceBinding($resource)
     # engine's, so either one passes.
     if ($resource.kind -eq "uniformBuffer") {
         return [pscustomobject]@{
-            Passed  = ($resource.set -eq $expectedSet -and ($engineBlockBindings -contains $resource.binding))
-            Message = "'$($resource.name)' (uniformBuffer) sits at set $($resource.set) binding $($resource.binding); the engine binds its blocks at set $expectedSet bindings $($engineBlockBindings -join ', ')"
+            Passed  = ($resource.set -eq $expectedSet -and (Test-BlockBinding $resource.binding))
+            Message = "'$($resource.name)' (uniformBuffer) sits at set $($resource.set) binding $($resource.binding); the engine's fixed blocks are at set $expectedSet bindings $($engineBlockBindings -join ', ') and a shader's own block belongs in $userBlockBindingBase..$($maxBindingSlotCount - 1)"
         }
     }
 
@@ -710,9 +738,11 @@ function Invoke-ShaderVerification([string]$shaderPath)
     $settingsText = Hide-ShaderBlocks $shaderBlock.Body $passBlocks
     $passCount = $passBlocks.Count
 
-    # The names of the passes and of their entry points, read out of the file.
+    # The names of the passes, their entry points and WHAT EACH ONE IS FOR, read
+    # out of the file.
     $passNames = @()
     $passEntryPoints = @()
+    $passLightModes = @()
     $passesNamingVertex = 0
     $passesNamingFragment = 0
     $passesIncludingHlsl = 0
@@ -731,8 +761,15 @@ function Invoke-ShaderVerification([string]$shaderPath)
         if ($vertexEntryPoint -eq "") { $vertexEntryPoint = "PassVertex" }
         if ($fragmentEntryPoint -eq "") { $fragmentEntryPoint = "PassFragment" }
 
+        # The mode the Pass block declares; a Pass that declares none is Forward,
+        # which is the compiler's default as well.
+        $lightMode = "Forward"
+        $lightModeMatch = [regex]::Match($passBlock.Body, '(?im)^[ \t]*LightMode\s*=\s*"?(?<mode>[A-Za-z_][A-Za-z0-9_]*)"?')
+        if ($lightModeMatch.Success) { $lightMode = $lightModeMatch.Groups['mode'].Value }
+
         $passNames += $passName
         $passEntryPoints += @{ vertex = $vertexEntryPoint; fragment = $fragmentEntryPoint }
+        $passLightModes += $lightMode
     }
 
     Add-Check "$($label): every Pass block names its vertex entry point" ($passesNamingVertex -eq $passCount)
@@ -874,7 +911,7 @@ function Invoke-ShaderVerification([string]$shaderPath)
                     $blockProblems += "$($stage.stage) '$($block.name)' reports no member"
                 }
                 if ($block.set -ne $engineBindings["k_nDescriptorSet"] -or
-                    -not ($engineBlockBindings -contains $block.binding)) {
+                    -not (Test-BlockBinding $block.binding)) {
                     $blockProblems += "$($stage.stage) '$($block.name)' sits at set $($block.set) binding $($block.binding)"
                 }
             }
@@ -956,6 +993,30 @@ function Invoke-ShaderVerification([string]$shaderPath)
             $manifestPassNames.Count -eq $passCount -and
             @($passNames | Where-Object { $manifestPassNames -notcontains $_ }).Count -eq 0)
 
+        # EVERY pass carries the LightMode the file declares - in the manifest's
+        # per-variant pass list and in the shader description that the container's
+        # metadata repeats.
+        $lightModeProblems = @()
+        foreach ($pass in @($defaultVariant.passes)) {
+            $passIndex = [int]$pass.index
+            if ($passIndex -lt $passLightModes.Count -and $pass.lightMode -ne $passLightModes[$passIndex]) {
+                $lightModeProblems += "pass $($pass.name): '$($pass.lightMode)' instead of '$($passLightModes[$passIndex])'"
+            }
+        }
+        Add-Check "$($label): the manifest carries each pass's declared LightMode" ($lightModeProblems.Count -eq 0)
+        if ($lightModeProblems.Count -gt 0) { Write-Host "    $($lightModeProblems -join ', ')" }
+
+        $descriptionPasses = @($manifestJson.passes)
+        $descriptionLightModeProblems = @()
+        foreach ($pass in $descriptionPasses) {
+            $passIndex = [int]$pass.index
+            if ($passIndex -lt $passLightModes.Count -and $pass.lightMode -ne $passLightModes[$passIndex]) {
+                $descriptionLightModeProblems += "pass $($pass.name): '$($pass.lightMode)' instead of '$($passLightModes[$passIndex])'"
+            }
+        }
+        Add-Check "$($label): the shader description lists every pass and its LightMode" (
+            $descriptionPasses.Count -eq $passCount -and $descriptionLightModeProblems.Count -eq 0)
+
         # The module of every stage of every pass must be named, and exist next to
         # the manifest under the name HLSLCC writes it.
         $moduleProblems = @()
@@ -1006,7 +1067,10 @@ function Invoke-ShaderVerification([string]$shaderPath)
         $container = [System.IO.File]::ReadAllBytes($vsfoPath)
 
         $containerMagic = Read-ContainerUInt32 $container 0
-        $containerVersion = Read-ContainerUInt32 $container 4
+        $containerVersionMajor = Read-ContainerUInt32 $container 4
+        # The MINOR half lives in the spare room of the flags word (see
+        # Shared/VsfoFormat.h): a 16-bit field at byte 44.
+        $containerVersionMinor = [System.BitConverter]::ToUInt16($container, 44)
         $containerHeaderSize = Read-ContainerUInt32 $container 8
         $containerEntryCount = Read-ContainerUInt32 $container 12
         $containerIndexOffset = Read-ContainerUInt32 $container 16
@@ -1018,7 +1082,9 @@ function Invoke-ShaderVerification([string]$shaderPath)
         $containerTotalSize = Read-ContainerUInt32 $container 40
 
         Add-Check "$($label): the container starts with the VSFO magic number" ($containerMagic -eq 0x4F465356)
-        Add-Check "$($label): the container is version 2" ($containerVersion -eq 2)
+        Add-Check "$($label): the container is version major 2, minor >= 1 ($containerVersionMajor.$containerVersionMinor)" (
+            $containerVersionMajor -eq 2 -and $containerVersionMinor -ge 1)
+        Add-Check "$($label): the container version fits the flags word" ([System.BitConverter]::ToUInt16($container, 46) -eq 0)
         Add-Check "$($label): the container header is 48 bytes" ($containerHeaderSize -eq 48)
         Add-Check "$($label): the index table starts behind the header" ($containerIndexOffset -eq 48)
         Add-Check "$($label): the index table is 324 bytes per entry" ($containerIndexSize -eq (324 * $containerEntryCount))
@@ -1031,6 +1097,20 @@ function Invoke-ShaderVerification([string]$shaderPath)
         # The metadata the container carries is what the engine reads first.
         $containerMetadata = [System.Text.Encoding]::UTF8.GetString($container, $containerMetadataOffset, $containerMetadataSize) | ConvertFrom-Json
         Add-Check "$($label): the container metadata names the shader" ($containerMetadata.name -eq $shaderName)
+
+        # The metadata carries each Pass's LightMode, so the engine reads what a
+        # pass is FOR out of the container with no second file.
+        $metadataPasses = @($containerMetadata.passes)
+        $metadataLightModeProblems = @()
+        foreach ($pass in $metadataPasses) {
+            $passIndex = [int]$pass.index
+            if ($passIndex -lt $passLightModes.Count -and $pass.lightMode -ne $passLightModes[$passIndex]) {
+                $metadataLightModeProblems += "pass $($pass.name): '$($pass.lightMode)' instead of '$($passLightModes[$passIndex])'"
+            }
+        }
+        Add-Check "$($label): the container metadata lists every pass with its declared LightMode" (
+            $metadataPasses.Count -eq $passCount -and $metadataLightModeProblems.Count -eq 0)
+        if ($metadataLightModeProblems.Count -gt 0) { Write-Host "    $($metadataLightModeProblems -join ', ')" }
         Add-Check "$($label): the container metadata carries the render queue" ($containerMetadata.renderQueue -eq $expectedRenderQueue)
         Add-Check "$($label): the container metadata lists the properties" (@($containerMetadata.properties).Count -eq $propertyNames.Count)
         Add-Check "$($label): the container metadata lists the keyword groups" (@($containerMetadata.keywordGroups).Count -eq $keywordGroups.Count)
@@ -1124,7 +1204,7 @@ function Invoke-ShaderVerification([string]$shaderPath)
                 if ($block.MemberCount -le 0) {
                     $containerBlockProblems += "entry $($entry.Index) ('$($block.Name)') reports no member"
                 }
-                if (-not ($engineBlockBindings -contains $block.Binding)) {
+                if (-not (Test-BlockBinding $block.Binding)) {
                     $containerBlockProblems += "entry $($entry.Index) ('$($block.Name)') sits at binding $($block.Binding)"
                 }
             }
@@ -1387,6 +1467,183 @@ else {
 }
 
 # ---------------------------------------------------------------------------
+# entry points that live in an INCLUDED file
+# ---------------------------------------------------------------------------
+# A Pass may name its entry points with the pragmas and DEFINE them in a file it
+# includes. The compiler resolves the #include BEFORE it decides whether the pass
+# defines them (Programs/HLSLCC/IncludeResolver), so this compiles; a compiler
+# that only scanned the Pass's own text would reject it with "does not define the
+# vertex entry point".
+$includeEntryShaderPath = Join-Path $repositoryRoot "Engine\Tools\Acceptance\Assets\EntryPointInIncludeTest.vsf"
+
+if (Test-Path $includeEntryShaderPath) {
+    $includeEntryOutputDirectory = Join-Path $variantOutputDirectory "EntryPointInInclude"
+    if (Test-Path $includeEntryOutputDirectory) { Remove-Item $includeEntryOutputDirectory -Recurse -Force }
+    New-Item -ItemType Directory -Path $includeEntryOutputDirectory -Force | Out-Null
+
+    & $hlslccPath $includeEntryShaderPath --output-directory $includeEntryOutputDirectory --paths $pathConfigurationFile --quiet | Out-Null
+    Add-Check "a Pass whose entry points live in an included file compiled" ($LASTEXITCODE -eq 0)
+
+    $includeEntryManifestPath = Join-Path $includeEntryOutputDirectory "EntryPointInIncludeTest.shader.json"
+    if (Test-Path $includeEntryManifestPath) {
+        $includeEntryManifest = Get-Content $includeEntryManifestPath -Raw | ConvertFrom-Json
+        $includeEntryStageNames = @(@(@($includeEntryManifest.variants)[0].passes)[0].stages | ForEach-Object { $_.entryPoint })
+        Add-Check "the manifest names the entry points the included file defines" (
+            $includeEntryStageNames -contains "IncludedPassVertex" -and
+            $includeEntryStageNames -contains "IncludedPassFragment")
+    }
+    else {
+        Add-Check "the included-entry-point shader produced a manifest" $false
+    }
+}
+else {
+    Add-Check "the included-entry-point test shader exists" $false
+}
+
+# ---------------------------------------------------------------------------
+# an #include cycle
+# ---------------------------------------------------------------------------
+# A cycle must be REPORTED - naming the file that closes the loop - instead of
+# being followed forever.
+$includeCycleShaderPath = Join-Path $repositoryRoot "Engine\Tools\Acceptance\Assets\IncludeCycleTest.vsf"
+
+if (Test-Path $includeCycleShaderPath) {
+    $includeCycleOutputDirectory = Join-Path $variantOutputDirectory "IncludeCycle"
+    if (Test-Path $includeCycleOutputDirectory) { Remove-Item $includeCycleOutputDirectory -Recurse -Force }
+    New-Item -ItemType Directory -Path $includeCycleOutputDirectory -Force | Out-Null
+
+    # The FAILURE is the point here, so its stderr must not become a terminating
+    # error: Windows PowerShell turns a native command's stderr into an error
+    # record when the two streams are merged (`2>&1`), and both this script and
+    # the acceptance runner it is called from run with
+    # $ErrorActionPreference = "Stop". The preference is relaxed for exactly this
+    # one invocation, so the check is a check on Windows PowerShell and on
+    # PowerShell 7 alike.
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $hlslccPath $includeCycleShaderPath --output-directory $includeCycleOutputDirectory --paths $pathConfigurationFile --quiet 2>&1 | Out-Null
+        $includeCycleExitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+
+    Add-Check "an #include cycle is refused" ($includeCycleExitCode -ne 0)
+}
+else {
+    Add-Check "the include-cycle test shader exists" $false
+}
+
+# ---------------------------------------------------------------------------
+# the engine's POST-PROCESSING shader
+# ---------------------------------------------------------------------------
+# PostProcess.vsf holds THREE Pass blocks, all Unlit, and NONE of them defines its
+# vertex entry point: PostVertex is defined in PostProcessCommon.hlsl, which every
+# Pass includes. The generic checks above already compile each pass on its own;
+# these prove the shape the engine's post-processing item relies on.
+$postProcessShaderPath = Join-Path $repositoryRoot "Engine\Shaders\Runtime\PostProcess.vsf"
+
+if (Test-Path $postProcessShaderPath) {
+    $postProcessText = Get-MaskedShaderText (Get-Content $postProcessShaderPath -Raw)
+    $postProcessShaderBlocks = @(Get-ShaderBlocks $postProcessText "Shader")
+    $postProcessPassBlocks = @()
+    if ($postProcessShaderBlocks.Count -ge 1) {
+        $postProcessPassBlocks = @(Get-ShaderBlocks $postProcessShaderBlocks[0].Body "Pass")
+    }
+    Add-Check "PostProcess declares three Pass blocks" ($postProcessPassBlocks.Count -eq 3)
+
+    $postProcessDefiningVertex = @($postProcessPassBlocks | Where-Object { $_.Body -match '\bPostVertex\s*\(' })
+    Add-Check "no PostProcess Pass block defines PostVertex (the included file does)" ($postProcessDefiningVertex.Count -eq 0)
+
+    $postProcessLightModes = @()
+    foreach ($block in $postProcessPassBlocks) {
+        $match = [regex]::Match($block.Body, '(?im)^[ \t]*LightMode\s*=\s*"?(?<mode>[A-Za-z_][A-Za-z0-9_]*)"?')
+        if ($match.Success) { $postProcessLightModes += $match.Groups['mode'].Value }
+    }
+    Add-Check "every PostProcess Pass declares LightMode Unlit" (
+        $postProcessLightModes.Count -eq 3 -and
+        @($postProcessLightModes | Where-Object { $_ -ne "Unlit" }).Count -eq 0)
+
+    $postProcessManifestPath = Join-Path $outputDirectory "PostProcess.shader.json"
+    if (Test-Path $postProcessManifestPath) {
+        $postProcessManifest = Get-Content $postProcessManifestPath -Raw | ConvertFrom-Json
+        $postProcessPasses = @(@($postProcessManifest.variants)[0].passes)
+        $postProcessVertexEntries = @($postProcessPasses |
+            ForEach-Object { @($_.stages | Where-Object { $_.stage -eq "vertex" }) } |
+            ForEach-Object { $_.entryPoint })
+        $postProcessManifestLightModes = @($postProcessPasses | ForEach-Object { $_.lightMode })
+
+        Add-Check "the compiled PostProcess names PostVertex for every pass" (
+            $postProcessVertexEntries.Count -eq 3 -and
+            @($postProcessVertexEntries | Where-Object { $_ -ne "PostVertex" }).Count -eq 0)
+        Add-Check "the compiled PostProcess passes are all Unlit" (
+            $postProcessManifestLightModes.Count -eq 3 -and
+            @($postProcessManifestLightModes | Where-Object { $_ -ne "Unlit" }).Count -eq 0)
+    }
+    else {
+        Add-Check "PostProcess produced a manifest" $false
+    }
+}
+else {
+    Add-Check "the post-processing shader exists" $false
+}
+
+# ---------------------------------------------------------------------------
+# a shader that declares constant blocks of its OWN
+# ---------------------------------------------------------------------------
+# A block whose name is not one of the engine's six fixed names is not an error:
+# it is a block of the PASS's own, and HLSLCC places it in the engine's binding
+# slot pool in DECLARATION ORDER - the first at k_nUserBlockBindingBase (8), the
+# next at 9. This is the pool rule ShaderBindings.h describes, checked on the
+# container the engine would load.
+$userBlockShaderPath = Join-Path $repositoryRoot "Engine\Tools\Acceptance\Assets\UserBlockTest.vsf"
+
+if (Test-Path $userBlockShaderPath) {
+    $userBlockOutputDirectory = Join-Path $variantOutputDirectory "UserBlocks"
+    if (Test-Path $userBlockOutputDirectory) { Remove-Item $userBlockOutputDirectory -Recurse -Force }
+    New-Item -ItemType Directory -Path $userBlockOutputDirectory -Force | Out-Null
+
+    & $hlslccPath $userBlockShaderPath --output-directory $userBlockOutputDirectory --paths $pathConfigurationFile --quiet | Out-Null
+    Add-Check "the shader with blocks of its own compiled" ($LASTEXITCODE -eq 0)
+
+    $userBlockContainerPath = Join-Path $userBlockOutputDirectory "UserBlockTest.vsfo"
+    Add-Check "the shader with blocks of its own produced a container" (Test-Path $userBlockContainerPath)
+
+    if (Test-Path $userBlockContainerPath) {
+        $userBlockContainer = [System.IO.File]::ReadAllBytes($userBlockContainerPath)
+        $userBlockEntries = @(Read-ContainerEntries $userBlockContainer)
+        $userBlockDataOffset = Read-ContainerUInt32 $userBlockContainer 24
+
+        $ownBlockBindings = @{}
+        foreach ($entry in $userBlockEntries) {
+            for ($blockIndex = 0; $blockIndex -lt $entry.ConstantBufferCount; $blockIndex++) {
+                $block = Read-ContainerConstantBuffer $userBlockContainer $userBlockDataOffset $entry $blockIndex
+                if ($ownBlockBindings.ContainsKey($block.Name)) { continue }
+                $ownBlockBindings[$block.Name] = $block.Binding
+            }
+        }
+
+        Add-Check "the first block of the pass's own took pool slot 0 (binding $userBlockBindingBase)" (
+            $ownBlockBindings.ContainsKey("VspOwnFirstBlock") -and
+            $ownBlockBindings["VspOwnFirstBlock"] -eq $userBlockBindingBase)
+        Add-Check "the next block of the pass's own took pool slot 1 (binding $($userBlockBindingBase + 1))" (
+            $ownBlockBindings.ContainsKey("VspOwnSecondBlock") -and
+            $ownBlockBindings["VspOwnSecondBlock"] -eq ($userBlockBindingBase + 1))
+        if (-not $ownBlockBindings.ContainsKey("VspOwnFirstBlock")) {
+            Write-Host "    blocks found: $(($ownBlockBindings.Keys | Sort-Object) -join ', ')"
+        }
+
+        $userBlockBindingProblems = @(Get-ContainerBindingProblems $userBlockContainer $userBlockDataOffset $userBlockEntries)
+        Add-Check "the shader's own blocks sit where the engine's pool says" ($userBlockBindingProblems.Count -eq 0)
+        if ($userBlockBindingProblems.Count -gt 0) { Write-Host "    $($userBlockBindingProblems -join ', ')" }
+    }
+}
+else {
+    Add-Check "the user-block test shader exists" $false
+}
+
+# ---------------------------------------------------------------------------
 # the HLSL builtin library
 # ---------------------------------------------------------------------------
 # <Vsp/...> includes resolve against the builtin library HLSLCC ships next to
@@ -1466,6 +1723,31 @@ Pass
 
 $misplacedPassExitCode = Invoke-Hlslcc $misplacedPassPath $variantOutputDirectory @() @("--quiet")
 Add-Check "a Pass block outside the Shader block is rejected" ($misplacedPassExitCode -ne 0)
+
+# ---------------------------------------------------------------------------
+# an unknown LightMode
+# ---------------------------------------------------------------------------
+# The mode a Pass declares is part of the shader's identity, so a mode the engine
+# does not know is REFUSED - and the message names the accepted ones - instead of
+# being compiled into a pass nothing can select.
+$badLightModePath = Join-Path $variantOutputDirectory "BadLightMode.vsf"
+@'
+Shader "Vsp/BadLightMode"
+{
+    Pass
+    {
+        LightMode = "Screenspace"
+        #pragma vertex PassVertex
+        #pragma fragment PassFragment
+
+        float4 PassVertex(float2 position : POSITION) : SV_Position { return float4(position, 0.0, 1.0); }
+        float4 PassFragment() : SV_Target0 { return float4(1.0, 1.0, 1.0, 1.0); }
+    }
+}
+'@ | Set-Content -Path $badLightModePath -Encoding utf8
+
+$badLightModeExitCode = Invoke-Hlslcc $badLightModePath $variantOutputDirectory @() @("--quiet")
+Add-Check "an unknown LightMode is refused" ($badLightModeExitCode -ne 0)
 
 # ---------------------------------------------------------------------------
 # the engine's own shader directory

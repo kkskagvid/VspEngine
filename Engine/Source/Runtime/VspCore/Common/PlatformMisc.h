@@ -85,6 +85,16 @@ namespace Vsp
 		// exactly as a physical mouse does.
 		static void PostWindowMouseMoveMessage(void* pWindowHandle, int32 nClientX, int32 nClientY);
 
+		// RESIZES a window's CLIENT area, through the platform's own call, so the
+		// platform then reports it the way it reports a user's drag: a resize
+		// MESSAGE the engine's window layer turns into a resize event.
+		//
+		// It is the only way to test what a window resize does to the frame - the
+		// swapchain has to be rebuilt and the frame after it has to draw into the
+		// new one - without a person dragging the frame, and it goes through the
+		// real message path rather than reaching into the renderer.
+		static void ResizeWindow(void* pWindowHandle, uint32 uClientWidth, uint32 uClientHeight);
+
 		// -------- Raw input (device-relative input) --------
 		// Whether this platform can report the movement of the INPUT DEVICE itself
 		// - the mouse's own delta, in device units, with the cursor, its screen

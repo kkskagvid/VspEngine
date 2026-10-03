@@ -56,6 +56,7 @@ namespace VspEngine.UI
 				}
 				isOn = value;
 				Toggled?.Invoke(this);
+				RaiseWidgetEvent(UiWidgetEventKind.ValueChanged, isOn ? 1.0f : 0.0f);
 			}
 		}
 

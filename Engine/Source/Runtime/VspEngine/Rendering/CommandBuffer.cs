@@ -36,6 +36,59 @@ namespace VspEngine.Rendering
 		/// <summary>Ends the frame's render pass.</summary>
 		public void EndRenderPass() => RhiApi.VspRhi_CmdEndRenderPass();
 
+		/// <summary>
+		/// Chooses WHERE the next <see cref="BeginRenderPass"/> draws, and the
+		/// colour it clears to. A null target means the BACK BUFFER, which is what
+		/// a frame uses unless it says otherwise.
+		///
+		/// It is remembered rather than acted on: this command says where the NEXT
+		/// pass goes, so a pipeline records it in front of the pass it describes.
+		/// A pass on a target ends in the layout a shader reads it in, so the pass
+		/// that follows may sample it with no explicit transition.
+		/// </summary>
+		public void SetRenderTarget(RenderTarget? renderTarget, Color clearColor)
+		{
+			int handle = 0;
+			if (renderTarget != null)
+			{
+				if (!renderTarget.IsValid)
+				{
+					Debug.LogError("Rendering.CommandBuffer: the render target is not valid; "
+						+ "the next pass draws into the back buffer.");
+				}
+				else
+				{
+					handle = renderTarget.NativeHandle;
+				}
+			}
+
+			RhiApi.VspRhi_CmdSetRenderTarget(handle, clearColor.R, clearColor.G, clearColor.B, clearColor.A);
+		}
+
+		/// <summary>Chooses the back buffer as the next pass's target, clearing to black.</summary>
+		public void SetRenderTarget(RenderTarget? renderTarget) =>
+			SetRenderTarget(renderTarget, new Color(0.0f, 0.0f, 0.0f, 1.0f));
+
+		/// <summary>
+		/// Hands the frame a shadow map: the render target a shadow-casting pass
+		/// drew the casters' depth into. The engine writes its depth texture into
+		/// the <c>VspShadow</c> block every draw of the frame reads, so a pipeline
+		/// renders the map once and every lit draw sees it.
+		///
+		/// It is FRAME state, so a pipeline that casts shadows sets it every frame;
+		/// a frame that sets none has no shadow map and is fully lit.
+		/// </summary>
+		public void SetShadowMap(RenderTarget? shadowMap)
+		{
+			int handle = 0;
+			if (shadowMap != null && shadowMap.IsValid)
+			{
+				handle = shadowMap.NativeHandle;
+			}
+
+			RhiApi.VspRhi_SetFrameShadowMap(handle);
+		}
+
 		/// <summary>Sets the viewport rectangle in pixels.</summary>
 		public void SetViewport(float x, float y, float width, float height) =>
 			RhiApi.VspRhi_CmdSetViewport(x, y, width, height);

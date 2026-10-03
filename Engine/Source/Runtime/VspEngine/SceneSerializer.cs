@@ -6,6 +6,38 @@ using System.Text.Json;
 namespace VspEngine
 {
 	/// <summary>
+	/// THE BACKEND a scene file is written and read through WHEN it is not JSON.
+	///
+	/// The engine captures and restores a scene itself (<see cref="SceneSerializer"/>),
+	/// but the .assets/YAML encoding lives in the editor module, which references
+	/// the engine - never the other way round. This interface is the seam: the
+	/// editor implements it and publishes it through <see cref="SceneAssetCodecs"/>,
+	/// and the engine's <c>SaveSceneAssets</c>/<c>TryLoadSceneAssets</c> use it
+	/// without knowing what a YAML document is.
+	///
+	/// The scene WALK and the RESTORE logic stay in the engine; only the encoding
+	/// crosses this seam, so a second format cannot grow a second walk.
+	/// </summary>
+	public interface ISceneAssetCodec
+	{
+		/// <summary>Renders a captured scene as the file's text.</summary>
+		bool TryWrite(SceneRecord record, out string documentText, out string errorText);
+
+		/// <summary>Reads a captured scene back out of the file's text.</summary>
+		bool TryRead(string documentText, out SceneRecord record, out string errorText);
+	}
+
+	/// <summary>
+	/// The .assets codec this run registered, or null when none was. The editor
+	/// module registers its YAML codec when it starts, so a game that never opens
+	/// the editor never loads it.
+	/// </summary>
+	public static class SceneAssetCodecs
+	{
+		public static ISceneAssetCodec? Current { get; set; }
+	}
+
+	/// <summary>
 	/// One object's coordinates, in both spaces a transform lives in.
 	///
 	/// LOCAL is where the object sits relative to its parent - the values a scene
@@ -60,6 +92,48 @@ namespace VspEngine
 		}
 	}
 
+	/// <summary>
+	/// ONE COMPONENT OF A SERIALIZED OBJECT: what it is, and - for the components a
+	/// scene has to be able to rebuild - what it holds.
+	///
+	/// WHY THE GEOMETRY IS INLINE. A mesh filter is recorded with the mesh's OWN
+	/// vertices, normals, texture coordinates and triangles rather than with a path
+	/// to a mesh asset, because a project's asset files are metadata documents today
+	/// (Assembly/Assets/Meshes/Cube.assets holds no geometry) and a scene that
+	/// referenced one could not be restored into anything drawable. Carrying the
+	/// geometry is what makes a saved scene SELF-CONTAINED; an asset reference
+	/// replaces it once the importer stores geometry, and this record keeps its shape
+	/// when it does.
+	///
+	/// A record that carries no geometry is still a component: a filter that names no
+	/// mesh is a filter, and a scene says so rather than dropping it.
+	/// </summary>
+	public sealed class SceneComponentRecord
+	{
+		/// <summary>A mesh filter, and the geometry it draws.</summary>
+		public const string MeshFilterType = "MeshFilter";
+
+		/// <summary>The renderer that puts an object in the frame's draw list.</summary>
+		public const string MeshRendererType = "MeshRenderer";
+
+		/// <summary>A camera, and the lens it looks through.</summary>
+		public const string CameraType = "Camera";
+
+		public string ComponentType { get; set; } = string.Empty;
+
+		/// <summary>Name the rebuilt mesh is given (a mesh has no other identity here).</summary>
+		public string MeshName { get; set; } = string.Empty;
+
+		public Vector3[] MeshVertices { get; set; } = System.Array.Empty<Vector3>();
+		public Vector3[] MeshNormals { get; set; } = System.Array.Empty<Vector3>();
+		public Vector2[] MeshUv { get; set; } = System.Array.Empty<Vector2>();
+		public uint[] MeshTriangles { get; set; } = System.Array.Empty<uint>();
+
+		public float CameraFieldOfView { get; set; } = 60.0f;
+		public float CameraNearClipPlane { get; set; } = 0.1f;
+		public float CameraFarClipPlane { get; set; } = 1000.0f;
+	}
+
 	/// <summary>One object of a serialized scene.</summary>
 	public sealed class SceneObjectRecord
 	{
@@ -67,7 +141,30 @@ namespace VspEngine
 		public bool ActiveSelf { get; set; } = true;
 		public int Layer { get; set; }
 
-		/// <summary>Handle of the object's parent, or 0 for a scene root.</summary>
+		/// <summary>The components the object carries, in the order they are restored.</summary>
+		public List<SceneComponentRecord> Components { get; } = new List<SceneComponentRecord>();
+
+		/// <summary>
+		/// Index of the object's PARENT in <see cref="SceneRecord.Objects"/>, or -1 for
+		/// a scene root. It is the only parent link a FILE can carry: a handle means
+		/// nothing in another run, and the file's own record order is what a reader
+		/// has to place a parent by.
+		/// </summary>
+		public int ParentRecordIndex { get; set; } = -1;
+
+		/// <summary>
+		/// Handle of the LIVE object this record was captured from, or 0 for a
+		/// record that came out of a file. It is runtime-only - a handle means
+		/// nothing in another run - so it is captured and used by an editor but
+		/// never written to a scene file.
+		/// </summary>
+		public uint GameObjectHandle { get; set; }
+
+		/// <summary>
+		/// Handle of the object's parent, or 0 for a scene root. It is the LIVE link a
+		/// capture carries, and it means nothing outside the run that made it - which
+		/// is why a file records <see cref="ParentRecordIndex"/> instead.
+		/// </summary>
 		public uint ParentGameObjectHandle { get; set; }
 
 		/// <summary>The coordinates the object is stored with, in both spaces.</summary>
@@ -101,6 +198,16 @@ namespace VspEngine
 		{
 			SceneRecord record = new SceneRecord();
 
+			// WHAT THE SCENE IS MADE OF, collected once for the whole walk: the
+			// renderables the frame gathers and the cameras a view looks through are
+			// both read from the ENGINE, never guessed from a name.
+			Dictionary<uint, uint> renderableByOwner = CollectRenderablesByOwner();
+			Dictionary<uint, Camera> cameraByOwner = CollectCamerasByOwner();
+
+			// The record index of every object captured, which is what a parent link
+			// becomes: a handle means nothing in another run.
+			Dictionary<uint, int> recordIndexByHandle = new Dictionary<uint, int>();
+
 			uint gameObjectCount = NativeApi.VspScene_GetLiveGameObjectCount();
 			for (uint gameObjectIndex = 0; gameObjectIndex < gameObjectCount; ++gameObjectIndex)
 			{
@@ -120,6 +227,7 @@ namespace VspEngine
 					Name = gameObject.Name,
 					ActiveSelf = gameObject.ActiveSelf,
 					Layer = gameObject.Layer,
+					GameObjectHandle = gameObjectHandle,
 					ParentGameObjectHandle = gameObject.Parent?.NativeHandle ?? 0,
 				};
 
@@ -128,10 +236,186 @@ namespace VspEngine
 					objectRecord.Transform = TransformRecord.FromTransform(transform);
 				}
 
+				// A renderer is why the object is in the frame's draw list, and a filter
+				// is what holds the geometry it draws; a camera is what a view looks
+				// through. They are the components a scene has to carry back.
+				if (renderableByOwner.ContainsKey(gameObjectHandle))
+				{
+					CaptureMeshComponents(gameObject, objectRecord);
+				}
+
+				if (cameraByOwner.TryGetValue(gameObjectHandle, out Camera? camera))
+				{
+					objectRecord.Components.Add(CaptureCameraComponent(camera));
+				}
+
 				record.Objects.Add(objectRecord);
+				recordIndexByHandle[gameObjectHandle] = record.Objects.Count - 1;
+			}
+
+			// THE PARENT LINKS, as record indices. A capture knows the handle AND the
+			// index; a file can only carry the index, so the capture writes the index it
+			// would have to read back.
+			foreach (SceneObjectRecord objectRecord in record.Objects)
+			{
+				if (objectRecord.ParentGameObjectHandle != 0 &&
+					recordIndexByHandle.TryGetValue(objectRecord.ParentGameObjectHandle, out int parentRecordIndex))
+				{
+					objectRecord.ParentRecordIndex = parentRecordIndex;
+				}
 			}
 
 			return record;
+		}
+
+		/// <summary>
+		/// The renderable component of every object that has one, by the object's
+		/// handle. The engine's own renderable list is the source: a component the
+		/// frame gathers is a component a scene has to record.
+		/// </summary>
+		private static Dictionary<uint, uint> CollectRenderablesByOwner()
+		{
+			Dictionary<uint, uint> renderableByOwner = new Dictionary<uint, uint>();
+
+			uint renderableCount = NativeApi.VspComponent_GetRenderableCount();
+			for (uint renderableIndex = 0; renderableIndex < renderableCount; ++renderableIndex)
+			{
+				uint componentHandle = NativeApi.VspComponent_GetRenderableHandle(renderableIndex);
+				if (componentHandle == 0)
+				{
+					continue;
+				}
+
+				uint ownerHandle = NativeApi.VspComponent_GetOwnerGameObject(componentHandle);
+				if (ownerHandle != 0)
+				{
+					renderableByOwner[ownerHandle] = componentHandle;
+				}
+			}
+
+			return renderableByOwner;
+		}
+
+		/// <summary>The camera of every object that has one, by the object's handle.</summary>
+		private static Dictionary<uint, Camera> CollectCamerasByOwner()
+		{
+			Dictionary<uint, Camera> cameraByOwner = new Dictionary<uint, Camera>();
+
+			Camera[] cameras = Camera.All();
+			for (int cameraIndex = 0; cameraIndex < cameras.Length; ++cameraIndex)
+			{
+				Camera camera = cameras[cameraIndex];
+				GameObject? owner = camera.OwnerGameObject;
+				if (owner != null && owner.NativeHandle != 0)
+				{
+					cameraByOwner[owner.NativeHandle] = camera;
+				}
+			}
+
+			return cameraByOwner;
+		}
+
+		/// <summary>
+		/// Records an object's mesh sides: the filter it draws through (with the
+		/// geometry that filter holds) and the renderer the frame gathers.
+		/// </summary>
+		private static void CaptureMeshComponents(GameObject gameObject, SceneObjectRecord objectRecord)
+		{
+			SceneComponentRecord rendererRecord = new SceneComponentRecord
+			{
+				ComponentType = SceneComponentRecord.MeshRendererType,
+			};
+
+			MeshFilter? meshFilter = MeshRenderer.FindMeshFilter(gameObject);
+			if (meshFilter == null || !meshFilter.IsValid)
+			{
+				// A renderable with no filter draws nothing. It is recorded anyway, so a
+				// scene says what the object HAD instead of quietly dropping it.
+				objectRecord.Components.Add(rendererRecord);
+				return;
+			}
+
+			SceneComponentRecord filterRecord = new SceneComponentRecord
+			{
+				ComponentType = SceneComponentRecord.MeshFilterType,
+			};
+
+			Mesh? mesh = meshFilter.Mesh;
+			if (mesh != null && mesh.IsValid)
+			{
+				filterRecord.MeshName = mesh.Name;
+				filterRecord.MeshVertices = mesh.Vertices;
+				filterRecord.MeshNormals = mesh.Normals;
+				filterRecord.MeshUv = mesh.Uv;
+				filterRecord.MeshTriangles = mesh.Triangles;
+			}
+
+			// The filter comes first: the renderer draws THROUGH it, and this is the
+			// order the restore creates them in.
+			objectRecord.Components.Add(filterRecord);
+			objectRecord.Components.Add(rendererRecord);
+		}
+
+		/// <summary>Records a camera: the lens it looks through is what a view needs back.</summary>
+		private static SceneComponentRecord CaptureCameraComponent(Camera camera)
+		{
+			return new SceneComponentRecord
+			{
+				ComponentType = SceneComponentRecord.CameraType,
+				CameraFieldOfView = camera.FieldOfView,
+				CameraNearClipPlane = camera.NearClipPlane,
+				CameraFarClipPlane = camera.FarClipPlane,
+			};
+		}
+
+		/// <summary>
+		/// Drops records by the live object they were captured from, and REMAPS every
+		/// remaining parent link: a record's parent is the INDEX of another record, so
+		/// removing one without remapping would silently re-parent the rest. A child whose
+		/// parent was removed becomes a scene root, because the parent it named is not in
+		/// the file and there is nothing else it could be.
+		/// </summary>
+		private static void RemoveExcludedObjects(SceneRecord record, IReadOnlyCollection<uint> excludedHandles)
+		{
+			Dictionary<int, int> newIndexByOldIndex = new Dictionary<int, int>();
+			List<SceneObjectRecord> keptRecords = new List<SceneObjectRecord>();
+
+			for (int objectIndex = 0; objectIndex < record.Objects.Count; ++objectIndex)
+			{
+				SceneObjectRecord objectRecord = record.Objects[objectIndex];
+
+				// A linear scan rather than a LINQ Contains: the exclusions are an editor's
+				// one or two tools, and the engine's serializer does not need a dependency
+				// on the query library for that.
+				bool isExcluded = false;
+				foreach (uint excludedHandle in excludedHandles)
+				{
+					if (excludedHandle == objectRecord.GameObjectHandle)
+					{
+						isExcluded = true;
+						break;
+					}
+				}
+
+				if (isExcluded)
+				{
+					continue;
+				}
+
+				newIndexByOldIndex[objectIndex] = keptRecords.Count;
+				keptRecords.Add(objectRecord);
+			}
+
+			foreach (SceneObjectRecord objectRecord in keptRecords)
+			{
+				objectRecord.ParentRecordIndex = objectRecord.ParentRecordIndex >= 0 &&
+					newIndexByOldIndex.TryGetValue(objectRecord.ParentRecordIndex, out int newParentIndex)
+						? newParentIndex
+						: -1;
+			}
+
+			record.Objects.Clear();
+			record.Objects.AddRange(keptRecords);
 		}
 
 		/// <summary>Renders the scene as indented JSON.</summary>
@@ -297,6 +581,107 @@ namespace VspEngine
 			}
 		}
 
+		// -----------------------------------------------------------------
+		// The .assets backend
+		// -----------------------------------------------------------------
+
+		/// <summary>
+		/// Captures the live scene and writes it as an .assets document through the
+		/// registered codec. Returns false (with the reason logged) when no codec is
+		/// registered or the file cannot be written.
+		/// </summary>
+		public static bool SaveSceneAssets(string filePath, out string errorText) =>
+			SaveSceneAssets(filePath, null, out errorText);
+
+		/// <summary>
+		/// Saves the live scene as an .assets document, LEAVING OUT the objects a caller
+		/// names. An editor saves the scene it is EDITING: the camera it navigates with is
+		/// the editor's tool rather than part of the project, and writing it into the file
+		/// would put a fresh one in the scene every time the file is opened again.
+		/// </summary>
+		public static bool SaveSceneAssets(
+			string filePath,
+			IReadOnlyCollection<uint>? excludedGameObjectHandles,
+			out string errorText)
+		{
+			errorText = string.Empty;
+			if (string.IsNullOrEmpty(filePath))
+			{
+				errorText = "the scene asset path is empty";
+				Debug.LogError("SceneSerializer: " + errorText + ".");
+				return false;
+			}
+
+			ISceneAssetCodec? codec = SceneAssetCodecs.Current;
+			if (codec == null)
+			{
+				errorText = "no .assets codec is registered, so the scene cannot be written as one; "
+					+ "the editor module registers it when it starts";
+				Debug.LogError("SceneSerializer: " + errorText + ".");
+				return false;
+			}
+
+			SceneRecord record = CaptureScene();
+			if (excludedGameObjectHandles != null && excludedGameObjectHandles.Count > 0)
+			{
+				RemoveExcludedObjects(record, excludedGameObjectHandles);
+			}
+
+			if (!codec.TryWrite(record, out string documentText, out errorText))
+			{
+				Debug.LogError("SceneSerializer: the scene could not be written as .assets: " + errorText + ".");
+				return false;
+			}
+
+			try
+			{
+				System.IO.File.WriteAllText(filePath, documentText);
+				Debug.Log("SceneSerializer: the scene (" + record.Objects.Count + " object(s)) was written to '"
+					+ filePath + "' as an .assets document.");
+				return true;
+			}
+			catch (Exception exception)
+			{
+				errorText = "cannot write the scene asset '" + filePath + "': " + exception.Message;
+				Debug.LogError("SceneSerializer: " + errorText + ".");
+				return false;
+			}
+		}
+
+		/// <summary>Reads an .assets scene through the registered codec.</summary>
+		public static bool TryLoadSceneAssets(string filePath, out SceneRecord record, out string errorText)
+		{
+			record = new SceneRecord();
+			errorText = string.Empty;
+
+			ISceneAssetCodec? codec = SceneAssetCodecs.Current;
+			if (codec == null)
+			{
+				errorText = "no .assets codec is registered, so an .assets scene cannot be read";
+				Debug.LogError("SceneSerializer: " + errorText + ".");
+				return false;
+			}
+
+			string documentText;
+			try
+			{
+				documentText = System.IO.File.ReadAllText(filePath);
+			}
+			catch (Exception exception)
+			{
+				errorText = "cannot read the scene asset '" + filePath + "': " + exception.Message;
+				Debug.LogError("SceneSerializer: " + errorText + ".");
+				return false;
+			}
+
+			if (!codec.TryRead(documentText, out record, out errorText))
+			{
+				Debug.LogError("SceneSerializer: '" + filePath + "' is not a readable scene asset: " + errorText + ".");
+				return false;
+			}
+			return true;
+		}
+
 		/// <summary>Destroys every game object of the live scene.</summary>
 		public static void DestroyAllGameObjects()
 		{
@@ -368,6 +753,165 @@ namespace VspEngine
 				createdObjects.Add(gameObject);
 			}
 
+			// THE PARENT CHAIN, applied once every object exists: a scene lists a
+			// parent before its children, but a link only makes sense when both ends
+			// are there, and a file carries the parent as a RECORD INDEX because a
+			// handle means nothing in another run.
+			for (int objectIndex = 0; objectIndex < record.Objects.Count; ++objectIndex)
+			{
+				int parentRecordIndex = record.Objects[objectIndex].ParentRecordIndex;
+				if (parentRecordIndex < 0 || parentRecordIndex >= createdObjects.Count || parentRecordIndex == objectIndex)
+				{
+					continue;
+				}
+
+				Transform childTransform = createdObjects[objectIndex].Transform;
+				Transform parentTransform = createdObjects[parentRecordIndex].Transform;
+				if (!childTransform.SetParent(parentTransform, false))
+				{
+					Debug.LogError("SceneSerializer.RestoreScene: '" + record.Objects[objectIndex].Name
+						+ "' could not be parented to '" + record.Objects[parentRecordIndex].Name
+						+ "'; it stays a scene root.");
+				}
+			}
+
+			// THE COMPONENTS, in the order the record lists them, so an object is
+			// drawable the moment the scene it came from is restored.
+			for (int objectIndex = 0; objectIndex < record.Objects.Count; ++objectIndex)
+			{
+				if (!RestoreComponents(createdObjects[objectIndex], record.Objects[objectIndex].Components))
+				{
+					// The reason is in the log; the objects that were created stay, so a
+					// partly-restored scene is still a scene to look at.
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		/// <summary>
+		/// Creates one object's components. False - with the reason logged - when the
+		/// engine refused one, so a caller can tell a restored scene from a scene that
+		/// lost what it was made of.
+		/// </summary>
+		private static bool RestoreComponents(GameObject gameObject, List<SceneComponentRecord> componentRecords)
+		{
+			foreach (SceneComponentRecord componentRecord in componentRecords)
+			{
+				switch (componentRecord.ComponentType)
+				{
+				case SceneComponentRecord.MeshFilterType:
+				{
+					MeshFilter? meshFilter = MeshFilter.Create(gameObject);
+					if (meshFilter == null)
+					{
+						Debug.LogError("SceneSerializer.RestoreScene: the mesh filter of '" + gameObject.Name
+							+ "' could not be created.");
+						return false;
+					}
+
+					if (!RestoreMesh(meshFilter, componentRecord))
+					{
+						return false;
+					}
+					break;
+				}
+
+				case SceneComponentRecord.MeshRendererType:
+					if (MeshRenderer.Create(gameObject) == null)
+					{
+						Debug.LogError("SceneSerializer.RestoreScene: the mesh renderer of '" + gameObject.Name
+							+ "' could not be created, so the object is not drawn.");
+						return false;
+					}
+					break;
+
+				case SceneComponentRecord.CameraType:
+				{
+					Camera? camera = Camera.Create(gameObject);
+					if (camera == null)
+					{
+						Debug.LogError("SceneSerializer.RestoreScene: the camera of '" + gameObject.Name
+							+ "' could not be created.");
+						return false;
+					}
+
+					camera.FieldOfView = componentRecord.CameraFieldOfView;
+					camera.NearClipPlane = componentRecord.CameraNearClipPlane;
+					camera.FarClipPlane = componentRecord.CameraFarClipPlane;
+					break;
+				}
+
+				default:
+					// A document may name a component kind this build does not have (a
+					// newer tool wrote it). Saying so is the difference between a scene
+					// that lost something and a scene that never had it.
+					Debug.LogWarning("SceneSerializer.RestoreScene: '" + gameObject.Name
+						+ "' carries a component this build does not know ('" + componentRecord.ComponentType
+						+ "'); it is skipped.");
+					break;
+				}
+			}
+
+			return true;
+		}
+
+		/// <summary>
+		/// Rebuilds the mesh a filter draws, from the geometry the record carries. A
+		/// record with no geometry restores a filter that draws nothing, which is
+		/// exactly what it was captured from.
+		/// </summary>
+		private static bool RestoreMesh(MeshFilter meshFilter, SceneComponentRecord componentRecord)
+		{
+			if (componentRecord.MeshVertices.Length == 0 || componentRecord.MeshTriangles.Length == 0)
+			{
+				return true;
+			}
+
+			Mesh? mesh = Mesh.Create(string.IsNullOrEmpty(componentRecord.MeshName)
+				? "SceneMesh"
+				: componentRecord.MeshName);
+			if (mesh == null)
+			{
+				Debug.LogError("SceneSerializer.RestoreScene: the mesh '" + componentRecord.MeshName
+					+ "' could not be created, so the filter draws nothing.");
+				return false;
+			}
+
+			for (int vertexIndex = 0; vertexIndex < componentRecord.MeshVertices.Length; ++vertexIndex)
+			{
+				Vector3 normal = vertexIndex < componentRecord.MeshNormals.Length
+					? componentRecord.MeshNormals[vertexIndex]
+					: Vector3.UnitY;
+				Vector2 textureCoordinate = vertexIndex < componentRecord.MeshUv.Length
+					? componentRecord.MeshUv[vertexIndex]
+					: Vector2.Zero;
+
+				if (mesh.AddVertex(componentRecord.MeshVertices[vertexIndex], normal, textureCoordinate) < 0)
+				{
+					Debug.LogError("SceneSerializer.RestoreScene: vertex " + vertexIndex + " of mesh '"
+						+ componentRecord.MeshName + "' was refused, so the mesh is left as it is.");
+					return false;
+				}
+			}
+
+			for (int triangleIndex = 0; triangleIndex + 2 < componentRecord.MeshTriangles.Length; triangleIndex += 3)
+			{
+				// The mesh's own API indexes vertices by int; the record keeps them as the
+				// uint an index buffer holds, so the conversion is here, once.
+				if (!mesh.AddTriangle(
+					(int)componentRecord.MeshTriangles[triangleIndex],
+					(int)componentRecord.MeshTriangles[triangleIndex + 1],
+					(int)componentRecord.MeshTriangles[triangleIndex + 2]))
+				{
+					Debug.LogError("SceneSerializer.RestoreScene: triangle " + (triangleIndex / 3) + " of mesh '"
+						+ componentRecord.MeshName + "' was refused, so the mesh is left as it is.");
+					return false;
+				}
+			}
+
+			meshFilter.Mesh = mesh;
 			return true;
 		}
 

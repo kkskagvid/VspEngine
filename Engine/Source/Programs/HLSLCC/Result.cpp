@@ -14,6 +14,9 @@ namespace Hlslcc
 		case HlslccResult::FailReflection:           return "the produced SPIR-V could not be read for reflection";
 		case HlslccResult::FailInvalidArgument:      return "an argument the caller passed is unusable";
 		case HlslccResult::FailWriteOutput:          return "an output file could not be written";
+		case HlslccResult::FailIncludeNotFound:      return "an #include could not be resolved against the compiler's include directories";
+		case HlslccResult::FailIncludeCycle:         return "the #include chain of the source is cyclic";
+		case HlslccResult::FailIncludeLimit:         return "the #include chain of the source is deeper or larger than the resolver allows";
 		default:                                     return "unknown failure";
 		}
 	}

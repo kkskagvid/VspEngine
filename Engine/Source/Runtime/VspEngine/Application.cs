@@ -68,7 +68,7 @@ namespace VspEngine
 		/// Whether THIS RUN has the in-game editor on. It is the run's
 		/// configuration (<c>--editor</c>, or <c>"editor": true</c> in launch.json),
 		/// not a scene setting, so a game reads it once and decides whether to draw
-		/// the editor's views (<c>VspEngine.Editor.EditorWindow</c>).
+		/// the editor's views (<c>VspEditor.EditorApplication</c>).
 		/// </summary>
 		public static bool IsEditorEnabled => NativeApi.VspApplication_IsEditorEnabled() != 0;
 

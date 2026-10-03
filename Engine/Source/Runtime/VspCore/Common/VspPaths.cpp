@@ -684,8 +684,13 @@ namespace Vsp
 
 	VspString VspPaths::ResolveGameAssemblyPath() const
 	{
+		return ResolveAssemblyPath(m_sGameAssemblyFileName);
+	}
+
+	VspString VspPaths::ResolveAssemblyPath(const VspString& sAssemblyFileName) const
+	{
 		const VspString sBesideExecutable =
-			VspPathBuilder(m_sExecutableDirectory).ToPathWith(m_sGameAssemblyFileName);
+			VspPathBuilder(m_sExecutableDirectory).ToPathWith(sAssemblyFileName);
 		if (PlatformMisc::DoesFileExist(sBesideExecutable))
 		{
 			return sBesideExecutable;
@@ -694,7 +699,7 @@ namespace Vsp
 		for (size_t nDirectoryIndex = 0; nDirectoryIndex < m_AssemblyDirectoryCandidates.GetSize(); ++nDirectoryIndex)
 		{
 			VspPathBuilder builder(Resolve(m_AssemblyDirectoryCandidates[nDirectoryIndex]));
-			const VspString sCandidatePath = builder.ToPathWith(m_sGameAssemblyFileName);
+			const VspString sCandidatePath = builder.ToPathWith(sAssemblyFileName);
 			if (PlatformMisc::DoesFileExist(sCandidatePath))
 			{
 				return sCandidatePath;

@@ -44,7 +44,7 @@ Shader "Vsp/BuiltinLibraryTest"
             column_major float4x4 ViewMatrix;
             column_major float4x4 ProjectionMatrix;
             column_major float4x4 CameraToWorldMatrix;
-        CONSTANT_BUFFER_END(PerCamera)
+        CONSTANT_BUFFER_END
 
         // The engine's per-draw block: the ONE uniform block besides the camera,
         // laid out by natural alignment. The two bindless slots travel as one
@@ -55,7 +55,7 @@ Shader "Vsp/BuiltinLibraryTest"
             float4 LightColor;       // offset 16  rgb = color
             float4 BaseColor;        // offset 32  rgb = albedo, a = roughness
             uint4  TextureSlots;     // offset 48  x = albedo map slot, y = normal map slot
-        CONSTANT_BUFFER_END(PreDraw)
+        CONSTANT_BUFFER_END
 
         BuiltinVertexOutput PassVertex(BuiltinVertexInput input)
         {

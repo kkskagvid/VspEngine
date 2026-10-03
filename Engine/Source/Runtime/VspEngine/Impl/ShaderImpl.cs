@@ -42,15 +42,6 @@ namespace VspEngine
 		internal static extern int VspShaderAsset_GetCompiledVariantIndex(uint shaderHandle, uint variantIndex);
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-		internal static extern int VspShaderAsset_GetEntryPointName(uint shaderHandle, uint variantIndex, int stage, byte[] bufferUtf8, int bufferCapacityBytes);
-
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-		internal static extern int VspShaderAsset_GetStageSpirvByteCount(uint shaderHandle, uint variantIndex, int stage);
-
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-		internal static extern int VspShaderAsset_CopyStageSpirv(uint shaderHandle, uint variantIndex, int stage, [Out] byte[] buffer, uint bufferCapacity);
-
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspShaderAsset_GetStageReflectionSummary(uint shaderHandle, uint variantIndex, int stage, [Out] uint[] outValues);
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
@@ -81,5 +72,31 @@ namespace VspEngine
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspShaderAsset_GetKeywordGroupState(uint shaderHandle, uint groupIndex, uint stateIndex, byte[] bufferUtf8, int bufferCapacityBytes);
+
+		// ---- One PASS of a shader ----
+		// A shader may hold several Pass blocks and every one of them is a complete
+		// pair of stages, so a pass-aware accessor is what lets a pipeline be built
+		// per pass rather than only for the first one. A single-pass shader answers
+		// these exactly as the pass-0 accessors above do.
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetPassCount(uint shaderHandle, uint variantIndex);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetPassName(uint shaderHandle, uint variantIndex, uint passIndex, byte[] bufferUtf8, int bufferCapacityBytes);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetPassLightMode(uint shaderHandle, uint variantIndex, uint passIndex, byte[] bufferUtf8, int bufferCapacityBytes);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetPassEntryPointName(uint shaderHandle, uint variantIndex, uint passIndex, int stage, byte[] bufferUtf8, int bufferCapacityBytes);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetPassStageSpirvByteCount(uint shaderHandle, uint variantIndex, uint passIndex, int stage);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_CopyPassStageSpirv(uint shaderHandle, uint variantIndex, uint passIndex, int stage, [Out] byte[] buffer, uint bufferCapacity);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetPassStageReflectionSummary(uint shaderHandle, uint variantIndex, uint passIndex, int stage, [Out] uint[] outValues);
 	}
 }

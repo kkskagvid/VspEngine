@@ -11,6 +11,7 @@
 #include "Core/EngineConfiguration.h"
 #include "Core/Input/InputManager.h"
 #include "Core/Logging/Log.h"
+#include "Editor/EditorEngine.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Graphics/Rhi/RenderCore.h"
 #include "Math/Simd.h"
@@ -43,6 +44,7 @@ namespace Vsp
 		// Key- and mouse-simulation bookkeeping (acceptance tests).
 		size_t nNextKeyStepIndex = 0;
 		size_t nNextMouseStepIndex = 0;
+		size_t nNextResizeStepIndex = 0;
 		uint32 uPendingKeyUpCode = 0;
 		uint32 uKeyUpDueMilliseconds = 0;
 
@@ -348,6 +350,26 @@ namespace Vsp
 			LOG_ERROR(kLogTag, "The shadow-matrix self-test reported {} failed check(s): {}", nShadowFailedCheckCount, pShadowReportText);
 		}
 
+		// The editor's launch policy is arithmetic over names and flags - no device,
+		// no window, no files - so it is answered the same way the shadow matrices
+		// are: once, here, and in the log.
+		char sEditorSelfTestReport[2048] = {};
+		const int32 nEditorFailedCheckCount = EditorEngine::RunSelfTest(sEditorSelfTestReport, sizeof(sEditorSelfTestReport));
+
+		// Through a const pointer on purpose, like the report above: a writable char
+		// array is the shape the formatter reads as an OUTPUT buffer, and this text is
+		// read.
+		const char* pEditorReportText = sEditorSelfTestReport;
+		if (nEditorFailedCheckCount == 0)
+		{
+			LOG_INFO(kLogTag, "{}", pEditorReportText);
+		}
+		else
+		{
+			LOG_ERROR(kLogTag, "The editor-engine self-test reported {} failed check(s): {}",
+				nEditorFailedCheckCount, pEditorReportText);
+		}
+
 		LOG_INFO(kLogTag, "Physics world ready (gravity {} down, {} solver pass(es) per step, automatic step {}).",
 			PhysicsWorld::Get().GetGravity().fY,
 			PhysicsWorld::Get().GetSolverIterationCount(),
@@ -582,6 +604,25 @@ namespace Vsp
 					InputManager::Get().ExpectScriptedMousePosition(mouseStep.nClientX, mouseStep.nClientY);
 					PlatformMisc::PostWindowMouseMoveMessage(pWindowHandle, mouseStep.nClientX, mouseStep.nClientY);
 					++m_pImpl->nNextMouseStepIndex;
+				}
+
+				// Synthetic WINDOW RESIZES. The window is resized through the
+				// platform, so the platform reports it exactly as it reports a user
+				// dragging the frame: the engine has to rebuild its swapchain and
+				// keep drawing, which is what a run that resizes proves.
+				ArrayList<GameEngineConfig::ResizeSimulationStep>& resizeSteps =
+					m_pImpl->Config.ResizeSimulationSteps;
+				while (m_pImpl->nNextResizeStepIndex < resizeSteps.GetSize() &&
+					resizeSteps[m_pImpl->nNextResizeStepIndex].uStartMilliseconds <= uElapsedMilliseconds)
+				{
+					const GameEngineConfig::ResizeSimulationStep& resizeStep =
+						resizeSteps[m_pImpl->nNextResizeStepIndex];
+					LOG_INFO(kLogTag, "Resizing the window to {}x{} at {} ms.",
+						resizeStep.uClientWidth, resizeStep.uClientHeight, uElapsedMilliseconds);
+
+					PlatformMisc::ResizeWindow(
+						pWindowHandle, resizeStep.uClientWidth, resizeStep.uClientHeight);
+					++m_pImpl->nNextResizeStepIndex;
 				}
 			}
 

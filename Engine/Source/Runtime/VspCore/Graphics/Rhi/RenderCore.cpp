@@ -37,6 +37,13 @@ namespace Vsp
 		m_uMaterialConstantCount = 0;
 		m_bHasCurrentMaterial = false;
 		m_uCurrentMaterialByteCount = 0;
+
+		// A frame starts with no shadow map. Unlike the camera - which a frame
+		// that says nothing about keeps - a map is a RESOURCE HANDLE, and a handle
+		// that outlived the target it named would be read as whatever took that
+		// slot. A frame that renders no shadow pass simply has no shadow map.
+		m_uFrameShadowMap = 0;
+
 		InvalidateBoundState();
 		m_Commands.Clear();
 	}
@@ -108,6 +115,22 @@ namespace Vsp
 		m_bHasCurrentPipeline = false;
 		m_bHasCurrentVertexBuffer = false;
 		m_bHasCurrentIndexBuffer = false;
+	}
+
+	void RenderCore::SetRenderTarget(RhiRenderTargetHandle uRenderTarget, float fClearR, float fClearG, float fClearB, float fClearA)
+	{
+		// WHERE the next pass draws, and what it clears to. Handle 0 is the back
+		// buffer, so a pipeline that never calls this records exactly the frame it
+		// always did; any other handle is a target the pipeline created, and the
+		// clear colour travels WITH the command because two passes of one frame
+		// can clear to different colours - the frame's own clear colour is the
+		// window's and stays the window's.
+		RhiCommand& command = AddCommand(RhiCommandType::SetRenderTarget);
+		command.uResourceHandle = uRenderTarget;
+		command.fValue[0] = fClearR;
+		command.fValue[1] = fClearG;
+		command.fValue[2] = fClearB;
+		command.fValue[3] = fClearA;
 	}
 
 	void RenderCore::BeginRenderPass()
@@ -377,7 +400,9 @@ namespace Vsp
 		const RhiFrameCamera& frameCamera,
 		const float* pFrameLightDirection,
 		float outLightViewMatrix[16],
-		float outLightViewProjectionMatrix[16])
+		float outLightViewProjectionMatrix[16],
+		float fShadowDistance,
+		float* pOutLightDepthRange)
 	{
 		if (!frameCamera.bIsSet || pFrameLightDirection == nullptr)
 		{
@@ -400,10 +425,24 @@ namespace Vsp
 			return true;
 		}
 
+		// The box is as deep as the frame SHADOWS: the camera's far plane by default,
+		// or the shadow distance a pipeline asked for when it wants a map that
+		// resolves what is near instead of smearing it over the whole view.
 		float radius = frameCamera.fFarClipPlane;
+		if (fShadowDistance > 1.0f)
+		{
+			radius = (fShadowDistance < radius) ? fShadowDistance : radius;
+		}
 		if (!(radius > 1.0f) || !std::isfinite(radius))
 		{
 			radius = 50.0f;
+		}
+
+		if (pOutLightDepthRange != nullptr)
+		{
+			// The box runs from the light to two radii along the direction it
+			// travels, so this is the world distance the map's [0, 1] depth covers.
+			*pOutLightDepthRange = radius * 2.0f;
 		}
 
 		const float center[3] = { frameCamera.fPosition[0], frameCamera.fPosition[1], frameCamera.fPosition[2] };

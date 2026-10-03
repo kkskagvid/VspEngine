@@ -68,7 +68,7 @@ struct UiFragmentInput
 CONSTANT_BUFFER(PreDraw)
     float4 TintColor;       // offset 0   (multiplies the vertex colour)
     uint4  DrawParameters;  // offset 16  (x = the bindless slot this draw samples)
-CONSTANT_BUFFER_END(PreDraw)
+CONSTANT_BUFFER_END
 
 // The bindless array and its sampling helpers.
 #include <Vsp/Texture.hlsl>

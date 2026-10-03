@@ -34,6 +34,18 @@ namespace Hlslcc
 
 		// An output file could not be written.
 		FailWriteOutput,
+
+		// An #include of a source could not be resolved against the directories
+		// the compiler was given.
+		FailIncludeNotFound,
+
+		// The #include chain of a source is cyclic: a file includes itself,
+		// directly or through another file.
+		FailIncludeCycle,
+
+		// The #include chain of a source is deeper, or its expanded text larger,
+		// than the resolver allows.
+		FailIncludeLimit,
 	};
 
 	// Human-readable text of a result code (never null).

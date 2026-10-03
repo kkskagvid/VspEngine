@@ -324,6 +324,27 @@ namespace Vsp
 			}
 		}
 
+		// ---- The LIGHT MODE of every pass, out of the metadata ----
+		// A Pass block declares what it is FOR - the lit pass of a shader, the one
+		// that renders a shadow map, the one that writes depth - and a pipeline
+		// reads it to find the pass it wants instead of assuming that pass 0 is the
+		// lit one. The container's metadata carries one entry per pass, keyed by the
+		// pass INDEX, so a module of any pass can be given the mode its block stated.
+		char sPassLightModes[Shader::k_nMaxPassCount][Shader::k_nMaxKeywordNameLength] = {};
+		const JsonValue& metadataPasses = metadata["passes"];
+		for (uint32 uMetadataPassIndex = 0; uMetadataPassIndex < metadataPasses.GetElementCount(); ++uMetadataPassIndex)
+		{
+			const JsonValue& passJson = metadataPasses.GetElement(uMetadataPassIndex);
+			const uint32 uPassIndex = passJson.GetMemberUInt32("index", uMetadataPassIndex);
+			if (uPassIndex >= Shader::k_nMaxPassCount)
+			{
+				continue;
+			}
+
+			strncpy_s(sPassLightModes[uPassIndex], Shader::k_nMaxKeywordNameLength,
+				passJson.GetMemberString("lightMode", "Forward").GetData(), _TRUNCATE);
+		}
+
 		// ---- The modules, straight out of the container's index table ----
 		for (uint32 uEntryIndex = 0; uEntryIndex < container.GetEntryCount(); ++uEntryIndex)
 		{
@@ -349,6 +370,7 @@ namespace Vsp
 			}
 
 			strncpy_s(pPass->Name, sizeof(pPass->Name), pEntry->PassName, _TRUNCATE);
+			strncpy_s(pPass->LightMode, sizeof(pPass->LightMode), sPassLightModes[uPassIndex], _TRUNCATE);
 
 			Shader::StageModule& stage = pPass->Stages[pEntry->uStageIndex];
 			strncpy_s(stage.EntryPointName, sizeof(stage.EntryPointName), pEntry->EntryPointName, _TRUNCATE);

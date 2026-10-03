@@ -75,7 +75,7 @@ CONSTANT_BUFFER(PreDraw)
     float4 SunDirection;   // offset 48  xyz = the direction TOWARDS the sun, w = intensity
     float4 SunColor;       // offset 64  rgb = the sun's colour, a = cosine of its angular radius
     float4 SkyShape;       // offset 80  x = zenith falloff, y = below-horizon falloff, z = glow falloff
-CONSTANT_BUFFER_END(PreDraw)
+CONSTANT_BUFFER_END
 
 // Per-frame camera: a uniform buffer the ENGINE fills from the camera the render
 // pipeline handed to the frame. The block is opened with the engine's own name
@@ -90,7 +90,7 @@ CONSTANT_BUFFER(PerCamera)
     column_major float4x4 ViewMatrix;
     column_major float4x4 ProjectionMatrix;
     column_major float4x4 CameraToWorldMatrix;
-CONSTANT_BUFFER_END(PerCamera)
+CONSTANT_BUFFER_END
 
 // The builtin library brings the constants and the small vector helpers
 // (SafeNormalize, Remap, ...).

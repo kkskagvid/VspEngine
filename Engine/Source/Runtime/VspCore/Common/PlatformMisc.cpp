@@ -351,6 +351,53 @@ namespace Vsp
 #endif
 	}
 
+	void PlatformMisc::ResizeWindow(void* pWindowHandle, uint32 uClientWidth, uint32 uClientHeight)
+	{
+		if (pWindowHandle == nullptr)
+		{
+			return;
+		}
+		if (uClientWidth == 0 || uClientHeight == 0)
+		{
+			LOG_ERROR(kLogTag, "A window cannot be resized to {}x{}.", uClientWidth, uClientHeight);
+			return;
+		}
+
+#if VSP_PLATFORM_WINDOWS
+		// SetWindowPos takes the size of the WHOLE window (border and caption
+		// included), so the client size the caller asked for is turned into the
+		// window size the frame it asks for implies: the current frame is measured
+		// and its difference is added. A window with no frame (a borderless one)
+		// is the identity case, which is why the difference is measured rather
+		// than assumed.
+		HWND hWindow = static_cast<HWND>(pWindowHandle);
+
+		RECT currentClientRect = {};
+		RECT currentWindowRect = {};
+		if (!::GetClientRect(hWindow, &currentClientRect) || !::GetWindowRect(hWindow, &currentWindowRect))
+		{
+			LOG_ERROR(kLogTag, "The window's size could not be read, so it was not resized.");
+			return;
+		}
+
+		const int32 nFrameWidth =
+			(currentWindowRect.right - currentWindowRect.left) - (currentClientRect.right - currentClientRect.left);
+		const int32 nFrameHeight =
+			(currentWindowRect.bottom - currentWindowRect.top) - (currentClientRect.bottom - currentClientRect.top);
+
+		::SetWindowPos(
+			hWindow,
+			nullptr,
+			0,
+			0,
+			static_cast<int32>(uClientWidth) + nFrameWidth,
+			static_cast<int32>(uClientHeight) + nFrameHeight,
+			SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+#else
+		LOG_ERROR(kLogTag, "ResizeWindow is not implemented on this platform.");
+#endif
+	}
+
 	void PlatformMisc::PostWindowMouseMoveMessage(void* pWindowHandle, int32 nClientX, int32 nClientY)
 	{
 		if (pWindowHandle == nullptr)

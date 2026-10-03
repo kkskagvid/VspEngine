@@ -641,6 +641,33 @@ namespace Vsp
             PostQuitMessage(0);
             break;
 
+        case WM_ENTERSIZEMOVE:
+            // The user has grabbed the frame or an edge: Windows now runs its
+            // MODAL move/size loop, which keeps dispatching messages from inside
+            // the engine's own message pump while the engine's frame loop is
+            // suspended in DispatchMessage. Rebuilding the swapchain for every
+            // intermediate WM_SIZE of that loop is what made a drag stutter, so
+            // the intermediate sizes are recorded and ONE resize is reported
+            // when the user lets go (WM_EXITSIZEMOVE).
+            m_IsSizeMoveActive = true;
+            break;
+
+        case WM_EXITSIZEMOVE:
+            // The modal loop is over. The size the user settled on is reported
+            // once, and it is reported AFTER the loop: a renderer that rebuilds
+            // its swapchain for this size is rebuilding it outside the loop
+            // rather than in the middle of it.
+            m_IsSizeMoveActive = false;
+            if (m_EventCallback && !m_IsTransitioning)
+            {
+                RECT settledClientRect;
+                GetClientRect(hWnd, &settledClientRect);
+                WindowResizeEvent e(settledClientRect.right - settledClientRect.left,
+                    settledClientRect.bottom - settledClientRect.top);
+                m_EventCallback(e);
+            }
+            break;
+
         case WM_SIZE:
         {
             if (m_IsTransitioning)
@@ -662,6 +689,18 @@ namespace Vsp
                 break;
             case SIZE_RESTORED:
                 m_Properties.State = WindowProperties::WindowState::Normal;
+                break;
+            }
+
+            // While the user is dragging the frame, only the FINAL size matters:
+            // WM_EXITSIZEMOVE reports it. The exception is the transition into or
+            // out of the minimized state, which the renderer has to learn about
+            // immediately because it is what stops it presenting at all.
+            const bool bIsMinimizeTransition =
+                (wParam == SIZE_MINIMIZED) || (m_Properties.State == WindowProperties::WindowState::Minimized);
+
+            if (m_IsSizeMoveActive && !bIsMinimizeTransition)
+            {
                 break;
             }
 

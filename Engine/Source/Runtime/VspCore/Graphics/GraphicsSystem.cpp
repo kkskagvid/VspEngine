@@ -122,6 +122,58 @@ namespace Vsp
 	}
 
 	// -------------------------------------------------------------------------
+	// Offscreen render targets
+	// -------------------------------------------------------------------------
+	// The engine's own target check is the one the backend cannot make: a size is
+	// required, and a backend that was refused is reported HERE, in the function
+	// that noticed it, rather than being discovered as a missing picture.
+
+	RhiRenderTargetHandle GraphicsSystem::CreateRenderTarget(const RhiRenderTargetDescriptor& descriptor)
+	{
+		if (m_pActiveBackend == nullptr)
+		{
+			LOG_ERROR(kLogTag, "CreateRenderTarget: no graphics backend is active.");
+			return k_nInvalidRhiHandle;
+		}
+		if (descriptor.uWidth == 0 || descriptor.uHeight == 0)
+		{
+			LOG_ERROR(kLogTag, "CreateRenderTarget: a render target needs a width and a height.");
+			return k_nInvalidRhiHandle;
+		}
+		return m_pActiveBackend->CreateRenderTarget(descriptor);
+	}
+
+	void GraphicsSystem::DestroyRenderTarget(RhiRenderTargetHandle uRenderTarget)
+	{
+		if (m_pActiveBackend != nullptr)
+		{
+			m_pActiveBackend->DestroyRenderTarget(uRenderTarget);
+		}
+	}
+
+	int32 GraphicsSystem::GetRenderTargetBindlessSlot(
+		RhiRenderTargetHandle uRenderTarget,
+		RhiRenderTargetAttachment eAttachment) const
+	{
+		return m_pActiveBackend != nullptr
+			? m_pActiveBackend->GetRenderTargetBindlessSlot(uRenderTarget, eAttachment)
+			: -1;
+	}
+
+	void GraphicsSystem::GetRenderTargetExtent(
+		RhiRenderTargetHandle uRenderTarget,
+		uint32& outWidth,
+		uint32& outHeight) const
+	{
+		outWidth = 0;
+		outHeight = 0;
+		if (m_pActiveBackend != nullptr)
+		{
+			m_pActiveBackend->GetRenderTargetExtent(uRenderTarget, outWidth, outHeight);
+		}
+	}
+
+	// -------------------------------------------------------------------------
 	// Pipelines
 	// -------------------------------------------------------------------------
 
