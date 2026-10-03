@@ -1,9 +1,0 @@
-guid: 2d8e6b01-3c75-4a29-8f46-7b1e95c3d208
-type: Audio
-importer:
-  name: EditorCreated
-  settings:
-    loop: "false"
-    volume: "1.0"
-references:
-  - 7a1b2c3d-4e5f-4061-8273-8495a6b7c8d9

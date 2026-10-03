@@ -1,8 +1,0 @@
-assets:
-  version: 1
-  kind: Scene
-records: []
-sections:
-  - name: scene
-    data:
-      objectCount: 0
