@@ -6,13 +6,14 @@ using VspEngine.Rendering;
 namespace VspEngine.UI.IMGUI
 {
 	/// <summary>
-	/// THE INTERACTION STATE MACHINE of immediate mode, and its EVENTS.
+	/// THE INTERACTION STATE MACHINE of immediate mode: hover, press, drag and
+	/// keyboard focus - and the EVENTS the transitions raise.
 	///
-	/// One widget is HOT (the pointer is over it) and one is ACTIVE (it holds the
-	/// press) at a time; who that is is decided as the widgets are submitted. This
-	/// is the single place that bookkeeping lives, so a Button, a Toggle and a
-	/// Slider all react to the pointer the same way and none of them reimplements
-	/// hit testing.
+	/// One widget is HOT (the pointer is over it), one is ACTIVE (it holds the
+	/// press) and one is FOCUSED (it receives typed characters) at a time; who that
+	/// is is decided as the widgets are submitted. This is the single place that
+	/// bookkeeping lives, so every control in this directory reacts to the pointer
+	/// and the keyboard the same way and none of them reimplements hit testing.
 	///
 	/// THE EVENTS a caller can subscribe to are
 	///
@@ -36,12 +37,12 @@ namespace VspEngine.UI.IMGUI
 		public event Action<UiValueEvent>? ValueChanged;
 
 		/// <summary>
-		/// The hover/press/drag bookkeeping every widget shares: marks this widget
+		/// The hover/press/drag bookkeeping every control shares: marks this widget
 		/// hot when the pointer is over it, takes the press when one starts inside,
 		/// reports whether this widget is the one being pressed, and raises the
 		/// pointer events that follow from it.
 		/// </summary>
-		private bool UpdateInteraction(int id, UiRect rect, bool isEnabled, out bool isPressed)
+		internal bool UpdateInteraction(int id, UiRect rect, bool isEnabled, out bool isPressed)
 		{
 			bool isHovered = isFrameOpen && isEnabled && rect.Contains(input.MousePosition);
 			if (isHovered)
@@ -76,11 +77,28 @@ namespace VspEngine.UI.IMGUI
 		}
 
 		/// <summary>
+		/// The WHOLE click rule of a control that fires once, on the release: a press
+		/// that began inside it and a release that lands inside it still. Returns true
+		/// on the frame the click happened.
+		/// </summary>
+		internal bool IsClicked(int id, UiRect rect, bool isEnabled)
+		{
+			bool isHovered = UpdateInteraction(id, rect, isEnabled, out bool isPressed);
+			return CompleteClick(id, isHovered, isPressed);
+		}
+
+		/// <summary>True when the pointer is over this rectangle and the control is enabled.</summary>
+		internal bool IsPointerOver(UiRect rect, bool isEnabled)
+		{
+			return isFrameOpen && isEnabled && rect.Contains(input.MousePosition);
+		}
+
+		/// <summary>
 		/// Completes a press that is being released: raises Up, clears the active
 		/// widget, and reports a CLICK when the release landed on the widget too.
 		/// Returns true on the frame the click happened.
 		/// </summary>
-		private bool CompleteClick(int id, bool isHovered, bool isPressed)
+		internal bool CompleteClick(int id, bool isHovered, bool isPressed)
 		{
 			if (!isPressed || !input.WasMouseButtonReleased)
 			{
@@ -88,7 +106,7 @@ namespace VspEngine.UI.IMGUI
 			}
 
 			RaisePointerEvent(id, UiPointerEventKind.Up);
-			activeId = 0;
+			activeId = InvalidId;
 			isDraggingActive = false;
 
 			if (!isHovered)
@@ -100,17 +118,59 @@ namespace VspEngine.UI.IMGUI
 			return true;
 		}
 
-		private void RaisePointerEvent(int widgetId, UiPointerEventKind kind)
+		/// <summary>
+		/// Ends a press this widget was holding WITHOUT a click: the widget is the
+		/// active one and the button came up. A control that owns its press over
+		/// several frames (a scrollbar, a slider, an input field) calls this instead
+		/// of <see cref="CompleteClick"/>, so it can still raise <c>Up</c>.
+		/// </summary>
+		internal bool ReleasePress(int id)
 		{
-			PointerEvent?.Invoke(new UiPointerEvent(widgetId, kind, input.MousePosition));
+			if (activeId != id || !input.WasMouseButtonReleased)
+			{
+				return false;
+			}
+
+			RaisePointerEvent(id, UiPointerEventKind.Up);
+			activeId = InvalidId;
+			isDraggingActive = false;
+			return true;
 		}
 
-		private void RaiseValueEvent(int widgetId, UiValueEventKind kind, float value, bool isOn)
+		/// <summary>
+		/// The keyboard-focus rule, shared by every control that reads typed text:
+		/// a press inside takes the focus, a press anywhere else gives it up. Returns
+		/// true while this widget is the one typed characters go to.
+		/// </summary>
+		internal bool UpdateFocus(int id, UiRect rect, bool isEnabled)
 		{
-			ValueChanged?.Invoke(new UiValueEvent(widgetId, kind, value, isOn));
+			bool wasFocused = focusedId == id;
+
+			if (!isFrameOpen || !isEnabled)
+			{
+				focusedId = InvalidId;
+				return false;
+			}
+
+			if (input.WasMouseButtonPressed)
+			{
+				focusedId = rect.Contains(input.MousePosition) ? id : InvalidId;
+			}
+
+			bool isFocused = focusedId == id;
+			if (isFocused && !wasFocused)
+			{
+				// A control that has just TAKEN the focus starts its caret at the END of
+				// what it already holds: the clamp is the field's job (it knows how long
+				// its text is), and this tells it that this is the frame it happened on.
+				caretIndex = int.MaxValue;
+			}
+
+			return isFocused;
 		}
 
-		private Color ResolveSurfaceColor(bool isEnabled, bool isHovered, bool isPressed)
+		/// <summary>The surface colour of a control for its current state.</summary>
+		internal Color ResolveSurfaceColor(bool isEnabled, bool isHovered, bool isPressed)
 		{
 			if (!isEnabled)
 			{
@@ -122,5 +182,28 @@ namespace VspEngine.UI.IMGUI
 			}
 			return isHovered ? theme.SurfaceHoverColor : theme.SurfaceColor;
 		}
+
+		internal void RaisePointerEvent(int widgetId, UiPointerEventKind kind)
+		{
+			PointerEvent?.Invoke(new UiPointerEvent(widgetId, kind, input.MousePosition));
+		}
+
+		internal void RaiseValueEvent(int widgetId, UiValueEventKind kind, float value, bool isOn)
+		{
+			ValueChanged?.Invoke(new UiValueEvent(widgetId, kind, value, isOn));
+		}
+
+		/// <summary>
+		/// THE FRAME'S INPUT, for a caller that has to reason about the pointer over
+		/// SEVERAL controls at once. The widgets never need it - a control asks the
+		/// shared state machine whether it was clicked and gets an answer - but a
+		/// composite that owns a multi-frame gesture of its own (the editor's draggable
+		/// window, which moves on its title bar and resizes on its grip) has to read the
+		/// press and the position the frame captured.
+		///
+		/// It is READ-only and it is the frame's: nothing a caller does here can change
+		/// what the layer will report.
+		/// </summary>
+		public UiInputState FrameInput => input;
 	}
 }

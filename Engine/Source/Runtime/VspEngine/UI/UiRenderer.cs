@@ -9,7 +9,7 @@ namespace VspEngine.UI
 {
 	/// <summary>
 	/// The per-draw constant block the UI shader declares. The layout must stay
-	/// identical to the VspUi block in Assembly/Shaders/UiQuadCommon.hlsl - the
+	/// identical to the VspUi block in Assembly/Assets/Shaders/UiQuadCommon.hlsl - the
 	/// reflection HLSLCC produced for that block is what the renderer checks
 	/// itself against.
 	/// </summary>
@@ -147,7 +147,7 @@ namespace VspEngine.UI
 		/// <summary>
 		/// The same, with the frame's input and its immediate-mode overlay: the
 		/// overlay appends its quads to the frame's draw list after the tree, which
-		/// is what puts the in-game editor on top of the interface the game drew.
+		/// is what puts the editor on top of the interface the run drew.
 		/// </summary>
 		public bool Render(
 			CommandBuffer commandBuffer,
@@ -241,11 +241,11 @@ namespace VspEngine.UI
 				BuildDrawList(drawList, canvases, width, height);
 			}
 
-			// 2.5. The frame's IMMEDIATE-MODE overlay - the in-game editor - appends
-			//      its quads to the SAME list, after the tree was built into it, so it
-			//      is recorded on top of the interface the game drew and uploaded in
-			//      the same buffer. This one call is where the two interface paradigms
-			//      meet, and it is why they can be used in one frame.
+			// 2.5. The frame's IMMEDIATE-MODE overlay - the editor - appends its quads
+			//      to the SAME list, after the tree was built into it, so it is recorded
+			//      on top of the interface the run drew and uploaded in the same buffer.
+			//      This one call is where the two interface paradigms meet, and it is why
+			//      they can be used in one frame.
 			if (drawImmediateOverlay != null)
 			{
 				immediateOverlayUi ??= new ImmediateUi();

@@ -2,9 +2,11 @@ using System;
 using System.Numerics;
 using System.Text;
 
+using VspEditor.Viewports;
+
 using VspEngine;
 
-namespace VspEditor.Viewports
+namespace VspTests
 {
 	/// <summary>
 	/// ASKS THE SCENE VIEW'S NAVIGATION AND ITS TRANSFORM TOOLBAR TO ANSWER FOR

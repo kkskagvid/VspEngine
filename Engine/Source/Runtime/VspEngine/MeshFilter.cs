@@ -71,9 +71,6 @@ namespace VspEngine
 			return nativeHandle != 0 ? new MeshFilter(nativeHandle) : null;
 		}
 
-		/// <summary>True while the native component is still alive.</summary>
-		public bool IsValid => MeshFilterApi.VspMeshFilter_IsValid(NativeHandle) != 0;
-
 		/// <summary>
 		/// The mesh the object is made of, or null while the filter names none. The
 		/// wrapper is a reference handle: it keeps pointing at the mesh until that

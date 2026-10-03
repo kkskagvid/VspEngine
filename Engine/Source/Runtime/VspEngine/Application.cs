@@ -65,14 +65,6 @@ namespace VspEngine
 		public static bool IsRunning => NativeApi.VspApplication_IsRunning() != 0;
 
 		/// <summary>
-		/// Whether THIS RUN has the in-game editor on. It is the run's
-		/// configuration (<c>--editor</c>, or <c>"editor": true</c> in launch.json),
-		/// not a scene setting, so a game reads it once and decides whether to draw
-		/// the editor's views (<c>VspEditor.EditorApplication</c>).
-		/// </summary>
-		public static bool IsEditorEnabled => NativeApi.VspApplication_IsEditorEnabled() != 0;
-
-		/// <summary>
 		/// Asks the run to end after the frame in flight: the engine finishes the
 		/// frame it is in, so the input edges and the frame bookkeeping stay
 		/// balanced, and then leaves the loop.

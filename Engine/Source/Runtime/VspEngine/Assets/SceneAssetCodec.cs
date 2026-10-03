@@ -1,11 +1,9 @@
 using System;
 using System.Numerics;
 
-using VspEditor.Serialization;
+using VspEngine.Serialization;
 
-using VspEngine;
-
-namespace VspEditor.Assets
+namespace VspEngine.Assets
 {
 	/// <summary>
 	/// THE SCENE-ASSET BACKEND FOR A SCENE.
@@ -25,7 +23,7 @@ namespace VspEditor.Assets
 	///
 	/// It is registered through <see cref="SceneAssetCodecs.Current"/> when the
 	/// editor starts, which is what makes <c>SceneSerializer.SaveSceneAssets</c>
-	/// and <c>TryLoadSceneAssets</c> work without the engine knowing what YAML is.
+	/// and <c>TryLoadSceneAssets</c> work.
 	///
 	/// Nothing throws: a document it cannot read comes back as false with the
 	/// reason, which the caller logs.

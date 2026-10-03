@@ -13,7 +13,7 @@ namespace Assembly.UI
 	/// is what the demo is for, so both are used for what they are good at:
 	///
 	///   * the PANEL, its accent bar, its divider, its title and its three buttons
-	///     are described by a JSON document (<c>Assembly/Ui/DemoHud.json</c>,
+	///     are described by a JSON document (<c>Assembly/Assets/Resource/Ui/DemoHud.json</c>,
 	///     staged next to the executable as <c>Ui/DemoHud.json</c>) and laid out by
 	///     the engine (<see cref="UiSystem.LoadLayoutFromJson"/>). Structure and
 	///     style are data: the layout names its elements, their rectangles, the

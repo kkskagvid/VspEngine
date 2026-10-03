@@ -106,9 +106,9 @@
         { "name": "hlslcc.json", "sourceRelativePath": "Engine\\Resources\\hlslcc.json" }
       ],
       "stagedDirectories": [
-        { "name": "Config", "sourceRelativePath": "Assembly\\Config" },
-        { "name": "Locales", "sourceRelativePath": "Assembly\\Locales" },
-        { "name": "Ui", "sourceRelativePath": "Assembly\\Ui" },
+        { "name": "Config", "sourceRelativePath": "Assembly\\Assets\\Resource\\Config" },
+        { "name": "Locales", "sourceRelativePath": "Assembly\\Assets\\Resource\\Locales" },
+        { "name": "Ui", "sourceRelativePath": "Assembly\\Assets\\Resource\\Ui" },
         { "name": "Resource", "sourceRelativePath": "Engine\\Resources\\Resource" }
       ]
     }

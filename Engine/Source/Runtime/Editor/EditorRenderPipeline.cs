@@ -6,7 +6,7 @@ using VspEngine.Rendering;
 namespace VspEditor
 {
 	/// <summary>
-	/// THE EDITOR'S OWN PIPELINE, for the runs where the editor IS the application.
+	/// THE EDITOR'S OWN PIPELINE, for the run whose application is the editor.
 	///
 	/// A run that installs no pipeline is still framed by the engine - it opens the
 	/// pass, paints the sky and draws the interface - but it has NO CAMERA, so there
@@ -17,9 +17,9 @@ namespace VspEditor
 	/// the sky, the two view pictures and the panels over them, and the pictures are
 	/// drawn by the editor's own off-screen passes
 	/// (<c>RenderPipelineManager.FramePrepassHook</c>, see
-	/// <see cref="EditorApplication"/>), which run whether or not the run has a game
-	/// pipeline. A viewport that depended on being the run's pipeline would stop
-	/// working the moment a game opened the editor over its own run.
+	/// <see cref="EditorApplication"/>), which run independently of whatever pipeline
+	/// frames the run. A viewport that depended on being the run's own pipeline would
+	/// stop working the moment a run installed one.
 	///
 	/// Nothing here throws: a scene with no camera reports null and the engine opens
 	/// the frame without one.

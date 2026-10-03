@@ -6,7 +6,6 @@ using System.Runtime.InteropServices;
 using Assembly.UI;
 
 using VspEngine;
-using VspEditor;
 using VspEngine.Rendering;
 using VspEngine.UI;
 using VspEngine.UI.IMGUI;
@@ -69,11 +68,6 @@ namespace Assembly.Rendering
         private Shader? shader;
         private Material? cubeMaterial;
         private Texture2D? whiteTexture;
-
-        // -------- The in-game editor (only when the RUN asked for it) --------
-        // The editor lives in its own module (VspEditor.dll) now. The demo only
-        // remembers whether IT started the editor, so disposal stops what it started.
-        private bool hasStartedEditor;
 
         private DemoMesh? cubeMesh;
         private DemoMesh? groundMesh;
@@ -365,13 +359,6 @@ namespace Assembly.Rendering
 
             shader = null;
             cubeMaterial = null;
-
-            if (hasStartedEditor)
-            {
-                // Take the overlay back before the UI renderer goes away.
-                EditorApplication.Shutdown();
-                hasStartedEditor = false;
-            }
 
             resourcesReady = false;
             resourceCreationFailed = false;
@@ -769,21 +756,8 @@ namespace Assembly.Rendering
             // buffer: the engine's UiSystem owns them.
             UiSystem.ImmediateCanvas = hud.LiveCanvas;
 
-            // THE IN-GAME EDITOR is hosted here, and ONLY when the run asked for it
-            // (--editor, or "editor": true in launch.json). It is not part of the
-            // demo's interface: it is an overlay of the engine's UI frame, drawn
-            // through the immediate-mode layer into the same draw list, so all the
-            // demo hands it is the frame.
-            // The editor is a SEPARATE module now: the demo only asks it to start,
-            // and VspEditor.EditorApplication publishes the overlay and draws every
-            // view the editor owns (hierarchy, inspector, project, scene and game).
-            if (Application.IsEditorEnabled)
-            {
-                hasStartedEditor = EditorApplication.Start();
-            }
-
             // The panel, its buttons and its title are not built in code: they are
-            // the JSON layout Assembly/Ui/DemoHud.json, which the engine reads and
+            // the JSON layout Assembly/Assets/Resource/Ui/DemoHud.json, which the engine reads and
             // lays out. This HUD only binds its live values - and its button
             // reactions - onto the elements that layout names.
             if (!hud.LoadLayout())

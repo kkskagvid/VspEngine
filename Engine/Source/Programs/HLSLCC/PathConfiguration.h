@@ -15,7 +15,14 @@ namespace Hlslcc
 	// root that carries "vk/spirv.h", the dxcompiler.dll it loads dynamically, and
 	// the HLSL builtin library a shader reaches with "#include <Vsp/...>". Every
 	// one of them used to be a literal relative path with a "..\..\.." in it; they
-	// are now members of the configuration, and this class is what reads them.
+	// are now members of the configuration, this class is what reads them, and
+	// there is NO built-in fallback left - a configuration that names none of them
+	// reports that nothing was found rather than probing a path that happens to
+	// exist on one developer's machine.
+	//
+	// The ONE name that keeps a default is the builtin library DIRECTORY name
+	// ("Builtin"), because that is where the compiler's own build stages the
+	// library, next to the compiler itself.
 	//
 	// An environment variable (VSP_DXC_ROOT, DXC_ROOT, VULKAN_SDK) and the
 	// --paths / --builtin-directory options still override the file, because a

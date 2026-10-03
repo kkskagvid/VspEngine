@@ -24,7 +24,14 @@ namespace Vsp
 	//
 	// Nothing throws: a component that does not fit, or an empty builder, yields an
 	// empty string and the caller logs what it could not build.
+	//
+	// The warning the ArrayList member raises is the same one every class in this
+	// module with a template member raises (see Common/VspPaths.h): the export list
+	// of a DLL interface is about the public SURFACE, and the component list is a
+	// private implementation detail whose template the client never names.
 	// -------------------------------------------------------------------------
+#pragma warning(push)
+#pragma warning(disable : 4251)   // ArrayList member: header-only template.
 	class RUNTIME_API VspPathBuilder
 	{
 	public:
@@ -87,4 +94,5 @@ namespace Vsp
 
 		ArrayList<PathComponent> m_Components;
 	};
+#pragma warning(pop)
 }

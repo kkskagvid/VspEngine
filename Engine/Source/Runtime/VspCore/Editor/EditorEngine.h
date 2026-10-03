@@ -50,9 +50,8 @@ namespace Vsp
 
 		/// <summary>
 		/// Applies the editor host's defaults to a run about to start: the editor
-		/// assembly becomes the run's assembly, the editor is enabled (the editor IS
-		/// the application - a run that hosts it cannot have it off), and the window
-		/// gets a name of its own when the run did not choose one.
+		/// assembly becomes the run's assembly, and the window gets a name of its own
+		/// when the run did not choose one.
 		///
 		/// Returns true when the run was configured to host the editor. A run that
 		/// asked for the host but whose editor assembly is not next to the executable
@@ -61,7 +60,6 @@ namespace Vsp
 		/// </summary>
 		bool ApplyLaunchDefaults(
 			bool bIsEditorHostRequested,
-			bool& bInOutIsEditorEnabled,
 			VspString& outAssemblyPath,
 			VspString& outWindowTitle);
 

@@ -200,7 +200,7 @@ namespace VspEditor.Viewports
 				return false;
 			}
 
-			bool wasClicked = ui.Button(id, buttonBounds, isEnabled);
+			bool wasClicked = ui.ButtonControl(id, buttonBounds, isEnabled: isEnabled);
 			ui.Label(
 				font,
 				literal,

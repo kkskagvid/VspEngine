@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unity Editor</title>
+<style>
+/* ============ 全局变量 & 基础 ============ */
+:root{
+  --bg-window:#232323;
+  --bg-panel:#383838;
+  --bg-header:#3c3c3c;
+  --bg-tabbar:#2e2e2e;
+  --bg-input:#2b2b2b;
+  --bg-comp:#3f3f3f;
+  --border:#1b1b1b;
+  --border-soft:#2b2b2b;
+  --text:#c8c8c8;
+  --text-dim:#9a9a9a;
+  --text-bright:#e8e8e8;
+  --sel:#2c5d87;
+  --hover:#454545;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",Roboto,Helvetica,Arial,sans-serif;
+  font-size:12px;
+  color:var(--text);
+  background:var(--bg-window);
+  overflow:hidden;
+  user-select:none;
+  -webkit-font-smoothing:antialiased;
+}
+input{font-family:inherit}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#2b2b2b}
+::-webkit-scrollbar-thumb{background:#4c4c4c;border:2px solid #2b2b2b;border-radius:5px}
+::-webkit-scrollbar-thumb:hover{background:#5e5e5e}
+
+/* ============ 编辑器骨架 ============ */
+.editor{
+  height:100vh;
+  display:flex;
+  flex-direction:column;
+  background:var(--bg-window);
+}
+
+/* ============ 菜单栏 ============ */
+.menubar{
+  height:24px;
+  flex:none;
+  background:var(--bg-header);
+  border-bottom:1px solid var(--border);
+  display:flex;
+  align-items:center;
+  padding:0 4px;
+  gap:2px;
+}
+.menubar .menu{
+  padding:2px 9px;
+  border-radius:3px;
+  color:#d2d2d2;
+  font-size:12px;
+  cursor:default;
+  white-space:nowrap;
+}
+.menubar .menu:hover{background:#4d4d4d;color:#fff}
+.menubar .menu.on{background:#2c5d87;color:#fff}
+.menu-spacer{flex:1}
+.menu-mini{
+  width:22px;height:20px;display:flex;align-items:center;justify-content:center;
+  color:#b8b8b8;border-radius:3px;cursor:default;font-size:11px;
+}
+.menu-mini:hover{background:#4d4d4d;color:#fff}
+
+/* ============ 工具栏 ============ */
+.toolbar{
+  height:32px;
+  flex:none;
+  background:var(--bg-header);
+  border-bottom:1px solid var(--border);
+  display:flex;
+  align-items:center;
+  padding:0 8px;
+}
+.tb-side{flex:1;display:flex;align-items:center;gap:2px}
+.tb-side.right{justify-content:flex-end;gap:10px}
+.tb-center{display:flex;align-items:center;gap:4px}
+.tool-btn{
+  width:28px;height:24px;
+  display:flex;align-items:center;justify-content:center;
+  border-radius:3px;color:#b6b6b6;font-size:13px;cursor:default;
+  transition:background .1s;
+}
+.tool-btn:hover{background:#4d4d4d;color:#fff}
+.tool-btn.active{background:var(--sel);color:#fff}
+.tb-sep{width:1px;height:16px;background:#2b2b2b;margin:0 6px}
+.play-btn{
+  width:32px;height:24px;
+  display:flex;align-items:center;justify-content:center;
+  border-radius:3px;color:#c8c8c8;font-size:11px;cursor:default;
+}
+.play-btn:hover{background:#4d4d4d;color:#fff}
+.play-btn.play{color:#8fd67a}
+.tb-text{
+  color:#bcbcbc;font-size:11px;padding:3px 8px;border-radius:3px;cursor:default;
+  border:1px solid transparent;
+}
+.tb-text:hover{background:#4d4d4d;color:#fff}
+
+/* ============ 工作区 ============ */
+.workspace{
+  flex:1;
+  min-height:0;
+  display:flex;
+  gap:3px;
+  padding:3px;
+  background:var(--bg-window);
+}
+.col{display:flex;flex-direction:column;gap:3px;min-width:0;min-height:0}
+.col-left{flex:0 0 285px}
+.col-center{flex:1 1 auto}
+.col-right{flex:0 0 320px}
+
+.panel{
+  background:var(--bg-panel);
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  overflow:hidden;
+  box-shadow:0 0 0 1px rgba(0,0,0,.35);
+}
+.col-left .panel.hierarchy{flex:0 0 42%}
+.col-left .panel.project{flex:1 1 auto}
+
+/* ---------- 面板标签栏 ---------- */
+.tabbar{
+  height:24px;
+  flex:none;
+  background:var(--bg-tabbar);
+  display:flex;
+  align-items:stretch;
+  padding-left:2px;
+  border-bottom:1px solid var(--border);
+  overflow:hidden;
+}
+.tab{
+  display:flex;
+  align-items:center;
+  padding:0 12px;
+  font-size:12px;
+  color:#a4a4a4;
+  border-right:1px solid #242424;
+  cursor:default;
+  white-space:nowrap;
+}
+.tab:hover{color:#dcdcdc}
+.tab.active{background:var(--bg-panel);color:var(--text-bright)}
+.tab-ico{font-size:10px;margin-right:5px;opacity:.8}
+
+.panel-body{
+  flex:1;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+
+/* ============ Hierarchy ============ */
+.searchbar{padding:4px;flex:none}
+.searchbar input{
+  width:100%;height:20px;
+  background:var(--bg-input);
+  border:1px solid #1c1c1c;
+  border-radius:3px;
+  color:#ccc;font-size:11px;
+  padding:0 7px;
+  outline:none;
+}
+.searchbar input::placeholder{color:#7a7a7a}
+.searchbar input:focus{border-color:#3d6e9e}
+
+.tree{flex:1;overflow-y:auto;padding-bottom:6px}
+.tree-row{
+  display:flex;align-items:center;
+  height:20px;padding:0 6px;
+  font-size:12px;color:#c2c2c2;
+  cursor:default;white-space:nowrap;
+}
+.tree-row:hover{background:var(--hover)}
+.tree-row.selected{background:var(--sel);color:#fff}
+.tree-row.selected .caret{color:#dbe9f7}
+.caret{
+  width:12px;height:12px;flex:none;
+  display:flex;align-items:center;justify-content:center;
+  color:#8f8f8f;font-size:8px;
+}
+.ico{
+  width:12px;height:12px;flex:none;margin-right:6px;border-radius:2px;
+}
+.ico-camera{background:linear-gradient(160deg,#a8b8cc,#7d8ea3)}
+.ico-light{background:radial-gradient(circle at 35% 30%,#ffe680,#d9b81f);border-radius:50%}
+.ico-empty{border:1.5px solid #9a9a9a;background:transparent;border-radius:1px}
+.ico-mesh{background:linear-gradient(160deg,#b0b0b0,#7e7e7e)}
+.ico-script{background:linear-gradient(160deg,#9db6d4,#6b86a6)}
+.ico-ui{background:linear-gradient(160deg,#c9a8d4,#9678a6)}
+.ico-canvas{background:linear-gradient(160deg,#8fd0c0,#5fa392)}
+
+/* ============ Project ============ */
+.proj-toolbar{
+  height:26px;flex:none;
+  display:flex;align-items:center;gap:6px;
+  padding:0 6px;
+  background:var(--bg-panel);
+  border-bottom:1px solid var(--border-soft);
+}
+.pt-btn{
+  font-size:11px;color:#bcbcbc;
+  padding:2px 8px;border-radius:3px;cursor:default;
+  border:1px solid #2a2a2a;background:#414141;
+}
+.pt-btn:hover{background:#4d4d4d;color:#fff}
+.pt-search{
+  margin-left:auto;
+  width:110px;height:18px;
+  background:var(--bg-input);
+  border:1px solid #1c1c1c;border-radius:3px;
+  color:#ccc;font-size:11px;padding:0 6px;outline:none;
+}
+.pt-search::placeholder{color:#7a7a7a}
+.proj-body{flex:1;min-height:0;display:flex}
+
+.folder-tree{
+  width:40%;min-width:0;
+  overflow-y:auto;
+  border-right:1px solid var(--border-soft);
+  padding:4px 0;
+}
+.folder-tree .tree-row{font-size:11px}
+
+.asset-area{flex:1;min-width:0;overflow-y:auto;padding:8px}
+.asset-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(64px,1fr));
+  gap:6px;
+}
+.asset{
+  display:flex;flex-direction:column;align-items:center;gap:5px;
+  padding:6px 2px;border-radius:3px;cursor:default;
+}
+.asset:hover{background:var(--hover)}
+.asset.selected{background:var(--sel)}
+.asset-icon{
+  width:40px;height:40px;border-radius:3px;position:relative;
+  box-shadow:inset 0 -8px 14px rgba(0,0,0,.18);
+}
+.asset-icon.folder{background:linear-gradient(160deg,#e0bd6b,#c39b3c);border-radius:3px}
+.asset-icon.folder::before{
+  content:'';position:absolute;top:-4px;left:0;
+  width:16px;height:6px;background:#e0bd6b;border-radius:2px 2px 0 0;
+}
+.asset-icon.unity{background:linear-gradient(160deg,#9fb0c9,#6d7f98)}
+.asset-icon.cs{background:linear-gradient(160deg,#a4b2c0,#74828f)}
+.asset-icon.prefab{background:linear-gradient(160deg,#a8c2e0,#7591b3)}
+.asset-icon.mat{background:linear-gradient(160deg,#bdd1a8,#8fa87a)}
+.asset-icon.tex{background:linear-gradient(160deg,#dcc0c0,#b08d8d)}
+.asset-name{
+  font-size:11px;color:#c0c0c0;text-align:center;line-height:1.15;
+  word-break:break-word;
+}
+.asset.selected .asset-name{color:#fff}
+
+/* ============ 中央 Scene / Game ============ */
+.tabradio{display:none}
+
+#tab-scene:checked ~ label[for="tab-scene"],
+#tab-game:checked  ~ label[for="tab-game"]{
+  background:var(--bg-panel);
+  color:var(--text-bright);
+}
+
+.center-content{flex:1;min-height:0;position:relative}
+
+.view{display:none;position:absolute;inset:0;flex-direction:column}
+#tab-scene:checked ~ .center-content .scene-view{display:flex}
+#tab-game:checked  ~ .center-content .game-view{display:flex}
+
+.view-toolbar{
+  height:24px;flex:none;
+  background:var(--bg-header);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:2px;
+  padding:0 6px;
+}
+.vt-btn{
+  height:19px;display:flex;align-items:center;
+  padding:0 7px;border-radius:3px;
+  font-size:11px;color:#b4b4b4;cursor:default;
+}
+.vt-btn:hover{background:#4d4d4d;color:#fff}
+.vt-btn.on{background:#4d4d4d;color:#e6e6e6}
+.vt-sep{width:1px;height:14px;background:#2b2b2b;margin:0 5px}
+.vt-spacer{flex:1}
+
+/* ---------- Scene 视图 ---------- */
+.scene-canvas{
+  flex:1;min-height:0;position:relative;overflow:hidden;
+  background:linear-gradient(180deg,#4b4b4b 0%,#414141 45%,#373737 100%);
+  perspective:900px;
+}
+.grid-overlay{
+  position:absolute;inset:0;
+  background-image:
+    linear-gradient(to right,rgba(0,0,0,.20) 1px,transparent 1px),
+    linear-gradient(to bottom,rgba(0,0,0,.20) 1px,transparent 1px);
+  background-size:42px 42px;
+  background-position:center;
+}
+.grid-overlay::after{
+  content:'';position:absolute;inset:0;
+  background:radial-gradient(ellipse at 50% 45%,transparent 30%,rgba(0,0,0,.35) 100%);
+}
+
+.iso-cube{
+  position:absolute;left:50%;top:48%;
+  width:90px;height:90px;margin:-45px 0 0 -45px;
+  transform-style:preserve-3d;
+  transform:rotateX(-20deg) rotateY(-35deg);
+}
+.iso-cube .face{
+  position:absolute;width:90px;height:90px;
+  border:1px solid rgba(0,0,0,.35);
+}
+.f-front {transform:translateZ(45px);background:#808080}
+.f-back  {transform:translateZ(-45px);background:#585858}
+.f-right {transform:rotateY(90deg) translateZ(45px);background:#6a6a6a}
+.f-left  {transform:rotateY(-90deg) translateZ(45px);background:#5c5c5c}
+.f-top   {transform:rotateX(90deg) translateZ(45px);background:#9a9a9a}
+.f-bottom{transform:rotateX(-90deg) translateZ(45px);background:#4a4a4a}
+
+.iso-cube-wrap{
+  position:absolute;inset:0;pointer-events:none;
+}
+.selection-outline{
+  position:absolute;left:50%;top:48%;
+  width:150px;height:130px;margin:-88px 0 0 -75px;
+  border:1px solid rgba(255,150,60,.85);
+  border-radius:2px;
+  transform:skewY(-6deg) rotate(0deg);
+  box-shadow:0 0 12px rgba(255,150,60,.25);
+  opacity:.75;
+}
+
+/* 场景视图右上角坐标轴 */
+.gizmo{
+  position:absolute;right:18px;top:18px;
+  width:58px;height:58px;
+}
+.gizmo i{position:absolute;display:block;transform-origin:left center}
+.gz-y{left:50%;bottom:50%;width:2px;height:24px;background:#8ee06a;transform-origin:bottom center;margin-left:-1px}
+.gz-x{left:50%;bottom:50%;width:24px;height:2px;background:#e06a6a}
+.gz-z{left:50%;bottom:50%;width:22px;height:2px;background:#6a9ce0;transform:rotate(135deg)}
+.gizmo b{
+  position:absolute;font-size:9px;font-weight:700;
+}
+.gz-label-y{left:calc(50% + 3px);top:0;color:#8ee06a}
+.gz-label-x{left:calc(50% + 26px);bottom:calc(50% - 5px);color:#e06a6a}
+.gz-label-z{left:calc(50% - 20px);bottom:calc(50% + 14px);color:#6a9ce0}
+
+.scene-hint{
+  position:absolute;left:10px;bottom:8px;
+  font-size:10px;color:rgba(255,255,255,.35);
+}
+
+/* ---------- Game 视图 ---------- */
+.game-canvas{
+  flex:1;min-height:0;
+  background:#1c1c1c;
+  display:flex;align-items:center;justify-content:center;
+  padding:10px;
+}
+.game-screen{
+  width:100%;height:100%;
+  position:relative;overflow:hidden;
+  background:linear-gradient(180deg,#4a7fb5 0%,#9dc2e6 58%,#6f9350 58%,#48662f 100%);
+  box-shadow:0 0 0 1px #000;
+}
+.game-screen .sun{
+  position:absolute;right:16%;top:12%;
+  width:46px;height:46px;border-radius:50%;
+  background:radial-gradient(circle,#fff9d6,#ffd86b 60%,rgba(255,216,107,0) 72%);
+}
+.game-screen .hill{
+  position:absolute;bottom:42%;left:-10%;
+  width:70%;height:26%;border-radius:50%;
+  background:#5c7f42;
+}
+.game-screen .hill.two{left:45%;width:75%;height:20%;bottom:42%;background:#527239}
+.game-screen .player{
+  position:absolute;left:50%;bottom:32%;
+  width:56px;height:70px;margin-left:-28px;
+  background:linear-gradient(160deg,#f0a13c,#c9741f);
+  border-radius:6px 6px 3px 3px;
+  box-shadow:0 8px 16px rgba(0,0,0,.35);
+}
+.game-screen .ground-shadow{
+  position:absolute;left:50%;bottom:29%;
+  width:80px;height:16px;margin-left:-40px;
+  border-radius:50%;
+  background:rgba(0,0,0,.28);
+  filter:blur(3px);
+}
+.game-label{
+  position:absolute;left:10px;top:8px;
+  font-size:10px;color:rgba(255,255,255,.65);
+  letter-spacing:.4px;
+}
+
+/* ============ Inspector ============ */
+.inspector-body{
+  flex:1;min-height:0;overflow-y:auto;
+  padding:6px 6px 14px;
+}
+
+.obj-header{
+  display:flex;align-items:center;gap:6px;
+  height:26px;padding:0 4px;margin-bottom:6px;
+}
+.obj-check{
+  width:13px;height:13px;flex:none;
+  background:#2b2b2b;border:1px solid #191919;border-radius:2px;
+}
+.obj-name{font-size:13px;font-weight:600;color:#e2e2e2}
+.obj-static{
+  margin-left:auto;font-size:11px;color:#9a9a9a;
+  display:flex;align-items:center;gap:4px;
+}
+.obj-static .dot{
+  width:9px;height:9px;border-radius:50%;
+  background:#2b2b2b;border:1px solid #191919;
+}
+
+.component{
+  background:var(--bg-comp);
+  border-radius:3px;
+  margin-bottom:6px;
+  overflow:hidden;
+}
+.comp-head{
+  height:22px;
+  display:flex;align-items:center;gap:5px;
+  padding:0 6px;
+  background:#474747;
+  cursor:default;
+}
+.comp-head:hover{background:#4f4f4f}
+.comp-caret{font-size:8px;color:#c4c4c4;width:10px;flex:none}
+.comp-ico{
+  width:13px;height:13px;flex:none;border-radius:2px;
+  background:linear-gradient(160deg,#9db6d4,#6b86a6);
+}
+.comp-ico.transform{background:linear-gradient(160deg,#c0c0c0,#8a8a8a)}
+.comp-ico.camera{background:linear-gradient(160deg,#a8b8cc,#7d8ea3)}
+.comp-ico.audio{background:linear-gradient(160deg,#b8d6a8,#84a874)}
+.comp-title{font-size:11.5px;font-weight:600;color:#dcdcdc;letter-spacing:.2px}
+.comp-spacer{flex:1}
+.comp-menu{color:#9a9a9a;font-size:12px;padding:0 3px;letter-spacing:1px}
+.comp-menu:hover{color:#fff}
+
+.comp-body{padding:6px 4px 8px}
+
+.prop{
+  display:flex;align-items:center;
+  min-height:20px;margin-bottom:4px;
+}
+.prop-label{
+  width:96px;flex:none;
+  padding-left:10px;
+  font-size:11px;color:#b4b4b4;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.vec{display:flex;gap:4px;flex:1;min-width:0;padding-right:6px}
+.field{
+  display:flex;align-items:center;
+  flex:1;min-width:0;height:18px;
+  background:var(--bg-input);
+  border:1px solid #1a1a1a;
+  border-radius:2px;
+  overflow:hidden;
+}
+.field:focus-within{border-color:#3d6e9e}
+.field .axis{
+  font-size:10px;color:#8a8a8a;
+  padding:0 5px;flex:none;
+  border-right:1px solid #1a1a1a;
+  line-height:18px;
+}
+.ax-x{color:#c97a7a}
+.ax-y{color:#8fc47a}
+.ax-z{color:#7aa6d6}
+.field input{
+  width:100%;min-width:0;
+  background:transparent;border:none;outline:none;
+  color:#d0d0d0;font-size:11px;
+  padding:0 5px;
+}
+.plain-field{
+  flex:1;min-width:0;height:18px;
+  background:var(--bg-input);
+  border:1px solid #1a1a1a;border-radius:2px;
+  color:#d0d0d0;font-size:11px;
+  padding:0 6px;outline:none;
+  margin-right:6px;
+}
+.plain-field:focus{border-color:#3d6e9e}
+.dropdown{
+  flex:1;min-width:0;height:18px;
+  background:var(--bg-input);
+  border:1px solid #1a1a1a;border-radius:2px;
+  display:flex;align-items:center;
+  padding:0 6px;margin-right:6px;
+  font-size:11px;color:#d0d0d0;
+  justify-content:space-between;
+}
+.dropdown .arrow{font-size:8px;color:#8a8a8a}
+.color-field{
+  flex:1;height:18px;
+  background:var(--bg-input);
+  border:1px solid #1a1a1a;border-radius:2px;
+  display:flex;align-items:center;gap:6px;
+  padding:0 4px;margin-right:6px;
+}
+.swatch{width:26px;height:12px;border-radius:2px;background:#2f3a4a;border:1px solid #111}
+.color-field span{font-size:11px;color:#d0d0d0}
+.check-row{display:flex;align-items:center;gap:6px;padding-left:10px;min-height:20px;margin-bottom:4px}
+.checkbox{
+  width:13px;height:13px;flex:none;border-radius:2px;
+  background:#2b2b2b;border:1px solid #191919;
+  display:flex;align-items:center;justify-content:center;
+  font-size:9px;color:#9fd08a;
+}
+.checkbox.on::after{content:'✓'}
+.check-row span{font-size:11px;color:#b4b4b4}
+
+/* ============ 底部状态条 ============ */
+.statusbar{
+  height:20px;flex:none;
+  background:var(--bg-header);
+  border-top:1px solid var(--border);
+  display:flex;align-items:center;
+  padding:0 10px;gap:14px;
+  font-size:11px;color:#9a9a9a;
+}
+.statusbar .spacer{flex:1}
+.status-dot{
+  width:7px;height:7px;border-radius:50%;
+  background:#7ac36b;margin-right:5px;
+  box-shadow:0 0 5px rgba(122,195,107,.6);
+}
+.status-item{display:flex;align-items:center}
+
+/* ============ 窄屏适配 ============ */
+@media (max-width:1180px){
+  .col-left{flex:0 0 230px}
+  .col-right{flex:0 0 268px}
+}
+</style>
+</head>
+<body>
+
+<div class="editor">
+
+  <!-- ======================= 菜单栏 ======================= -->
+  <div class="menubar">
+    <div class="menu">File</div>
+    <div class="menu">Edit</div>
+    <div class="menu">Assets</div>
+    <div class="menu">GameObject</div>
+    <div class="menu">Component</div>
+    <div class="menu">Window</div>
+    <div class="menu">Help</div>
+    <div class="menu-spacer"></div>
+    <div class="menu-mini">☁</div>
+    <div class="menu-mini">◔</div>
+    <div class="menu-mini">⌂</div>
+  </div>
+
+  <!-- ======================= 工具栏 ======================= -->
+  <div class="toolbar">
+    <div class="tb-side">
+      <div class="tool-btn" title="Hand Tool">✋</div>
+      <div class="tool-btn active" title="Move Tool">✥</div>
+      <div class="tool-btn" title="Rotate Tool">⟳</div>
+      <div class="tool-btn" title="Scale Tool">⤢</div>
+      <div class="tool-btn" title="Rect Tool">▭</div>
+      <div class="tool-btn" title="Transform Tool">⊹</div>
+      <div class="tb-sep"></div>
+      <div class="tool-btn" title="Pivot / Center">⊙</div>
+      <div class="tool-btn" title="Local / Global">⇄</div>
+    </div>
+
+    <div class="tb-center">
+      <div class="play-btn play" title="Play">▶</div>
+      <div class="play-btn" title="Pause">❚❚</div>
+      <div class="play-btn" title="Step">▶❚</div>
+    </div>
+
+    <div class="tb-side right">
+      <div class="tb-text">Layers ▾</div>
+      <div class="tb-text">Layout ▾</div>
+    </div>
+  </div>
+
+  <!-- ======================= 工作区 ======================= -->
+  <div class="workspace">
+
+    <!-- ---------- 左列：Hierarchy + Project ---------- -->
+    <div class="col col-left">
+
+      <!-- ===== Hierarchy ===== -->
+      <section class="panel hierarchy">
+        <div class="tabbar">
+          <div class="tab active"><span class="tab-ico">▤</span>Hierarchy</div>
+        </div>
+
+        <div class="panel-body">
+          <div class="searchbar">
+            <input type="text" placeholder="Search">
+          </div>
+
+          <div class="tree">
+            <div class="tree-row selected" style="padding-left:6px">
+              <span class="caret"></span><span class="ico ico-camera"></span>Main Camera
+            </div>
+            <div class="tree-row" style="padding-left:6px">
+              <span class="caret"></span><span class="ico ico-light"></span>Directional Light
+            </div>
+
+            <div class="tree-row" style="padding-left:6px">
+              <span class="caret">▾</span><span class="ico ico-empty"></span>Environment
+            </div>
+            <div class="tree-row" style="padding-left:22px">
+              <span class="caret"></span><span class="ico ico-mesh"></span>Ground
+            </div>
+            <div class="tree-row" style="padding-left:22px">
+              <span class="caret"></span><span class="ico ico-mesh"></span>Cube
+            </div>
+            <div class="tree-row" style="padding-left:22px">
+              <span class="caret"></span><span class="ico ico-mesh"></span>Sphere
+            </div>
+
+            <div class="tree-row" style="padding-left:6px">
+              <span class="caret">▾</span><span class="ico ico-empty"></span>Player
+            </div>
+            <div class="tree-row" style="padding-left:22px">
+              <span class="caret"></span><span class="ico ico-mesh"></span>Body
+            </div>
+            <div class="tree-row" style="padding-left:22px">
+              <span class="caret"></span><span class="ico ico-mesh"></span>Head
+            </div>
+            <div class="tree-row" style="padding-left:22px">
+              <span class="caret"></span><span class="ico ico-script"></span>PlayerController
+            </div>
+
+            <div class="tree-row" style="padding-left:6px">
+              <span class="caret">▾</span><span class="ico ico-canvas"></span>Canvas
+            </div>
+            <div class="tree-row" style="padding-left:22px">
+              <span class="caret"></span><span class="ico ico-ui"></span>Panel
+            </div>
+            <div class="tree-row" style="padding-left:22px">
+              <span class="caret"></span><span class="ico ico-ui"></span>Button
+            </div>
+            <div class="tree-row" style="padding-left:22px">
+              <span class="caret"></span><span class="ico ico-ui"></span>Text (TMP)
+            </div>
+
+            <div class="tree-row" style="padding-left:6px">
+              <span class="caret"></span><span class="ico ico-empty"></span>EventSystem
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Project ===== -->
+      <section class="panel project">
+        <div class="tabbar">
+          <div class="tab active"><span class="tab-ico">▤</span>Project</div>
+        </div>
+
+        <div class="panel-body">
+          <div class="proj-toolbar">
+            <div class="pt-btn">Create ▾</div>
+            <input class="pt-search" type="text" placeholder="Search">
+          </div>
+
+          <div class="proj-body">
+            <!-- 文件夹树 -->
+            <div class="folder-tree">
+              <div class="tree-row" style="padding-left:6px">
+                <span class="caret">▾</span><span class="ico ico-mesh" style="background:#d4b062"></span>Assets
+              </div>
+              <div class="tree-row" style="padding-left:22px">
+                <span class="caret"></span><span class="ico ico-mesh" style="background:#d4b062"></span>Scenes
+              </div>
+              <div class="tree-row selected" style="padding-left:22px">
+                <span class="caret"></span><span class="ico ico-mesh" style="background:#d4b062"></span>Scripts
+              </div>
+              <div class="tree-row" style="padding-left:22px">
+                <span class="caret"></span><span class="ico ico-mesh" style="background:#d4b062"></span>Prefabs
+              </div>
+              <div class="tree-row" style="padding-left:22px">
+                <span class="caret"></span><span class="ico ico-mesh" style="background:#d4b062"></span>Materials
+              </div>
+              <div class="tree-row" style="padding-left:22px">
+                <span class="caret"></span><span class="ico ico-mesh" style="background:#d4b062"></span>Textures
+              </div>
+              <div class="tree-row" style="padding-left:22px">
+                <span class="caret"></span><span class="ico ico-mesh" style="background:#d4b062"></span>Audio
+              </div>
+            </div>
+
+            <!-- 资源网格 -->
+            <div class="asset-area">
+              <div class="asset-grid">
+                <div class="asset">
+                  <div class="asset-icon cs"></div>
+                  <div class="asset-name">Player.cs</div>
+                </div>
+                <div class="asset selected">
+                  <div class="asset-icon cs"></div>
+                  <div class="asset-name">EnemyAI.cs</div>
+                </div>
+                <div class="asset">
+                  <div class="asset-icon cs"></div>
+                  <div class="asset-name">GameManager.cs</div>
+                </div>
+                <div class="asset">
+                  <div class="asset-icon unity"></div>
+                  <div class="asset-name">Main.unity</div>
+                </div>
+                <div class="asset">
+                  <div class="asset-icon prefab"></div>
+                  <div class="asset-name">Cube.prefab</div>
+                </div>
+                <div class="asset">
+                  <div class="asset-icon prefab"></div>
+                  <div class="asset-name">Player.prefab</div>
+                </div>
+                <div class="asset">
+                  <div class="asset-icon mat"></div>
+                  <div class="asset-name">Ground.mat</div>
+                </div>
+                <div class="asset">
+                  <div class="asset-icon tex"></div>
+                  <div class="asset-name">sky.png</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ---------- 中列：Scene / Game ---------- -->
+    <div class="col col-center">
+      <section class="panel" style="flex:1">
+
+        <!-- 标签栏 + 单选切换 -->
+        <div class="tabbar">
+          <input class="tabradio" type="radio" name="ctab" id="tab-scene" checked>
+          <label class="tab" for="tab-scene">Scene</label>
+
+          <input class="tabradio" type="radio" name="ctab" id="tab-game">
+          <label class="tab" for="tab-game">Game</label>
+        </div>
+
+        <div class="center-content">
+
+          <!-- ===== Scene 视图 ===== -->
+          <div class="view scene-view">
+            <div class="view-toolbar">
+              <div class="vt-btn on">✥</div>
+              <div class="vt-btn">⟳</div>
+              <div class="vt-btn">⤢</div>
+              <div class="vt-sep"></div>
+              <div class="vt-btn">2D</div>
+              <div class="vt-btn">◐</div>
+              <div class="vt-btn">Shaded ▾</div>
+              <div class="vt-btn">🔍</div>
+              <div class="vt-spacer"></div>
+              <div class="vt-btn">☰</div>
+            </div>
+
+            <div class="scene-canvas">
+              <div class="grid-overlay"></div>
+
+              <!-- 选中框 -->
+              <div class="selection-outline"></div>
+
+              <!-- 等距立方体 -->
+              <div class="iso-cube">
+                <div class="face f-back"></div>
+                <div class="face f-left"></div>
+                <div class="face f-right"></div>
+                <div class="face f-top"></div>
+                <div class="face f-bottom"></div>
+                <div class="face f-front"></div>
+              </div>
+
+              <!-- 坐标轴 -->
+              <div class="gizmo">
+                <i class="gz-y"></i>
+                <i class="gz-x"></i>
+                <i class="gz-z"></i>
+                <b class="gz-label-y">Y</b>
+                <b class="gz-label-x">X</b>
+                <b class="gz-label-z">Z</b>
+              </div>
+
+              <div class="scene-hint">Perspective · Shaded · 2D</div>
+            </div>
+          </div>
+
+          <!-- ===== Game 视图 ===== -->
+          <div class="view game-view">
+            <div class="view-toolbar">
+              <div class="vt-btn on">Game</div>
+              <div class="vt-spacer"></div>
+              <div class="vt-btn">16:9 ▾</div>
+              <div class="vt-btn">Scale ▾</div>
+              <div class="vt-btn">🔊</div>
+            </div>
+
+            <div class="game-canvas">
+              <div class="game-screen">
+                <div class="sun"></div>
+                <div class="hill"></div>
+                <div class="hill two"></div>
+                <div class="ground-shadow"></div>
+                <div class="player"></div>
+                <div class="game-label">Game (16:9) · 1920 × 1080</div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+    </div>
+
+    <!-- ---------- 右列：Inspector ---------- -->
+    <div class="col col-right">
+      <section class="panel" style="flex:1">
+        <div class="tabbar">
+          <div class="tab active"><span class="tab-ico">▤</span>Inspector</div>
+        </div>
+
+        <div class="inspector-body">
+
+          <!-- 对象标题 -->
+          <div class="obj-header">
+            <div class="obj-check"></div>
+            <div class="obj-name">Main Camera</div>
+            <div class="obj-static">
+              <span class="dot"></span>Static ▾
+            </div>
+          </div>
+
+          <!-- Transform -->
+          <div class="component">
+            <div class="comp-head">
+              <span class="comp-caret">▾</span>
+              <span class="comp-ico transform"></span>
+              <span class="comp-title">Transform</span>
+              <span class="comp-spacer"></span>
+              <span class="comp-menu">⋮</span>
+            </div>
+            <div class="comp-body">
+              <div class="prop">
+                <span class="prop-label">Position</span>
+                <div class="vec">
+                  <div class="field"><span class="axis ax-x">X</span><input value="0"></div>
+                  <div class="field"><span class="axis ax-y">Y</span><input value="1"></div>
+                  <div class="field"><span class="axis ax-z">Z</span><input value="-10"></div>
+                </div>
+              </div>
+              <div class="prop">
+                <span class="prop-label">Rotation</span>
+                <div class="vec">
+                  <div class="field"><span class="axis ax-x">X</span><input value="0"></div>
+                  <div class="field"><span class="axis ax-y">Y</span><input value="0"></div>
+                  <div class="field"><span class="axis ax-z">Z</span><input value="0"></div>
+                </div>
+              </div>
+              <div class="prop">
+                <span class="prop-label">Scale</span>
+                <div class="vec">
+                  <div class="field"><span class="axis ax-x">X</span><input value="1"></div>
+                  <div class="field"><span class="axis ax-y">Y</span><input value="1"></div>
+                  <div class="field"><span class="axis ax-z">Z</span><input value="1"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Camera -->
+          <div class="component">
+            <div class="comp-head">
+              <span class="comp-caret">▾</span>
+              <span class="comp-ico camera"></span>
+              <span class="comp-title">Camera</span>
+              <span class="comp-spacer"></span>
+              <span class="comp-menu">⋮</span>
+            </div>
+            <div class="comp-body">
+              <div class="prop">
+                <span class="prop-label">Clear Flags</span>
+                <div class="dropdown"><span>Skybox</span><span class="arrow">▾</span></div>
+              </div>
+              <div class="prop">
+                <span class="prop-label">Background</span>
+                <div class="color-field">
+                  <div class="swatch"></div>
+                  <span>RGB (49, 77, 121)</span>
+                </div>
+              </div>
+              <div class="prop">
+                <span class="prop-label">Projection</span>
+                <div class="dropdown"><span>Perspective</span><span class="arrow">▾</span></div>
+              </div>
+              <div class="prop">
+                <span class="prop-label">Field of View</span>
+                <input class="plain-field" value="60">
+              </div>
+              <div class="prop">
+                <span class="prop-label">Clipping Planes</span>
+                <div class="vec">
+                  <div class="field"><span class="axis">Near</span><input value="0.3"></div>
+                  <div class="field"><span class="axis">Far</span><input value="1000"></div>
+                </div>
+              </div>
+              <div class="check-row">
+                <div class="checkbox on"></div><span>HDR</span>
+              </div>
+              <div class="check-row">
+                <div class="checkbox"></div><span>MSAA</span>
+              </div>
+              <div class="prop">
+                <span class="prop-label">Depth</span>
+                <input class="plain-field" value="-1">
+              </div>
+            </div>
+          </div>
+
+          <!-- Audio Listener -->
+          <div class="component">
+            <div class="comp-head">
+              <span class="comp-caret">▾</span>
+              <span class="comp-ico audio"></span>
+              <span class="comp-title">Audio Listener</span>
+              <span class="comp-spacer"></span>
+              <span class="comp-menu">⋮</span>
+            </div>
+            <div class="comp-body">
+              <div class="check-row" style="padding-left:6px">
+                <div class="checkbox"></div><span>Enabled</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Add Component -->
+          <div style="display:flex;justify-content:center;padding:8px 0 20px">
+            <div class="pt-btn" style="padding:4px 18px;border-radius:4px">Add Component</div>
+          </div>
+
+        </div>
+      </section>
+    </div>
+
+  </div>
+
+  <!-- ======================= 底部状态条 ======================= -->
+  <div class="statusbar">
+    <div class="status-item"><span class="status-dot"></span>Ready</div>
+    <div class="status-item">Assets: 24</div>
+    <div class="status-item">FPS: 60</div>
+    <div class="spacer"></div>
+    <div class="status-item">Unity 2022.3.16f1 · Personal</div>
+  </div>
+
+</div>
+
+</body>
+</html>

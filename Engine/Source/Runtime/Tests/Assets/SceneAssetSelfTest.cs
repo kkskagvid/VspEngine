@@ -3,9 +3,12 @@ using System.IO;
 using System.Numerics;
 using System.Text;
 
-using VspEngine;
+using VspEditor;
 
-namespace VspEditor.Assets
+using VspEngine;
+using VspEngine.Assets;
+
+namespace VspTests
 {
 	/// <summary>
 	/// ASKS THE .assets SCENE CODEC TO ANSWER FOR ITSELF.

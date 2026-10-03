@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace VspEngine
 {
 	/// <summary>
-	/// APPLICATION (the run: window size and title, running, editor, exit), as the managed side calls it.
+	/// APPLICATION (the run: window size and title, running, exit), as the managed side calls it.
 	///
 	/// A PARTIAL declaration of <see cref="NativeApi"/>: the class is one entry point
 	/// - every feature calls the native engine as <c>NativeApi.Vsp&lt;Feature&gt;_...</c> -
@@ -30,9 +30,6 @@ namespace VspEngine
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspApplication_RequestExit();
-
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-		internal static extern int VspApplication_IsEditorEnabled();
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspApplication_GetWindowTitle(byte[] bufferUtf8, int bufferCapacityBytes);

@@ -97,7 +97,6 @@ namespace Vsp
 
 	bool EditorEngine::ApplyLaunchDefaults(
 		bool bIsEditorHostRequested,
-		bool& bInOutIsEditorEnabled,
 		VspString& outAssemblyPath,
 		VspString& outWindowTitle)
 	{
@@ -126,10 +125,6 @@ namespace Vsp
 			outWindowTitle = VspString(k_pDefaultEditorWindowTitle);
 		}
 
-		// The editor IS the application of this run, so a run that hosts it cannot
-		// have the editor switched off: the caller own flag is corrected rather than
-		// contradicted.
-		bInOutIsEditorEnabled = true;
 		m_bIsHosting = true;
 
 		LOG_INFO(kLogTag,
@@ -191,13 +186,12 @@ namespace Vsp
 
 		VspString sAssemblyPath("C:/tools/Assembly.dll");
 		VspString sWindowTitle("A Game");
-		bool bIsEditorEnabled = false;
 		const bool bDidApply = EditorEngine::Get().ApplyLaunchDefaults(
-			false, bIsEditorEnabled, sAssemblyPath, sWindowTitle);
+			false, sAssemblyPath, sWindowTitle);
 		AddCheck(!bDidApply && !EditorEngine::Get().IsHosting() &&
 			std::strcmp(sAssemblyPath.GetData(), "C:/tools/Assembly.dll") == 0 &&
-			std::strcmp(sWindowTitle.GetData(), "A Game") == 0 && !bIsEditorEnabled,
-			"a run that does not host the editor keeps its assembly, its title and its editor flag");
+			std::strcmp(sWindowTitle.GetData(), "A Game") == 0,
+			"a run that does not host the editor keeps its assembly and its title");
 
 		AddCheck(std::strcmp(GetEditorAssemblyFileName(), "Assembly.dll") != 0,
 			"the editor assembly is not the game assembly, so hosting the editor is a choice and not a rename");

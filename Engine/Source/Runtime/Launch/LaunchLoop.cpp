@@ -35,7 +35,6 @@ namespace Vsp
 		float fFixedDeltaMilliseconds = 0.0f;    // 0 = wall clock; > 0 = fixed frame step (deterministic runs)
 		bool bShowErrorDialog = true;            // false = write errors to the log only (automation)
 		bool bAllowCursorLock = true;            // false = never take the user's pointer (automation)
-	    bool bIsEditorEnabled = false;           // true = the in-game editor's views are drawn
 		bool bIsEditorHostRequested = false;     // true = the editor IS the application (VspEditor.dll is the game assembly)
 		VspString sPathConfigurationPath;        // explicit VspPaths.json; empty = search for it
 		VspString sEngineAssemblyPath;           // defaults to the configured location
@@ -190,11 +189,27 @@ namespace Vsp
 		return pArgument + wcslen(pOptionName);
 	}
 
-	// True for every option this host knows, in both its "--name=value" and its
-	// "--name value" spelling, so an unknown one can be reported rather than
-	// ignored. The check is on the NAME, so "--width=800" and "--width" are both
-	// known here even though only one of them carries its value.
-	static bool IsKnownCommandLineOption(const VspString& sArgument)
+	// Splits one command line argument into its option NAME and the value written
+	// into it ("--width=800" -> "--width" + "800"). An argument with no "=" comes
+	// back as the name alone with an empty value, which is the shape a flag has and
+	// the shape a value option has until the caller supplies the next argument.
+	static void SplitCommandLineArgument(const wchar_t* pArgument, VspString& outOptionName, VspString& outInlineValue)
+	{
+		const VspString sArgument(pArgument);
+		const size_t nEqualsIndex = sArgument.Find("=");
+		if (nEqualsIndex == VspString::InvalidIndex)
+		{
+			outOptionName = sArgument;
+			outInlineValue = VspString();
+			return;
+		}
+
+		outOptionName = sArgument.GetSubString(0, nEqualsIndex);
+		outInlineValue = sArgument.GetSubString(nEqualsIndex + 1, sArgument.GetByteLength() - nEqualsIndex - 1);
+	}
+
+	// True for every option this host knows.
+	static bool IsKnownCommandLineOption(const VspString& sOptionName)
 	{
 		static constexpr const char* k_pKnownOptionNames[] =
 		{
@@ -202,15 +217,8 @@ namespace Vsp
 			"--engine-assembly", "--assembly", "--runtime-config", "--dotnet-root",
 			"--paths",
 			"--key", "--mouse", "--capture", "--resize", "--silent", "--no-cursor-lock",
+			"--editor-host",
 		};
-
-		// The name ends where an "=" starts: "--title=Foo" is the option "--title".
-		VspString sOptionName = sArgument;
-		const size_t nEqualsIndex = sArgument.Find("=");
-		if (nEqualsIndex != VspString::InvalidIndex)
-		{
-			sOptionName = sArgument.GetSubString(0, nEqualsIndex);
-		}
 
 		for (const char* pKnownName : k_pKnownOptionNames)
 		{
@@ -222,95 +230,187 @@ namespace Vsp
 		return false;
 	}
 
-	static void ApplyCommandLineOption(LaunchOptions& options, const wchar_t* pArgument)
+	// ONE TABLE for both spellings of a value option: "--width=800" and "--width 800"
+	// are the same option, so which of them the caller typed is the parser concern
+	// and never a second list of names that can drift from the first.
+	static bool DoesOptionTakeTheNextArgument(const VspString& sOptionName)
 	{
-		if (pArgument == nullptr)
+		static constexpr const char* k_pValueOptionNames[] =
 		{
+			"--frames", "--width", "--height", "--fixed-delta-time", "--title",
+			"--engine-assembly", "--assembly", "--runtime-config", "--dotnet-root",
+			"--paths", "--key", "--mouse", "--capture", "--resize",
+		};
+
+		for (const char* pOptionName : k_pValueOptionNames)
+		{
+			if (sOptionName.Equals(pOptionName))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// THE ONE PLACE AN OPTION IS APPLIED. The parser hands over the name and the
+	// value, having taken the value either from the argument itself ("--width=800")
+	// or from the argument after it ("--width 800"), so no field of LaunchOptions is
+	// ever written from two places and the two spellings cannot disagree.
+	static void ApplyCommandLineOption(LaunchOptions& options, const VspString& sOptionName, const VspString& sValue)
+	{
+		// ---- The flags: they carry no value and take none ----
+		if (sOptionName.Equals("--silent"))
+		{
+			options.bShowErrorDialog = false;
+			return;
+		}
+		if (sOptionName.Equals("--editor-host"))
+		{
+			// START THE EDITOR ITSELF. This run has no game: the editor assembly
+			// (VspEditor.dll) becomes the application of the run, so what the window
+			// shows is the editor and nothing else. VspCore EditorEngine decides what
+			// that means; this only says that it was asked for.
+			options.bIsEditorHostRequested = true;
+			return;
+		}
+		if (sOptionName.Equals("--no-cursor-lock"))
+		{
+			// An automated run happens on the desktop of a person: it must not hide
+			// their pointer or move it to the middle of a window.
+			options.bAllowCursorLock = false;
 			return;
 		}
 
-		VspString sArgument(pArgument);
-		const wchar_t* pValue = nullptr;
+		if (!DoesOptionTakeTheNextArgument(sOptionName))
+		{
+			// A typo used to be accepted in silence, which made "--widht=800" look like
+			// it worked. Every argument the host does not know is reported, by name.
+			LOG_WARNING(kLogTag, "The command line option '{}' is not known and is ignored.", sOptionName.GetData());
+			return;
+		}
 
-		if ((pValue = ReadValueAfter(pArgument, L"--frames=")) != nullptr)
+		// A value option the parser could not take a value for. It is reported rather
+		// than applied with a value nobody typed.
+		if (sValue.IsEmpty())
+		{
+			LOG_ERROR(kLogTag, "The command line option '{}' was given without a value; the option is ignored.",
+				sOptionName.GetData());
+			return;
+		}
+
+		// The wide text LIVES in this local for the whole call: ToWideText returns an
+		// owning buffer by value, so a pointer taken from a temporary would dangle the
+		// moment the temporary died.
+		const ArrayList<wchar_t> wideValue = sValue.ToWideText();
+		const wchar_t* pValue = wideValue.GetData();
+
+		if (sOptionName.Equals("--frames"))
 		{
 			options.uMaxFrameCount = static_cast<uint32>(wcstoul(pValue, nullptr, 10));
 		}
-		else if ((pValue = ReadValueAfter(pArgument, L"--width=")) != nullptr)
+		else if (sOptionName.Equals("--width"))
 		{
 			options.uWindowWidth = static_cast<uint32>(wcstoul(pValue, nullptr, 10));
 		}
-		else if ((pValue = ReadValueAfter(pArgument, L"--height=")) != nullptr)
+		else if (sOptionName.Equals("--height"))
 		{
 			options.uWindowHeight = static_cast<uint32>(wcstoul(pValue, nullptr, 10));
 		}
-		else if ((pValue = ReadValueAfter(pArgument, L"--fixed-delta-time=")) != nullptr)
+		else if (sOptionName.Equals("--fixed-delta-time"))
 		{
 			options.fFixedDeltaMilliseconds = static_cast<float>(wcstod(pValue, nullptr));
 		}
-		else if ((pValue = ReadValueAfter(pArgument, L"--title=")) != nullptr)
+		else if (sOptionName.Equals("--title"))
 		{
-			options.sWindowTitle = VspString(pValue);
+			options.sWindowTitle = sValue;
 		}
-		else if ((pValue = ReadValueAfter(pArgument, L"--engine-assembly=")) != nullptr)
+		else if (sOptionName.Equals("--engine-assembly"))
 		{
-			options.sEngineAssemblyPath = VspString(pValue);
+			options.sEngineAssemblyPath = sValue;
 		}
-		else if ((pValue = ReadValueAfter(pArgument, L"--assembly=")) != nullptr)
+		else if (sOptionName.Equals("--assembly"))
 		{
-			options.sAssemblyPath = VspString(pValue);
+			options.sAssemblyPath = sValue;
 		}
-		else if ((pValue = ReadValueAfter(pArgument, L"--runtime-config=")) != nullptr)
+		else if (sOptionName.Equals("--runtime-config"))
 		{
-			options.sRuntimeConfigPath = VspString(pValue);
+			options.sRuntimeConfigPath = sValue;
 		}
-		else if ((pValue = ReadValueAfter(pArgument, L"--dotnet-root=")) != nullptr)
+		else if (sOptionName.Equals("--dotnet-root"))
 		{
-			options.sDotNetRootPath = VspString(pValue);
+			options.sDotNetRootPath = sValue;
 		}
-		else if ((pValue = ReadValueAfter(pArgument, L"--paths=")) != nullptr)
+		else if (sOptionName.Equals("--paths"))
 		{
-			// Read before anything else; kept here so the "=" spelling is not
-			// reported as an unknown option when it is seen a second time.
-			options.sPathConfigurationPath = VspString(pValue);
+			// WHERE the run looks: the parser takes this one in its own first pass (see
+			// RunLaunchLoop), so by the time the whole command line is applied the value
+			// is already the one the run will use.
+			options.sPathConfigurationPath = sValue;
 		}
-		else if (sArgument.Equals("--silent"))
+		else if (sOptionName.Equals("--key"))
 		{
-			options.bShowErrorDialog = false;
+			GameEngineConfig::KeySimulationStep step;
+			if (ParseKeySimulationValue(pValue, step))
+			{
+				step.uStartMilliseconds = options.uKeyScriptCursorMilliseconds;
+				options.uKeyScriptCursorMilliseconds += step.uHoldMilliseconds + 300;
+				options.KeySimulationSteps.Add(step);
+			}
+			else
+			{
+				// A malformed schedule used to be dropped in silence, which made a typo
+				// look like a key that never fired.
+				LOG_ERROR(kLogTag, "--key expects VKCODE:HOLD_MS, got '{}'; the step is ignored.", sValue.GetData());
+			}
 		}
-		else if (sArgument.Equals("--editor"))
+		else if (sOptionName.Equals("--mouse"))
 		{
-			// The in-game editor is a property of the RUN: an automated run that must
-			// stay clear of the screen leaves it off, and a run that wants the views
-			// asks for them here.
-			options.bIsEditorEnabled = true;
+			GameEngineConfig::MouseSimulationStep mouseStep;
+			if (ParseMouseSimulationValue(pValue, mouseStep))
+			{
+				if (!mouseStep.bHasExplicitStartTime)
+				{
+					mouseStep.uStartMilliseconds = options.uMouseScriptCursorMilliseconds;
+					options.uMouseScriptCursorMilliseconds += 100;
+				}
+				options.MouseSimulationSteps.Add(mouseStep);
+			}
+			else
+			{
+				LOG_ERROR(kLogTag, "--mouse expects X:Y[:START_MS], got '{}'; the step is ignored.", sValue.GetData());
+			}
 		}
-		else if (sArgument.Equals("--editor-host"))
+		else if (sOptionName.Equals("--resize"))
 		{
-			// START THE EDITOR ITSELF. This run has no game: the editor assembly
-			// (VspEditor.dll) becomes the run's application, so what the window shows
-			// is the editor - its Hierarchy, Scene view, Game view, Inspector and
-			// Project panel - and nothing else. VspCore's EditorEngine decides what
-			// that means; this only says that it was asked for.
-			options.bIsEditorHostRequested = true;
-			options.bIsEditorEnabled = true;
+			// "WIDTHxHEIGHT[:START_MS]" - the client size the window is resized to, and
+			// when. The moment is on the ENGINE clock, so a fixed-step run resizes at
+			// the same frame on every machine.
+			GameEngineConfig::ResizeSimulationStep resizeStep;
+			if (ParseResizeSimulationValue(pValue, resizeStep))
+			{
+				if (resizeStep.uStartMilliseconds == 0)
+				{
+					resizeStep.uStartMilliseconds = options.uResizeScriptCursorMilliseconds;
+					options.uResizeScriptCursorMilliseconds += 500;
+				}
+				options.ResizeSimulationSteps.Add(resizeStep);
+			}
+			else
+			{
+				LOG_ERROR(kLogTag, "--resize expects WIDTHxHEIGHT[:START_MS], got '{}'; the step is ignored.", sValue.GetData());
+			}
 		}
-		else if (sArgument.Equals("--no-cursor-lock"))
+		else if (sOptionName.Equals("--capture"))
 		{
-			// An automated run happens on someone's desktop: it must not hide their
-			// pointer or move it to the middle of a window.
-			options.bAllowCursorLock = false;
-		}
-		else if (IsKnownCommandLineOption(sArgument))
-		{
-			// A known option whose value is consumed by the caller: nothing to do
-			// here, and not a mistake.
-		}
-		else
-		{
-			// A typo used to be accepted in silence, which made "--widht=800" look
-			// like it worked. Every argument the host does not know is reported.
-			LOG_WARNING(kLogTag, "The command line option '{}' is not known and is ignored.", sArgument.GetData());
+			GameEngineConfig::FrameCapture capture;
+			if (ParseCaptureValue(pValue, capture))
+			{
+				options.FrameCaptures.Add(capture);
+			}
+			else
+			{
+				LOG_ERROR(kLogTag, "--capture expects FRAME:PATH, got '{}'; the capture is ignored.", sValue.GetData());
+			}
 		}
 	}
 
@@ -382,9 +482,8 @@ namespace Vsp
 		options.bAllowCursorLock = window.GetMemberBool("allowCursorLock", options.bAllowCursorLock);
 		options.bShowErrorDialog = window.GetMemberBool("showErrorDialog", options.bShowErrorDialog);
 
-		// Top level, beside "window" and "runtime": whether the run has an editor, and
-		// whether the editor IS the run (a standalone editor host has no game).
-		options.bIsEditorEnabled = configuration.GetMemberBool("editor", options.bIsEditorEnabled);
+		// Top level, beside "window" and "runtime": whether the editor IS the run (a
+		// standalone editor host has no game).
 		options.bIsEditorHostRequested = configuration.GetMemberBool("editorHost", options.bIsEditorHostRequested);
 
 		const JsonValue& runtime = configuration["runtime"];
@@ -453,13 +552,19 @@ namespace Vsp
 		// and in the repository tree.
 		for (int32 nIndex = 1; nIndex < nArgumentCount; ++nIndex)
 		{
-			const wchar_t* pValue = ReadValueAfter(pArguments[nIndex], L"--paths=");
-			if (pValue != nullptr)
+			VspString sOptionName;
+			VspString sInlineValue;
+			SplitCommandLineArgument(pArguments[nIndex], sOptionName, sInlineValue);
+			if (!sOptionName.Equals("--paths"))
 			{
-				options.sPathConfigurationPath = VspString(pValue);
 				continue;
 			}
-			if (VspString(pArguments[nIndex]).Equals("--paths") && nIndex + 1 < nArgumentCount)
+
+			if (!sInlineValue.IsEmpty())
+			{
+				options.sPathConfigurationPath = sInlineValue;
+			}
+			else if (nIndex + 1 < nArgumentCount)
 			{
 				options.sPathConfigurationPath = VspString(pArguments[nIndex + 1]);
 				++nIndex;
@@ -554,130 +659,25 @@ namespace Vsp
 		// override of the deployment's own choice, never the other way round.
 		ApplyLaunchConfigurationFile(VspPaths::Get().ResolveLaunchConfigurationPath(), options);
 
+		// ONE PASS over the command line. Each argument is split into its option name and
+		// whatever value it carried; an option that takes its value from the NEXT
+		// argument consumes it here, and the loop moves past it. There is no second
+		// table of names and no second chain of "else if" - the duplication that used to
+		// let "--width=800" and "--width 800" be two implementations of one option.
 		for (int32 nIndex = 1; nIndex < nArgumentCount; ++nIndex)
 		{
-			ApplyCommandLineOption(options, pArguments[nIndex]);
+			VspString sOptionName;
+			VspString sInlineValue;
+			SplitCommandLineArgument(pArguments[nIndex], sOptionName, sInlineValue);
 
-			// Consume the value of space-separated options.
-			VspString sArgument(pArguments[nIndex]);
-			const bool bNeedsValue = sArgument.Equals("--frames") ||
-				sArgument.Equals("--width") || sArgument.Equals("--height") ||
-				sArgument.Equals("--fixed-delta-time") ||
-				sArgument.Equals("--title") || sArgument.Equals("--engine-assembly") ||
-				sArgument.Equals("--assembly") ||
-				sArgument.Equals("--runtime-config") || sArgument.Equals("--dotnet-root") ||
-				sArgument.Equals("--key") || sArgument.Equals("--mouse") || sArgument.Equals("--capture") ||
-				sArgument.Equals("--resize");
-			if (bNeedsValue && nIndex + 1 < nArgumentCount)
+			VspString sValue = sInlineValue;
+			if (sValue.IsEmpty() && DoesOptionTakeTheNextArgument(sOptionName) && nIndex + 1 < nArgumentCount)
 			{
-				const wchar_t* pValue = pArguments[nIndex + 1];
-				if (sArgument.Equals("--frames"))
-				{
-					options.uMaxFrameCount = static_cast<uint32>(wcstoul(pValue, nullptr, 10));
-				}
-				else if (sArgument.Equals("--width"))
-				{
-					options.uWindowWidth = static_cast<uint32>(wcstoul(pValue, nullptr, 10));
-				}
-				else if (sArgument.Equals("--height"))
-				{
-					options.uWindowHeight = static_cast<uint32>(wcstoul(pValue, nullptr, 10));
-				}
-				else if (sArgument.Equals("--fixed-delta-time"))
-				{
-					options.fFixedDeltaMilliseconds = static_cast<float>(wcstod(pValue, nullptr));
-				}
-				else if (sArgument.Equals("--title"))
-				{
-					options.sWindowTitle = VspString(pValue);
-				}
-				else if (sArgument.Equals("--engine-assembly"))
-				{
-					options.sEngineAssemblyPath = VspString(pValue);
-				}
-				else if (sArgument.Equals("--assembly"))
-				{
-					options.sAssemblyPath = VspString(pValue);
-				}
-				else if (sArgument.Equals("--runtime-config"))
-				{
-					options.sRuntimeConfigPath = VspString(pValue);
-				}
-				else if (sArgument.Equals("--dotnet-root"))
-				{
-					options.sDotNetRootPath = VspString(pValue);
-				}
-				else if (sArgument.Equals("--key"))
-				{
-					GameEngineConfig::KeySimulationStep step;
-					if (ParseKeySimulationValue(pValue, step))
-					{
-						step.uStartMilliseconds = options.uKeyScriptCursorMilliseconds;
-						options.uKeyScriptCursorMilliseconds += step.uHoldMilliseconds + 300;
-						options.KeySimulationSteps.Add(step);
-					}
-					else
-					{
-						// A malformed schedule used to be dropped in silence, which
-						// made a typo look like a key that never fired.
-						LOG_ERROR(kLogTag, "--key expects VKCODE:HOLD_MS, got '{}'; the step is ignored.",
-							VspString(pValue).GetData());
-					}
-				}
-				else if (sArgument.Equals("--mouse"))
-				{
-					GameEngineConfig::MouseSimulationStep mouseStep;
-					if (ParseMouseSimulationValue(pValue, mouseStep))
-					{
-						if (!mouseStep.bHasExplicitStartTime)
-						{
-							mouseStep.uStartMilliseconds = options.uMouseScriptCursorMilliseconds;
-							options.uMouseScriptCursorMilliseconds += 100;
-						}
-						options.MouseSimulationSteps.Add(mouseStep);
-					}
-					else
-					{
-						LOG_ERROR(kLogTag, "--mouse expects X:Y[:START_MS], got '{}'; the step is ignored.",
-							VspString(pValue).GetData());
-					}
-				}
-				else if (sArgument.Equals("--resize"))
-				{
-					// "WIDTHxHEIGHT[:START_MS]" - the client size the window is
-					// resized to, and when. The moment is on the ENGINE clock, so a
-					// fixed-step run resizes at the same frame on every machine.
-					GameEngineConfig::ResizeSimulationStep resizeStep;
-					if (ParseResizeSimulationValue(pValue, resizeStep))
-					{
-						if (resizeStep.uStartMilliseconds == 0)
-						{
-							resizeStep.uStartMilliseconds = options.uResizeScriptCursorMilliseconds;
-							options.uResizeScriptCursorMilliseconds += 500;
-						}
-						options.ResizeSimulationSteps.Add(resizeStep);
-					}
-					else
-					{
-						LOG_ERROR(kLogTag, "--resize expects WIDTHxHEIGHT[:START_MS], got '{}'; the step is ignored.",
-							VspString(pValue).GetData());
-					}
-				}
-				else if (sArgument.Equals("--capture"))
-				{
-					GameEngineConfig::FrameCapture capture;
-					if (ParseCaptureValue(pValue, capture))
-					{
-						options.FrameCaptures.Add(capture);
-					}
-					else
-					{
-						LOG_ERROR(kLogTag, "--capture expects FRAME:PATH, got '{}'; the capture is ignored.",
-							VspString(pValue).GetData());
-					}
-				}
+				sValue = VspString(pArguments[nIndex + 1]);
 				++nIndex;
 			}
+
+			ApplyCommandLineOption(options, sOptionName, sValue);
 		}
 
 		// --silent also disables the fatal crash prompt (automation mode).
@@ -690,12 +690,12 @@ namespace Vsp
 		}
 
 		// WHERE A RUN BECOMES THE EDITOR. The core decides what "host the editor" means
-		// - which assembly is the application, what the window is called, that a run
-		// hosting the editor cannot have it switched off - and the host only reports
-		// what it was asked for. A run that asked and cannot have it is told why, and
-		// carries on as the game it configured rather than as something it is not.
+		// - which assembly is the application and what the window is called - and the
+		// host only reports what it was asked for. A run that asked and cannot have it
+		// is told why, and carries on as the game it configured rather than as
+		// something it is not.
 		if (EditorEngine::Get().ApplyLaunchDefaults(
-			options.bIsEditorHostRequested, options.bIsEditorEnabled, options.sAssemblyPath, options.sWindowTitle))
+			options.bIsEditorHostRequested, options.sAssemblyPath, options.sWindowTitle))
 		{
 			LOG_INFO(kLogTag, "Launch is hosting the editor; the editor's codecs, project and views are the run.");
 		}
@@ -712,7 +712,6 @@ namespace Vsp
 			? options.fFixedDeltaMilliseconds / 1000.0f
 			: 0.0f;
 		config.bAllowCursorLock = options.bAllowCursorLock;
-		config.bIsEditorEnabled = options.bIsEditorEnabled;
 		config.sEngineAssemblyPath = options.sEngineAssemblyPath;
 		config.sAssemblyPath = options.sAssemblyPath;
 		config.sRuntimeConfigPath = options.sRuntimeConfigPath;

@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
-namespace VspEditor.Serialization
+namespace VspEngine.Serialization
 {
 	/// <summary>
-	/// Reads the SMALL YAML SUBSET the editor's files are written in.
+	/// Reads the SMALL YAML SUBSET the engine's serialized files are written in.
 	///
 	/// The subset is deliberately narrow, and it is the reader's contract:
 	///

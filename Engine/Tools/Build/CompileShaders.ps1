@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Compiles every .vsf shader of a game's Shaders folder with HLSLCC.
+    Compiles every .vsf shader of a game's shader source folder with HLSLCC.
 
 .DESCRIPTION
     Runs HLSLCC.exe over every .vsf file of -ShaderSourceDirectory and writes the
@@ -14,7 +14,7 @@
     them.
 
 .EXAMPLE
-    powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Build\CompileShaders.ps1 -ShaderSourceDirectory Assembly\Shaders -OutputDirectory Engine\Intermediate\Binaries\Debug_x64\Shaders
+    powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Build\CompileShaders.ps1 -ShaderSourceDirectory Assembly\Assets\Shaders -OutputDirectory Engine\Intermediate\Binaries\Debug_x64\Shaders
 #>
 param(
     # Folder holding the .vsf shaders; defaults to the game Assembly's.
@@ -33,7 +33,7 @@ $ErrorActionPreference = "Stop"
 $repositoryRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
 
 if (-not $ShaderSourceDirectory) {
-    $ShaderSourceDirectory = Join-Path $repositoryRoot "Assembly\Shaders"
+    $ShaderSourceDirectory = Join-Path $repositoryRoot "Assembly\Assets\Shaders"
 }
 if (-not $OutputDirectory) {
     $OutputDirectory = Join-Path $repositoryRoot "Engine\Intermediate\Binaries\Debug_x64\Shaders"

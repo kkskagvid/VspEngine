@@ -1,18 +1,18 @@
 using System;
 using System.Collections.Generic;
 
-namespace VspEditor.Assets
+namespace VspEngine.Assets
 {
 	/// <summary>
 	/// ONE ASSET'S METADATA, as the .vmeta file describes it.
 	///
 	/// An asset is a FILE; its metadata is what makes the file an ASSET: a stable
-	/// GUID that survives a rename or a move, the type the editor treats it as, the
+	/// GUID that survives a rename or a move, the type the engine treats it as, the
 	/// importer and its settings, and the GUIDs of the other assets it references.
 	///
 	/// The GUID is the identity, so the file name is not: a reference elsewhere is
 	/// a GUID and keeps pointing at this asset wherever it goes. The type and the
-	/// importer settings are what a reimport would read; the editor only carries
+	/// importer settings are what a reimport would read; the engine only carries
 	/// them.
 	/// </summary>
 	public sealed class AssetMetaData

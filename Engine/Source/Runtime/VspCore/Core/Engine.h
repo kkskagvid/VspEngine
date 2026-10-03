@@ -48,9 +48,6 @@ namespace Vsp
 		// window (InputManager::CursorMode::Locked). False makes the run leave the
 		// user's pointer alone, which is what an automated run on someone's desktop
 		// wants; the game is told why in the log.
-		// Whether the in-game editor's views are drawn (--editor, launch.json).
-	bool bIsEditorEnabled = false;
-
 	bool bAllowCursorLock = true;
 
 		// 0 = advance the frame clock with the wall clock. A positive value

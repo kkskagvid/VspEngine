@@ -37,6 +37,61 @@ namespace VspEditor.Project
 	public static class VspProjectFile
 	{
 		// -----------------------------------------------------------------
+		// Finding
+		// -----------------------------------------------------------------
+
+		/// <summary>
+		/// FINDS the project a run staged, without being told its name.
+		///
+		/// A project file is looked for in the engine's configured directory
+		/// (<see cref="VspProject.ProjectDirectoryName"/>) under the executable, and the
+		/// FIRST one whose extension is the project extension is opened. When the
+		/// directory holds several, the caller is TOLD so - the editor opens one of them
+		/// rather than refusing to open any, and says which.
+		///
+		/// This is what replaces a literal file name in the editor: a game whose project
+		/// is called anything at all is found by the same rule.
+		/// </summary>
+		public static bool TryFindStagedProject(out string filePath, out string errorText)
+		{
+			filePath = string.Empty;
+			errorText = string.Empty;
+
+			string executableDirectory = VspEngine.Application.ExecutableDirectory;
+			if (string.IsNullOrEmpty(executableDirectory))
+			{
+				errorText = "the run does not know its own executable directory";
+				return false;
+			}
+
+			string projectDirectory = System.IO.Path.Combine(executableDirectory, VspProject.ProjectDirectoryName);
+			if (!System.IO.Directory.Exists(projectDirectory))
+			{
+				errorText = "there is no '" + VspProject.ProjectDirectoryName + "' directory under '" + executableDirectory + "'";
+				return false;
+			}
+
+			string[] candidatePaths = System.IO.Directory.GetFiles(
+				projectDirectory, "*" + VspProject.FileExtension, System.IO.SearchOption.TopDirectoryOnly);
+			if (candidatePaths.Length == 0)
+			{
+				errorText = "the '" + projectDirectory + "' directory holds no '" + VspProject.FileExtension + "' file";
+				return false;
+			}
+
+			// A STABLE choice: the file names are sorted so the same run opens the same
+			// project every time, whatever order the file system hands them back in.
+			System.Array.Sort(candidatePaths, System.StringComparer.OrdinalIgnoreCase);
+			filePath = candidatePaths[0];
+			if (candidatePaths.Length > 1)
+			{
+				errorText = "the '" + projectDirectory + "' directory holds " + candidatePaths.Length
+					+ " project(s); '" + System.IO.Path.GetFileName(filePath) + "' was opened";
+			}
+			return true;
+		}
+
+		// -----------------------------------------------------------------
 		// Reading
 		// -----------------------------------------------------------------
 

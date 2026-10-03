@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
-using VspEditor.Assets;
+using VspEditor;
+using VspEditor.Project;
 
 using VspEngine;
+using VspEngine.Assets;
 
-namespace VspEditor.Project
+namespace VspTests
 {
 	/// <summary>
 	/// ASKS THE EDITOR'S PROJECT OPERATIONS TO ANSWER FOR THEMSELVES, headlessly.

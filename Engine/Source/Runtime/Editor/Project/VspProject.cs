@@ -20,8 +20,17 @@ namespace VspEditor.Project
 		/// <summary>Extension every project file carries.</summary>
 		public const string FileExtension = ".vproject";
 
-		/// <summary>Where the game's project file is looked for, relative to the run directory.</summary>
-		public const string DefaultFilePath = "Config\\Assembly.vproject";
+		/// <summary>
+		/// The DIRECTORY a project file is looked for in, relative to the run
+		/// directory: the same "Config" the engine's own configuration is staged into.
+		///
+		/// The FILE NAME is deliberately not part of this: the editor asks the
+		/// directory what projects are in it (<see cref="VspProjectFile" />), so a game
+		/// whose project is not called "Assembly" is opened by the same editor. What
+		/// used to be here was `Config\\Assembly.vproject` - a literal that named the
+		/// demo's game and made every other project invisible to the editor.
+		/// </summary>
+		public const string ProjectDirectoryName = "Config";
 
 		/// <summary>What every member falls back to.</summary>
 		public static readonly VspProject Defaults = new VspProject();
@@ -31,14 +40,21 @@ namespace VspEditor.Project
 
 		// -------- Identity --------
 
-		/// <summary>Name of the project.</summary>
-		public string ProjectName { get; set; } = "Assembly";
+		/// <summary>
+		/// Name of the project. The default is a PLACEHOLDER a file is expected to
+		/// replace; it names no game, because a project is what the editor OPENS rather
+		/// than something the editor decides.
+		/// </summary>
+		public string ProjectName { get; set; } = "Project";
 
 		/// <summary>Version the project calls itself.</summary>
 		public string ProjectVersion { get; set; } = "1.0.0";
 
-		/// <summary>File name of the game assembly the launcher hosts.</summary>
-		public string GameAssemblyFileName { get; set; } = "Assembly.dll";
+		/// <summary>
+		/// File name of the game assembly the launcher hosts. An EMPTY default means
+		/// "whatever the run was configured to load": the editor does not name a game.
+		/// </summary>
+		public string GameAssemblyFileName { get; set; } = string.Empty;
 
 		/// <summary>Asset path of the scene the editor opens, relative to the asset directory.</summary>
 		public string DefaultSceneAssetPath { get; set; } = "Scenes/Demo.assets";

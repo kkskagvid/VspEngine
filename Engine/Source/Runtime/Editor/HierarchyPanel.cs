@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using VspEngine;
+using VspEngine.Rendering;
 using VspEngine.UI;
 using VspEngine.UI.IMGUI;
 
@@ -23,6 +24,10 @@ namespace VspEditor
 	/// and an edge that arrives at an object the walk already placed is REPORTED and
 	/// dropped, because a tree view that followed it would never stop.
 	///
+	/// THE SEARCH FIELD FILTERS THE TREE, and it is the OBJECT COUNT that is filtered,
+	/// never the shape: a parent whose name matches keeps its children, so searching for
+	/// a component's owner does not hide what is under it.
+	///
 	/// Clicking the selected row again clears the selection, so the inspector can
 	/// be emptied without a separate "deselect" control.
 	/// </summary>
@@ -32,9 +37,7 @@ namespace VspEditor
 		// apart from the ids the other views use in the same frame.
 		private const int RowIdBase = 1000;
 		private const int ExpandButtonIdBase = 5000;
-
-		private const float IndentPerDepth = 14.0f;
-		private const float ExpandMarkerSize = 10.0f;
+		private const int SearchFieldId = 5900;
 
 		private readonly List<SceneObjectRecord> objects = new List<SceneObjectRecord>(32);
 		private readonly Dictionary<uint, SceneObjectRecord> objectsByHandle = new Dictionary<uint, SceneObjectRecord>();
@@ -43,7 +46,9 @@ namespace VspEditor
 		private readonly List<HierarchyRow> rows = new List<HierarchyRow>(32);
 		private readonly HashSet<uint> collapsedHandles = new HashSet<uint>();
 		private readonly HashSet<uint> visitedHandles = new HashSet<uint>();
+		private readonly HashSet<uint> matchedHandles = new HashSet<uint>();
 
+		private string searchText = string.Empty;
 		private bool hasReportedCycle;
 
 		/// <summary>One flattened row of the tree: what it points at and how deep it sits.</summary>
@@ -91,14 +96,29 @@ namespace VspEditor
 		{
 			DrawFrame(ui, bounds, font, "Hierarchy");
 
-			BuildRows(scene);
+			UiRect contentBounds = GetContentBounds(bounds);
+
+			// THE SEARCH FIELD FIRST, because what it holds decides which rows exist.
+			if (DrawSearchField(ui, font, contentBounds))
+			{
+				BuildRows(scene);
+			}
+			else
+			{
+				BuildRows(scene);
+			}
 			UpdateDeepestDepth();
 
-			UiRect contentBounds = GetContentBounds(bounds);
-			float rowTop = contentBounds.Top;
+			UiRect treeBounds = new UiRect(
+				contentBounds.Left,
+				contentBounds.Top + EditorPalette.SearchRowHeight,
+				contentBounds.Width,
+				MathF.Max(0.0f, contentBounds.Height - EditorPalette.SearchRowHeight));
+
+			float rowTop = treeBounds.Top;
 			for (int rowIndex = 0; rowIndex < rows.Count; ++rowIndex)
 			{
-				if (rowTop + RowHeight > contentBounds.Bottom)
+				if (rowTop + RowHeight > treeBounds.Bottom)
 				{
 					// The tree is longer than the panel; the rest is not drawn (the
 					// editor has no scrolling yet, and says so rather than clipping
@@ -110,9 +130,7 @@ namespace VspEditor
 				SceneObjectRecord rowObject = objectsByHandle[row.Handle];
 				bool isSelected = row.Handle == SelectedGameObjectHandle;
 
-				float left = contentBounds.Left + (row.Depth * IndentPerDepth);
-				UiRect rowBounds = new UiRect(left, rowTop, MathF.Max(0.0f, contentBounds.Right - left), RowHeight - 2.0f);
-
+				UiRect rowBounds = new UiRect(treeBounds.Left, rowTop, treeBounds.Width, RowHeight);
 				string rowText = rowObject.Name;
 				if (!rowObject.ActiveSelf)
 				{
@@ -121,27 +139,57 @@ namespace VspEditor
 
 				// The row's click is submitted first, so the expand toggle drawn on
 				// top of it wins the press where the two overlap.
-				if (DrawRow(ui, rowBounds, font, rowText, isSelected, RowIdBase + rowIndex))
+				bool wasClicked = EditorDraw.Row(
+					ui,
+					font,
+					rowBounds,
+					RowIdBase + rowIndex,
+					rowText,
+					isSelected,
+					indent: 4.0f + (row.Depth * EditorPalette.IndentPerDepth) + (row.HasChildren ? 14.0f : 0.0f),
+					textColor: rowObject.ActiveSelf ? null : EditorPalette.TextFaint,
+					iconColor: IconColorFor(rowObject));
+
+				if (wasClicked)
 				{
 					SelectedGameObjectHandle = isSelected ? 0u : row.Handle;
 				}
 
 				if (row.HasChildren)
 				{
-					DrawExpandMarker(ui, rowTop, left, row, ExpandButtonIdBase + rowIndex);
+					DrawExpandMarker(ui, rowTop, treeBounds.Left + 4.0f + (row.Depth * EditorPalette.IndentPerDepth), row, ExpandButtonIdBase + rowIndex);
 				}
 
 				rowTop += RowHeight;
 			}
 
-			if (objects.Count == 0)
+			if (rows.Count == 0)
 			{
-				ui.Label(font, "The scene holds no object.", new Vector2(contentBounds.Left + 6.0f, contentBounds.Top + 3.0f), ui.Theme.TextMutedColor);
+				string message = objects.Count == 0
+					? "The scene holds no object."
+					: (matchedHandles.Count == 0 && searchText.Length > 0
+						? "No object matches the search."
+						: "Every object is hidden by a collapsed parent.");
+				EditorDraw.LabelRow(ui, font, new UiRect(treeBounds.Left + 6.0f, treeBounds.Top, treeBounds.Width - 12.0f, RowHeight), message, EditorPalette.TextDim);
 			}
-			else if (rows.Count == 0)
-			{
-				ui.Label(font, "Every object is hidden by a collapsed parent.", new Vector2(contentBounds.Left + 6.0f, contentBounds.Top + 3.0f), ui.Theme.TextMutedColor);
-			}
+		}
+
+		/// <summary>
+		/// The search field. Its value is a LITERAL the panel owns, and it filters the
+		/// tree by the object's NAME: the rows are what a person searches, so nothing
+		/// else is looked at.
+		/// </summary>
+		private bool DrawSearchField(ImmediateUi ui, Font? font, UiRect contentBounds)
+		{
+			UiRect searchBounds = new UiRect(
+				contentBounds.Left,
+				contentBounds.Top,
+				contentBounds.Width,
+				EditorPalette.SearchRowHeight - 4.0f);
+
+			string previousSearchText = searchText;
+			ui.InputFieldControl(SearchFieldId, searchBounds, ref searchText, font, "Search");
+			return !string.Equals(previousSearchText, searchText, StringComparison.Ordinal);
 		}
 
 		/// <summary>
@@ -172,22 +220,16 @@ namespace VspEditor
 			}
 		}
 
-		/// <summary>The little box that expands or collapses a parent's children.</summary>
-		private void DrawExpandMarker(ImmediateUi ui, float rowTop, float left, HierarchyRow row, int markerId)
+		/// <summary>The little triangle that expands or collapses a parent's children.</summary>
+		private static void DrawExpandMarker(ImmediateUi ui, float rowTop, float left, HierarchyRow row, int markerId)
 		{
-			UiRect marker = new UiRect(left - 12.0f, rowTop + 5.0f, ExpandMarkerSize, ExpandMarkerSize);
-			if (ui.Button(markerId, marker))
-			{
-				if (!collapsedHandles.Remove(row.Handle))
-				{
-					collapsedHandles.Add(row.Handle);
-				}
-			}
+			UiRect marker = new UiRect(left, rowTop + ((RowHeight - EditorPalette.IconSize) * 0.5f), EditorPalette.IconSize, EditorPalette.IconSize);
+			ui.ButtonControl(markerId, marker);
 
-			// Expanded fills the box; collapsed leaves it empty, which is the whole
-			// difference between the two states at ten pixels.
-			UiRect inner = marker.Deflate(2.0f);
-			ui.Rectangle(inner, row.IsExpanded ? ui.Theme.AccentColor : ui.Theme.SurfacePressedColor);
+			// The marker's own surface is covered by the panel: what a person sees is the
+			// triangle, whose direction IS the state.
+			ui.Rectangle(marker, EditorPalette.PanelBackground);
+			EditorDraw.Caret(ui, marker.Left, marker.Top, row.IsExpanded);
 		}
 
 		/// <summary>
@@ -202,6 +244,7 @@ namespace VspEditor
 			roots.Clear();
 			rows.Clear();
 			visitedHandles.Clear();
+			matchedHandles.Clear();
 
 			ObjectCount = scene?.Objects.Count ?? 0;
 			if (scene == null)
@@ -218,6 +261,11 @@ namespace VspEditor
 
 				objects.Add(objectRecord);
 				objectsByHandle[objectRecord.GameObjectHandle] = objectRecord;
+				if (searchText.Length > 0 &&
+					objectRecord.Name.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) >= 0)
+				{
+					matchedHandles.Add(objectRecord.GameObjectHandle);
+				}
 			}
 
 			foreach (SceneObjectRecord objectRecord in objects)
@@ -278,15 +326,71 @@ namespace VspEditor
 
 			bool hasChildren = childrenByParent.TryGetValue(handle, out List<uint>? children) && children.Count > 0;
 			bool isExpanded = !collapsedHandles.Contains(handle);
-			rows.Add(new HierarchyRow(handle, depth, hasChildren, isExpanded));
 
-			if (hasChildren && isExpanded)
+			// A SEARCH KEEPS THE SHAPE: a row stays when its own name matches, and every
+			// ancestor of a match stays as well - otherwise a matching child would be
+			// invisible under a parent that does not match.
+			bool isVisible = searchText.Length == 0 ||
+				matchedHandles.Contains(handle) ||
+				HasMatchingDescendant(handle);
+
+			if (isVisible)
+			{
+				rows.Add(new HierarchyRow(handle, depth, hasChildren, isExpanded));
+			}
+
+			if (hasChildren && (isExpanded || searchText.Length > 0))
 			{
 				for (int childIndex = 0; childIndex < children!.Count; ++childIndex)
 				{
 					AddRowRecursive(children[childIndex], depth + 1);
 				}
 			}
+		}
+
+		private bool HasMatchingDescendant(uint handle)
+		{
+			if (searchText.Length == 0 || !childrenByParent.TryGetValue(handle, out List<uint>? children))
+			{
+				return false;
+			}
+
+			for (int childIndex = 0; childIndex < children.Count; ++childIndex)
+			{
+				uint childHandle = children[childIndex];
+				if (matchedHandles.Contains(childHandle) || HasMatchingDescendant(childHandle))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// The colour a row's icon draws with, taken from WHAT THE OBJECT IS MADE OF: an
+		/// object with a camera draws as one, an object that draws geometry draws as a
+		/// mesh, and an empty object draws as a plain mark. The record carries its
+		/// components, so this is a reading rather than a guess.
+		/// </summary>
+		private static Color IconColorFor(SceneObjectRecord objectRecord)
+		{
+			foreach (SceneComponentRecord component in objectRecord.Components)
+			{
+				if (string.Equals(component.ComponentType, SceneComponentRecord.CameraType, StringComparison.Ordinal))
+				{
+					return EditorPalette.AssetScene;
+				}
+				if (string.Equals(component.ComponentType, SceneComponentRecord.MeshFilterType, StringComparison.Ordinal))
+				{
+					return EditorPalette.AssetMaterial;
+				}
+			}
+
+			if (objectRecord.Name.IndexOf("light", StringComparison.OrdinalIgnoreCase) >= 0)
+			{
+				return EditorPalette.AssetAudio;
+			}
+			return EditorPalette.TextFaint;
 		}
 	}
 }

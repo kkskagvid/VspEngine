@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
-namespace VspEditor.Serialization
+namespace VspEngine.Serialization
 {
 	/// <summary>
 	/// Writes a <see cref="YamlValue"/> back as YAML in the SAME subset the reader
-	/// accepts, so a document the editor wrote is a document the editor can read:
+	/// accepts, so a document the engine wrote is a document the engine can read:
 	/// two-space indentation, block mappings and sequences, quoted scalars where a
 	/// bare one would change meaning.
 	///

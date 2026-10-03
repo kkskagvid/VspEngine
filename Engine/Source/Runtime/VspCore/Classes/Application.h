@@ -51,15 +51,8 @@ namespace Vsp
 		// balanced - and then leaves the loop.
 		static void RequestExit();
 
-		// Whether the in-game EDITOR is on for this run. A game reads it to decide
-		// whether to draw the editor's views (Runtime/VspEngine/Editor) - turning
-		// the editor on is a property of the RUN, not of a scene, because it is the
-		// run's configuration (--editor, launch.json) that decided it.
-		static bool IsEditorEnabled();
-
 		// -------- The engine publishes --------
 		static void PublishWindowSize(uint32 uWidth, uint32 uHeight);
 		static void PublishWindowTitle(const VspString& sTitle);
-		static void PublishEditorEnabled(bool bIsEditorEnabled);
 	};
 }

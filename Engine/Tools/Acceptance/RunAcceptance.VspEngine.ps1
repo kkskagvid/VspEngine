@@ -1,0 +1,133 @@
+<#
+.SYNOPSIS
+    The VspEngine project acceptance test: the managed engine draws a frame,
+    owns the sky and the interface, and answers for itself.
+
+.DESCRIPTION
+    WHY THIS PROJECT HAS ITS OWN RUN. VspEngine is the managed runtime: the frame
+    driver, the render graph, the UI system, the shader loader and the interop
+    bridge. What can break in it is what a FRAME shows and what the ENGINE owns -
+    the sky, the interface, the clock, the draw list - so the checks below are
+    those and nothing else. The game behaviour (the cube, its physics, the camera
+    rig and the keys) belongs to the ASSEMBLY project and is checked by its own
+    script.
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.VspEngine.ps1
+#>
+param(
+    [string]$Configuration = "Debug",
+    [string]$Platform = "x64",
+    [switch]$SkipBuild,
+    [string]$OutputRoot = ""
+)
+
+$ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "AcceptanceTestHelpers.ps1")
+
+$repositoryRoot = Get-RepositoryRoot
+$outputRoot = Resolve-OutputRoot $OutputRoot $repositoryRoot
+$runDirectory = Get-RunDirectory $outputRoot $Configuration $Platform
+$engineProject = Join-Path $repositoryRoot "Engine\Source\Runtime\VspEngine\VspEngine.csproj"
+
+Write-AcceptanceSection "VspEngine"
+
+if (-not $SkipBuild)
+{
+    if (-not (Invoke-ProjectBuild -ProjectPath $engineProject -SolutionPath (Join-Path $repositoryRoot "VspEngine.slnx") -Configuration $Configuration -Platform $Platform -RunDirectory $runDirectory -OutputRoot $outputRoot))
+    {
+        exit 1
+    }
+
+    # The engine owns runtime shaders (the sky, the depth pass, the editor views),
+    # and they are compiled into the run directory this script loads them from.
+    & (Join-Path $PSScriptRoot "RunAcceptance.HLSLCC.ps1") -Configuration $Configuration -Platform $Platform -SkipBuild:$false -OutputRoot $outputRoot
+    if ($LASTEXITCODE -ne 0)
+    {
+        Write-Host "VspEngine: the engine shaders did not compile." -ForegroundColor Red
+        exit 1
+    }
+}
+
+if (-not (Test-Path (Join-Path $runDirectory "Launch.exe")))
+{
+    Write-Host "Launch.exe was not found in $runDirectory. Build the solution first." -ForegroundColor Red
+    exit 1
+}
+
+Enable-VulkanValidationWhenAvailable $repositoryRoot
+
+Get-ChildItem $runDirectory -Filter "shot*.bmp" -ErrorAction SilentlyContinue | Remove-Item -Force
+
+# The demo is what DRAWS the engine: it installs a pipeline, publishes a JSON
+# layout and a code canvas, and reports what the engine did with them. The
+# scheduled keys and captures are the demo OWN, so they are not scheduled here:
+# this run needs frames, not input.
+$engineRunArguments = @(
+    "--silent", "--frames=120", "--fixed-delta-time=16.6667", "--no-cursor-lock",
+    "--capture", "40:shot0_initial.bmp",
+    "--capture", "100:shot1_later.bmp")
+
+$launchExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments $engineRunArguments -WorkingDirectory $runDirectory
+if ($launchExitCode -ne 0)
+{
+    Write-Host "VspEngine: Launch.exe exited with code $launchExitCode." -ForegroundColor Red
+    exit 1
+}
+
+$runLog = Get-LatestRunLog $runDirectory
+if (-not (Assert-EngineLogClean $runLog "VspEngine"))
+{
+    exit 1
+}
+
+# The checks, each one naming behaviour the ENGINE owns.
+$engineChecks = @()
+function Add-EngineCheck([string]$name, [bool]$passed)
+{
+    $script:engineChecks += [PSCustomObject]@{ Check = $name; Pass = $passed }
+}
+
+Add-EngineCheck "the engine frame ran to its budget" (Test-LogContains $runLog "Main loop exited after 120 frames")
+Add-EngineCheck "the engine clock ran on the requested fixed step" (Test-LogContains $runLog "Frame clock: fixed step")
+Add-EngineCheck "the engine loaded the shader the sky is painted with" (Test-LogContains $runLog "Loaded shader .Vsp/Skybox.")
+Add-EngineCheck "the engine sky was ready to paint" (Test-LogContains $runLog "SkyboxRenderer: the engine.s sky is ready")
+Add-EngineCheck "the interface shader the engine draws with was loaded" (Test-LogContains $runLog "UiRenderer: shader .Assembly/UiQuad. ready")
+Add-EngineCheck "the engine parsed the JSON UI layout itself" (Test-LogContains $runLog "UiSystem: the layout .[^.]*DemoHud[.]json. is loaded")
+Add-EngineCheck "the layout went through the engine JSON reader" (Test-LogContains $runLog "JsonExports. JSON document .[^.]*DemoHud[.]json. parsed")
+Add-EngineCheck "the frame was assembled by the render graph" (Test-LogContains $runLog "RenderGraph")
+Add-EngineCheck "the localisation catalog was read by the engine" (Test-LogContains $runLog "locale .[^.]+. with [1-9][0-9]* translation")
+Add-EngineCheck "the resource self-test passed every check" (Test-LogContains $runLog "SUMMARY: 6 of 6 check.s. passed")
+Add-EngineCheck "the immediate-mode UI layer passed its self-test" (Test-LogContains $runLog "SUMMARY: 26 of 26 check.s. passed")
+# The editor suites are NOT asserted here: they are registered by VspTests and run
+# when the editor starts, and this run does not open the editor - that is the
+# VspEditor script's job. Asserting them here would assert a suite this run never
+# runs.
+Add-EngineCheck "the offscreen rendering self-test passed every check" (Test-LogContains $runLog "SUMMARY: 44 of 44 check.s. passed")
+
+$engineChecks | Format-Table -AutoSize
+$failedEngineChecks = @($engineChecks | Where-Object { -not $_.Pass })
+if ($failedEngineChecks.Count -gt 0)
+{
+    Write-Host "VspEngine: $($failedEngineChecks.Count) check(s) failed." -ForegroundColor Red
+    exit 1
+}
+
+# The pixels: the sky the engine paints, the cube on screen and the interface the
+# engine draws on top of the scene. The analyzer is what says whether a frame
+# shows them, and it is the same analyzer the full run uses.
+# The analyzer's exit code is cleared FIRST: $LASTEXITCODE still holds whatever the
+# engine process above left there, and the engine is a process this script STARTS -
+# so a stale value would be read as the analyzer's own answer.
+# The sky-material swap is a DEMO behaviour this run does not schedule, so the
+# analyzer is told not to assert on it here; the Assembly run performs it and does.
+$global:LASTEXITCODE = 0
+& (Join-Path $PSScriptRoot "AnalyzeShots.ps1") -RunDirectory $runDirectory
+if ($LASTEXITCODE -ne 0)
+{
+    Write-Host "VspEngine: the captured frames did not show what the engine draws." -ForegroundColor Red
+    exit 1
+}
+
+Write-Host ("VspEngine acceptance passed: " + $engineChecks.Count + " engine check(s), the log clean and the frames analysed.")
+exit 0

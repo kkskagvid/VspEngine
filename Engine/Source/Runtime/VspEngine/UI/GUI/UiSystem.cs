@@ -92,11 +92,10 @@ namespace VspEngine.UI
 		public delegate void ImmediateOverlayCallback(ImmediateUi ui, UiInputState input, int width, int height);
 
 		/// <summary>
-		/// What the frame draws immediately, on top of its canvases - the in-game
-		/// editor is one (Runtime/VspEngine/Editor). A game sets it once; the engine
-		/// calls it every frame with the frame's own resources, which is what makes
-		/// the two interface paradigms usable in ONE frame instead of one or the
-		/// other.
+		/// What the frame draws immediately, on top of its canvases - the editor is the
+		/// one caller (Runtime/Editor). It is set once and the engine calls it every
+		/// frame with the frame's own resources, which is what makes the two interface
+		/// paradigms usable in ONE frame instead of one or the other.
 		/// </summary>
 		public static ImmediateOverlayCallback? ImmediateOverlay { get; set; }
 
@@ -210,7 +209,7 @@ namespace VspEngine.UI
 			if (frameCanvases.Count == 0 && ImmediateOverlay == null)
 			{
 				// No interface is a complete answer, not a failure. An overlay alone
-				// still draws: the in-game editor needs no canvas of its own.
+				// still draws: the editor needs no canvas of its own.
 				return true;
 			}
 

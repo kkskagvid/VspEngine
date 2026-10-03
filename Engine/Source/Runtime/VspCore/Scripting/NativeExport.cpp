@@ -356,13 +356,6 @@ CSHARP_EXPORT void VspApplication_RequestExit()
 	Vsp::Application::RequestExit();
 }
 
-// Whether this run has the in-game editor on (--editor / launch.json). The editor's
-// views live in Runtime/VspEngine/Editor and draw only when this answers 1.
-CSHARP_EXPORT int32 VspApplication_IsEditorEnabled()
-{
-	return Vsp::Application::IsEditorEnabled() ? 1 : 0;
-}
-
 // The window title into a caller-owned buffer; the same buffer contract as the
 // other string exports. False (with the reason logged) when it does not fit.
 CSHARP_EXPORT int32 VspApplication_GetWindowTitle(char* pBufferUtf8, int32 nBufferCapacityBytes)

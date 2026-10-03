@@ -6,16 +6,18 @@ using VspEngine.Rendering;
 namespace VspEngine.UI.IMGUI
 {
 	/// <summary>
-	/// THE DRAWING PRIMITIVES of immediate mode: the shapes a frame is made of.
+	/// THE SHAPE PRIMITIVES of immediate mode: the quads a frame is made of.
 	///
 	/// They append to the frame's <see cref="UiDrawList"/> and do nothing else -
-	/// no hit testing, no state, no widgets. Every one of them is a no-op outside
-	/// a frame or when the frame cannot draw (no list, no solid-colour texture),
-	/// which is what keeps a call in the wrong place from being an exception.
+	/// no hit testing, no state, no widget identity. Every one of them is a no-op
+	/// outside a frame or when the frame cannot draw (no list, no solid-colour
+	/// texture), which is what keeps a call in the wrong place from being an
+	/// exception.
 	///
-	/// This is one responsibility of <see cref="ImmediateUi"/>; see
-	/// ImmediateUiInteraction.cs for the state machine and ImmediateUiWidgets.cs
-	/// for the widgets built on both.
+	/// A PRIMITIVE IS NOT A CONTROL. <see cref="Rectangle"/>, <see cref="Border"/>
+	/// and <see cref="Label(Font?, string, Vector2, Color)"/> draw at a position the
+	/// caller chose and remember nothing; the CONTROLS - one class per control in
+	/// this directory - are the ones that take an id, hit-test, and react.
 	/// </summary>
 	public sealed partial class ImmediateUi
 	{
@@ -43,6 +45,59 @@ namespace VspEngine.UI.IMGUI
 			drawList.AddRectangle(new UiRect(rect.Left, rect.Bottom - thickness, rect.Width, thickness), colorVector, solidTextureBindlessSlot, projection);
 			drawList.AddRectangle(new UiRect(rect.Left, rect.Top, thickness, rect.Height), colorVector, solidTextureBindlessSlot, projection);
 			drawList.AddRectangle(new UiRect(rect.Right - thickness, rect.Top, thickness, rect.Height), colorVector, solidTextureBindlessSlot, projection);
+		}
+
+		/// <summary>
+		/// A run of text at a position the caller chose. The font is an ARGUMENT
+		/// because immediate mode has no canvas to resolve one from; a caller that
+		/// has none draws no text. This is the PRIMITIVE - the positioned run; the
+		/// LABEL control is <see cref="ImmediateUiLabel"/>.
+		/// </summary>
+		public void Label(Font? font, string text, Vector2 position, Color color)
+		{
+			if (!CanDraw() || font == null || !font.IsValid || string.IsNullOrEmpty(text))
+			{
+				return;
+			}
+
+			int atlasBindlessSlot = font.AtlasBindlessSlot;
+			if (atlasBindlessSlot < 0)
+			{
+				return;
+			}
+
+			ReadOnlySpan<float> glyphQuads = font.Layout(text);
+			if (glyphQuads.IsEmpty)
+			{
+				return;
+			}
+
+			// The layout measures from the first BASELINE, so the ascent is what
+			// turns the given top-left corner into the origin it expects.
+			drawList!.AddGlyphs(
+				glyphQuads,
+				new Vector2(position.X, position.Y + font.Ascent),
+				UiTheme.ToVector(color),
+				atlasBindlessSlot,
+				projection);
+		}
+
+		/// <summary>
+		/// One line of text centred on the given point - what a button's label and a
+		/// list row want. The measurement comes from the face's own advance widths,
+		/// so the text is centred on the glyphs rather than on the character count.
+		/// </summary>
+		public void LabelCentered(Font? font, string text, UiRect bounds, Color color)
+		{
+			if (!CanDraw() || font == null || !font.IsValid || string.IsNullOrEmpty(text) || bounds.Width <= 0.0f)
+			{
+				return;
+			}
+
+			float textWidth = MeasureTextWidth(font, text);
+			float left = bounds.Left + MathF.Max(0.0f, (bounds.Width - textWidth) * 0.5f);
+			float top = bounds.Top + MathF.Max(0.0f, (bounds.Height - font.LineHeight) * 0.5f);
+			Label(font, text, new Vector2(left, top), color);
 		}
 
 		/// <summary>A texture, drawn as it is inside the rectangle.</summary>
@@ -76,39 +131,6 @@ namespace VspEngine.UI.IMGUI
 				Vector2.Zero, Vector2.One,
 				color, color, color, color,
 				bindlessSlot,
-				projection);
-		}
-
-		/// <summary>
-		/// A run of text. The font is an ARGUMENT because immediate mode has no
-		/// canvas to resolve one from; a caller that has none draws no text.
-		/// </summary>
-		public void Label(Font? font, string text, Vector2 position, Color color)
-		{
-			if (!CanDraw() || font == null || !font.IsValid || string.IsNullOrEmpty(text))
-			{
-				return;
-			}
-
-			int atlasBindlessSlot = font.AtlasBindlessSlot;
-			if (atlasBindlessSlot < 0)
-			{
-				return;
-			}
-
-			ReadOnlySpan<float> glyphQuads = font.Layout(text);
-			if (glyphQuads.IsEmpty)
-			{
-				return;
-			}
-
-			// The layout measures from the first BASELINE, so the ascent is what
-			// turns the given top-left corner into the origin it expects.
-			drawList!.AddGlyphs(
-				glyphQuads,
-				new Vector2(position.X, position.Y + font.Ascent),
-				UiTheme.ToVector(color),
-				atlasBindlessSlot,
 				projection);
 		}
 	}

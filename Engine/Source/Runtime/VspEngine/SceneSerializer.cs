@@ -9,11 +9,10 @@ namespace VspEngine
 	/// THE BACKEND a scene file is written and read through WHEN it is not JSON.
 	///
 	/// The engine captures and restores a scene itself (<see cref="SceneSerializer"/>),
-	/// but the .assets/YAML encoding lives in the editor module, which references
-	/// the engine - never the other way round. This interface is the seam: the
-	/// editor implements it and publishes it through <see cref="SceneAssetCodecs"/>,
-	/// and the engine's <c>SaveSceneAssets</c>/<c>TryLoadSceneAssets</c> use it
-	/// without knowing what a YAML document is.
+	/// and this interface is the seam the ENCODING crosses: a codec is published
+	/// through <see cref="SceneAssetCodecs"/> and the engine's
+	/// <c>SaveSceneAssets</c>/<c>TryLoadSceneAssets</c> use it without knowing what
+	/// the document it writes is written in.
 	///
 	/// The scene WALK and the RESTORE logic stay in the engine; only the encoding
 	/// crosses this seam, so a second format cannot grow a second walk.
@@ -29,8 +28,8 @@ namespace VspEngine
 
 	/// <summary>
 	/// The .assets codec this run registered, or null when none was. The editor
-	/// module registers its YAML codec when it starts, so a game that never opens
-	/// the editor never loads it.
+	/// registers the engine's YAML codec when it starts, so a run that never opens
+	/// the editor never reaches it.
 	/// </summary>
 	public static class SceneAssetCodecs
 	{
@@ -99,7 +98,7 @@ namespace VspEngine
 	/// WHY THE GEOMETRY IS INLINE. A mesh filter is recorded with the mesh's OWN
 	/// vertices, normals, texture coordinates and triangles rather than with a path
 	/// to a mesh asset, because a project's asset files are metadata documents today
-	/// (Assembly/Assets/Meshes/Cube.assets holds no geometry) and a scene that
+	/// (a mesh container may hold no geometry at all) and a scene that
 	/// referenced one could not be restored into anything drawable. Carrying the
 	/// geometry is what makes a saved scene SELF-CONTAINED; an asset reference
 	/// replaces it once the importer stores geometry, and this record keeps its shape
@@ -635,6 +634,17 @@ namespace VspEngine
 
 			try
 			{
+				// THE DESTINATION MAY NOT EXIST YET. A project that ships no scene saves its
+				// first one into a folder nothing has created, and a save that failed because
+				// of that would lose a person's work for a reason that is not theirs. The
+				// directory is created here exactly as the .vmeta and .assets writers beside
+				// this one create theirs.
+				string? directory = System.IO.Path.GetDirectoryName(filePath);
+				if (!string.IsNullOrEmpty(directory) && !System.IO.Directory.Exists(directory))
+				{
+					System.IO.Directory.CreateDirectory(directory);
+				}
+
 				System.IO.File.WriteAllText(filePath, documentText);
 				Debug.Log("SceneSerializer: the scene (" + record.Objects.Count + " object(s)) was written to '"
 					+ filePath + "' as an .assets document.");

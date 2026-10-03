@@ -1,8 +1,6 @@
 using System;
 
-using VspEditor.Assets;
 using VspEditor.Project;
-using VspEditor.Serialization;
 using VspEditor.Viewports;
 
 using VspEngine;
@@ -16,7 +14,7 @@ namespace VspEditor
 	/// THE EDITOR'S ENTRY POINT, named by whoever wants it open.
 	///
 	/// The editor is a separate managed module (VspEditor.dll) next to the engine,
-	/// so its lifetime is explicit: a game (or the engine) calls
+	/// so its lifetime is explicit: the run that loads it calls
 	/// <see cref="Start"/>, the engine keeps owning WHEN the frame is drawn because
 	/// this class only publishes an overlay of the engine's UI frame
 	/// (<see cref="UiSystem.ImmediateOverlay"/>), and <see cref="Shutdown"/> takes
@@ -29,9 +27,9 @@ namespace VspEditor
 	/// A step that fails is LOGGED and does not stop the others: an editor that
 	/// cannot read its project still opens.
 	///
-	/// Nothing here decides whether the run has the editor on: that is the RUN's
-	/// configuration (<see cref="Application.IsEditorEnabled"/>), and the caller
-	/// checks it before calling in.
+	/// Nothing here decides that this run IS the editor: its configuration
+	/// (--editor-host) is what made VspEditor.dll the application, and
+	/// <see cref="EditorGameModule"/> is what calls in once the engine loaded it.
 	///
 	/// Nothing throws.
 	/// </summary>
@@ -87,16 +85,19 @@ namespace VspEditor
 			}
 
 			window = new EditorWindow();
-			editorFont = Font.LoadDefault(14.0f);
+			// A COMPACT FACE: the editor's rows are twenty pixels and its chrome is the
+			// design's, which is drawn for a twelve-pixel interface. A larger face would
+			// leave a row with no padding and run a label into its neighbour.
+			editorFont = Font.LoadDefault(11.0f);
 			hasReportedViews = false;
 			drawnFrameCount = 0;
 			lastViewDrawCount = 0;
 			lastRenderedViewCount = 0;
 
 			// THE VIEWS ARE RENDERED BY THE ENGINE'S OWN FRAME-PREPASS HOOK, not by a
-			// pipeline: the run may have a game pipeline (the in-game editor watches the
-			// game that opened it) or none at all (the editor as an application), and a
-			// viewport has to work in both.
+			// pipeline: the run installs a pipeline of its own or none at all, and a
+			// viewport has to work either way. The hook runs with no pass open, so it is
+			// the one place a view can render itself whatever frames the run.
 			RenderPipelineManager.FramePrepassHook = RenderViewportPrepass;
 			UiSystem.ImmediateOverlay = Draw;
 
@@ -147,10 +148,9 @@ namespace VspEditor
 		/// WHO CALLS THIS, AND WHY IT MATTERS. The Scene view's navigation writes
 		/// the camera it was given, so a view that was given none must not navigate
 		/// at all - otherwise a drag in the view moves whatever camera it fell back
-		/// to, which in an in-game editor is the GAME's camera. A host that OWNS the
-		/// run (a standalone editor) creates an editor camera and calls this; a host
-		/// editing someone else's running game leaves it alone and the view says it
-		/// has no editor camera.
+		/// to, which is the scene's own. The editor's host creates an editor camera and
+		/// calls this; a run that gave the views no camera of their own leaves it alone,
+		/// and the view says it has no editor camera.
 		/// </summary>
 		public static bool SetSceneViewCamera(Camera? camera)
 		{
@@ -264,6 +264,20 @@ namespace VspEditor
 
 			HandleShortcuts();
 
+			// THE EDITOR'S FONT ATLAS IS SYNCED HERE, once per frame, before anything is drawn
+			// with it. A font rasterizes glyphs on demand and hands out the atlas that holds
+			// them as a texture; until that upload happened its bindless slot is -1 and every
+			// run of text in this editor is DROPPED - no glyph quad, no error, no text.
+			//
+			// The upload is not automatic: <see cref="Canvas.SyncFontAtlases" /> is what does
+			// it for a canvas, and the editor's font is NOT a canvas font - the editor draws
+			// through the frame's immediate-mode overlay, which has no canvas of its own. That
+			// is why this call has to be here, and why it has to run BEFORE
+			// <see cref="EditorWindow.Draw" /> rather than after it: a glyph rasterized by this
+			// frame's layout is uploaded by THIS frame's call, so the first frame already
+			// shows its text.
+			editorFont?.SyncAtlas();
+
 			window.Draw(ui, editorFont, width, height);
 			++drawnFrameCount;
 
@@ -289,6 +303,9 @@ namespace VspEditor
 					+ ", scene view picture: " + (window.HasSceneViewTarget ? "yes" : "no")
 					+ ", game view picture: " + (window.HasGameViewTarget ? "yes" : "no")
 					+ " (" + lastRenderedViewCount + " view(s) rendered, " + lastViewDrawCount + " draw(s))"
+					+ ", " + window.WindowCount + " draggable window(s)"
+					+ ", a menu bar of " + window.MenuCount + " menu(s) and " + window.MenuRowCount + " row(s)"
+					+ " and a toolbar of " + window.ToolbarButtonCount + " button(s)"
 					+ ", by the immediate-mode UI layer.");
 			}
 		}
@@ -300,26 +317,27 @@ namespace VspEditor
 		/// </summary>
 		public static void RunSelfTests()
 		{
-			int yamlFailed = YamlSelfTest.Run(out string yamlReport);
-			LogSelfTest("the YAML layer", yamlFailed, yamlReport);
+			// EVERY SUITE THAT REGISTERED ITSELF, and none named here: the suites live
+			// in their own assembly (VspTests.dll, see Engine/Source/Runtime/Tests),
+			// which references the editor rather than the other way round. The editor
+			// therefore cannot name a suite - it asks the registry to load the test
+			// assembly, and runs whatever registered. A run that staged none reports
+			// nothing and is not an error.
+			VspEngine.SelfTestRegistry.LoadSuitesFromTestAssembly();
+			System.Collections.Generic.IReadOnlyList<VspEngine.SelfTestSuite> suites =
+				VspEngine.SelfTestRegistry.GetSuites();
 
-			int projectFailed = VspProjectSelfTest.Run(out string projectReport);
-			LogSelfTest("the .vproject codec", projectFailed, projectReport);
+			for (int suiteIndex = 0; suiteIndex < suites.Count; ++suiteIndex)
+			{
+				VspEngine.SelfTestSuite suite = suites[suiteIndex];
 
-			int metadataFailed = AssetMetaDataSelfTest.Run(out string metadataReport);
-			LogSelfTest("the .vmeta codec", metadataFailed, metadataReport);
-
-			int sceneFailed = SceneAssetSelfTest.Run(out string sceneReport);
-			LogSelfTest("the .assets scene codec", sceneFailed, sceneReport);
-
-			int editorFailed = EditorSelfTest.Run(out string editorReport);
-			LogSelfTest("the editor's project operations", editorFailed, editorReport);
-
-			int playModeFailed = PlayModeSelfTest.Run(out string playModeReport);
-			LogSelfTest("the play mode", playModeFailed, playModeReport);
-
-			int sceneViewFailed = SceneViewSelfTest.Run(out string sceneViewReport);
-			LogSelfTest("the scene view's navigation and transform toolbar", sceneViewFailed, sceneViewReport);
+				// The suite's report arrives through a callback, which is what lets a
+				// caller run MORE than one suite and still see every report: an
+				// out-parameter could only carry the last one.
+				System.Text.StringBuilder reportBuilder = new System.Text.StringBuilder();
+				int failedCheckCount = suite.Run(reportText => reportBuilder.Append(reportText));
+				LogSelfTest(suite.Name, failedCheckCount, reportBuilder.ToString());
+			}
 		}
 
 		/// <summary>
@@ -378,8 +396,7 @@ namespace VspEditor
 		/// target, and the panels are then handed the targets to show.
 		///
 		/// The GAME view looks through the run's own camera: the frame's when the run has
-		/// a pipeline (the in-game editor watches the game that opened it), and the
-		/// scene's first camera when it does not (the editor as an application). The
+		/// a pipeline, and the scene's first camera when it does not. The
 		/// SCENE view looks through the camera a host gave it, and a view that has none
 		/// is simply not rendered - it says so in its own report rather than moving a
 		/// camera it does not own.

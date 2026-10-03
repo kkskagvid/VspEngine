@@ -400,12 +400,6 @@ namespace Vsp
 			static_cast<uint32>(m_pImpl->nWindowWidth),
 			static_cast<uint32>(m_pImpl->nWindowHeight));
 
-		// Whether the editor is on is a property of the RUN (--editor, launch.json),
-		// so it is published once here and read by whoever draws the views.
-		Application::PublishEditorEnabled(m_pImpl->Config.bIsEditorEnabled);
-		LOG_INFO(kLogTag, "In-game editor: {}.",
-			m_pImpl->Config.bIsEditorEnabled ? "enabled (Runtime/Editor draws the Hierarchy, Inspector and Project views)" : "disabled");
-
 		// The input layer owns the pointer from here on: it is what hides it and
 		// puts it back at the centre of the window while a script has the cursor
 		// locked (see InputManager::CursorMode). Setting the window is also what

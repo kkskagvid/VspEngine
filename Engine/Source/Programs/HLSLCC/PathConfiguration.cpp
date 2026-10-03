@@ -229,36 +229,21 @@ namespace Hlslcc
 		//
 		// hlslcc.json is the COMPILER'S OWN file: it names the Vulkan SDK, the DXC
 		// installation and the SPIRV-Cross location, and it lives next to
-		// HLSLCC.exe in the run directory. VspPaths.json (the engine's file, which
-		// keeps the same members in an "hlslCompiler" section) is still accepted -
-		// the acceptance run passes it with --paths - so a caller that only has the
-		// engine's file is not broken by the compiler having one of its own.
+		// HLSLCC.exe in the run directory. The engine's VspPaths.json keeps the same
+		// members in an "hlslCompiler" section, so it is accepted too - the build and
+		// the acceptance run pass it with --paths - and the two files therefore share
+		// ONE vocabulary of member names instead of two that can drift apart.
 		constexpr const char* k_pConfigurationFileName = "hlslcc.json";
-		constexpr const char* k_pLegacyConfigurationFileName = "VspPaths.json";
+		constexpr const char* k_pEngineConfigurationFileName = "VspPaths.json";
 		constexpr const char* k_pRepositoryConfigurationDirectory = "Config";
 		constexpr uint32_t k_nMaxAncestorSearchDepth = 6;
 
-		// Defaults: the layout the repository ships, relative to the executable
-		// directory (which is where a run - and the compiler next to it - lives).
-		// The first form is the one that resolves a run directory four levels under
-		// the repository root (a staged build tree); the second is a compiler that
-		// runs with the repository root as its working directory.
-		const char* const k_pDefaultDxcIncludeRoots[] =
-		{
-			"..\\..\\..\\..\\Engine\\Source\\Thirdparty\\dxc\\inc",
-			".\\Engine\\Source\\Thirdparty\\dxc\\inc",
-		};
-		const char* const k_pDefaultCompilerBinaryPaths[] =
-		{
-			"..\\..\\..\\..\\Engine\\Source\\Thirdparty\\dxc\\bin\\dxcompiler.dll",
-			".\\Engine\\Source\\Thirdparty\\dxc\\bin\\dxcompiler.dll",
-			"dxcompiler.dll",
-		};
-		const char* const k_pDefaultBuiltinLibraryDirectories[] =
-		{
-			"..\\..\\..\\..\\Engine\\Shaders\\Builtin",
-			"Builtin",
-		};
+		// THE ONE LOCATION NAME THAT KEEPS A DEFAULT, because it is part of the
+		// COMPILER'S OWN layout: the build stages the builtin library into "Builtin"
+		// next to HLSLCC.exe. Every other location - the DXC include roots, the
+		// compiler binary and the builtin library itself - is named by the
+		// configuration file and has NO built-in fallback, which is what ApplyDefaults
+		// documents.
 		const char* const k_pDefaultBuiltinLibraryDirectoryName = "Builtin";
 		const char* const k_pDefaultDxcRootEnvironmentVariables[] = { "VSP_DXC_ROOT", "DXC_ROOT" };
 		const char* const k_pDefaultVulkanSdkEnvironmentVariables[] = { "VULKAN_SDK" };
@@ -274,20 +259,29 @@ namespace Hlslcc
 
 	void PathConfiguration::ApplyDefaults()
 	{
+		// NO BUILT-IN LOCATION IS LEFT. The include roots, the compiler binary and
+		// the builtin library used to be spelled here as "........Engine\..."
+		// literals with a repository layout baked into them, which is exactly the
+		// kind of built-in path a build tree and a staged run cannot both satisfy.
+		// WHERE they are is now entirely the configuration file (hlslcc.json beside
+		// the compiler, or the engine VspPaths.json passed with --paths), and a
+		// configuration that names none of them reports that nothing was found
+		// instead of silently probing a path that happens to exist on one machine.
 		m_DxcIncludeRoots.clear();
-		AppendDefaults(m_DxcIncludeRoots, k_pDefaultDxcIncludeRoots,
-			sizeof(k_pDefaultDxcIncludeRoots) / sizeof(k_pDefaultDxcIncludeRoots[0]));
-
 		m_CompilerBinaryPaths.clear();
-		AppendDefaults(m_CompilerBinaryPaths, k_pDefaultCompilerBinaryPaths,
-			sizeof(k_pDefaultCompilerBinaryPaths) / sizeof(k_pDefaultCompilerBinaryPaths[0]));
-
 		m_BuiltinLibraryDirectories.clear();
-		AppendDefaults(m_BuiltinLibraryDirectories, k_pDefaultBuiltinLibraryDirectories,
-			sizeof(k_pDefaultBuiltinLibraryDirectories) / sizeof(k_pDefaultBuiltinLibraryDirectories[0]));
 
+		// A directory NAME is part of the compiler own layout - the builtin library
+		// is staged into "Builtin" next to the executable by the same build step
+		// that copies the compiler - so it keeps a default and the file may rename
+		// it.
 		m_sBuiltinLibraryDirectoryName = k_pDefaultBuiltinLibraryDirectoryName;
 
+		// The ENVIRONMENT VARIABLES a machine uses to point at a DXC installation
+		// and a Vulkan SDK, and the SUB-DIRECTORY names each installation keeps its
+		// headers and its compiler in, are the same on every machine: they are the
+		// layout of the SDKs themselves, not of this repository, so they keep their
+		// defaults and a file may still replace them.
 		m_DxcRootEnvironmentVariables.clear();
 		AppendDefaults(m_DxcRootEnvironmentVariables, k_pDefaultDxcRootEnvironmentVariables,
 			sizeof(k_pDefaultDxcRootEnvironmentVariables) / sizeof(k_pDefaultDxcRootEnvironmentVariables[0]));
@@ -352,7 +346,7 @@ namespace Hlslcc
 			const char* const pCandidateFileNames[] =
 			{
 				k_pConfigurationFileName,
-				k_pLegacyConfigurationFileName,
+				k_pEngineConfigurationFileName,
 			};
 
 			for (const char* pCandidateFileName : pCandidateFileNames)
@@ -397,7 +391,7 @@ namespace Hlslcc
 			std::fprintf(stderr,
 				"HLSLCC: no path configuration ('%s' or '%s') was found; the built-in layout is used. "
 				"Pass --paths <file> to name one.\n",
-				k_pConfigurationFileName, k_pLegacyConfigurationFileName);
+				k_pConfigurationFileName, k_pEngineConfigurationFileName);
 			return false;
 		}
 

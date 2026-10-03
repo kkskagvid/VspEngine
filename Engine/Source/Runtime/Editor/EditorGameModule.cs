@@ -14,12 +14,11 @@ namespace VspEditor
 	/// the frame, paints it and draws the interface every frame, so a run with no
 	/// pipeline is a cleared window with the editor's views on it.
 	///
-	/// THE TWO WAYS TO OPEN THE EDITOR DO NOT FIGHT. A game calls
-	/// <see cref="EditorApplication.Start"/> itself (that is the in-game editor:
-	/// the game keeps running and the editor draws over it), and a standalone host
-	/// names this assembly as the game (that is the editor program).
-	/// <see cref="EditorApplication.Start"/> answers that it is already running, so
-	/// a run that somehow does both opens the editor once.
+	/// IT IS HOW THE EDITOR OPENS AT ALL: a run that hosts the editor names this
+	/// assembly as its game, and nothing else calls
+	/// <see cref="EditorApplication.Start"/>. Start answers that the editor is
+	/// already running when something has opened it, so it opens once however many
+	/// callers ask.
 	///
 	/// Nothing throws: a module that cannot start is reported in the engine log and
 	/// the host keeps running, which is the contract <see cref="IGameModule"/>
@@ -44,21 +43,11 @@ namespace VspEditor
 		{
 			if (EditorApplication.IsRunning)
 			{
-				// A game already opened the editor on its own scene; that one wins, and
+				// Something opened the editor before this module ran; that one wins, and
 				// saying so is the difference between a quiet log and a mystery.
 				Debug.Log("Editor: the editor was already running when the editor assembly loaded; "
 					+ "the earlier one keeps the window.");
 				return;
-			}
-
-			if (!Application.IsEditorEnabled)
-			{
-				// The editor is the application here, so it opens either way; the run's
-				// own editor flag is what the ENGINE's bookkeeping reads, so a host that
-				// left it off is told rather than silently overridden.
-				Debug.Log("Editor: this run did not enable the editor (--editor, or \"editor\": true in "
-					+ "the run's configuration). A standalone editor host asks for both: the editor "
-					+ "assembly as the game assembly, and the editor flag set.");
 			}
 
 			if (!EditorApplication.Start())
@@ -67,17 +56,16 @@ namespace VspEditor
 				return;
 			}
 
-			// THE SCENE VIEW GETS A CAMERA OF ITS OWN. This host owns the run, so it
-			// may add one; the camera is created AFTER the project's scene was opened
-			// (Start does that), so a scene that ships its own camera keeps the
-			// Game view - the Game view follows the scene's camera, and this one is
-			// only what the Scene view navigates. A host editing someone else's
-			// running game must NOT do this, which is why it lives here.
 			// THE SCENE THE VIEWS SHOW. A project whose scene is EMPTY has nothing for
 			// an editor to look at, and an editor window that shows nothing is not a
 			// working editor. The host therefore gives an empty scene a camera and a
 			// mesh - and only an empty one: a scene with content is the project's, and
 			// changing it would be the editor editing without being asked.
+			//
+			// THE SCENE VIEW GETS A CAMERA OF ITS OWN, created after the project's scene
+			// was opened (Start does that), so a scene that ships its own camera keeps the
+			// Game view - the Game view follows the scene's camera, and this one is only
+			// what the Scene view navigates.
 			SeedEmptyScene();
 
 			CreateEditorCamera();
@@ -94,11 +82,6 @@ namespace VspEditor
 				+ "no game above it, so the editor's own views are the whole window.");
 		}
 
-		/// <summary>
-		/// Creates the camera the Scene view navigates with. Failure is reported and
-		/// the view is simply left without one, in which case it stops navigating
-		/// rather than moving the scene's own camera.
-		/// </summary>
 		/// <summary>
 		/// Installs this host's render pipeline, once: it gives the run the SCENE's own
 		/// camera as its frame camera, so the window shows the scene's sky behind the
@@ -179,6 +162,11 @@ namespace VspEditor
 				+ "until Save Scene is used.");
 		}
 
+		/// <summary>
+		/// Creates the camera the Scene view navigates with. Failure is reported and
+		/// the view is simply left without one, in which case it stops navigating
+		/// rather than moving the scene's own camera.
+		/// </summary>
 		private static void CreateEditorCamera()
 		{
 			editorCameraObject = GameObject.Create("Editor Camera");
@@ -198,6 +186,12 @@ namespace VspEditor
 				editorCameraObject = null;
 				return;
 			}
+
+			// AND IT STARTS LOOKING AT THE SCENE rather than sitting in the middle of it: a
+			// camera at the origin is inside whatever the scene put there, and a view that
+			// shows the inside of a cube is not a view of anything.
+			editorCameraObject.Transform.LocalPosition = new System.Numerics.Vector3(6.0f, 4.0f, -8.0f);
+			editorCameraObject.Transform.LocalEulerAngles = new System.Numerics.Vector3(18.0f, -36.0f, 0.0f);
 
 			EditorApplication.SetSceneViewCamera(editorCamera);
 

@@ -34,14 +34,6 @@ namespace Vsp
 			static bool s_bIsRunning = true;
 			return s_bIsRunning;
 		}
-
-		// Off until the engine publishes the run's configuration: a game that asks
-		// before anything started is told "no editor", which is the safe answer.
-		bool& GetIsEditorEnabledStorage()
-		{
-			static bool s_bIsEditorEnabled = false;
-			return s_bIsEditorEnabled;
-		}
 	}
 
 	uint32 Application::GetWindowWidth()
@@ -89,15 +81,5 @@ namespace Vsp
 	void Application::PublishWindowTitle(const VspString& sTitle)
 	{
 		GetWindowTitleStorage() = sTitle;
-	}
-
-	bool Application::IsEditorEnabled()
-	{
-		return GetIsEditorEnabledStorage();
-	}
-
-	void Application::PublishEditorEnabled(bool bIsEditorEnabled)
-	{
-		GetIsEditorEnabledStorage() = bIsEditorEnabled;
 	}
 }

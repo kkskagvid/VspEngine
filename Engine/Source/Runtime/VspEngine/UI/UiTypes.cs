@@ -61,7 +61,7 @@ namespace VspEngine.UI
 	///
 	/// <c>Uv</c> addresses the texture the draw samples, <c>Color</c> is the
 	/// per-vertex colour the fragment stage multiplies by the texture's coverage.
-	/// The layout matches the UiVertexInput struct of Assembly/Shaders/UiQuad.
+	/// The layout matches the UiVertexInput struct of Assembly/Assets/Shaders/UiQuad.
 	/// </summary>
 	[StructLayout(LayoutKind.Sequential, Pack = 4)]
 	public struct UiVertex

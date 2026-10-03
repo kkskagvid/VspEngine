@@ -2,11 +2,13 @@ using System;
 using System.IO;
 using System.Text;
 
-using VspEditor.Serialization;
+using VspEditor;
 
 using VspEngine;
+using VspEngine.Assets;
+using VspEngine.Serialization;
 
-namespace VspEditor.Assets
+namespace VspTests
 {
 	/// <summary>
 	/// ASKS THE .vmeta CODEC TO ANSWER FOR ITSELF: it writes metadata with a

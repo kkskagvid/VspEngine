@@ -37,52 +37,57 @@
 
     </PropertyGroup>
 
-    <ItemGroup>
-        <!--
-          THE ASSETS FOLDER IS THE PROJECT'S RESOURCES, NOT ITS CODE. Its .cs files are
-          script ASSETS - what the editor's Project panel browses - so they are kept out
-          of the game assembly, which is built from the project root (Assembly/*.cs).
-          Without this the default SDK glob would compile a resource into the game.
-        -->
-        <Compile Remove="Assets\**\*.cs" />
-    </ItemGroup>
+    <!--
+      THE GAME'S CONTENT LIVES UNDER Assets, AND SO DOES ITS CODE. The game's own
+      sources are Assets\Scripts, so the SDK's default glob compiles them and nothing
+      here has to keep them out of the assembly. What the folder holds BESIDE the code
+      - the shaders, the project parameters, the translation catalogs and the UI layout
+      - is staged next to the executable by the targets below, and the whole tree is
+      what the project's asset directory (Assembly.vproject) is browsed through.
+    -->
 
     <ItemGroup>
-        <ProjectReference Include="..\Engine\Source\Runtime\VspEngine\VspEngine.csproj" />
         <!--
-          The game names the editor module to open it. The reference is one way:
-          the editor references the engine, and the game references both.
+          THE GAME REFERENCES THE ENGINE AND NOTHING ELSE. It used to reference the
+          editor as well, which made every game carry a compile-time dependency on a
+          module it may never open. The dependency direction stays one way all the way
+          down: the editor references the engine, and the game references the engine.
+          A game also has no way to open the editor over its own frame any more: the
+          editor runs as a program of its own (the editor host), so nothing names it
+          here.
         -->
-        <ProjectReference Include="..\Engine\Source\Runtime\Editor\VspEditor.csproj" />
+        <ProjectReference Include="..\Engine\Source\Runtime\VspEngine\VspEngine.csproj" />
     </ItemGroup>
 
     <!--
-      The game owns its shaders. HLSLCC compiles every .vsf of the Shaders folder
-      into the run directory's Shaders folder as SPIR-V plus a shader manifest -
-      which is all the engine loads; the engine never compiles HLSL.
+      The game owns its shaders. HLSLCC compiles every .vsf of Assets\Shaders into
+      the run directory's Shaders folder as SPIR-V plus a shader manifest - which is
+      all the engine loads; the engine never compiles HLSL.
 
       The step is skipped (without failing the build) while HLSLCC.exe has not
       been built yet, and the acceptance run compiles the shaders explicitly, so
       the build works in any project order.
     -->
     <Target Name="CompileGameShaders" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
-        <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\Engine\Tools\Build\CompileShaders.ps1&quot; -ShaderSourceDirectory &quot;$(MSBuildProjectDirectory)\Shaders&quot; -OutputDirectory &quot;$(EngineIntermediateRoot)\Binaries\$(Configuration)_$(Platform)\Shaders&quot;"
+        <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\Engine\Tools\Build\CompileShaders.ps1&quot; -ShaderSourceDirectory &quot;$(MSBuildProjectDirectory)\Assets\Shaders&quot; -OutputDirectory &quot;$(EngineIntermediateRoot)\Binaries\$(Configuration)_$(Platform)\Shaders&quot;"
               ContinueOnError="true" />
     </Target>
 
     <!--
-      The game owns its translation catalogs too. The engine reads
-      <executable directory>Locales<locale>.json, so the build stages them
-      next to the executable exactly like the compiled shaders.
+      The game owns its translation catalogs too, and they live with the rest of the
+      project's resources (Assets\Resource\Locales). The engine reads
+      <executable directory>Locales\<locale>.json, so the build stages them next to
+      the executable exactly like the compiled shaders.
     -->
     <!--
-      The game owns its UI layouts too. The engine resolves a layout file name
-      against <executable directory>\Ui, so the build stages the documents there,
-      exactly like the compiled shaders and the translation catalogs.
+      The game owns its UI layouts too, and they live with the rest of the project's
+      resources (Assets\Resource\Ui). The engine resolves a layout file name against
+      <executable directory>\Ui, so the build stages the documents there, exactly like
+      the compiled shaders and the translation catalogs.
     -->
     <Target Name="CopyGameUiLayouts" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
         <ItemGroup>
-            <GameUiLayoutFiles Include="$(MSBuildProjectDirectory)\Ui\*.json" />
+            <GameUiLayoutFiles Include="$(MSBuildProjectDirectory)\Assets\Resource\Ui\*.json" />
         </ItemGroup>
         <Copy SourceFiles="@(GameUiLayoutFiles)"
               DestinationFolder="$(EngineIntermediateRoot)\Binaries\$(Configuration)_$(Platform)\Ui"
@@ -92,7 +97,7 @@
 
     <Target Name="CopyGameLocales" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
         <ItemGroup>
-            <GameLocaleFiles Include="$(MSBuildProjectDirectory)\Locales\*.json" />
+            <GameLocaleFiles Include="$(MSBuildProjectDirectory)\Assets\Resource\Locales\*.json" />
         </ItemGroup>
         <Copy SourceFiles="@(GameLocaleFiles)"
               DestinationFolder="$(EngineIntermediateRoot)\Binaries\$(Configuration)_$(Platform)\Locales"
@@ -104,13 +109,14 @@
       The game owns its PROJECT PARAMETERS too. Nothing about the project is
       hardcoded in the assembly: which shader the scene is drawn with, the light,
       the ground, the camera and the cube the script drives are members of
-      Config\DemoProject.json, which the game reads through the engine's own JSON
-      reader. The build stages the file next to the executable, exactly like the
-      compiled shaders, the layouts and the translation catalogs.
+      Assets\Resource\Config\DemoProject.json, which the game reads through the
+      engine's own JSON reader. The build stages the file next to the executable as
+      Config\DemoProject.json, exactly like the compiled shaders, the layouts and the
+      translation catalogs.
     -->
     <Target Name="CopyGameConfig" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
         <ItemGroup>
-            <GameConfigFiles Include="$(MSBuildProjectDirectory)\Config\*.json" />
+            <GameConfigFiles Include="$(MSBuildProjectDirectory)\Assets\Resource\Config\*.json" />
         </ItemGroup>
         <Copy SourceFiles="@(GameConfigFiles)"
               DestinationFolder="$(EngineIntermediateRoot)\Binaries\$(Configuration)_$(Platform)\Config"
@@ -124,7 +130,7 @@
       ships. It is staged under Config, next to the demo's parameters, and its
       ASSETS are staged under Assets with their folder structure kept - the
       .vproject names that directory, so the editor finds the same tree the game
-      shipped.
+      shipped (Assets\Scripts, Assets\Shaders, Assets\Resource\...).
     -->
     <Target Name="CopyGameProject" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
         <ItemGroup>

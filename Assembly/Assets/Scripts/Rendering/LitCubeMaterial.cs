@@ -9,7 +9,7 @@ namespace Assembly.Rendering
 	/// write them on a component's material.
 	///
 	/// The names live here, in the game, because they are written in the game's
-	/// shader (Assembly/Shaders/LitCube.vsf): the engine neither knows nor cares
+	/// shader (Assembly/Assets/Shaders/LitCube.vsf): the engine neither knows nor cares
 	/// that "_BaseColor" exists.
 	/// </summary>
 	public static class LitCubeMaterial

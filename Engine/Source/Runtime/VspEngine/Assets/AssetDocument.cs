@@ -2,11 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-using VspEditor.Serialization;
+using VspEngine.Serialization;
 
-using VspEngine;
-
-namespace VspEditor.Assets
+namespace VspEngine.Assets
 {
 	/// <summary>
 	/// ONE TYPED RECORD of an .assets document: what kind of thing it is, what it
@@ -45,7 +43,7 @@ namespace VspEditor.Assets
 	/// It is deliberately generic: a VERSION, an optional KIND, a list of typed
 	/// records and a list of named sections. What a record's fields MEAN is the
 	/// reader's business - a scene reader looks for GameObject records, a material
-	/// reader for Material ones - so one container serves every resource the editor
+	/// reader for Material ones - so one container serves every resource the engine
 	/// serializes instead of one format per resource.
 	/// </summary>
 	public sealed class AssetDocument

@@ -55,12 +55,17 @@ param(
     # Every one of them is a .vsf file; adding a shader to the demo or shipping one
     # with the engine means adding its name here.
     [string[]]$ShaderFiles = @(
-        "Assembly\Shaders\LitCube.vsf",
-        "Assembly\Shaders\UiQuad.vsf",
+        "Assembly\Assets\Shaders\LitCube.vsf",
+        "Assembly\Assets\Shaders\UiQuad.vsf",
         "Engine\Shaders\Runtime\Skybox.vsf",
         "Engine\Shaders\Runtime\ShadowMap.vsf",
         "Engine\Shaders\Runtime\DepthOnly.vsf",
-        "Engine\Shaders\Runtime\PostProcess.vsf"),
+        "Engine\Shaders\Runtime\PostProcess.vsf",
+        # The editor's own pass: the Game and Scene views of VspEditor draw through
+        # it, so a run of the editor LOADS this container. Leaving it out of the
+        # compile is what made an editor run log "cannot read the shader container
+        # 'SceneView.vsfo'" once per frame.
+        "Engine\Shaders\Runtime\SceneView.vsf"),
 
     # The run tree the compiled shaders are written into and read back from.
     # Empty means the standard "Engine\Intermediate".

@@ -12,7 +12,7 @@ namespace Assembly.Rendering
 	/// engine binds with the draw's own offset.
 	///
 	/// The layout must stay identical to the VspPreDraw block in
-	/// Assembly/Shaders/LitCubeCommon.hlsl - the reflection HLSLCC produced for
+	/// Assembly/Assets/Shaders/LitCubeCommon.hlsl - the reflection HLSLCC produced for
 	/// that block is what the engine checks the block it binds against.
 	/// </summary>
 	[StructLayout(LayoutKind.Sequential, Pack = 4)]

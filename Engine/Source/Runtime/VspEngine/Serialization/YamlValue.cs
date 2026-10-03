@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 
-namespace VspEditor.Serialization
+namespace VspEngine.Serialization
 {
 	/// <summary>What a YAML node IS.</summary>
 	public enum YamlValueKind

@@ -38,7 +38,14 @@
 #>
 param(
     # Directory holding Launch.exe and the shots written by the acceptance run.
-    [string]$RunDirectory = "Engine\Intermediate\Binaries\Debug_x64"
+    [string]$RunDirectory = "Engine\Intermediate\Binaries\Debug_x64",
+
+    # Whether the run being analysed SCHEDULED the game's sky-material swap. The
+    # swap happens partway through the DEMO schedule, so a shorter run - the engine's
+    # own acceptance run, which needs frames rather than game behaviour - never
+    # reaches it, and asserting on a swap that run never performs would be asserting
+    # on the wrong thing rather than finding a fault.
+    [switch]$ExpectSkyMaterialReplacement
 )
 
 Add-Type -AssemblyName System.Drawing
@@ -290,7 +297,7 @@ foreach ($row in $rows)
 #    frame with whatever that setting names. Nothing else about the frame changes -
 #    no pass is added, no shader is touched - so the sky band's COLOUR is the whole
 #    evidence: it is the engine's blue before the swap and the game's dusk after it.
-if ($rows.Count -ge 2) {
+if ($rows.Count -ge 2 -and $ExpectSkyMaterialReplacement) {
     $firstSky = $rows[0]
     $lastSky = $rows[$rows.Count - 1]
     $checks += [PSCustomObject]@{

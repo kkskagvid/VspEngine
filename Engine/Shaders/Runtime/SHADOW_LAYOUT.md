@@ -80,5 +80,5 @@ slot 0 is a legal texture slot - so a frame without a shadow map must write
 `Shadow.hlsl` exposes `HasShadowMap()`, `TransformWorldToShadowCoord()`,
 `SampleShadow()` and `GetShadowAttenuation()`. The demo's lit shader uses it
 behind the local keyword `_SHADOWS_ENABLED`
-(`Assembly/Shaders/LitCube.vsf`), which is off by default, so a build that has
+(`Assembly/Assets/Shaders/LitCube.vsf`), which is off by default, so a build that has
 not enabled shadows never reads the block.

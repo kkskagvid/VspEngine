@@ -1,0 +1,173 @@
+using System;
+
+using VspEngine.Rendering;
+
+namespace VspEngine.UI.IMGUI
+{
+	/// <summary>
+	/// THE INPUT FIELD: a single line of editable text.
+	///
+	/// FOCUS IS THE WHOLE WIDGET. The frame's typed characters are DRAINED when the
+	/// frame's input is captured (<see cref="UiInputState.Capture"/>), so two fields
+	/// that both read them would split one keystroke between them; only the field
+	/// whose id is the frame's focused one
+	/// (<see cref="ImmediateUi.FocusedId"/>) consumes them. A press inside takes
+	/// the focus, a press anywhere else gives it up.
+	///
+	/// THE CARET SITS AT THE END of the run: typing appends and backspace deletes
+	/// the last code point, edited by CODE POINT rather than by UTF-16 unit so an
+	/// astral character (an emoji) is inserted and deleted whole instead of leaving
+	/// half a surrogate pair. Placing the caret with the pointer is the next step
+	/// for this control, not something it claims to do.
+	///
+	/// The value is a LITERAL: what a person types is data and is never looked up as
+	/// a translation key.
+	/// </summary>
+	public sealed partial class ImmediateUi
+	{
+		/// <summary>Longest value an input field keeps, in UTF-16 units.</summary>
+		public int InputFieldMaximumLength { get; set; } = 256;
+
+		/// <summary>
+		/// True on the frame the field was SUBMITTED (enter pressed while focused).
+		/// The value is edited through <paramref name="value"/>, which is what makes
+		/// it immediate mode.
+		/// </summary>
+		public bool InputFieldControl(
+			int id,
+			UiRect bounds,
+			ref string value,
+			Font? font = null,
+			string placeholder = "",
+			bool isEnabled = true)
+		{
+			value ??= string.Empty;
+			bool isFocused = UpdateFocus(id, bounds, isEnabled);
+
+			// THE CARET IS CLAMPED TO THE RUN EVERY FRAME, including the one the field
+			// took the focus on: <see cref="UpdateFocus"/> marks a freshly focused field
+			// with the largest index it can, and this is where that becomes "at the end
+			// of what the field already holds". Without it a field that took the focus
+			// with text in it would delete from the FRONT until the caret caught up.
+			if (isFocused)
+			{
+				caretIndex = Math.Clamp(caretIndex, 0, value.Length);
+			}
+
+			bool wasSubmitted = isFocused && ApplyTypedText(ref value);
+
+			bool isHovered = IsPointerOver(bounds, isEnabled);
+			Rectangle(bounds, ResolveSurfaceColor(isEnabled, isHovered, false));
+
+			// The frame doubles as the focus indicator: the accent while the field
+			// takes typed characters, the usual hairline otherwise.
+			Border(bounds, isFocused ? theme.AccentColor : theme.BorderColor, theme.LineThickness);
+
+			if (font != null && font.IsValid)
+			{
+				float textTop = bounds.Top + MathF.Max(0.0f, (bounds.Height - font.LineHeight) * 0.5f);
+				float textLeft = bounds.Left + theme.ControlPaddingX;
+
+				if (value.Length == 0 && !isFocused && !string.IsNullOrEmpty(placeholder))
+				{
+					Label(font, Ellipsize(font, placeholder, MathF.Max(0.0f, bounds.Width - (theme.ControlPaddingX * 2.0f))),
+						new System.Numerics.Vector2(textLeft, textTop), theme.TextMutedColor);
+				}
+				else
+				{
+					string visibleText = ClipToBounds(font, value, bounds.Width - (theme.ControlPaddingX * 2.0f));
+					Label(font, visibleText, new System.Numerics.Vector2(textLeft, textTop),
+						isEnabled ? theme.TextColor : theme.TextDisabledColor);
+				}
+
+				if (isFocused)
+				{
+					float caretLeft = MathF.Min(
+						textLeft + MeasureTextWidth(font, value),
+						bounds.Right - theme.ControlPaddingX);
+					Rectangle(
+						new UiRect(caretLeft, bounds.Top + theme.ControlPaddingY, theme.LineThickness,
+							MathF.Max(0.0f, bounds.Height - (theme.ControlPaddingY * 2.0f))),
+						theme.TextColor);
+				}
+			}
+
+			return wasSubmitted;
+		}
+
+		/// <summary>
+		/// The tail of the run that fits the given width, so a long value shows what
+		/// was typed LAST - which is where the caret is.
+		/// </summary>
+		private static string ClipToBounds(Font? font, string text, float maximumWidth)
+		{
+			if (font == null || !font.IsValid || text.Length == 0 || maximumWidth <= 0.0f)
+			{
+				return text;
+			}
+
+			if (MeasureTextWidth(font, text) <= maximumWidth)
+			{
+				return text;
+			}
+
+			int startIndex = 0;
+			while (startIndex < text.Length &&
+				MeasureTextWidth(font, text.Substring(startIndex)) > maximumWidth)
+			{
+				++startIndex;
+			}
+
+			return text.Substring(startIndex);
+		}
+
+		/// <summary>
+		/// Takes this frame's typed characters, a backspace and an enter, editing the
+		/// run by CODE POINT. Returns true when enter was pressed.
+		/// </summary>
+		private bool ApplyTypedText(ref string value)
+		{
+			if (input.WasBackspacePressed && caretIndex > 0)
+			{
+				int removeCount = 1;
+				if (caretIndex >= 2 &&
+					char.IsLowSurrogate(value[caretIndex - 1]) &&
+					char.IsHighSurrogate(value[caretIndex - 2]))
+				{
+					removeCount = 2;
+				}
+
+				value = value.Remove(caretIndex - removeCount, removeCount);
+				caretIndex -= removeCount;
+			}
+
+			string typedText = input.TypedText;
+			for (int index = 0; index < typedText.Length; ++index)
+			{
+				char character = typedText[index];
+
+				// Control characters are keys, not text (enter is handled below).
+				if (char.IsControl(character) || value.Length >= InputFieldMaximumLength)
+				{
+					continue;
+				}
+
+				if (char.IsHighSurrogate(character) &&
+					index + 1 < typedText.Length &&
+					char.IsLowSurrogate(typedText[index + 1]))
+				{
+					value = value.Insert(caretIndex, typedText.Substring(index, 2));
+					caretIndex += 2;
+					++index;
+				}
+				else
+				{
+					value = value.Insert(caretIndex, character.ToString());
+					++caretIndex;
+				}
+			}
+
+			return input.WasEnterPressed;
+		}
+	}
+}

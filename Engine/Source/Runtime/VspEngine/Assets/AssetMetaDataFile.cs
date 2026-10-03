@@ -1,11 +1,9 @@
 using System;
 using System.IO;
 
-using VspEditor.Serialization;
+using VspEngine.Serialization;
 
-using VspEngine;
-
-namespace VspEditor.Assets
+namespace VspEngine.Assets
 {
 	/// <summary>
 	/// READS AND WRITES the .vmeta file: a small YAML document that carries one

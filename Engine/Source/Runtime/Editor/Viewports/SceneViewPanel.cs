@@ -199,15 +199,15 @@ namespace VspEditor.Viewports
 		{
 			if (Input.GetKeyDown(KeyCode.Key1))
 			{
-				KeyboardChannel = TransformChannel.Position;
+				SelectTransformChannel(TransformChannel.Position);
 			}
 			else if (Input.GetKeyDown(KeyCode.Key2))
 			{
-				KeyboardChannel = TransformChannel.Rotation;
+				SelectTransformChannel(TransformChannel.Rotation);
 			}
 			else if (Input.GetKeyDown(KeyCode.Key3))
 			{
-				KeyboardChannel = TransformChannel.Scale;
+				SelectTransformChannel(TransformChannel.Scale);
 			}
 
 			if (target == null || !target.IsValid)
@@ -252,22 +252,75 @@ namespace VspEditor.Viewports
 				return;
 			}
 
-			float step = StepOf(KeyboardChannel) * direction;
+			// WHICH WAY the step goes is the keyboard part; the STEP itself is
+			// StepSelectedTransform below, which the Edit menu and the toolbar also call.
+			StepSelectedTransform(target, axis, direction);
+		}
 
-			// The channel is read first and one COMPONENT replaced, which is the whole of
-			// what a step does: the other two components keep the values they have now.
+		/// <summary>
+		/// Selects the channel an edit applies to. The toolbar, the Edit menu and the
+		/// digit keys all come through here, so "which channel" is one piece of state and
+		/// not three that can disagree.
+		/// </summary>
+		public void SelectTransformChannel(string channelName)
+		{
+			switch (channelName)
+			{
+				case "position": SelectTransformChannel(TransformChannel.Position); break;
+				case "rotation": SelectTransformChannel(TransformChannel.Rotation); break;
+				case "scale": SelectTransformChannel(TransformChannel.Scale); break;
+				default:
+					Debug.LogError("SceneViewPanel: '" + channelName + "' is not a transform channel; the edit is ignored.");
+					break;
+			}
+		}
+		
+		/// <summary>Selects the channel an edit applies to.</summary>
+		public void SelectTransformChannel(TransformChannel channel) => KeyboardChannel = channel;
+		
+		/// <summary>
+		/// MAKES ONE STEP of the selected channel on the current transform - the same edit
+		/// the arrow keys make, reachable from the Edit menu and from the toolbar. The
+		/// direction is the only thing the caller chooses: the SIZE of a step is the
+		/// channel's own (<see cref="StepOf"/>), so a menu item cannot move an object
+		/// further than a field could.
+		/// </summary>
+		public void StepSelectedTransform(int axis = 0, float direction = 1.0f)
+		{
+			TransformTarget stepTarget = new TransformTarget(SelectedTransform);
+			if (!stepTarget.IsValid)
+			{
+				Debug.LogError("SceneViewPanel: nothing is selected, so there is nothing to edit.");
+				return;
+			}
+			StepSelectedTransform(stepTarget, axis, direction);
+		}
+		
+		/// <summary>
+		/// The one place a step is applied. It reads the channel, replaces ONE component
+		/// through the toolbar's own edit rule and logs the triple the step produced - so
+		/// an edit that changed something is readable in a run's log however it was made.
+		/// </summary>
+		private void StepSelectedTransform(ITransformTarget target, int axis, float direction)
+		{
+			if (target == null || !target.IsValid)
+			{
+				return;
+			}
+		
+			float step = StepOf(KeyboardChannel) * direction;
 			Vector3 current = target.Read(KeyboardChannel);
 			float steppedComponent = (axis == 0 ? current.X : (axis == 1 ? current.Y : current.Z)) + step;
 			if (!TransformToolbar.TryApplyComponent(target, KeyboardChannel, axis, steppedComponent, out string errorText))
 			{
-				Debug.LogError("SceneViewPanel: the keyboard step could not be applied: " + errorText);
+				Debug.LogError("SceneViewPanel: the transform step could not be applied: " + errorText);
 				return;
 			}
-
+		
 			Vector3 changed = target.Read(KeyboardChannel);
 			Debug.Log("Editor: the transform toolbar changed the selection's " + DescribeChannel(KeyboardChannel)
 				+ " to (" + FormatComponent(changed.X) + ", " + FormatComponent(changed.Y) + ", "
-				+ FormatComponent(changed.Z) + ") with the keyboard.");
+				+ FormatComponent(changed.Z) + ").");
 		}
 
 		/// <summary>How far one step of a channel goes.</summary>

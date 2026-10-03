@@ -2,9 +2,12 @@ using System;
 using System.IO;
 using System.Text;
 
+using VspEditor;
+using VspEditor.Project;
+
 using VspEngine;
 
-namespace VspEditor.Project
+namespace VspTests
 {
 	/// <summary>
 	/// ASKS THE .vproject CODEC TO ANSWER FOR ITSELF.

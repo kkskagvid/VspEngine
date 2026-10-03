@@ -1,9 +1,11 @@
 using System;
 using System.Text;
 
+using VspEditor;
+
 using VspEngine;
 
-namespace VspEditor
+namespace VspTests
 {
 	/// <summary>
 	/// ASKS PLAY MODE TO ANSWER FOR ITSELF, headlessly.

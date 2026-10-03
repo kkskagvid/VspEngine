@@ -140,9 +140,6 @@ namespace VspEngine
 			return materialHandle != 0 ? new Material(materialHandle) : null;
 		}
 
-		/// <summary>True while the native component is still alive.</summary>
-		public bool IsValid => MeshRendererApi.VspMeshRenderer_IsValid(NativeHandle) != 0;
-
 		/// <summary>
 		/// Material the object is drawn with, or null while it has none. This is the
 		/// material a render pipeline reads for the draw.

@@ -34,15 +34,29 @@ namespace VspEngine.UI.IMGUI
 	/// that cannot be drawn (no draw list, no solid-colour texture) draws nothing
 	/// rather than undefined pixels.
 	///
-	/// THE TYPE IS SPLIT ACROSS FILES, one responsibility each - the frame and its
-	/// state here, the drawing primitives in ImmediateUiDrawList.cs, the
-	/// hover/press/drag state machine and the events in ImmediateUiInteraction.cs,
-	/// the widgets in ImmediateUiWidgets.cs and the self-test in
-	/// ImmediateUiSelfTest.cs - so a reader can find a responsibility without
-	/// scrolling through the others.
+	/// ONE FILE PER RESPONSIBILITY, one file per control. This file owns the FRAME
+	/// and the state a frame carries (the input, the theme, the hot/active/focused
+	/// identity and the caller's <see cref="Cursor"/>);
+	/// <c>ImmediateUiDrawing.cs</c> owns the shape primitives;
+	/// <c>ImmediateUiInteraction.cs</c> owns the hover/press/drag/focus state
+	/// machine; <c>ImmediateUiEvents.cs</c> owns the events; and EVERY CONTROL is
+	/// its own class in its own file - <c>ImmediateUiLabel</c>,
+	/// <c>ImmediateUiButton</c>, <c>ImmediateUiImage</c>, <c>ImmediateUiPanel</c>,
+	/// <c>ImmediateUiInputField</c>, <c>ImmediateUiScrollbar</c>,
+	/// <c>ImmediateUiToggle</c>, <c>ImmediateUiSlider</c> - so a reader finds a
+	/// control without scrolling through the others, and two controls can never
+	/// grow into one another.
 	/// </summary>
 	public sealed partial class ImmediateUi
 	{
+		/// <summary>
+		/// The state a widget's id can carry. Immediate mode remembers hover, press,
+		/// drag and focus by ID, and this is the number every control here is
+		/// submitted with; it stays a plain <c>int</c> so a caller can build one out
+		/// of its own data (a handle, a hash) without this layer knowing what it is.
+		/// </summary>
+		public const int InvalidId = 0;
+
 		private UiInputState input;
 		private UiTheme theme = UiTheme.CreateDefault();
 		private UiDrawList? drawList;
@@ -50,8 +64,15 @@ namespace VspEngine.UI.IMGUI
 		private int solidTextureBindlessSlot = -1;
 		private bool isFrameOpen;
 
+		// The layout cursor: where the next control this frame is placed when a
+		// caller asks for the flow layout rather than handing over a rectangle.
+		private UiRect cursorBounds;
+		private float cursorRowHeight;
+
 		private int hotId;
 		private int activeId;
+		private int focusedId;
+		private int caretIndex;
 
 		// What the pointer did, kept between frames so Enter, Exit and Drag can be
 		// told apart from the hover state the current frame is still building.
@@ -67,6 +88,12 @@ namespace VspEngine.UI.IMGUI
 
 		/// <summary>The widget holding the press, or 0 when none is.</summary>
 		public int ActiveId => activeId;
+
+		/// <summary>The widget receiving typed characters, or 0 when none is.</summary>
+		public int FocusedId => focusedId;
+
+		/// <summary>True when some widget has the keyboard focus.</summary>
+		public bool HasFocus => focusedId != InvalidId;
 
 		/// <summary>The look a frame is drawn with.</summary>
 		public UiTheme Theme
@@ -86,10 +113,22 @@ namespace VspEngine.UI.IMGUI
 		public Matrix4x4 Projection => projection;
 
 		/// <summary>
-		/// Opens a frame. The input, the draw list, the pixel-space projection and
-		/// the canvas's solid-colour texture slot are handed over because immediate
-		/// mode has no tree to ask; they are the frame's, and the caller owns them.
+		/// WHERE THE NEXT CONTROL GOES when a caller uses the flow layout
+		/// (<see cref="Layout"/> instead of passing a rectangle). A caller that lays
+		/// its own controls out never reads this.
 		/// </summary>
+		public UiRect Cursor => cursorBounds;
+
+		/// <summary>
+		/// The rectangle the flow layout's next row starts at - the left edge and
+		/// the full width of the region <see cref="BeginChild"/> or
+		/// <see cref="BeginLayout"/> was given.
+		/// </summary>
+		public UiRect LayoutRegion { get; private set; }
+
+		/// <summary>Opens a frame. The input, the draw list, the pixel-space projection and
+		/// the canvas's solid-colour texture slot are handed over because immediate
+		/// mode has no tree to ask; they are the frame's, and the caller owns them.</summary>
 		public void BeginFrame(UiInputState frameInput, UiDrawList frameDrawList, Matrix4x4 frameProjection, int frameSolidTextureBindlessSlot)
 		{
 			if (isFrameOpen)
@@ -109,7 +148,7 @@ namespace VspEngine.UI.IMGUI
 
 			// One widget is hot per frame and which one is decided as the widgets are
 			// submitted, so it starts empty instead of carrying last frame's answer.
-			hotId = 0;
+			hotId = InvalidId;
 		}
 
 		/// <summary>Closes the frame and forgets the frame's resources.</summary>
@@ -126,7 +165,7 @@ namespace VspEngine.UI.IMGUI
 			// A widget that was hot last frame and is not hot now has been left,
 			// whether or not it was submitted this frame - so Exit can still fire
 			// for a widget that just disappeared.
-			if (previousFrameHotId != 0 && previousFrameHotId != hotId)
+			if (previousFrameHotId != InvalidId && previousFrameHotId != hotId)
 			{
 				RaisePointerEvent(previousFrameHotId, UiPointerEventKind.Exit);
 			}
@@ -137,15 +176,107 @@ namespace VspEngine.UI.IMGUI
 			// stay "pressed" forever.
 			if (!input.IsMouseButtonDown)
 			{
-				activeId = 0;
+				activeId = InvalidId;
 				isDraggingActive = false;
 			}
 		}
 
 		/// <summary>True when this frame can draw (open, with a list and a solid texture).</summary>
-		private bool CanDraw()
+		internal bool CanDraw()
 		{
 			return isFrameOpen && drawList != null && solidTextureBindlessSlot >= 0;
+		}
+
+		/// <summary>
+		/// Starts a FLOW LAYOUT inside the given region: the cursor is placed at the
+		/// region's top-left and every <see cref="Layout(float)"/> call moves it down
+		/// by the height it asked for. A caller that positions its controls itself
+		/// never calls this.
+		/// </summary>
+		public void BeginLayout(UiRect region)
+		{
+			LayoutRegion = region;
+			cursorBounds = region;
+			cursorRowHeight = 0.0f;
+		}
+
+		/// <summary>
+		/// The next control's rectangle in the flow layout: full width of the layout
+		/// region, <paramref name="height"/> tall, and the cursor advanced past it by
+		/// the theme's spacing. The LAST call to this in a frame leaves the cursor one
+		/// row past the content, which is why nothing has to tidy it up.
+		/// </summary>
+		public UiRect Layout(float height)
+		{
+			if (LayoutRegion.Width <= 0.0f || height <= 0.0f)
+			{
+				return new UiRect(cursorBounds.Left, cursorBounds.Top, MathF.Max(0.0f, LayoutRegion.Width), MathF.Max(0.0f, height));
+			}
+
+			UiRect next = new UiRect(
+				LayoutRegion.Left,
+				cursorBounds.Top,
+				LayoutRegion.Width,
+				height);
+			cursorBounds = new UiRect(
+				LayoutRegion.Left,
+				cursorBounds.Top + height + theme.Spacing,
+				LayoutRegion.Width,
+				MathF.Max(0.0f, LayoutRegion.Height - (cursorBounds.Top - LayoutRegion.Top) - height - theme.Spacing));
+			cursorRowHeight = height;
+			return next;
+		}
+
+		/// <summary>The next control's rectangle with a standard control height.</summary>
+		public UiRect Layout() => Layout(theme.ControlHeight);
+
+		/// <summary>
+		/// The next control's rectangle in the CURRENT row: it takes what is left of
+		/// the row after <paramref name="width"/> pixels, and does not move the cursor.
+		/// A caller uses it to put two controls side by side, then calls
+		/// <see cref="Layout(float)"/> for the next row.
+		/// </summary>
+		public UiRect LayoutInline(float width)
+		{
+			UiRect next = new UiRect(
+				cursorBounds.Left,
+				cursorBounds.Top,
+				MathF.Max(0.0f, MathF.Min(width, cursorBounds.Width)),
+				cursorRowHeight > 0.0f ? cursorRowHeight : theme.ControlHeight);
+			cursorBounds = new UiRect(
+				cursorBounds.Left + next.Width + theme.Spacing,
+				cursorBounds.Top,
+				MathF.Max(0.0f, cursorBounds.Width - next.Width - theme.Spacing),
+				cursorBounds.Height);
+			return next;
+		}
+
+		/// <summary>Skips <paramref name="height"/> pixels of the flow layout - a gap or a divider.</summary>
+		public void AdvanceLayout(float height)
+		{
+			cursorBounds = new UiRect(
+				cursorBounds.Left,
+				cursorBounds.Top + height,
+				cursorBounds.Width,
+				MathF.Max(0.0f, cursorBounds.Height - height));
+		}
+
+		/// <summary>
+		/// Takes the keyboard focus for the widget with this id (0 clears it). An
+		/// <see cref="ImmediateUiInputField"/> is the widget that uses it; a control
+		/// that does not read typed text never has to ask.
+		/// </summary>
+		public void SetFocus(int id)
+		{
+			focusedId = id;
+			caretIndex = 0;
+		}
+
+		/// <summary>The caret the focused input field is editing at, in UTF-16 units.</summary>
+		public int CaretIndex
+		{
+			get => caretIndex;
+			set => caretIndex = Math.Max(0, value);
 		}
 	}
 }

@@ -54,8 +54,14 @@ namespace VspEngine.UI.IMGUI
 	/// <summary>Which value-carrying widget changed.</summary>
 	public enum UiValueEventKind
 	{
+		/// <summary>An <see cref="ImmediateUiToggle"/>.
 		Toggle,
+
+		/// <summary>An <see cref="ImmediateUiSlider"/>.
 		Slider,
+
+		/// <summary>An <see cref="ImmediateUiScrollbar"/>.</summary>
+		Scroll,
 	}
 
 	/// <summary>

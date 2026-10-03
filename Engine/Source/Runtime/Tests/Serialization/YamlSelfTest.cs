@@ -1,7 +1,9 @@
 using System;
 using System.Text;
 
-namespace VspEditor.Serialization
+using VspEngine.Serialization;
+
+namespace VspTests
 {
 	/// <summary>
 	/// ASKS THE YAML LAYER TO ANSWER FOR ITSELF.

@@ -2,9 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-using VspEditor.Assets;
-
 using VspEngine;
+using VspEngine.Assets;
 
 namespace VspEditor.Project
 {
@@ -39,11 +38,12 @@ namespace VspEditor.Project
 		/// </summary>
 		public static bool LoadDefault()
 		{
-			string projectPath = ResolveDefaultProjectPath();
+			string projectPath = ResolveDefaultProjectPath(out string resolveReason);
 			if (!File.Exists(projectPath))
 			{
-				Debug.LogWarning("EditorProject: the project file '" + projectPath
-					+ "' is not there; the editor opens with the built-in project defaults and will write it on save.");
+				Debug.LogWarning("EditorProject: no staged project could be opened (" + resolveReason
+					+ "); the editor opens with the built-in project defaults and will write '"
+					+ projectPath + "' on save.");
 				VspProject fallback = VspProject.Defaults.Clone();
 				fallback.FilePath = projectPath;
 				VspProject.Publish(fallback);
@@ -260,15 +260,34 @@ namespace VspEditor.Project
 			SceneAssetCodecs.Current ??= new SceneAssetCodec();
 		}
 
-		/// <summary>The project file the run staged, as an absolute path.</summary>
-		public static string ResolveDefaultProjectPath()
+		/// <summary>
+		/// The project file the run staged, as an absolute path, FOUND by looking in the
+		/// configured directory rather than by being told a name. It is where a save
+		/// writes back to, so the editor edits the project the run actually shipped.
+		///
+		/// A directory that holds no project - or none the directory could be read from -
+		/// falls back to the path a new project WOULD be written to, which is what lets a
+		/// developer create one from the editor. The reason is returned through
+		/// <paramref name="errorText" /> so the caller can log it once.
+		/// </summary>
+		public static string ResolveDefaultProjectPath(out string errorText)
 		{
+			if (VspProjectFile.TryFindStagedProject(out string foundPath, out errorText))
+			{
+				return foundPath;
+			}
+
 			string executableDirectory = Application.ExecutableDirectory;
+			string fallbackName = string.IsNullOrEmpty(VspProject.Defaults.ProjectName)
+				? "Project"
+				: VspProject.Defaults.ProjectName;
+			string fallbackRelativePath = Path.Combine(
+				VspProject.ProjectDirectoryName, fallbackName + VspProject.FileExtension);
 			if (string.IsNullOrEmpty(executableDirectory))
 			{
-				return VspProject.DefaultFilePath;
+				return fallbackRelativePath;
 			}
-			return Path.GetFullPath(Path.Combine(executableDirectory, VspProject.DefaultFilePath));
+			return Path.GetFullPath(Path.Combine(executableDirectory, fallbackRelativePath));
 		}
 	}
 }

@@ -2,9 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-using VspEngine;
-
-namespace VspEditor.Project
+namespace VspEngine.Assets
 {
 	/// <summary>
 	/// ONE ASSET THE BROWSER FOUND: the file, where it sits under the asset
@@ -42,7 +40,7 @@ namespace VspEditor.Project
 		public string MetadataProblem { get; set; } = string.Empty;
 
 		/// <summary>Where the metadata sidecar lives (whether or not it exists).</summary>
-		public string MetadataPath => FilePath + Assets.AssetMetaDataFile.FileExtension;
+		public string MetadataPath => FilePath + AssetMetaDataFile.FileExtension;
 
 		public override string ToString() =>
 			HasMetadata ? FileName + " (" + AssetType + ")" : FileName + " (" + AssetType + ", no metadata)";
@@ -55,7 +53,7 @@ namespace VspEditor.Project
 	/// not itself a .vmeta as an asset, and reads each asset's .vmeta SIDECAR
 	/// (&lt;file&gt;.vmeta) when there is one. A missing sidecar is reported as "no
 	/// metadata"; a malformed one is reported with its reason; neither stops the
-	/// listing. The walk is done on demand rather than cached, so a file the editor
+	/// listing. The walk is done on demand rather than cached, so a file that was
 	/// just created shows up without a refresh.
 	///
 	/// Nothing throws: a directory failure comes back as an empty list with the
@@ -92,7 +90,7 @@ namespace VspEditor.Project
 				{
 					string relativePath = Path.GetRelativePath(assetDirectory, filePath);
 					string extension = Path.GetExtension(filePath);
-					if (string.Equals(extension, Assets.AssetMetaDataFile.FileExtension, StringComparison.OrdinalIgnoreCase))
+					if (string.Equals(extension, AssetMetaDataFile.FileExtension, StringComparison.OrdinalIgnoreCase))
 					{
 						// The sidecar is metadata about an asset, not an asset.
 						continue;
@@ -106,10 +104,10 @@ namespace VspEditor.Project
 						Folder = DescribeFolder(Path.GetDirectoryName(relativePath)),
 					};
 
-					string metadataPath = filePath + Assets.AssetMetaDataFile.FileExtension;
+					string metadataPath = filePath + AssetMetaDataFile.FileExtension;
 					if (File.Exists(metadataPath))
 					{
-						if (Assets.AssetMetaDataFile.TryLoad(metadataPath, out Assets.AssetMetaData metadata, out string metadataError))
+						if (AssetMetaDataFile.TryLoad(metadataPath, out AssetMetaData metadata, out string metadataError))
 						{
 							entry.HasMetadata = true;
 							entry.AssetType = metadata.AssetType;
@@ -196,7 +194,7 @@ namespace VspEditor.Project
 		/// <summary>The type an asset without metadata is treated as, from its extension.</summary>
 		private static string TypeFromExtension(string extension)
 		{
-			if (string.Equals(extension, Assets.AssetDocumentFile.FileExtension, StringComparison.OrdinalIgnoreCase))
+			if (string.Equals(extension, AssetDocumentFile.FileExtension, StringComparison.OrdinalIgnoreCase))
 			{
 				return "Assets";
 			}
@@ -215,7 +213,7 @@ namespace VspEditor.Project
 			{
 				return "Shader";
 			}
-			if (string.Equals(extension, Assets.SceneAssetCodec.FileExtension, StringComparison.OrdinalIgnoreCase))
+			if (string.Equals(extension, SceneAssetCodec.FileExtension, StringComparison.OrdinalIgnoreCase))
 			{
 				// A scene may be named .sceneasset (what a person calls a scene) or
 				// .assets (the container it is written as); both ARE scenes.

@@ -313,7 +313,7 @@ namespace VspEditor.Viewports
 					ChannelButtonWidth,
 					inner.Height);
 
-				bool wasClicked = ui.Button(ChannelButtonIdBase + channelIndex, button);
+				bool wasClicked = ui.ButtonControl(ChannelButtonIdBase + channelIndex, button);
 				if (wasClicked)
 				{
 					activeChannel = channel;
@@ -522,7 +522,7 @@ namespace VspEditor.Viewports
 
 			GetSliderRange(channel, out float minimum, out float maximum);
 			float value = component;
-			bool wasChanged = ui.Slider(fieldId, bounds, ref value, minimum, maximum);
+			bool wasChanged = ui.SliderControl(fieldId, bounds, ref value, minimum, maximum);
 			DrawComponentText(ui, font, bounds, value, AxisLetter(axis));
 
 			if (wasChanged)
@@ -547,7 +547,7 @@ namespace VspEditor.Viewports
 			float component,
 			int fieldId)
 		{
-			ui.Button(fieldId, bounds);
+			ui.ButtonControl(fieldId, bounds);
 			DrawComponentText(ui, font, bounds, component, AxisLetter(axis));
 
 			bool isHeld = ui.ActiveId == fieldId;

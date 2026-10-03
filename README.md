@@ -124,7 +124,7 @@ public sealed class Game : IGameModule
 ```
 
 The engine calls `OnGameLoad` once, right after it loaded the game assembly.
-`Assembly/Rendering/LitCubeRenderPipeline.cs` is the worked example: it is
+`Assembly/Assets/Scripts/Rendering/LitCubeRenderPipeline.cs` is the worked example: it is
 ordinary game code that loads its shader (`Shader.Load`), builds one graphics
 pipeline per shader variant, assembles the frame as a **render graph** (see
 "8. A frame is a render graph") and draws the demo's lit cube plus its flat
@@ -138,8 +138,8 @@ HLSL compiler.** VspCore neither includes nor links HLSLCC - it reads the files 
 compiler wrote:
 
 ```
-Assembly/Shaders/LitCube.vsf           the shaders the GAME ships
-Assembly/Shaders/UiQuad.vsf
+Assembly/Assets/Shaders/LitCube.vsf    the shaders the GAME ships
+Assembly/Assets/Shaders/UiQuad.vsf
 Engine/Shaders/Runtime/Skybox.vsf      the shader the ENGINE ships (the sky)
         |  HLSLCC (during each project's build)
         v
@@ -151,7 +151,7 @@ Engine/Shaders/Runtime/Skybox.vsf      the shader the ENGINE ships (the sky)
 ```
 
 Shaders are content, and each side compiles its own: `Assembly.csproj` runs
-`Engine/Tools/Build/CompileShaders.ps1` over `Assembly/Shaders`, and
+`Engine/Tools/Build/CompileShaders.ps1` over `Assembly/Assets/Shaders`, and
 `VspEngine.csproj` runs the same step over `Engine/Shaders/Runtime` for the
 shaders the engine ships - the one that paints the sky. Both write into the same
 folder: the run directory's `Shaders`, which is the one place `ShaderLibrary`
@@ -287,7 +287,7 @@ The same declarations can be written in the `Shader` block (`Variant`,
 **HLSLCC writes** (the Assembly's build runs exactly this)
 
 ```
-HLSLCC.exe Assembly/Shaders/LitCube.vsf --output-directory <run>\Shaders [--used-variant _UNLIT]
+HLSLCC.exe Assembly/Assets/Shaders/LitCube.vsf --output-directory <run>\Shaders [--used-variant _UNLIT]
   -> out/LitCube.vsfo                                     the container the ENGINE loads
   -> out/LitCube.<pass>.vert.spv / .frag.spv              the default variant
   -> out/LitCube.<keywords>.vert.spv / .frag.spv          the other kept variants
@@ -533,10 +533,10 @@ A renderable component points at a **material**; the material points at a
 | C#     | `VspEngine.Shader`  | reference handle: `Shader.Load("LitCube")` reads the compiled shader |
 | C#     | `VspEngine.Material` | reference handle: `SetFloat`, `SetVector`, `SetKeywordEnabled`, `ResolveVariantIndex` |
 
-`Assembly/Rendering/LitCubeRenderPipeline.cs` builds **one graphics pipeline per
+`Assembly/Assets/Scripts/Rendering/LitCubeRenderPipeline.cs` builds **one graphics pipeline per
 shader variant** and picks between them from each drawable's material, so a variant
 is only paid for when something actually selects it. The engine names no shader
-property: `_BaseColor` and `_Ambient` live in `Assembly/Rendering/LitCubeMaterial.cs`,
+property: `_BaseColor` and `_Ambient` live in `Assembly/Assets/Scripts/Rendering/LitCubeMaterial.cs`,
 next to the shader that declares them.
 
 ### 8. A frame is a render graph - inside a frame the engine owns
@@ -635,23 +635,56 @@ manifest all go through one parser and one set of errors:
 A colour is a theme role by name (`"PanelColor"`, `"AccentColor"`, ...) or a
 literal `#RRGGBB`/`#RRGGBBAA`; a text is a localisation `key` or a literal
 `text`; every field has a default, and a member that is missing or wrong keeps it
-and is reported. `Assembly/Ui/DemoHud.json` is the worked example: the demo's
+and is reported. `Assembly/Assets/Resource/Ui/DemoHud.json` is the worked example: the demo's
 panel, accent bar, divider, title and three buttons are data, and its status line,
 camera hint and pointer marker are code.
 
-**THE IN-GAME EDITOR** (`Engine/Source/Runtime/VspEngine/Editor`) is what the
-immediate-mode layer is for: `EditorWindow` draws a **Hierarchy** (every game
-object the scene holds, read EVERY frame, clicking a row selects it), an
-**Inspector** (the selected object's name, activation, layer and transform,
-read-only on purpose - the engine exposes no setter an editor could call without
-knowing what the game is doing with it) and a **Project** view (the engine's own
-configured locations and what the running project has loaded). It is an OVERLAY
-of the engine's UI frame, not part of the game's interface: `UiSystem.ImmediateOverlay`
-is called once per frame with the frame's own draw list, input and projection, so
-the editor's quads are recorded on top of the interface the game drew, in the same
-buffer and the same render pass. It is turned on by the RUN (`--editor`, or
-`"editor": true` in launch.json) and a game decides to host it by reading
-`Application.IsEditorEnabled`.
+**THE EDITOR** (`Engine/Source/Runtime/Editor`) is what the immediate-mode layer is
+for. Its SHAPE is one design - a menu bar, a toolbar, a left column of Hierarchy over
+Project, a middle column of a Scene over a Game view, an Inspector down the right and a
+status bar along the bottom - and its LOOK is the editor's own (`EditorPalette`, the
+design's colours and measurements) drawn through one shared vocabulary of shapes
+(`EditorDraw`: a tab bar, a list row, an icon, a value field, a component head, a vector
+field). It is built out of pieces that each own one thing:
+
+- **`MenuBar`** - what a person can ASK FOR (File, Edit, Assets, GameObject, Component,
+  Window, Help), drawn across the top, with a readout of the project at its right end.
+  It owns the OPEN MENU and nothing else: every row hands its work to a callback the
+  editor supplies, so the bar never reaches into the project, the scene or the play
+  state.
+- **`Toolbar`** - the controls reached for constantly, in a strip under the menu, in
+  three sections: the tools at the left, the play controls centred, the view controls at
+  the right. It owns a TOGGLE GROUP (the transform channel, the play controls) as a
+  selected index a caller reads; it knows nothing about what a transform tool is.
+- **`EditorWindowPanel`** - a window that REMEMBERS: a rectangle that survives the
+  frame, a title bar that drags it, a corner grip that resizes it, a close box that
+  hides it, and a clamp that keeps it on screen when the target shrinks. This is the
+  one thing in an immediate-mode editor that cannot be immediate - which is exactly
+  why it is a class of its own rather than state inside `ImmediateUi`.
+- **the views** - `HierarchyPanel` (every game object the scene holds, read EVERY
+  frame, as a tree of carets and kind-coloured icons, filtered by its own search field;
+  clicking a row selects it), `InspectorPanel` (the selected object as the COMPONENTS it
+  is made of - a Game Object block, a Transform of vector fields, and a Camera and a
+  Mesh Filter block when the record carries them), `ProjectPanel` (the asset browser as
+  a folder tree beside a grid of kind-coloured tiles, with its own search and its own
+  create/delete/save actions) and the **Scene** and **Game** viewports. None of them
+  draws its own frame when a window hosts it (`EditorPanel.ShowFrame`), because the
+  WINDOW already drew the tab bar a person drags.
+
+It is an OVERLAY
+of the engine's UI frame, not part of a game's interface: `UiSystem.ImmediateOverlay`
+is called once per frame with the frame's own draw list, input and projection, so the
+editor's quads are recorded on top of whatever interface the run published, in the same
+buffer and the same render pass. There is ONE way to ask for it: `--editor-host` makes
+`VspEditor.dll` the run's application, so the editor IS what the window shows rather
+than an overlay on a game - a game has no way to open the editor over its own frame.
+
+**THE ASSET LAYER IS THE ENGINE'S** (`VspEngine/Assets`, `VspEngine/Serialization`):
+the `.vmeta` codec, the `.assets` document, the scene codec that writes one, the YAML
+reader and writer both are written in, and `AssetDatabase`, which walks the asset
+directory and lists every asset with its metadata (or the reason its metadata could not
+be used). It sits beside `SceneSerializer` because a run that never opens the editor
+still has to READ the files a project ships; the editor only decides WHEN to look.
 
 **TWO WAYS TO BUILD AN INTERFACE, in one frame.** The retained-mode layer lives in
 `VspEngine/UI/GUI` (`Canvas`, `UiElement` and the widgets): a widget is created
@@ -791,7 +824,7 @@ engine renders and wants a spatial partition beyond that.
   - Images and the sampler are separate descriptors (bindings 1 and 2), which is the
     layout HLSL `Texture2D` + `SamplerState` compiles to.
 - **.vsf shader pipeline (HLSLCC, build time)** (`Programs/HLSLCC` +
-  `Assembly/Shaders` + `Graphics/ShaderLibrary`):
+  `Assembly/Assets/Shaders` + `Graphics/ShaderLibrary`):
   - one `.vsf` file per shader with its `Properties` block and its `Shader`
     block, which holds one or more `Pass` blocks,
   - entry points named in the file (`#pragma vertex` / `#pragma fragment`),
@@ -813,7 +846,7 @@ engine renders and wants a spatial partition beyond that.
     (`--builtin-directory` overrides that),
   - the shader BELONGS to the game Assembly, which compiles it while it builds;
     the engine only loads the resulting container.
-- **The game owns rendering** (`Assembly/Rendering` + `VspEngine.IGameModule`):
+- **The game owns rendering** (`Assembly/Assets/Scripts/Rendering` + `VspEngine.IGameModule`):
   the engine ships no pipeline and no shader. `Game.OnGameLoad` installs the
   game's pipeline, which loads its shader with `Shader.Load` and draws with it -
   everything a renderer does lives in the game Assembly, one `RenderPipeline`
@@ -1064,14 +1097,14 @@ glow - so it never moves with the camera, only with where the camera looks.
 
 Every static string the interface shows is a localisation KEY
 (`demo.title`, `demo.hint`, ...) resolved by the engine's native
-`Core/String/I18N` service from `Assembly/Locales/<locale>.json`, so the same
+`Core/String/I18N` service from `Assembly/Assets/Resource/Locales/<locale>.json`, so the same
 build reads correctly in English and in Chinese.
 
 The script owns no render state: it writes velocities, turn rates and a drop
 request into the native scene, and the game's render pipeline reads the result
 while it builds the frame.
 
-`Assembly/Rendering/PhysicsSelfTest.cs` asks the collision code four questions whose
+`Assembly/Assets/Scripts/Rendering/PhysicsSelfTest.cs` asks the collision code four questions whose
 answers are arithmetic - a ray into a sphere, into a box, into the same box turned
 45 degrees about Y, and into a triangle mesh - before the demo relies on it for
 anything. It is the demo's own check, not the engine's: the shapes the demo's scene
@@ -1115,7 +1148,7 @@ order: the directory of the executable, `%VSP_DXC_ROOT%\bin`, `%DXC_ROOT%\bin`,
 `Engine/Source/Thirdparty/dxc`. No import library is needed.
 
 The game Assembly's build step runs `Engine/Tools/Build/CompileShaders.ps1`, which
-compiles every `Assembly/Shaders/*.vsf` into the `Shaders` folder next to the
+compiles every `Assembly/Assets/Shaders/*.vsf` into the `Shaders` folder next to the
 executable - the folder the engine loads from. The step skips itself while
 `HLSLCC.exe` is not built yet, and the acceptance run always recompiles the shaders
 itself.
@@ -1214,6 +1247,35 @@ Engine\Intermediate\Binaries\Debug_x64\HLSLCC.exe <shader.vsf> [options]
 
 ## Acceptance test
 
+**One project, one script.** Every project has its own acceptance runner, so a
+change to one project is checked without paying for every other project's tests:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.HLSLCC.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.VspCore.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.VspEngine.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.Assembly.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.VspEditor.ps1
+```
+
+| Script | Builds | Checks |
+| ------ | ------ | ------ |
+| `RunAcceptance.HLSLCC.ps1` | `HLSLCC.exe` + `HLSLCCLib` | every `.vsf` the run ships compiles - the game's two, the engine's four and the editor's `SceneView.vsf` - and every container, reflection record and binding is well formed (634 checks) |
+| `RunAcceptance.VspCore.ps1` | `VspCore.vcxproj` | the native runtime answers for itself: the resource round trip, the mesh generator, the collision code, the physics world and the editor launch policy |
+| `RunAcceptance.VspEngine.ps1` | `VspEngine.csproj` (+ the engine shaders) | what a FRAME shows: the engine's sky, the engine's interface drawn from its own JSON layout, the clock, the render graph, the localisation, and the engine's own self-tests |
+| `RunAcceptance.Assembly.ps1` | `Assembly.csproj` (+ the game shaders) | what the GAME does: the cube falls, bounces and rests, the keys push it, the camera follows it, the pointer turns it |
+| `RunAcceptance.VspEditor.ps1` | `VspTests.csproj` (+ the editor shader) | the editor codecs and project operations, its views, windows, menu bar and toolbar, its play controls and transform toolbar, and the scene file round trip |
+
+The **self-tests live in their own assembly**, `VspTests.dll`
+(`Engine/Source/Runtime/Tests`). The editor, the engine and the game are therefore
+compiled with no test code in them; the tests reference those assemblies, never the
+other way round, and they say what they can answer for through
+`VspEngine.SelfTestRegistry`. A run that stages no `VspTests.dll` simply reports no
+suites and carries on.
+
+**The full run** is still the thing to run before a release - one solution build,
+every shader, the whole demo and every check:
+
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.ps1 -Configuration Release
@@ -1222,9 +1284,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunA
 The script runs both halves of the acceptance test:
 
 1. **Shader compilation** (`VerifyShaderCompilation.ps1`) runs `HLSLCC.exe` over
-   the game's three shaders - `Assembly/Shaders/LitCube.vsf` (the grey cube),
-   `Assembly/Shaders/Skybox.vsf` (the sky) and `Assembly/Shaders/UiQuad.vsf`
-   (the flat interface) - and checks that
+   the seven shaders a run loads - the game's two, `Assembly/Assets/Shaders/LitCube.vsf`
+   (the grey cube) and `Assembly/Assets/Shaders/UiQuad.vsf` (the flat interface), and
+   the engine's five, `Engine/Shaders/Runtime/Skybox.vsf` (the sky) among them - and
+   checks that
 
    - the `Properties` block, the `Shader` block, the `Pass` block nested inside
      it, the entry-point pragmas and the `#include` of the Pass block are all
@@ -1386,7 +1449,7 @@ Launch.exe --silent --frames=640 --fixed-delta-time=16.6667 --no-cursor-lock ^
 
 - `Engine/Source/Runtime/VspCore`    - the native engine DLL. `Classes/` owns the object model, `Graphics/` the wrapped graphics API and the backends, `Scripting/` the CoreCLR host and every export managed code P/Invokes (the scene, the wrapped graphics API, the localisation and the JSON reader - `VspJson_*`). `Core/EngineFrame` owns one engine frame, `Core/EngineServices` owns the lifetime of every engine service, and all Windows-only code is encapsulated in its `Common/` folder behind `#if VSP_PLATFORM_WINDOWS`.
 - `Engine/Source/Runtime/VspEngine`  - the engine's managed runtime assembly (VspEngine.dll): the object model reference handles, the Input/Time facades, the interop bridge, the RHI wrappers, the render-pipeline framework with the render graph and the frame driver (`Rendering/`), the UI framework the ENGINE draws every frame with (`UI/UiSystem`, `UI/UiRenderer`, `UI/UiLayoutLoader` and the widgets), the localisation facade (`I18N.cs`), the JSON facade over the native reader (`JsonDocument.cs`) and the native-maths facade (`NativeMath.cs`).
-- `Assembly`                          - the game Assembly (Assembly.dll): the user script (the demo `CubeController`), the render pipeline the game installs (`Rendering/`, including its render graph and the third-person camera rig), the interface the game owns (`UI/DemoHud.cs` - its live canvas and its bindings), the UI LAYOUT it ships as data (`Assembly/Ui/*.json`, staged as `Ui/*.json` next to the executable), the translation catalogs it ships (`Locales/*.json`) and the shaders it ships (`Assembly/Shaders/*.vsf`), which HLSLCC compiles during its build.
+- `Assembly`                          - the game Assembly (Assembly.dll). Everything the project OWNS is under `Assets`, and it is grouped by what it IS: the CODE is `Assets/Scripts` (`Game` and the demo `CubeController`, the render pipeline the game installs under `Assets/Scripts/Rendering/` - including its render graph and the third-person camera rig - and the interface the game owns, `Assets/Scripts/UI/DemoHud.cs`); the SHADERS it ships are `Assets/Shaders/*.vsf`, which HLSLCC compiles during its build; and the RESOURCES are `Assets/Resource/` - `Config/DemoProject.json` (the project parameters the game reads), `Locales/*.json` (the translation catalogs) and `Ui/*.json` (the UI layout it ships as data). The build stages the engine's runtime folders next to the executable (`Shaders/`, `Config/`, `Locales/`, `Ui/`) and the whole `Assets` tree under `<run>/Assets`, which is the directory `Assembly.vproject` names as the project's asset directory.
 - `Engine/Source/Runtime/Launch`     - the host executable: parses the command line, runs `GameEngine`.
 - `Engine/Source/Programs/HLSLCC`  - the HLSL cross compiler `HLSLCC.exe`: the .vsf parser, Vulkan namespace injection, the DXC backend, the engine's binding rules, SPIR-V reflection and the `.vsfo` container writer. Nothing links it into the runtime.
 - `Engine/Source/Shared`            - `VsfoFormat.h`, the one definition of the shader-container format that both HLSLCC (writer) and VspCore (reader) compile.
@@ -1416,7 +1479,8 @@ Launch.exe --silent --frames=640 --fixed-delta-time=16.6667 --no-cursor-lock ^
 - `Engine/Source/Runtime/Launch/Windows/LaunchPlatformWindows.cpp` - the Windows half of the host's environment (`DOTNET_ROOT`), next to `wWinMain`.
 - `Engine/Intermediate/Binaries/<config>/Locales` - the game's translation catalogs, staged next to the executable.
 - `Engine/Intermediate/Binaries/<config>/Ui` - the game's UI layouts, staged next to the executable; `UiSystem.LoadLayoutFromJson` resolves a layout name against this folder.
-- `Engine/Intermediate/Binaries/<config>/Config` - the game's PROJECT PARAMETERS, staged next to the executable; `Game.OnGameLoad` reads `DemoProject.json` through the engine's own JSON reader, so which shader the scene is drawn with, the light, the ground, the camera and the cube the script drives are data rather than code.
+- `Engine/Intermediate/Binaries/<config>/Config` - the game's PROJECT PARAMETERS, staged next to the executable from `Assembly/Assets/Resource/Config`; `Game.OnGameLoad` reads `DemoProject.json` through the engine's own JSON reader, so which shader the scene is drawn with, the light, the ground, the camera and the cube the script drives are data rather than code.
+- `Engine/Intermediate/Binaries/<config>/Assets` - the PROJECT'S CONTENT, staged with its folder structure kept (`Assets/Scripts`, `Assets/Shaders`, `Assets/Resource/...`). `Assembly.vproject` names this directory as the project's asset directory, so the editor's Project panel browses the same tree the game shipped.
 - `Engine/Source/Runtime/VspCore/Common/FileSystem` - reading and writing WHOLE files in one place. The loop that opens a file, reads it completely and closes it used to live in two readers (Core/Json, Graphics/ShaderContainer); it lives here now. (Core/Text's typeface loader keeps its own `OpenFileForReading`, because it hands the stream to FreeType, which reads it itself.) The platform part (opening, deleting, creating a directory, asking for a size) stays in `Common/PlatformMisc`. A read error is NOT treated as the end of the file: a caller is never handed a prefix of a document it asked for whole. `CreateDirectory` is the one place that walks the parent chain, because the platform creates a single level.
 - `Config/VspPaths.json` - WHERE a run looks, as data: the .NET roots, the managed assemblies, the asset directories, the log directory, the Vulkan loader and everything the HLSL cross compiler has to find. The executable reads the copy staged next to it (`Engine/Intermediate/Binaries/<config>/VspPaths.json`) and otherwise walks up for this one; `VspCore/Common/VspPaths.h` is the loader and `VspCore/Common/VspPathBuilder.h` is what folds a relative value into an absolute path.
 - `Engine/Intermediate/Binaries/<config>/Shaders` - the compiled shaders the engine loads: the `.vsfo` container per shader, next to the loose SPIR-V modules and the JSON documents the tools read.
