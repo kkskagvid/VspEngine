@@ -41,8 +41,8 @@ namespace VspEngine
 		/// </summary>
 		public static CursorMode Mode
 		{
-			get => (CursorMode)NativeApi.VspInput_GetCursorMode();
-			set => NativeApi.VspInput_SetCursorMode((int)value);
+			get => (CursorMode)InputImpl.VspInput_GetCursorMode();
+			set => InputImpl.VspInput_SetCursorMode((int)value);
 		}
 
 		/// <summary>
@@ -57,6 +57,6 @@ namespace VspEngine
 		/// the drawn pointer because the game merely ASKED for a lock would leave
 		/// the player with no pointer at all.
 		/// </summary>
-		public static bool IsPointerTaken => NativeApi.VspInput_IsCursorLocked() != 0;
+		public static bool IsPointerTaken => InputImpl.VspInput_IsCursorLocked() != 0;
 	}
 }

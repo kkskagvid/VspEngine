@@ -14,11 +14,12 @@ namespace VspTests
 	/// <summary>
 	/// ASKS THE EDITOR'S PROJECT OPERATIONS TO ANSWER FOR THEMSELVES, headlessly.
 	///
-	/// It builds a throwaway project in a scratch directory - the .vproject, two
-	/// assets each with a .vmeta and an .assets - then RE-READS them and LISTS them
-	/// exactly the way the asset browser does, and finally deletes one. That is the
-	/// whole edit loop a person drives from the UI, minus the UI, which is what
-	/// makes it a check of the operations rather than of the buttons.
+	/// It builds a throwaway project in a scratch directory - the Project/Config.json
+	/// the editor reads, two assets each with a .vmeta and an .assets - then
+	/// RE-READS them and LISTS them exactly the way the asset browser does, and
+	/// finally deletes one. That is the whole edit loop a person drives from the UI,
+	/// minus the UI, which is what makes it a check of the operations rather than of
+	/// the buttons.
 	/// </summary>
 	public static class EditorSelfTest
 	{
@@ -52,18 +53,19 @@ namespace VspTests
 				string assetDirectory = Path.Combine(scratchDirectory, "Assets");
 				Directory.CreateDirectory(assetDirectory);
 
-				// (a) and (b): the project file, with the paths the assets use.
-				string projectPath = Path.Combine(scratchDirectory, "SelfTest.vproject");
-				VspProject project = new VspProject
-				{
-					ProjectName = "SelfTestProject",
-					AssetDirectory = "Assets",
-					DefaultSceneAssetPath = "Scenes/Demo.assets",
-				};
-				Check(VspProjectFile.Save(projectPath, project, out string _) &&
-					VspProjectFile.TryLoad(projectPath, out VspProject reloadedProject, out string _) &&
-					reloadedProject.ProjectName == "SelfTestProject",
-					"a .vproject is written and read back");
+				// (a) and (b): the project configuration the editor READS, with the paths
+				// the assets use. The editor has no writer for it - the file belongs to
+				// the project - so it is written here the way a person would.
+				string projectPath = Path.Combine(scratchDirectory, "Config.json");
+				File.WriteAllText(projectPath,
+					"{ \"project\": { \"name\": \"SelfTestProject\", \"defaultScene\": \"Scenes/Demo.assets\" },\n" +
+					"  \"paths\": { \"assetDirectory\": \"Assets\" },\n" +
+					"  \"build\": { \"targetPlatform\": \"x64\", \"targetConfiguration\": \"Debug\", \"compileShadersAtBuild\": true },\n" +
+					"  \"resources\": { \"saveFormat\": \"Json\" } }");
+				Check(VspProjectFile.TryLoad(projectPath, out VspProject reloadedProject, out string _) &&
+					reloadedProject.ProjectName == "SelfTestProject" &&
+					reloadedProject.Resources.SaveFormat == "Json",
+					"a project configuration is read back by the editor's own operation");
 
 				// (c): two assets, each an .assets document and a .vmeta.
 				Check(CreateAsset(assetDirectory, "Cube.assets", "Mesh", "11111111-1111-1111-1111-111111111111") &&
@@ -131,7 +133,7 @@ namespace VspTests
 				return false;
 			}
 
-			AssetMetaData metadata = new AssetMetaData { AssetGuid = guid, AssetType = assetType, ImporterName = "EditorCreated" };
+			AssetMetaData metadata = new AssetMetaData { AssetGuid = guid, AssetType = assetType, ImporterType = "EditorCreated" };
 			return AssetMetaDataFile.Save(assetPath + AssetMetaDataFile.FileExtension, metadata, out string _);
 		}
 

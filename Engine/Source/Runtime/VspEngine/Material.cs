@@ -30,7 +30,7 @@ namespace VspEngine
 			}
 
 			byte[] errorBuffer = new byte[512];
-			uint nativeHandle = NativeApi.VspMaterial_Create(shader.NativeHandle, errorBuffer, errorBuffer.Length);
+			uint nativeHandle = MaterialImpl.VspMaterial_Create(shader.NativeHandle, errorBuffer, errorBuffer.Length);
 			if (nativeHandle == 0)
 			{
 				Debug.LogError("Material.Create: " + Shader.ReadText(errorBuffer));
@@ -44,7 +44,7 @@ namespace VspEngine
 		{
 			get
 			{
-				uint shaderHandle = NativeApi.VspMaterial_GetShader(NativeHandle);
+				uint shaderHandle = MaterialImpl.VspMaterial_GetShader(NativeHandle);
 				return shaderHandle != 0 ? new Shader(shaderHandle) : null;
 			}
 			set
@@ -53,41 +53,41 @@ namespace VspEngine
 				{
 					throw new ArgumentNullException(nameof(value));
 				}
-				NativeApi.VspMaterial_SetShader(NativeHandle, value.NativeHandle);
+				MaterialImpl.VspMaterial_SetShader(NativeHandle, value.NativeHandle);
 			}
 		}
 
 		/// <summary>Number of values this material carries.</summary>
-		public int PropertyCount => NativeApi.VspMaterial_GetPropertyCount(NativeHandle);
+		public int PropertyCount => MaterialImpl.VspMaterial_GetPropertyCount(NativeHandle);
 
 		/// <summary>Name of the value at the given index.</summary>
 		public string GetPropertyName(int valueIndex)
 		{
 			byte[] buffer = new byte[128];
-			NativeApi.VspMaterial_GetPropertyName(NativeHandle, (uint)valueIndex, buffer, buffer.Length);
+			MaterialImpl.VspMaterial_GetPropertyName(NativeHandle, (uint)valueIndex, buffer, buffer.Length);
 			return Shader.ReadText(buffer);
 		}
 
 		/// <summary>Sets a float property; false when the shader has no such property.</summary>
 		public bool SetFloat(string propertyName, float value) =>
-			NativeApi.VspMaterial_SetFloat(NativeHandle, propertyName, value) != 0;
+			MaterialImpl.VspMaterial_SetFloat(NativeHandle, propertyName, value) != 0;
 
 		/// <summary>Reads a float property.</summary>
 		public float GetFloat(string propertyName, float fallback = 0.0f)
 		{
 			float[] value = new float[1];
-			return NativeApi.VspMaterial_GetFloat(NativeHandle, propertyName, value) != 0 ? value[0] : fallback;
+			return MaterialImpl.VspMaterial_GetFloat(NativeHandle, propertyName, value) != 0 ? value[0] : fallback;
 		}
 
 		/// <summary>Sets a vector or color property.</summary>
 		public bool SetVector(string propertyName, Vector4 value) =>
-			NativeApi.VspMaterial_SetVector(NativeHandle, propertyName, value.X, value.Y, value.Z, value.W) != 0;
+			MaterialImpl.VspMaterial_SetVector(NativeHandle, propertyName, value.X, value.Y, value.Z, value.W) != 0;
 
 		/// <summary>Reads a vector or color property.</summary>
 		public Vector4 GetVector(string propertyName, Vector4 fallback = default)
 		{
 			float[] values = new float[4];
-			if (NativeApi.VspMaterial_GetVector(NativeHandle, propertyName, values) == 0)
+			if (MaterialImpl.VspMaterial_GetVector(NativeHandle, propertyName, values) == 0)
 			{
 				return fallback;
 			}
@@ -96,19 +96,19 @@ namespace VspEngine
 
 		/// <summary>Turns one of the shader's keywords on or off, selecting a variant.</summary>
 		public bool SetKeywordEnabled(string keyword, bool isEnabled) =>
-			NativeApi.VspMaterial_SetKeywordEnabled(NativeHandle, keyword, isEnabled ? 1 : 0) != 0;
+			MaterialImpl.VspMaterial_SetKeywordEnabled(NativeHandle, keyword, isEnabled ? 1 : 0) != 0;
 
 		/// <summary>True while the keyword is turned on.</summary>
 		public bool IsKeywordEnabled(string keyword) =>
-			NativeApi.VspMaterial_IsKeywordEnabled(NativeHandle, keyword) != 0;
+			MaterialImpl.VspMaterial_IsKeywordEnabled(NativeHandle, keyword) != 0;
 
 		/// <summary>Index of the shader variant this material's keywords select (-1 = none).</summary>
-		public int ResolveVariantIndex() => NativeApi.VspMaterial_ResolveVariantIndex(NativeHandle);
+		public int ResolveVariantIndex() => MaterialImpl.VspMaterial_ResolveVariantIndex(NativeHandle);
 
 		/// <summary>Releases the native material.</summary>
 		public void Destroy()
 		{
-			NativeApi.VspMaterial_Destroy(NativeHandle);
+			MaterialImpl.VspMaterial_Destroy(NativeHandle);
 			NativeHandle = 0;
 		}
 	}

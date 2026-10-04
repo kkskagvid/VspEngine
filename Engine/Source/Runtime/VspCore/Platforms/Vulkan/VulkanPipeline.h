@@ -53,7 +53,8 @@ namespace Vsp
 		bool Create(
 			const VulkanContext& context,
 			VkRenderPass renderPass,
-			VkDescriptorSetLayout descriptorSetLayout,
+			VkDescriptorSetLayout engineDescriptorSetLayout,
+			VkDescriptorSetLayout bindlessDescriptorSetLayout,
 			const PipelineShaderStage& vertexStage,
 			const PipelineShaderStage& fragmentStage,
 			const RhiGraphicsPipelineState& state);

@@ -140,6 +140,12 @@ namespace Vsp
 			LOG_ERROR(kLogTag, "CreateRenderTarget: a render target needs a width and a height.");
 			return k_nInvalidRhiHandle;
 		}
+		if (descriptor.uViewCount == 0 || descriptor.uViewCount > k_nMaxRenderTargetViewCount)
+		{
+			LOG_ERROR(kLogTag, "CreateRenderTarget: {} view(s) were asked for; a target has 1 to {}.",
+				descriptor.uViewCount, k_nMaxRenderTargetViewCount);
+			return k_nInvalidRhiHandle;
+		}
 		return m_pActiveBackend->CreateRenderTarget(descriptor);
 	}
 
@@ -171,6 +177,34 @@ namespace Vsp
 		{
 			m_pActiveBackend->GetRenderTargetExtent(uRenderTarget, outWidth, outHeight);
 		}
+	}
+
+	uint32 GraphicsSystem::GetRenderTargetViewCount(RhiRenderTargetHandle uRenderTarget) const
+	{
+		return m_pActiveBackend != nullptr ? m_pActiveBackend->GetRenderTargetViewCount(uRenderTarget) : 1u;
+	}
+
+	bool GraphicsSystem::ReadRenderTargetViewPixel(
+		RhiRenderTargetHandle uRenderTarget,
+		uint32 uViewIndex,
+		uint32 uX,
+		uint32 uY,
+		uint32& outPixelRgba8) const
+	{
+		outPixelRgba8 = 0u;
+		return (m_pActiveBackend != nullptr)
+			? m_pActiveBackend->ReadRenderTargetViewPixel(uRenderTarget, uViewIndex, uX, uY, outPixelRgba8)
+			: false;
+	}
+
+	uint32 GraphicsSystem::GetBindlessTextureCapacity() const
+	{
+		return m_pActiveBackend != nullptr ? m_pActiveBackend->GetBindlessTextureCapacity() : 0u;
+	}
+
+	uint32 GraphicsSystem::GetMaxMultiviewViewCount() const
+	{
+		return m_pActiveBackend != nullptr ? m_pActiveBackend->GetMaxMultiviewViewCount() : 1u;
 	}
 
 	// -------------------------------------------------------------------------
@@ -382,6 +416,22 @@ namespace Vsp
 		{
 			pEntry->State.bBlendEnabled = bBlendEnabled;
 		}
+	}
+
+	void GraphicsSystem::PipelineBuilderSetViewCount(RhiPipelineBuilderHandle uBuilder, uint32 uViewCount)
+	{
+		PipelineBuilderEntry* pEntry = FindPipelineBuilder(uBuilder);
+		if (pEntry == nullptr)
+		{
+			return;
+		}
+		if (uViewCount == 0 || uViewCount > k_nMaxRenderTargetViewCount)
+		{
+			LOG_ERROR(kLogTag, "PipelineBuilderSetViewCount: {} view(s) were asked for; a pipeline covers 1 to {}.",
+				uViewCount, k_nMaxRenderTargetViewCount);
+			return;
+		}
+		pEntry->State.uViewCount = uViewCount;
 	}
 
 	// The FRAME of the engine - when it starts, what accumulates in it, when it

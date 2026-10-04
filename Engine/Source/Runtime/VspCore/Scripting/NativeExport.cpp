@@ -12,7 +12,8 @@
 
 // -------------------------------------------------------------------------
 // Native exports consumed by managed code (C# -> C++ direction).
-// VspEngine's NativeApi.cs P/Invokes these exact names from VspCore.dll.
+// The managed modules under VspEngine/Impl (InputImpl, TimeImpl, LogImpl, ...)
+// P/Invoke these exact names from VspCore.dll.
 // This file covers input, time and logging; the scene object model lives in
 // SceneExport.cpp and the wrapped graphics API in RhiExport.cpp.
 // Everything is plain data in/out - no exceptions cross the boundary.

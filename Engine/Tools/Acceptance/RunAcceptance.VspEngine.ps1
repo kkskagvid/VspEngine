@@ -104,6 +104,20 @@ Add-EngineCheck "the immediate-mode UI layer passed its self-test" (Test-LogCont
 # VspEditor script's job. Asserting them here would assert a suite this run never
 # runs.
 Add-EngineCheck "the offscreen rendering self-test passed every check" (Test-LogContains $runLog "SUMMARY: 44 of 44 check.s. passed")
+# MULTIVIEW is device work too, and its failure mode is a validation error rather
+# than a wrong picture. It is anchored on its own LINES rather than on a check
+# COUNT, because a count is shared with other suites: what has to be true is that a
+# frame really recorded a pass into a multiview target - the step that makes the
+# device execute one - and that the views it filled really carry their OWN content,
+# which is what the per-view readback answers.
+Add-EngineCheck "the multiview rendering self-test recorded a multiview pass" (
+    Test-LogContains $runLog "\[PASS\] a frame can record a pass into the multiview target")
+Add-EngineCheck "the multiview self-test read every view back and saw its own value" (
+    (Test-LogContains $runLog "\[PASS\] every view of the multiview target was filled with its own value") -and
+    (Test-LogContains $runLog "\[PASS\] the view index reached the probe shader"))
+Add-EngineCheck "the bindless-capacity self-test answered every branch" (
+    (Test-LogContains $runLog "\[PASS\] a device that holds 8192 slot\(s\) is allocated 8192") -and
+    (Test-LogContains $runLog "\[PASS\] a device that cannot hold 4096 slot\(s\) is refused rather than under-sized"))
 
 $engineChecks | Format-Table -AutoSize
 $failedEngineChecks = @($engineChecks | Where-Object { -not $_.Pass })

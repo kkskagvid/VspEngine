@@ -133,22 +133,49 @@ namespace Vsp
 		m_DeviceProperties.uDeviceId = deviceProperties.deviceID;
 		m_DeviceProperties.sDeviceName = VspString(deviceProperties.deviceName);
 
+		// The limits the engine's resources are sized against. The bindless
+		// texture array's per-set capacity is the largest of the engine's three
+		// capacities the device can actually hold, so it is read here rather than
+		// assumed.
+		m_DeviceProperties.uMaxPerStageSampledImages = deviceProperties.limits.maxPerStageDescriptorSampledImages;
+		m_DeviceProperties.uMaxDescriptorSetSampledImages = deviceProperties.limits.maxDescriptorSetSampledImages;
+
 		// ---- Bindless negotiation: Vulkan 1.3 + descriptor indexing ----
 		// This engine has no Vulkan 1.2 fallback path, so any device that is
 		// below 1.3 or lacks the bindless features is unsupported.
 		VkPhysicalDeviceDescriptorIndexingFeatures indexingFeatures = {};
 		indexingFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
 
+		// Multiview is asked for in the same query: a render pass that addresses
+		// several views at once is what multiview rendering IS, and enabling the
+		// feature is part of creating the device.
+		VkPhysicalDeviceMultiviewFeatures multiviewFeatures = {};
+		multiviewFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES;
+		indexingFeatures.pNext = &multiviewFeatures;
+
 		VkPhysicalDeviceFeatures2 features2 = {};
 		features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 		features2.pNext = &indexingFeatures;
 		vkGetPhysicalDeviceFeatures2(m_VkPhysicalDevice, &features2);
 
+		VkPhysicalDeviceMultiviewProperties multiviewProperties = {};
+		multiviewProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_PROPERTIES;
+
+		VkPhysicalDeviceProperties2 properties2 = {};
+		properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+		properties2.pNext = &multiviewProperties;
+		vkGetPhysicalDeviceProperties2(m_VkPhysicalDevice, &properties2);
+
+		m_DeviceProperties.bSupportsMultiview = (multiviewFeatures.multiview == VK_TRUE);
+		m_DeviceProperties.uMaxMultiviewViewCount =
+			(multiviewProperties.maxMultiviewViewCount > 0) ? multiviewProperties.maxMultiviewViewCount : 1u;
+
 		const bool bIsVulkan13 = deviceProperties.apiVersion >= VK_API_VERSION_1_3;
 		const bool bHasBindlessFeatures =
 			indexingFeatures.descriptorBindingPartiallyBound == VK_TRUE &&
 			indexingFeatures.runtimeDescriptorArray == VK_TRUE &&
-			indexingFeatures.shaderSampledImageArrayNonUniformIndexing == VK_TRUE;
+			indexingFeatures.shaderSampledImageArrayNonUniformIndexing == VK_TRUE &&
+			indexingFeatures.descriptorBindingVariableDescriptorCount == VK_TRUE;
 
 		if (!bIsVulkan13)
 		{
@@ -165,15 +192,22 @@ namespace Vsp
 		{
 			m_DeviceProperties.eFeaturePath = VulkanFeaturePath::Unsupported;
 			LOG_ERROR(kLogTag,
-				"Unsupported device: device '{}' is Vulkan 1.3 but lacks the bindless descriptor-indexing features (descriptorBindingPartiallyBound / runtimeDescriptorArray / shaderSampledImageArrayNonUniformIndexing).",
+				"Unsupported device: device '{}' is Vulkan 1.3 but lacks the bindless descriptor-indexing features "
+				"(descriptorBindingPartiallyBound / runtimeDescriptorArray / shaderSampledImageArrayNonUniformIndexing / "
+				"descriptorBindingVariableDescriptorCount).",
 				m_DeviceProperties.sDeviceName);
 			return false;
 		}
 
 		m_DeviceProperties.eFeaturePath = VulkanFeaturePath::Vulkan13Bindless;
-		LOG_INFO(kLogTag, "Device '{}' (Vulkan {}.{}.{}) -> bindless path (Vulkan 1.3).",
+		LOG_INFO(kLogTag,
+			"Device '{}' (Vulkan {}.{}.{}) -> bindless path (Vulkan 1.3); {} sampled image(s) per stage and {} per set, multiview {} (up to {} view(s)).",
 			m_DeviceProperties.sDeviceName,
-			m_DeviceProperties.uApiMajor, m_DeviceProperties.uApiMinor, m_DeviceProperties.uApiPatch);
+			m_DeviceProperties.uApiMajor, m_DeviceProperties.uApiMinor, m_DeviceProperties.uApiPatch,
+			m_DeviceProperties.uMaxPerStageSampledImages,
+			m_DeviceProperties.uMaxDescriptorSetSampledImages,
+			m_DeviceProperties.bSupportsMultiview ? "available" : "unavailable",
+			m_DeviceProperties.bSupportsMultiview ? m_DeviceProperties.uMaxMultiviewViewCount : 1u);
 		return true;
 	}
 
@@ -197,6 +231,19 @@ namespace Vsp
 		indexingFeatures.descriptorBindingPartiallyBound = VK_TRUE;
 		indexingFeatures.runtimeDescriptorArray = VK_TRUE;
 		indexingFeatures.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+		// The bindless texture array is a VARIABLE-COUNT binding: the layout names
+		// the 65535 ceiling and the allocation names the size of each set, which is
+		// what this feature is.
+		indexingFeatures.descriptorBindingVariableDescriptorCount = VK_TRUE;
+
+		// Multiview is enabled whenever the device offers it, because it is what
+		// a render pass with a view mask needs. A device that does not offer it
+		// still runs every single-view pass; the renderer refuses a multiview
+		// TARGET by name instead of creating a pass the device cannot execute.
+		VkPhysicalDeviceMultiviewFeatures multiviewFeatures = {};
+		multiviewFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES;
+		multiviewFeatures.multiview = (m_DeviceProperties.bSupportsMultiview ? VK_TRUE : VK_FALSE);
+		indexingFeatures.pNext = &multiviewFeatures;
 
 		const char* k_sDeviceExtensions[] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
 

@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.Numerics;
 
 using VspEditor;
 
@@ -12,8 +11,8 @@ using VspEngine.UI.IMGUI;
 namespace VspEditor.Viewports
 {
 	/// <summary>
-	/// THE GAME VIEW: what the RUN renders, framed - and the row that starts,
-	/// freezes and ends the run.
+	/// THE GAME VIEW: what the RUN renders, framed - the picture a person judges the
+	/// game by, with the run's own readout beside it.
 	///
 	/// ITS CAMERA IS THE FRAME'S. The scene view can be given an editor camera;
 	/// this view is defined by NOT having one - it shows the picture the game's own
@@ -24,48 +23,31 @@ namespace VspEditor.Viewports
 	/// person looking at two very similar pictures needs to be told which one is the
 	/// game's own.
 	///
-	/// THE PLAY CONTROLS ARE THIS VIEW'S. Play, Pause and Stop belong to the picture
-	/// they act on, so they are drawn inside this view rather than in a menu
-	/// somewhere else: the row sits at the top of the content area and the picture
-	/// below it. The buttons are a PROPERTY of the simulation
-	/// (<see cref="PlayMode"/>), not of this panel - a panel that kept the state
-	/// would be a second source of truth for it, and a keyboard shortcut somewhere
-	/// else could not reach it.
+	/// THE PLAY CONTROLS LIVE IN THE TOOLBAR, where the design puts them: Play, Pause,
+	/// Step and Stop are the editor's own simulation switches and they act on THIS
+	/// picture, so this view reports what they did - the mode, the play clock and the
+	/// frame count - and owns the clock accumulation that makes those numbers true.
+	/// The state itself belongs to <see cref="PlayMode" />; a panel that kept its own
+	/// copy would be a second source of truth for it.
 	///
-	/// THE TOOLBAR SHIFTS THE PICTURE DOWN rather than covering it, so the picture
-	/// is never drawn under a button. That is also why the size this view reports is
+	/// THE STRIP SHIFTS THE PICTURE DOWN rather than covering it, so the picture is
+	/// never drawn under a control. That is also why the size this view reports is
 	/// measured from the PICTURE bounds the base class hands
 	/// <see cref="DescribeContent(UiRect)"/>: the number a person reads is the size
 	/// of what they can see, not the size of the panel.
 	/// </summary>
 	internal sealed class GameViewPanel : ViewportPanel
 	{
-		// The play row and its buttons. The labels are plain English words on
-		// purpose: the interface font ships with the letters of a word like "Play"
-		// and not with an arrow or a triangle glyph, and a control nobody can read
-		// is worse than a control that is one word wider.
-		private const float ToolbarHeight = 24.0f;
+		/// <summary>The strip above the picture: the design's view toolbar.</summary>
+		private const float ToolbarHeight = 26.0f;
 
-		// What the base class reserves UNDER the picture: two info rows of 22 px and
-		// the 4 px gap above them. This view has to add the same amount back to know
-		// where the content area starts, because the bounds it is handed are the
-		// picture's and the row above it must sit above the content.
+		// What the base class reserves UNDER the picture: two info rows and the gap
+		// above them. This view has to know it to place its own strip.
 		private const float InfoRowHeight = 22.0f;
 		private const float InfoRowGap = 4.0f;
 		private const float ContentLeadingInset = 6.0f;
 
 		private const float ToolbarGap = 4.0f;
-		private const float ButtonWidth = 58.0f;
-		private const float ButtonGap = 6.0f;
-		private const float ButtonInsetX = 6.0f;
-		private const float ToolbarInsetY = 4.0f;
-
-		// ONE ID PER CONTROL, FIXED for the life of the run: the immediate-mode layer
-		// remembers the hot and the pressed widget BY ID, so an id that moved would
-		// make a press land on whatever was under it next frame.
-		private const int PlayButtonId = 0x6701;
-		private const int PauseButtonId = 0x6702;
-		private const int StopButtonId = 0x6703;
 
 		// The state names as the row writes them, indexed BY THE ENUM, so the label
 		// is a lookup rather than a string built every frame.
@@ -90,30 +72,110 @@ namespace VspEditor.Viewports
 		}
 
 		/// <summary>
-		/// The picture, with the play row above it. The base class draws the chrome,
-		/// the picture and the two report rows; this view only interposes its own row
+		/// The picture, with the run's readout above it. The base class draws the chrome,
+		/// the picture and the two report rows; this view only interposes its own strip
 		/// in the space it reserved at the top of the content area.
 		/// </summary>
 		public new void Draw(ImmediateUi ui, Font? font, UiRect bounds)
 		{
 			DrawToolbar(ui, font, bounds);
 
-			// The picture is this view's own row shorter, so it starts one row plus a
-			// gap below where the base class would have put it.
-			base.Draw(ui, font, new UiRect(
-				bounds.Left,
-				bounds.Top + ToolbarHeight + ToolbarGap,
-				bounds.Width,
-				bounds.Height - ToolbarHeight - ToolbarGap));
+			// The base draws the chrome, the picture and the report rows; WHERE the
+			// picture is, this view says itself (<see cref="ComputePictureBounds" />),
+			// because the run's readout takes a row off the top of it.
+			base.Draw(ui, font, bounds);
 		}
 
 		/// <summary>
-		/// Draws the three controls and what the simulation is doing. It is called
-		/// BEFORE the picture and with the UNCHANGED bounds, so the row sits in the
-		/// chrome's own coordinate space while the picture is pushed down under it.
+		/// The picture area: the content less the run's readout above it and the two
+		/// report rows below it. The BASE class asks this too, so a Game tab that is not
+		/// the one in front is still laid out with the right rectangle.
+		/// </summary>
+		protected override UiRect ComputePictureBounds(UiRect contentBounds) =>
+			new UiRect(
+				contentBounds.Left,
+				contentBounds.Top + ToolbarHeight + ToolbarGap,
+				contentBounds.Width,
+				MathF.Max(0.0f, contentBounds.Height - ToolbarHeight - ToolbarGap - ((InfoRowHeight + InfoRowGap) * 2.0f)));
+
+		/// <summary>
+		/// THE GAME'S SCREEN, FRAMED: the picture is drawn as a 16:9 screen at the
+		/// centre of the view, with the frame around it in the window's own colour. It is
+		/// what the design's Game view is - a screen with a stated aspect - and it is
+		/// honest about the difference: the HOST renders into the whole picture rectangle,
+		/// and this shows that picture the shape a game is normally played at.
+		/// </summary>
+		protected override void DrawViewportArea(ImmediateUi ui, Font? font, UiRect viewportBounds)
+		{
+			if (viewportBounds.Width <= 0.0f || viewportBounds.Height <= 0.0f)
+			{
+				return;
+			}
+
+			ui.Rectangle(viewportBounds, EditorPalette.WindowBackground);
+			UiRect screen = FitAspect(viewportBounds, GameAspect);
+			base.DrawViewportArea(ui, font, screen);
+
+			if (screen.Width < 80.0f || screen.Height < 60.0f)
+			{
+				return;
+			}
+
+			// What the screen IS, in the design's own corner: the aspect it was fitted
+			// to and the size the host really rendered. The line sits on a plate of the
+			// editor's own colour, because what is behind it is a GAME's picture and an
+			// overlay that happened to be the same colour as the game would be invisible.
+			string caption = "Game (16:9)  ·  " + SceneViewPanel.FormatExtent(LastViewportBounds);
+			UiRect captionBounds = new UiRect(
+				screen.Left + 6.0f,
+				screen.Top + 5.0f,
+				MathF.Min(MathF.Max(0.0f, screen.Width - 12.0f), 300.0f),
+				17.0f);
+			ui.Rectangle(captionBounds, OverlayPlate);
+			EditorDraw.Text(
+				ui,
+				font,
+				new UiRect(captionBounds.Left + 5.0f, captionBounds.Top, MathF.Max(0.0f, captionBounds.Width - 10.0f), captionBounds.Height),
+				caption,
+				EditorPalette.TextBright);
+		}
+
+		/// <summary>The aspect a game's screen is framed at when the design does not say otherwise.</summary>
+		private const float GameAspect = 16.0f / 9.0f;
+
+		/// <summary>
+		/// The plate a readout drawn OVER a game's picture sits on: the picture is the
+		/// game's, so a line the editor draws on it needs a background of the editor's
+		/// own - white text over a white game would be invisible.
+		/// </summary>
+		private static readonly Color OverlayPlate = new Color(0.10f, 0.10f, 0.10f, 0.62f);
+
+		/// <summary>The largest rectangle of the given aspect that fits inside one.</summary>
+		private static UiRect FitAspect(UiRect bounds, float aspect)
+		{
+			float width = bounds.Width;
+			float height = width / aspect;
+			if (height > bounds.Height)
+			{
+				height = bounds.Height;
+				width = height * aspect;
+			}
+
+			return new UiRect(
+				bounds.Left + ((bounds.Width - width) * 0.5f),
+				bounds.Top + ((bounds.Height - height) * 0.5f),
+				width,
+				height);
+		}
+
+		/// <summary>
+		/// Draws the run's readout: what the simulation is doing, how long it has been
+		/// doing it and how many frames it has taken, plus the size of the picture the
+		/// host rendered. It is called BEFORE the picture and with the UNCHANGED bounds,
+		/// so the strip sits in the chrome's own coordinate space while the picture is
+		/// pushed down under it.
 		///
-		/// Nothing here throws and nothing is allocated per frame: three button
-		/// calls, one label and one string.
+		/// Nothing here throws and nothing is allocated per frame beyond the two strings.
 		/// </summary>
 		private void DrawToolbar(ImmediateUi ui, Font? font, UiRect bounds)
 		{
@@ -132,81 +194,44 @@ namespace VspEditor.Viewports
 				return;
 			}
 
-			// The strip the controls sit on, so the row reads as one control and not
-			// as three buttons floating over the picture.
-			ui.Rectangle(toolbarBounds, ui.Theme.SurfaceColor);
-			ui.Border(toolbarBounds, ui.Theme.BorderColor, ui.Theme.LineThickness);
-
-			float buttonTop = toolbarBounds.Top + ToolbarInsetY;
-			float buttonHeight = MathF.Max(0.0f, toolbarBounds.Height - (ToolbarInsetY * 2.0f));
-
-			PlayState = PlayMode.State;
-			bool isPlaying = PlayState == PlayModeState.Playing;
-			bool isPaused = PlayState == PlayModeState.Paused;
-
-			// Play starts a session, and RESTARTS one: it is enabled whenever there
-			// is nothing to lose, i.e. when the simulation is not already running.
-			float playLeft = toolbarBounds.Left + ButtonInsetX;
-			if (DrawToolbarButton(ui, font, PlayButtonId, new UiRect(playLeft, buttonTop, ButtonWidth, buttonHeight), "Play", !isPlaying))
-			{
-				PlayMode.Play();
-			}
-
-			float pauseLeft = playLeft + ButtonWidth + ButtonGap;
-			if (DrawToolbarButton(ui, font, PauseButtonId, new UiRect(pauseLeft, buttonTop, ButtonWidth, buttonHeight), "Pause", !PlayMode.IsStopped))
-			{
-				if (isPlaying)
-				{
-					PlayMode.Pause();
-				}
-				else
-				{
-					PlayMode.Resume();
-				}
-			}
-
-			float stopLeft = pauseLeft + ButtonWidth + ButtonGap;
-			if (DrawToolbarButton(ui, font, StopButtonId, new UiRect(stopLeft, buttonTop, ButtonWidth, buttonHeight), "Stop", !PlayMode.IsStopped))
-			{
-				PlayMode.Stop();
-			}
+			// The view's own strip, drawn the way every other strip of the editor is -
+			// NOT with the engine's theme, which is what a game's interface uses.
+			ui.Rectangle(toolbarBounds, EditorPalette.HeaderBackground);
+			ui.Rectangle(new UiRect(toolbarBounds.Left, toolbarBounds.Bottom - ui.Theme.LineThickness, toolbarBounds.Width, ui.Theme.LineThickness), EditorPalette.Border);
 
 			// Every draw of the view is one more frame the simulation was advanced by
-			// the engine before this call, so the play clock is fed here - once, in
-			// the one place that already knows the simulation state.
+			// the engine before this call, so the play clock is fed here - once, in the
+			// one place that already knows the simulation state. It is ALSO what ends a
+			// one-frame step, because a view is the thing that knows a frame was drawn.
 			PlayMode.AccumulatePlayClock();
 			PlayState = PlayMode.State;
 
-			string statusText = "Mode: " + StateLabel(PlayState) + "  Time: "
-				+ PlayMode.FormatSeconds(PlayMode.PlayedSeconds) + " s  Frames: "
+			// WHAT THE RUN IS DOING, in one line: the mode, the play clock and the frame
+			// count the session has reached. It is the readout the play controls of the
+			// toolbar act on, so it is drawn here - beside the picture they produce.
+			string statusText = "Mode: " + StateLabel(PlayState) + "   Time: "
+				+ PlayMode.FormatSeconds(PlayMode.PlayedSeconds) + " s   Frames: "
 				+ PlayMode.PlayedFrameCount.ToString(CultureInfo.InvariantCulture);
-			ui.Label(
+			EditorDraw.Text(
+				ui,
 				font,
+				new UiRect(toolbarBounds.Left + 8.0f, toolbarBounds.Top, MathF.Max(0.0f, toolbarBounds.Width - 140.0f), toolbarBounds.Height),
 				statusText,
-				new Vector2(stopLeft + ButtonWidth + (ButtonGap * 2.0f), toolbarBounds.Top + 5.0f),
-				ColorForState(ui, PlayState));
-		}
+				ColorForState(PlayState));
 
-		/// <summary>
-		/// One control of the play row: the button, drawn by the immediate-mode layer
-		/// with its own hover and press look, plus the word that names it. A disabled
-		/// control is still drawn - a button that vanished would say nothing about
-		/// why the action is not available.
-		/// </summary>
-		private static bool DrawToolbarButton(ImmediateUi ui, Font? font, int id, UiRect buttonBounds, string literal, bool isEnabled)
-		{
-			if (buttonBounds.Width <= 0.0f || buttonBounds.Height <= 0.0f)
+			// THE PICTURE'S SIZE, at the right end: a reading of what the host rendered
+			// into, which is the one number a person working on a HUD needs.
+			string sizeText = SceneViewPanel.FormatExtent(LastViewportBounds);
+			float sizeWidth = EditorDraw.MeasureText(font, sizeText);
+			if (sizeWidth + 24.0f < toolbarBounds.Width)
 			{
-				return false;
+				EditorDraw.Text(
+					ui,
+					font,
+					new UiRect(toolbarBounds.Right - sizeWidth - 10.0f, toolbarBounds.Top, sizeWidth, toolbarBounds.Height),
+					sizeText,
+					EditorPalette.TextFaint);
 			}
-
-			bool wasClicked = ui.ButtonControl(id, buttonBounds, isEnabled: isEnabled);
-			ui.Label(
-				font,
-				literal,
-				new Vector2(buttonBounds.Left + 8.0f, buttonBounds.Top + 4.0f),
-				isEnabled ? ui.Theme.TextColor : ui.Theme.TextDisabledColor);
-			return wasClicked;
 		}
 
 		/// <summary>
@@ -222,19 +247,19 @@ namespace VspEditor.Viewports
 
 		/// <summary>
 		/// The colour that says what the simulation is doing without being read: the
-		/// accent while it runs, the muted text colour while it is held, and the
+		/// amber while it runs, the muted text colour while it is held, and the
 		/// ordinary text colour while there is no session.
 		/// </summary>
-		private static Color ColorForState(ImmediateUi ui, PlayModeState playState)
+		private static Color ColorForState(PlayModeState playState)
 		{
 			switch (playState)
 			{
 				case PlayModeState.Playing:
-					return ui.Theme.AccentColor;
+					return EditorPalette.PlayActive;
 				case PlayModeState.Paused:
-					return ui.Theme.TextMutedColor;
+					return EditorPalette.TextDim;
 				default:
-					return ui.Theme.TextColor;
+					return EditorPalette.Text;
 			}
 		}
 

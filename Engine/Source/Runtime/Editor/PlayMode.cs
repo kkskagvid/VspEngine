@@ -62,6 +62,14 @@ namespace VspEditor
 		private static bool hasPlayFrameStart;
 		private static double playedSeconds;
 
+		// The one-frame step: a paused session lets EXACTLY one frame through. The frame
+		// the request was made in is remembered, so the call that refreezes the clock can
+		// tell "the same frame" from "the frame the step ran in" - the play clock is
+		// accumulated more than once per frame (the editor's own frame and the Game view's
+		// draw), and a step that refroze on the second call would never run a frame.
+		private static bool isStepPending;
+		private static long stepFrameIndex;
+
 		/// <summary>What the simulation is doing right now.</summary>
 		public static PlayModeState State => state;
 
@@ -108,6 +116,7 @@ namespace VspEditor
 
 			ResetPlayCounters();
 			SetState(PlayModeState.Playing, "Play() was called");
+			isStepPending = false;
 			Time.TimeScale = PlayingTimeScale;
 		}
 
@@ -143,8 +152,38 @@ namespace VspEditor
 			}
 
 			SetState(PlayModeState.Playing, "Resume() was called");
+			isStepPending = false;
 			Time.TimeScale = PlayingTimeScale;
 		}
+
+		/// <summary>
+		/// LETS EXACTLY ONE FRAME THROUGH a paused session: the clock is turned on for the
+		/// frame the request was made in, and the next frame's own play-clock update turns
+		/// it off again (<see cref="AccumulatePlayClock" />). The session stays PAUSED -
+		/// stepping is a way to advance a held simulation, not a way to leave the hold -
+		/// so the counters and the state are untouched.
+		///
+		/// A step with nothing paused is reported and ignored, for the same reason Pause
+		/// with nothing playing is: a control pressed a frame too late must not take the
+		/// run down with it, and it must not silently start a session either.
+		/// </summary>
+		public static void Step()
+		{
+			if (state != PlayModeState.Paused)
+			{
+				Debug.LogError("PlayMode: Step() was called while the simulation is " + DescribeState(state)
+					+ "; only a paused simulation can be stepped one frame, so nothing was stepped.");
+				return;
+			}
+
+			isStepPending = true;
+			stepFrameIndex = Time.FrameCount;
+			Time.TimeScale = PlayingTimeScale;
+			Debug.Log("PlayMode: the paused simulation was stepped one frame; the clock runs for this frame and is held again.");
+		}
+
+		/// <summary>True while a one-frame step is waiting for its frame to run.</summary>
+		public static bool IsStepPending => isStepPending;
 
 		/// <summary>
 		/// Ends the play session and puts the time scale found on the way in back,
@@ -168,6 +207,7 @@ namespace VspEditor
 			bool wasRunning = state == PlayModeState.Playing;
 
 			state = PlayModeState.Stopped;
+			isStepPending = false;
 			Time.TimeScale = hasTimeScaleSnapshot ? timeScaleBeforePlay : FrozenTimeScale;
 			hasTimeScaleSnapshot = false;
 			ResetPlayCounters();
@@ -209,6 +249,7 @@ namespace VspEditor
 		public static void Reset()
 		{
 			state = PlayModeState.Stopped;
+			isStepPending = false;
 			hasTimeScaleSnapshot = false;
 			timeScaleBeforePlay = FrozenTimeScale;
 			ResetPlayCounters();
@@ -223,6 +264,15 @@ namespace VspEditor
 		/// </summary>
 		public static void AccumulatePlayClock()
 		{
+			// THE STEP IS ENDED HERE, and by the ENGINE's frame number rather than by the
+			// number of times this is called: the frame the step was asked for must run,
+			// and the frame after it is the one that holds the clock again.
+			if (isStepPending && Time.FrameCount > stepFrameIndex)
+			{
+				isStepPending = false;
+				Time.TimeScale = FrozenTimeScale;
+			}
+
 			if (state == PlayModeState.Stopped)
 			{
 				return;

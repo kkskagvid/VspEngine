@@ -5,24 +5,30 @@
     "gameAssembly": "Assembly.dll",
     "defaultScene": "Scenes/Demo.assets"
   },
+
   "paths": {
     "shaderSourceDirectory": "Shaders",
     "assetDirectory": "Assets",
     "sourceDirectory": "Assembly",
     "outputDirectory": "."
   },
-  "generation": {
+
+  "build": {
     "targetPlatform": "x64",
     "targetConfiguration": "Debug",
-    "compileShadersAtBuild": true,
-    "editorEnabledByDefault": true
+    "compileShadersAtBuild": true
   },
+
+  "resources": {
+    "saveFormat": "Json"
+  },
+
   "packaging": {
     "outputDirectory": "Package",
     "directories": [
       { "source": "Shaders", "destination": "Shaders" },
       { "source": "Assets", "destination": "Assets" },
-      { "source": "Config", "destination": "Config" },
+      { "source": "Project", "destination": "Project" },
       { "source": "Locales", "destination": "Locales" },
       { "source": "Ui", "destination": "Ui" }
     ],

@@ -11,10 +11,11 @@
 
     WHAT IT DOES
       1. builds HLSLCC.exe (and HLSLCCLib, which it links),
-      2. compiles every .vsf the run ships - the game two and the engine four,
-         INCLUDING SceneView.vsf, which the editor views load - through the
-         engine own shader verifier, which checks the container, the reflection,
-         the bindings and the SPIR-V modules the compiler wrote.
+      2. compiles every .vsf the run ships - the game two and the engine five,
+         INCLUDING SceneView.vsf, which the editor views load, and
+         MultiviewProbe.vsf, which the multiview self-test draws with - through
+         the engine own shader verifier, which checks the container, the
+         reflection, the bindings and the SPIR-V modules the compiler wrote.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.HLSLCC.ps1
@@ -63,7 +64,11 @@ $shaderFiles = @(
     "Engine\Shaders\Runtime\ShadowMap.vsf",
     "Engine\Shaders\Runtime\DepthOnly.vsf",
     "Engine\Shaders\Runtime\PostProcess.vsf",
-    "Engine\Shaders\Runtime\SceneView.vsf")
+    "Engine\Shaders\Runtime\SceneView.vsf",
+    # The engine's MULTIVIEW PROBE: the multiview self-test draws with it, so a
+    # run of the demo LOADS this container. It is the one shader that declares
+    # SV_ViewID, the per-view vocabulary a multiview pass gives a stage.
+    "Engine\Shaders\Runtime\MultiviewProbe.vsf")
 
 $verifyScript = Join-Path $PSScriptRoot "VerifyShaderCompilation.ps1"
 & $verifyScript -Configuration $Configuration -Platform $Platform -OutputRoot $outputRoot -ShaderFiles $shaderFiles

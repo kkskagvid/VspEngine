@@ -5,7 +5,8 @@
 
 // -------------------------------------------------------------------------
 // Path-configuration exports consumed by managed code (C# -> C++ direction).
-// VspEngine.NativeApi P/Invokes these exact names from VspCore.dll.
+// The managed module VspEngine/Impl/PlatformImpl.cs P/Invokes these exact names
+// from VspCore.dll.
 //
 // The engine reads WHERE IT LOOKS from a JSON configuration
 // (Common/VspPaths.h); the managed half of the engine asks the same

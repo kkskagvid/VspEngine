@@ -32,8 +32,8 @@
         <!--
           The editor is a SEPARATE managed module next to the engine: a run that
           asks to host it names this assembly as its application, and it is what
-          knows about .vproject - the project descriptor, its
-          generation and its packaging. The asset layer the project is browsed
+          knows about Project/Config.json - the project descriptor, how its
+          content is built and what a build ships. The asset layer the project is browsed
           through (.vmeta, .assets, the YAML they are written in) belongs to the
           engine. The dependency direction is one way - the editor references the
           engine, never the other way round.

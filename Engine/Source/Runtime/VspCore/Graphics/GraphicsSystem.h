@@ -76,6 +76,15 @@ namespace Vsp
 			RhiRenderTargetHandle uRenderTarget,
 			uint32& outWidth,
 			uint32& outHeight) const;
+		uint32 GetRenderTargetViewCount(RhiRenderTargetHandle uRenderTarget) const;
+		bool ReadRenderTargetViewPixel(
+			RhiRenderTargetHandle uRenderTarget,
+			uint32 uViewIndex,
+			uint32 uX,
+			uint32 uY,
+			uint32& outPixelRgba8) const;
+		uint32 GetBindlessTextureCapacity() const;
+		uint32 GetMaxMultiviewViewCount() const;
 
 		// -------- Pipelines --------
 		RhiPipelineHandle CreateGraphicsPipeline(const RhiGraphicsPipelineState& state);
@@ -107,6 +116,7 @@ namespace Vsp
 			bool bDepthWriteEnabled,
 			RhiCompareOperation eDepthCompare);
 		void PipelineBuilderSetBlendEnabled(RhiPipelineBuilderHandle uBuilder, bool bBlendEnabled);
+		void PipelineBuilderSetViewCount(RhiPipelineBuilderHandle uBuilder, uint32 uViewCount);
 
 		// Creates the backend pipeline from the assembled state and releases the
 		// builder; returns k_nInvalidRhiHandle when the state is incomplete.

@@ -81,19 +81,19 @@ namespace VspEngine
 
 		/// <summary>Name of the shader inside its .vsf file ("Vsp/Triangle2D").</summary>
 		public string ShaderName =>
-			ReadText((buffer, capacity) => NativeApi.VspShaderAsset_GetShaderName(NativeHandle, buffer, capacity));
+			ReadText((buffer, capacity) => ShaderImpl.VspShaderAsset_GetShaderName(NativeHandle, buffer, capacity));
 
 		/// <summary>Render queue the shader belongs to.</summary>
-		public int RenderQueue => NativeApi.VspShaderAsset_GetRenderQueue(NativeHandle);
+		public int RenderQueue => ShaderImpl.VspShaderAsset_GetRenderQueue(NativeHandle);
 
 		/// <summary>Number of variants the build kept for this shader.</summary>
-		public int VariantCount => NativeApi.VspShaderAsset_GetVariantCount(NativeHandle);
+		public int VariantCount => ShaderImpl.VspShaderAsset_GetVariantCount(NativeHandle);
 
 		/// <summary>Number of values a material can set on this shader.</summary>
-		public int PropertyCount => NativeApi.VspShaderAsset_GetPropertyCount(NativeHandle);
+		public int PropertyCount => ShaderImpl.VspShaderAsset_GetPropertyCount(NativeHandle);
 
 		/// <summary>Number of keyword groups that select one of its variants.</summary>
-		public int KeywordGroupCount => NativeApi.VspShaderAsset_GetKeywordGroupCount(NativeHandle);
+		public int KeywordGroupCount => ShaderImpl.VspShaderAsset_GetKeywordGroupCount(NativeHandle);
 
 		/// <summary>
 		/// Loads a compiled shader by name: "&lt;name&gt;.shader.json" and the
@@ -108,7 +108,7 @@ namespace VspEngine
 			}
 
 			byte[] errorBuffer = new byte[1024];
-			uint nativeHandle = NativeApi.VspShaderAsset_Load(shaderName, errorBuffer, errorBuffer.Length);
+			uint nativeHandle = ShaderImpl.VspShaderAsset_Load(shaderName, errorBuffer, errorBuffer.Length);
 			if (nativeHandle == 0)
 			{
 				Debug.LogError("Shader.Load('" + shaderName + "'): " + ReadText(errorBuffer));
@@ -119,11 +119,11 @@ namespace VspEngine
 
 		/// <summary>Overrides the directory compiled shaders are loaded from.</summary>
 		public static void SetShaderDirectory(string? directory) =>
-			NativeApi.VspShaderLibrary_SetShaderDirectory(directory);
+			ShaderImpl.VspShaderLibrary_SetShaderDirectory(directory);
 
 		/// <summary>Keyword names of one variant, joined by '+' (empty for the default variant).</summary>
 		public string GetVariantKey(int variantIndex) =>
-			ReadText((buffer, capacity) => NativeApi.VspShaderAsset_GetVariantKey(NativeHandle, (uint)variantIndex, buffer, capacity));
+			ReadText((buffer, capacity) => ShaderImpl.VspShaderAsset_GetVariantKey(NativeHandle, (uint)variantIndex, buffer, capacity));
 
 		/// <summary>
 		/// The light mode a Pass has when it declares none, which is what the
@@ -139,11 +139,11 @@ namespace VspEngine
 		/// pipeline is built PER PASS.
 		/// </summary>
 		public int GetPassCount(int variantIndex) =>
-			NativeApi.VspShaderAsset_GetPassCount(NativeHandle, (uint)variantIndex);
+			ShaderImpl.VspShaderAsset_GetPassCount(NativeHandle, (uint)variantIndex);
 
 		/// <summary>Name of one Pass, as the shader file writes it.</summary>
 		public string GetPassName(int variantIndex, int passIndex) =>
-			ReadText((buffer, capacity) => NativeApi.VspShaderAsset_GetPassName(
+			ReadText((buffer, capacity) => ShaderImpl.VspShaderAsset_GetPassName(
 				NativeHandle, (uint)variantIndex, (uint)passIndex, buffer, capacity));
 
 		/// <summary>
@@ -153,7 +153,7 @@ namespace VspEngine
 		/// or a depth texture instead of assuming that pass 0 is the lit one.
 		/// </summary>
 		public string GetPassLightMode(int variantIndex, int passIndex) =>
-			ReadText((buffer, capacity) => NativeApi.VspShaderAsset_GetPassLightMode(
+			ReadText((buffer, capacity) => ShaderImpl.VspShaderAsset_GetPassLightMode(
 				NativeHandle, (uint)variantIndex, (uint)passIndex, buffer, capacity));
 
 		/// <summary>
@@ -193,12 +193,12 @@ namespace VspEngine
 
 		/// <summary>Entry point the given stage of ONE PASS was compiled from.</summary>
 		public string GetPassEntryPointName(int variantIndex, int passIndex, Rendering.ShaderStage stage) =>
-			ReadText((buffer, capacity) => NativeApi.VspShaderAsset_GetPassEntryPointName(
+			ReadText((buffer, capacity) => ShaderImpl.VspShaderAsset_GetPassEntryPointName(
 				NativeHandle, (uint)variantIndex, (uint)passIndex, (int)stage, buffer, capacity));
 
 		/// <summary>Size of the SPIR-V module of one stage of one pass, in bytes.</summary>
 		public int GetPassStageSpirvSize(int variantIndex, int passIndex, Rendering.ShaderStage stage) =>
-			NativeApi.VspShaderAsset_GetPassStageSpirvByteCount(
+			ShaderImpl.VspShaderAsset_GetPassStageSpirvByteCount(
 				NativeHandle, (uint)variantIndex, (uint)passIndex, (int)stage);
 
 		/// <summary>Copies the SPIR-V module of one stage of one pass into a buffer.</summary>
@@ -208,7 +208,7 @@ namespace VspEngine
 			{
 				throw new ArgumentNullException(nameof(buffer));
 			}
-			return NativeApi.VspShaderAsset_CopyPassStageSpirv(
+			return ShaderImpl.VspShaderAsset_CopyPassStageSpirv(
 				NativeHandle, (uint)variantIndex, (uint)passIndex, (int)stage, buffer, (uint)buffer.Length) > 0;
 		}
 
@@ -219,7 +219,7 @@ namespace VspEngine
 			Rendering.ShaderStage stage)
 		{
 			uint[] values = new uint[5];
-			NativeApi.VspShaderAsset_GetPassStageReflectionSummary(
+			ShaderImpl.VspShaderAsset_GetPassStageReflectionSummary(
 				NativeHandle, (uint)variantIndex, (uint)passIndex, (int)stage, values);
 			return new ShaderStageReflectionSummary(values);
 		}
@@ -228,7 +228,7 @@ namespace VspEngine
 		public ShaderStageReflectionSummary GetStageReflection(int variantIndex, Rendering.ShaderStage stage)
 		{
 			uint[] values = new uint[5];
-			NativeApi.VspShaderAsset_GetStageReflectionSummary(NativeHandle, (uint)variantIndex, (int)stage, values);
+			ShaderImpl.VspShaderAsset_GetStageReflectionSummary(NativeHandle, (uint)variantIndex, (int)stage, values);
 			return new ShaderStageReflectionSummary(values);
 		}
 
@@ -240,7 +240,7 @@ namespace VspEngine
 			int[] typeValue = new int[1];
 			float[] defaultValues = new float[4];
 
-			int found = NativeApi.VspShaderAsset_GetProperty(
+			int found = ShaderImpl.VspShaderAsset_GetProperty(
 				NativeHandle, (uint)propertyIndex, nameBuffer, nameBuffer.Length,
 				displayNameBuffer, displayNameBuffer.Length, typeValue, defaultValues);
 			if (found == 0)
@@ -259,7 +259,7 @@ namespace VspEngine
 			int[] kindValue = new int[1];
 			int[] strippableValue = new int[1];
 
-			int stateCount = NativeApi.VspShaderAsset_GetKeywordGroup(
+			int stateCount = ShaderImpl.VspShaderAsset_GetKeywordGroup(
 				NativeHandle, (uint)groupIndex, nameBuffer, nameBuffer.Length, kindValue, strippableValue);
 			if (stateCount <= 0)
 			{
@@ -270,7 +270,7 @@ namespace VspEngine
 			for (int stateIndex = 0; stateIndex < stateCount; ++stateIndex)
 			{
 				byte[] stateBuffer = new byte[128];
-				NativeApi.VspShaderAsset_GetKeywordGroupState(
+				ShaderImpl.VspShaderAsset_GetKeywordGroupState(
 					NativeHandle, (uint)groupIndex, (uint)stateIndex, stateBuffer, stateBuffer.Length);
 				keywordStates[stateIndex] = ReadText(stateBuffer);
 			}

@@ -11,14 +11,24 @@ namespace VspEngine.Assets
 	///
 	/// The shape is
 	///
+	///     fileFormatVersion: 2
 	///     guid: 6f9619ff-8b86-d011-b42d-00cf4fc964ff
 	///     type: Mesh
-	///     importer:
-	///       name: DefaultMeshImporter
+	///     Importer:
+	///       type: DefaultMeshImporter
+	///       serializedVersion: 2
 	///       settings:
 	///         scale: 1.0
 	///     references:
 	///       - 3f2504e0-4f89-11d3-9a0c-0305e82c3301
+	///
+	/// so the document states WHICH SHAPE it is (fileFormatVersion), the asset's
+	/// identity (guid) and the importer that produced its runtime form together
+	/// with THAT importer's own settings shape (Importer.type and
+	/// Importer.serializedVersion). The importer's members are nested rather than
+	/// flattened because they belong to one thing - the importer - and a reader
+	/// can therefore tell "there is no importer" from "the importer states
+	/// nothing".
 	///
 	/// A member that is missing or of the wrong shape KEEPS its default and is
 	/// counted, then reported in one summary warning; only a document the YAML
@@ -32,6 +42,12 @@ namespace VspEngine.Assets
 	{
 		/// <summary>Extension every asset metadata file carries.</summary>
 		public const string FileExtension = ".vmeta";
+
+		/// <summary>Top-level member that states the shape of the document.</summary>
+		public const string FileFormatVersionMember = "fileFormatVersion";
+
+		/// <summary>Top-level member that holds the importer and its settings.</summary>
+		public const string ImporterMember = "Importer";
 
 		public static bool TryLoad(string filePath, out AssetMetaData meta, out string errorText)
 		{
@@ -91,6 +107,19 @@ namespace VspEngine.Assets
 
 			int mismatchedMemberCount = 0;
 
+			// ---- the shape of the document ----
+			YamlValue? fileFormatVersion = root.GetMember(FileFormatVersionMember);
+			if (fileFormatVersion != null && fileFormatVersion.IsScalar &&
+				int.TryParse(fileFormatVersion.GetString(), out int parsedFileFormatVersion))
+			{
+				meta.FileFormatVersion = parsedFileFormatVersion;
+			}
+			else
+			{
+				++mismatchedMemberCount;
+			}
+
+			// ---- the asset's identity ----
 			YamlValue? guid = root.GetMember("guid");
 			if (guid != null && guid.IsScalar)
 			{
@@ -111,13 +140,25 @@ namespace VspEngine.Assets
 				++mismatchedMemberCount;
 			}
 
-			YamlValue? importer = root.GetMember("importer");
+			// ---- the IMPORTER: its type, its own settings version, its settings ----
+			YamlValue? importer = root.GetMember(ImporterMember);
 			if (importer != null && importer.IsMapping)
 			{
-				YamlValue? importerName = importer.GetMember("name");
-				if (importerName != null && importerName.IsScalar)
+				YamlValue? importerType = importer.GetMember("type");
+				if (importerType != null && importerType.IsScalar)
 				{
-					meta.ImporterName = importerName.GetString();
+					meta.ImporterType = importerType.GetString();
+				}
+				else
+				{
+					++mismatchedMemberCount;
+				}
+
+				YamlValue? importerSerializedVersion = importer.GetMember("serializedVersion");
+				if (importerSerializedVersion != null && importerSerializedVersion.IsScalar &&
+					int.TryParse(importerSerializedVersion.GetString(), out int parsedImporterVersion))
+				{
+					meta.ImporterSerializedVersion = parsedImporterVersion;
 				}
 				else
 				{
@@ -182,8 +223,14 @@ namespace VspEngine.Assets
 		/// <summary>Renders metadata as the YAML document this class reads.</summary>
 		public static string ToYaml(AssetMetaData meta)
 		{
+			// The importer's members are NESTED: the type of the importer, the
+			// version of ITS settings shape and the settings themselves are one
+			// block, so "which importer" and "which shape of its settings" travel
+			// together and a reader can tell them from the asset's own type.
 			YamlValue importer = YamlValue.NewMapping();
-			importer.Set("name", YamlValue.NewString(meta.ImporterName ?? string.Empty));
+			importer.Set("type", YamlValue.NewString(meta.ImporterType ?? string.Empty));
+			importer.Set("serializedVersion", YamlValue.NewString(
+				meta.ImporterSerializedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
 			YamlValue settings = YamlValue.NewMapping();
 			foreach (System.Collections.Generic.KeyValuePair<string, string> setting in meta.ImportSettings)
@@ -199,9 +246,11 @@ namespace VspEngine.Assets
 			}
 
 			YamlValue root = YamlValue.NewMapping();
+			root.Set(FileFormatVersionMember, YamlValue.NewString(
+				meta.FileFormatVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 			root.Set("guid", YamlValue.NewString(meta.AssetGuid ?? string.Empty));
 			root.Set("type", YamlValue.NewString(meta.AssetType ?? string.Empty));
-			root.Set("importer", importer);
+			root.Set(ImporterMember, importer);
 			root.Set("references", references);
 			return YamlWriter.ToYaml(root);
 		}

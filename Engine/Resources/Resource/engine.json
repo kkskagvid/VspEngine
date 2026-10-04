@@ -18,7 +18,17 @@
     "graphics.backend names the renderer the engine initializes. 'vulkan' is the",
     "one backend the engine HAS; another name is refused with an error rather than",
     "silently ignored, because a run that asked for a backend it did not get is a",
-    "run that cannot be trusted."
+    "run that cannot be trusted.",
+    "",
+    "graphics.bindlessTextureCapacity is a DIAGNOSTIC, and 0 - the default - is the",
+    "value an ordinary run wants. The bindless texture array is a descriptor set",
+    "whose layout declares one variable-count binding with a ceiling of 65535, and",
+    "the count a SET is really allocated with is the largest of the engine's three",
+    "capacities (4096, 8192, 65535) the DEVICE's own limits can hold. Naming one of",
+    "those three here CAPS that choice, so a run on a device that would always be",
+    "given the ceiling can still exercise the smaller arrays; a number that is not",
+    "one of the three is refused with an error while the engine starts, because",
+    "rounding it to a size that exists would hide what the run asked for."
   ],
 
   "window": {
@@ -28,6 +38,8 @@
   },
 
   "graphics": {
-    "backend": "vulkan"
+    "backend": "vulkan",
+
+    "bindlessTextureCapacity": 0
   }
 }

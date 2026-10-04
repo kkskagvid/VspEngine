@@ -185,6 +185,29 @@ namespace VspTests
 				Check(PlayMode.PlayedFrameCount == 0 && PlayMode.PlayedSeconds == 0.0f,
 					"stopping a session resets the frames and the seconds it reported");
 
+				// (16) A STEP LETS EXACTLY ONE FRAME THROUGH a paused session: the clock
+				// is turned on - so the frame the request was made in runs - and the step
+				// stays PENDING until a frame has passed, which is what the play clock's
+				// own accumulation turns off again. The session itself stays paused: a
+				// step advances a held simulation rather than leaving the hold.
+				PlayMode.Reset();
+				Time.TimeScale = 0.0f;
+				PlayMode.Play();
+				PlayMode.Pause();
+				PlayMode.Step();
+				Check(PlayMode.IsPaused && PlayMode.IsStepPending && Time.TimeScale == PlayMode.PlayingTimeScale,
+					"Step() on a paused session runs the clock for one frame and stays pending until that frame is drawn");
+
+				// (17) A STEP THAT DOES NOT APPLY IS REFUSED. Only a paused session can be
+				// stepped one frame, so a step while stopped changes neither the state nor
+				// the clock - the same rule Pause and Stop follow, and the reason the
+				// toolbar's Step control can be pressed at any time.
+				PlayMode.Stop();
+				float scaleBeforeRefusedStep = Time.TimeScale;
+				PlayMode.Step();
+				Check(PlayMode.IsStopped && !PlayMode.IsStepPending && Time.TimeScale == scaleBeforeRefusedStep,
+					"a Step with nothing paused changes neither the state nor the time scale");
+
 				checksBeforeTheLastOne = checkCount;
 
 				// (16) NOTHING THREW. Every check above ran, so the actions answered

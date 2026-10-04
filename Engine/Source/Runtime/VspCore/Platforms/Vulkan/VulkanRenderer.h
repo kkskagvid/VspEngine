@@ -62,6 +62,11 @@ namespace Vsp
 		// semaphore would be re-signaled while still in use.
 		static constexpr uint32 k_nMaxSwapChainImageCount = 8;
 
+		// The most views one MULTIVIEW render pass of this engine may address.
+		// The device may offer fewer (VkPhysicalDeviceMultiviewProperties::
+		// maxMultiviewViewCount); a target that asks for more is refused by name.
+		static constexpr uint32 k_nMaxMultiviewViewCount = 8;
+
 		~VulkanRenderer() override;
 
 		// -------- Backend lifetime --------
@@ -102,6 +107,31 @@ namespace Vsp
 			RhiRenderTargetHandle uRenderTarget,
 			uint32& outWidth,
 			uint32& outHeight) const override;
+		uint32 GetRenderTargetViewCount(RhiRenderTargetHandle uRenderTarget) const override;
+		bool ReadRenderTargetViewPixel(
+			RhiRenderTargetHandle uRenderTarget,
+			uint32 uViewIndex,
+			uint32 uX,
+			uint32 uY,
+			uint32& outPixelRgba8) override;
+
+		// The number of sampled-image slots every bindless descriptor set of this
+		// renderer was allocated with (4096, 8192 or 65535 - see
+		// ShaderBindings::ChooseBindlessTextureCapacity).
+		uint32 GetBindlessTextureCapacity() const override { return m_nBindlessTextureCapacity; }
+
+		// CAPS the capacity the device's own limits would choose, and has to be set
+		// BEFORE Initialize(). It is a DIAGNOSTIC: the smaller sets are the same
+		// code path with fewer slots, and a run on a device that would never choose
+		// 4096 is how that path is exercised. 0 - the default - measures the device,
+		// and a value the device cannot hold is not honoured (the device's own
+		// answer is kept, and the log says so).
+		void SetBindlessTextureCapacityOverride(uint32 uCapacity) { m_nBindlessTextureCapacityOverride = uCapacity; }
+
+		// Views the DEVICE can address in one multiview pass. It is 1 when the
+		// device has no multiview, and the offscreen pass of a view count above it
+		// is refused by name rather than created.
+		uint32 GetMaxMultiviewViewCount() const override { return m_Context.GetDeviceProperties().uMaxMultiviewViewCount; }
 
 		// -------- Wrapped graphics API: the back buffer --------
 		void GetBackbufferExtent(uint32& outWidth, uint32& outHeight) const override;
@@ -167,6 +197,19 @@ namespace Vsp
 
 			int32 nColorBindlessSlot = -1;
 			int32 nDepthBindlessSlot = -1;
+
+			// Views the target's attachments have. 1 is the single-view target a
+			// shadow map and a post-processing chain use; more than 1 makes the
+			// render pass the target is drawn with a MULTIVIEW one, so one pass
+			// writes the same geometry into several array layers.
+			uint32 uViewCount = 1;
+
+			// True once a recorded frame has opened a pass on this target. It is
+			// what makes reading a pixel back LEGAL: an attachment is in
+			// SHADER_READ_ONLY_OPTIMAL because a pass ended on it, and a target no
+			// pass has touched is still UNDEFINED - reading that one would copy
+			// bytes nothing wrote.
+			bool bWasRenderedInto = false;
 
 			VulkanRenderTarget Target;
 		};
@@ -249,13 +292,25 @@ namespace Vsp
 		void DestroyRenderTargets();
 
 		// -------- Offscreen render targets --------
-		// Creates the ONE render pass every offscreen target is rendered with.
-		// Its attachment formats and its subpass attachment indices are the
+		// Creates the render pass offscreen targets with uViewCount views are
+		// rendered with, and returns it (VK_NULL_HANDLE on failure). Its
+		// attachment formats and its subpass attachment indices are the
 		// swapchain's, which is what makes it COMPATIBLE with the pipelines the
 		// managed side already built for the window: a pipeline needs no second
 		// variant to render into a target. Only the LAYOUTS differ, because an
 		// offscreen attachment ends where a shader can read it.
-		bool EnsureOffscreenRenderPass();
+		//
+		// One render pass exists PER VIEW COUNT, because a view mask is part of
+		// render pass compatibility: a pipeline built for the single-view window
+		// pass cannot be bound in a multiview pass, and a pipeline built for a
+		// multiview pass may only be bound in a pass with the SAME mask. A
+		// multiview pipeline is therefore created against the pass this returns.
+		VkRenderPass EnsureOffscreenRenderPass(uint32 uViewCount);
+
+		// Destroys every offscreen render pass. Called when the swapchain's
+		// attachment formats change, because a pass built around the old ones is
+		// no longer compatible with the window's.
+		void DestroyOffscreenRenderPasses();
 
 		// The lowest bindless slot neither a live texture nor a live target
 		// occupies, with up to two slots this call is reserving at the same time
@@ -358,10 +413,20 @@ namespace Vsp
 		// -------- Bindless descriptors (the only supported path) --------
 		VulkanDescriptors m_BindlessDescriptors;
 
-		// The render pass an OFFSCREEN target is rendered with. Created the first
-		// time a target is asked for and destroyed with the renderer, because a
-		// target's framebuffer has to name it.
-		VkRenderPass m_VkOffscreenRenderPass = VK_NULL_HANDLE;
+		// The render pass an OFFSCREEN target is rendered with, ONE PER VIEW
+		// COUNT (index = view count, so index 0 is unused). Created the first time
+		// a target of that view count is asked for and destroyed with the
+		// renderer, because a target's framebuffer has to name it.
+		VkRenderPass m_VkOffscreenRenderPasses[k_nMaxMultiviewViewCount + 1u] = {};
+
+		// The capacity every bindless descriptor set was allocated with, read back
+		// from the descriptors: a texture slot is checked against THIS, not against
+		// the layout's 65535 ceiling.
+		uint32 m_nBindlessTextureCapacity = 0;
+
+		// The capacity a RUN forced, or 0 to measure the device. It is applied
+		// once, while the renderer initializes, and read by nothing else.
+		uint32 m_nBindlessTextureCapacityOverride = 0;
 
 		// -------- Resources created through the wrapped graphics API --------
 		ArrayList<BufferEntry> m_Buffers;

@@ -34,7 +34,7 @@ namespace VspEngine
 		}
 
 		/// <summary>The game object this transform belongs to (0 when detached).</summary>
-		public uint OwnerGameObjectHandle => NativeApi.VspTransform_GetOwnerGameObject(NativeHandle);
+		public uint OwnerGameObjectHandle => SceneImpl.VspTransform_GetOwnerGameObject(NativeHandle);
 
 		// -----------------------------------------------------------------
 		// Local coordinates: where the object sits relative to its parent.
@@ -45,10 +45,10 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspTransform_GetLocalPosition(NativeHandle, xyzScratch);
+				SceneImpl.VspTransform_GetLocalPosition(NativeHandle, xyzScratch);
 				return new Vector3(xyzScratch[0], xyzScratch[1], xyzScratch[2]);
 			}
-			set => NativeApi.VspTransform_SetLocalPosition(NativeHandle, value.X, value.Y, value.Z);
+			set => SceneImpl.VspTransform_SetLocalPosition(NativeHandle, value.X, value.Y, value.Z);
 		}
 
 		/// <summary>Rotation relative to the parent, in Euler angles (degrees).</summary>
@@ -56,10 +56,10 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspTransform_GetLocalRotation(NativeHandle, xyzScratch);
+				SceneImpl.VspTransform_GetLocalRotation(NativeHandle, xyzScratch);
 				return new Vector3(xyzScratch[0], xyzScratch[1], xyzScratch[2]);
 			}
-			set => NativeApi.VspTransform_SetLocalRotation(NativeHandle, value.X, value.Y, value.Z);
+			set => SceneImpl.VspTransform_SetLocalRotation(NativeHandle, value.X, value.Y, value.Z);
 		}
 
 		/// <summary>Scale relative to the parent (1, 1, 1 by default).</summary>
@@ -67,10 +67,10 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspTransform_GetLocalScale(NativeHandle, xyzScratch);
+				SceneImpl.VspTransform_GetLocalScale(NativeHandle, xyzScratch);
 				return new Vector3(xyzScratch[0], xyzScratch[1], xyzScratch[2]);
 			}
-			set => NativeApi.VspTransform_SetLocalScale(NativeHandle, value.X, value.Y, value.Z);
+			set => SceneImpl.VspTransform_SetLocalScale(NativeHandle, value.X, value.Y, value.Z);
 		}
 
 		/// <summary>The local transform as a matrix (translation * rotation * scale).</summary>
@@ -78,7 +78,7 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspTransform_GetLocalMatrix(NativeHandle, matrixScratch);
+				SceneImpl.VspTransform_GetLocalMatrix(NativeHandle, matrixScratch);
 				return ToMatrix4x4(matrixScratch);
 			}
 		}
@@ -92,10 +92,10 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspTransform_GetWorldPosition(NativeHandle, xyzScratch);
+				SceneImpl.VspTransform_GetWorldPosition(NativeHandle, xyzScratch);
 				return new Vector3(xyzScratch[0], xyzScratch[1], xyzScratch[2]);
 			}
-			set => NativeApi.VspTransform_SetWorldPosition(NativeHandle, value.X, value.Y, value.Z);
+			set => SceneImpl.VspTransform_SetWorldPosition(NativeHandle, value.X, value.Y, value.Z);
 		}
 
 		/// <summary>World rotation in Euler angles (degrees).</summary>
@@ -103,7 +103,7 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspTransform_GetWorldRotation(NativeHandle, xyzScratch);
+				SceneImpl.VspTransform_GetWorldRotation(NativeHandle, xyzScratch);
 				return new Vector3(xyzScratch[0], xyzScratch[1], xyzScratch[2]);
 			}
 		}
@@ -113,7 +113,7 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspTransform_GetWorldScale(NativeHandle, xyzScratch);
+				SceneImpl.VspTransform_GetWorldScale(NativeHandle, xyzScratch);
 				return new Vector3(xyzScratch[0], xyzScratch[1], xyzScratch[2]);
 			}
 		}
@@ -123,7 +123,7 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspTransform_GetWorldMatrix(NativeHandle, matrixScratch);
+				SceneImpl.VspTransform_GetWorldMatrix(NativeHandle, matrixScratch);
 				return ToMatrix4x4(matrixScratch);
 			}
 		}
@@ -133,7 +133,7 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspTransform_GetWorldToLocalMatrix(NativeHandle, matrixScratch);
+				SceneImpl.VspTransform_GetWorldToLocalMatrix(NativeHandle, matrixScratch);
 				return ToMatrix4x4(matrixScratch);
 			}
 		}
@@ -172,13 +172,13 @@ namespace VspEngine
 		{
 			get
 			{
-				uint parentHandle = NativeApi.VspTransform_GetParent(NativeHandle);
+				uint parentHandle = SceneImpl.VspTransform_GetParent(NativeHandle);
 				return parentHandle != 0 ? new Transform(parentHandle) : null;
 			}
 		}
 
 		/// <summary>Number of transforms parented directly to this one.</summary>
-		public int ChildCount => NativeApi.VspTransform_GetChildCount(NativeHandle);
+		public int ChildCount => SceneImpl.VspTransform_GetChildCount(NativeHandle);
 
 		/// <summary>The child at the given index.</summary>
 		public Transform? GetChild(int childIndex)
@@ -187,7 +187,7 @@ namespace VspEngine
 			{
 				return null;
 			}
-			uint childHandle = NativeApi.VspTransform_GetChild(NativeHandle, childIndex);
+			uint childHandle = SceneImpl.VspTransform_GetChild(NativeHandle, childIndex);
 			return childHandle != 0 ? new Transform(childHandle) : null;
 		}
 
@@ -209,7 +209,7 @@ namespace VspEngine
 			Vector3 worldPosition = keepWorldPosition ? Position : Vector3.Zero;
 
 			uint parentHandle = parent?.NativeHandle ?? 0;
-			if (NativeApi.VspTransform_SetParent(NativeHandle, parentHandle) == 0)
+			if (SceneImpl.VspTransform_SetParent(NativeHandle, parentHandle) == 0)
 			{
 				return false;
 			}
@@ -226,10 +226,10 @@ namespace VspEngine
 		// -----------------------------------------------------------------
 
 		/// <summary>True while the transform changed since the flag was cleared.</summary>
-		public bool IsDirty => NativeApi.VspTransform_IsDirty(NativeHandle) != 0;
+		public bool IsDirty => SceneImpl.VspTransform_IsDirty(NativeHandle) != 0;
 
 		/// <summary>Clears the change flag (a system that consumed the value does this).</summary>
-		public void ClearDirtyFlag() => NativeApi.VspTransform_ClearDirtyFlag(NativeHandle);
+		public void ClearDirtyFlag() => SceneImpl.VspTransform_ClearDirtyFlag(NativeHandle);
 
 		/// <summary>
 		/// Turns the native column-major array into a <see cref="Matrix4x4"/>. The

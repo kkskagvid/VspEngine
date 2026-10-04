@@ -10,16 +10,22 @@
     <Project Path="Engine/Source/Programs/HLSLCC/HLSLCCLib.vcxproj" Id="c4e5a7b1-2d38-4f60-9a15-7b6e0d3c81a2">
       <Platform Project="x64" />
     </Project>
+    <Project Path="Engine/Source/Programs/VspBuildTool/VspBuildTool.vcxproj" Id="7f1c3f5a-2b9d-4e81-9d3a-1c5b8e6f2a41">
+      <Platform Project="x64" />
+    </Project>
   </Folder>
   <Folder Name="/Runtime/">
+    <Project Path="Engine/Source/Runtime/Editor/VspEditor.csproj">
+      <BuildDependency Project="Engine/Source/Runtime/VspEngine/VspEngine.csproj" />
+      <Platform Project="x64" />
+    </Project>
     <Project Path="Engine/Source/Runtime/Launch/Launch.vcxproj" Id="7d9ae143-94ef-4137-9659-d25c0652c16e">
-      <!--
-        The launcher stages the managed assemblies and the shaders of the game it
-        runs. The EDITOR is not named here: a run that asks to HOST it is handed
-        VspEditor.dll by VspCore's EditorEngine, so building the editor into the
-        launcher's output is the solution's job and not a dependency of the host.
-      -->
       <BuildDependency Project="Assembly/Assembly.csproj" />
+      <BuildDependency Project="Engine/Source/Runtime/VspEngine/VspEngine.csproj" />
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="Engine/Source/Runtime/Tests/VspTests.csproj">
+      <BuildDependency Project="Engine/Source/Runtime/Editor/VspEditor.csproj" />
       <BuildDependency Project="Engine/Source/Runtime/VspEngine/VspEngine.csproj" />
       <Platform Project="x64" />
     </Project>
@@ -27,40 +33,13 @@
       <Platform Project="x64" />
     </Project>
     <Project Path="Engine/Source/Runtime/VspEngine/VspEngine.csproj">
-      <!-- The engine's own runtime shaders (the sky) are compiled by HLSLCC while
-           the managed engine builds. -->
       <BuildDependency Project="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" />
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Editor/VspEditor.csproj">
-      <!--
-        The editor is a managed module that references the engine - never the
-        other way round - and the launcher stages its DLL next to VspEngine.dll.
-      -->
-      <BuildDependency Project="Engine/Source/Runtime/VspEngine/VspEngine.csproj" />
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Tests/VspTests.csproj">
-      <!--
-        The self-tests are their OWN assembly (VspTests.dll), which asks the editor,
-        the engine and the game to answer for themselves. It is a leaf: nothing in
-        the run references it, and it is loaded only by the acceptance scripts that
-        name it.
-      -->
-      <BuildDependency Project="Engine/Source/Runtime/Editor/VspEditor.csproj" />
-      <BuildDependency Project="Engine/Source/Runtime/VspEngine/VspEngine.csproj" />
       <Platform Project="x64" />
     </Project>
   </Folder>
   <Folder Name="/Game/">
     <Project Path="Assembly/Assembly.csproj">
-      <!-- The game's shaders are compiled by HLSLCC while the Assembly builds. -->
       <BuildDependency Project="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" />
-      <!--
-        The GAME does not depend on the editor, and has no way to open it either:
-        the editor runs as its own application (the editor host), so it is not part
-        of what a game is built against or built with.
-      -->
       <Platform Project="x64" />
     </Project>
   </Folder>

@@ -6,30 +6,67 @@ namespace VspEngine.Assets
 	/// <summary>
 	/// ONE ASSET'S METADATA, as the .vmeta file describes it.
 	///
-	/// An asset is a FILE; its metadata is what makes the file an ASSET: a stable
-	/// GUID that survives a rename or a move, the type the engine treats it as, the
-	/// importer and its settings, and the GUIDs of the other assets it references.
+	/// An asset is a FILE; its metadata is what makes the file an ASSET. The
+	/// document has four parts, and each answers a different question:
 	///
-	/// The GUID is the identity, so the file name is not: a reference elsewhere is
-	/// a GUID and keeps pointing at this asset wherever it goes. The type and the
-	/// importer settings are what a reimport would read; the engine only carries
-	/// them.
+	///   FILE FORMAT VERSION  which shape of .vmeta document this is, so a reader
+	///                        can tell a file written by an older engine from one
+	///                        it understands completely;
+	///   GUID                 the asset's IDENTITY, which survives a rename or a
+	///                        move - a reference elsewhere is a GUID and keeps
+	///                        pointing at this asset wherever it goes;
+	///   IMPORTER             the importer that produced the runtime form: its
+	///                        TYPE and its own SERIALIZED VERSION (so an importer
+	///                        can change its settings and still read the ones an
+	///                        older build wrote), plus the settings themselves;
+	///   TYPE / REFERENCES    the kind the engine treats the asset as, and the
+	///                        GUIDs of the assets this one references.
+	///
+	/// The engine only CARRIES the importer's settings: what a reimport would do
+	/// with them belongs to the importer, not to the engine.
 	/// </summary>
 	public sealed class AssetMetaData
 	{
+		/// <summary>
+		/// The document shape this build writes. A reader accepts any version (a
+		/// member it cannot place keeps its default and is reported), and a WRITER
+		/// always states this one, so a file an older engine wrote is readable and
+		/// a file this build wrote says what it is.
+		/// </summary>
+		public const int CurrentFileFormatVersion = 2;
+
+		/// <summary>
+		/// The importer-settings shape this build writes. It is the IMPORTER's
+		/// version, not the engine's: an importer bumps it when the meaning of its
+		/// own settings changes.
+		/// </summary>
+		public const int CurrentImporterSerializedVersion = 2;
+
 		// Text one import setting's name and value are kept in; a setting is a
 		// scalar, so a name or a value is far shorter than this.
 		public const int MaximumSettingNameLength = 128;
 		public const int MaximumSettingValueLength = 1024;
 
-		/// <summary>Stable unique identity of the asset.</summary>
+		/// <summary>Shape of the .vmeta document: <c>fileFormatVersion</c>.</summary>
+		public int FileFormatVersion { get; set; } = CurrentFileFormatVersion;
+
+		/// <summary>Stable unique identity of the asset (<c>guid</c>).</summary>
 		public string AssetGuid { get; set; } = string.Empty;
 
-		/// <summary>The asset's type ("Mesh", "Material", "Scene", ...).</summary>
+		/// <summary>The asset's own type ("Mesh", "Material", "Scene", ...).</summary>
 		public string AssetType { get; set; } = "Unknown";
 
-		/// <summary>Name of the importer that produced the asset's runtime form.</summary>
-		public string ImporterName { get; set; } = string.Empty;
+		/// <summary>
+		/// TYPE of the importer that produced the asset's runtime form, i.e. the
+		/// <c>type</c> member INSIDE the document's <c>Importer</c> block.
+		/// </summary>
+		public string ImporterType { get; set; } = string.Empty;
+
+		/// <summary>
+		/// Version of the importer's own settings shape, i.e. the
+		/// <c>serializedVersion</c> member inside the <c>Importer</c> block.
+		/// </summary>
+		public int ImporterSerializedVersion { get; set; } = CurrentImporterSerializedVersion;
 
 		/// <summary>Settings the importer reads, in written order.</summary>
 		public List<KeyValuePair<string, string>> ImportSettings { get; } = new List<KeyValuePair<string, string>>();
@@ -86,9 +123,11 @@ namespace VspEngine.Assets
 		{
 			return new AssetMetaData
 			{
+				FileFormatVersion = CurrentFileFormatVersion,
 				AssetGuid = System.Guid.NewGuid().ToString("D"),
 				AssetType = string.IsNullOrEmpty(assetType) ? "Unknown" : assetType,
-				ImporterName = string.Empty,
+				ImporterType = string.Empty,
+				ImporterSerializedVersion = CurrentImporterSerializedVersion,
 			};
 		}
 
@@ -97,9 +136,11 @@ namespace VspEngine.Assets
 		{
 			AssetMetaData clone = new AssetMetaData
 			{
+				FileFormatVersion = FileFormatVersion,
 				AssetGuid = AssetGuid,
 				AssetType = AssetType,
-				ImporterName = ImporterName,
+				ImporterType = ImporterType,
+				ImporterSerializedVersion = ImporterSerializedVersion,
 			};
 			clone.ImportSettings.AddRange(ImportSettings);
 			clone.References.AddRange(References);

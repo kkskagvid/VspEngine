@@ -145,6 +145,20 @@ namespace VspEngine.Rendering
 		}
 
 		/// <summary>
+		/// Sets how many VIEWS the pass this pipeline is built for has to address.
+		/// 1 is every pipeline that draws into the window or into an ordinary
+		/// offscreen target; more than 1 builds it against the engine's MULTIVIEW
+		/// render pass of that view count, which is the only pass it may then be
+		/// bound in - so a pipeline that draws into a multiview target states the
+		/// target's own <see cref="RenderTarget.ViewCount"/> here.
+		/// </summary>
+		public GraphicsPipelineBuilder SetViewCount(int viewCount)
+		{
+			RhiApi.VspRhi_PipelineBuilderSetViewCount(nativeHandle, (uint)viewCount);
+			return this;
+		}
+
+		/// <summary>
 		/// Creates the pipeline from the assembled state and releases the
 		/// builder. Returns null when the backend refused the state (the reason
 		/// is in the engine log).

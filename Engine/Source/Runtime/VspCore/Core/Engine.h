@@ -28,6 +28,13 @@ namespace Vsp
 		uint32 uWindowWidth = k_nDefaultWindowWidth;
 		uint32 uWindowHeight = k_nDefaultWindowHeight;
 
+		// Sampled-image slots the bindless descriptor sets are allocated with, or
+		// 0 to measure them from the device (see
+		// EngineConfiguration::k_nDefaultBindlessTextureCapacity). A non-zero value
+		// is a DIAGNOSTIC cap that makes a run exercise a smaller bindless array
+		// than the device would choose.
+		uint32 uBindlessTextureCapacity = 0;
+
 		// Engine's managed runtime assembly (VspEngine.dll): hosts the
 		// interop bridge, the script base types and the managed frame driver.
 		VspString sEngineAssemblyPath;

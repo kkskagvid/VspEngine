@@ -64,7 +64,7 @@ namespace VspEngine.Rendering
 			{
 				throw new System.ArgumentNullException(nameof(material));
 			}
-			NativeApi.VspComponent_SetMaterial(ComponentHandle, material.NativeHandle);
+			SceneImpl.VspComponent_SetMaterial(ComponentHandle, material.NativeHandle);
 		}
 	}
 

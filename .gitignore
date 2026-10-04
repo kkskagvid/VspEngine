@@ -363,7 +363,10 @@ MigrationBackup/
 FodyWeavers.xsd
 
 # VspEngine
-Intermediate/
+# The build tree: the standard Engine/Intermediate, and any alternate output root
+# a host points the build at with -OutputRoot (an "Intermediate" prefix keeps them
+# all out of the history).
+Intermediate*/
 
 # VspEngine - generated shader header (CompileShaders.ps1)
 Engine/Source/Runtime/VspCore/Graphics/Vulkan/Shaders/ShaderBinary.h

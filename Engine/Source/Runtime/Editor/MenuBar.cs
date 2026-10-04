@@ -19,9 +19,10 @@ namespace VspEditor
 	/// piece of an editor that has to remember which drop-down is down while the pointer
 	/// moves away from it.
 	///
-	/// THE RIGHT SIDE IS A READOUT, not a control: what a person is editing and what the
-	/// run is. A mark that opened nothing would be decoration pretending to be a control,
-	/// so what sits there is text somebody can read.
+	/// THE RIGHT SIDE IS A READOUT, not a control: the design's three marks (the
+	/// services, the cloud and the account) and, beside them, what a person is editing.
+	/// A mark that opened nothing would be decoration pretending to be a control, so the
+	/// marks are drawn as the decoration they are and the readout is what a person reads.
 	///
 	/// Nothing throws: an empty menu, a disabled item and a frame with no room all draw
 	/// what they can and report nothing.
@@ -163,7 +164,7 @@ namespace VspEditor
 				menuLeft += titleWidth + 2.0f;
 			}
 
-			DrawRightText(ui, font, barBounds, menuLeft);
+			DrawRightMarks(ui, font, barBounds, menuLeft);
 
 			// THE DROP-DOWN is drawn LAST so it lies over whatever the rest of the frame
 			// drew - a menu an editor window could cover would not be a menu.
@@ -227,7 +228,7 @@ namespace VspEditor
 
 				if (item.IsChecked)
 				{
-					EditorDraw.Icon(ui, rowBounds.Left + 3.0f, rowBounds.Top + ((rowBounds.Height - EditorPalette.IconSize) * 0.5f),
+					EditorDraw.SquareIcon(ui, rowBounds.Left + 3.0f, rowBounds.Top + ((rowBounds.Height - EditorPalette.IconSize) * 0.5f),
 						EditorPalette.IconSize, EditorPalette.TextBright);
 				}
 
@@ -250,19 +251,44 @@ namespace VspEditor
 		}
 
 		/// <summary>
-		/// What the right end of the bar says: the readout of the run. It is drawn only
-		/// while it fits to the right of the last menu, so a narrow target loses the
-		/// readout rather than overlapping the menus.
+		/// What the right end of the bar shows: the design's three marks - the services,
+		/// the cloud and the account - and, when it fits to the left of them, the readout
+		/// of what the editor has open.
+		///
+		/// THE MARKS ARE NOT CONTROLS. The design draws them where a person would click
+		/// them, and this editor has no service to sign in to; a mark that opened nothing
+		/// would be decoration pretending to be a control, so it is drawn as exactly the
+		/// decoration it is and the readout beside it is what a person can act on.
 		/// </summary>
-		private void DrawRightText(ImmediateUi ui, Font? font, UiRect barBounds, float menusRight)
+		private void DrawRightMarks(ImmediateUi ui, Font? font, UiRect barBounds, float menusRight)
 		{
+			float marksLeft = barBounds.Right - MarkInset - (MarkSize * 3.0f) - (MarkGap * 2.0f);
+			if (marksLeft < menusRight + 12.0f)
+			{
+				// No room for the marks: the readout goes first, and the marks are what a
+				// narrow target loses.
+				marksLeft = barBounds.Right;
+			}
+			else
+			{
+				EditorIcon[] marks = { EditorIcon.Services, EditorIcon.Cloud, EditorIcon.Account };
+				for (int markIndex = 0; markIndex < marks.Length; ++markIndex)
+				{
+					EditorDraw.Icon(
+						ui,
+						marks[markIndex],
+						new UiRect(marksLeft + (markIndex * (MarkSize + MarkGap)), barBounds.Top + ((barBounds.Height - MarkSize) * 0.5f), MarkSize, MarkSize),
+						EditorPalette.TextDim);
+				}
+			}
+
 			if (string.IsNullOrEmpty(RightText))
 			{
 				return;
 			}
 
 			float textWidth = EditorDraw.MeasureText(font, RightText);
-			float textLeft = barBounds.Right - textWidth - 10.0f;
+			float textLeft = marksLeft - textWidth - 12.0f;
 			if (textLeft < menusRight + 12.0f)
 			{
 				return;
@@ -271,6 +297,11 @@ namespace VspEditor
 			EditorDraw.Text(ui, font, new UiRect(textLeft, barBounds.Top + 2.0f, textWidth, barBounds.Height - 4.0f),
 				RightText, EditorPalette.TextFaint);
 		}
+
+		// The design's marks: 13 pixels each, four apart, twelve from the right edge.
+		private const float MarkSize = 13.0f;
+		private const float MarkGap = 4.0f;
+		private const float MarkInset = 10.0f;
 
 		private const float MenuRowHeight = 20.0f;
 

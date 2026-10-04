@@ -6,14 +6,14 @@
 .DESCRIPTION
     WHY THIS PROJECT HAS ITS OWN RUN. The editor is a separate managed module whose
     job is to SHOW a scene and EDIT it. What can break in it is its codecs (YAML,
-    .vproject, .vmeta, .assets), the play mode, its navigation and its views - none
+    the project configuration, .vmeta, .assets), the play mode, its navigation and its views - none
     of which needs the demo scene, and none of which the demo run can check
     directly. This script runs the editor two ways, and BOTH of them are the
-    editor AS THE APPLICATION (--editor-host), which is the only way it opens:
+    editor AS THE APPLICATION (--editor), which is the only way it opens:
 
       1. a plain run, which is what registers the scene codec and runs every suite
-         that registered itself (VspTests.dll: the YAML layer, the .vproject
-         codec, the .vmeta codec, the .assets scene codec, the project
+         that registered itself (VspTests.dll: the YAML layer, the .vmeta
+         codec, the .assets scene codec, the project
          operations, the play mode, the editor window and the scene view
          navigation and its transform toolbar), and whose log the suite summaries
          are read from,
@@ -84,14 +84,14 @@ function Add-EditorFailure([string]$description)
 }
 
 # ---------------------------------------------------------------------------
-# 1. The editor AS THE APPLICATION (--editor-host), driven from the keyboard.
+# 1. The editor AS THE APPLICATION (--editor), driven from the keyboard.
 #    THIS is the run the editor SUITES report through: starting the editor is
 #    what registers the codecs and runs every suite that registered itself, so
 #    the suite summaries below are read out of THIS log.
 # ---------------------------------------------------------------------------
 $standaloneArguments = @(
     "--silent", "--frames=180", "--fixed-delta-time=16.6667",
-    "--editor-host",
+    "--editor",
     "--key", "0x74:0", "--key", "0x75:0",
     "--key", "0x27:0", "--key", "0x32:0", "--key", "0x27:0",
     "--key", "0x33:0", "--key", "0x27:0")
@@ -119,12 +119,13 @@ if (-not (Test-LogContains $standaloneLog "[1-9][0-9]* draggable window.s., a me
 $suiteChecks = @(
     @{ Pattern = "SUMMARY: 12 of 12 check.s. passed"; Description = "the YAML layer suite" },
     @{ Pattern = "SUMMARY: 10 of 10 check.s. passed"; Description = "the editor window suite" },
-    @{ Pattern = "SUMMARY: 11 of 11 check.s. passed"; Description = "the .vproject codec suite" },
+    @{ Pattern = "SUMMARY: 11 of 11 check.s. passed"; Description = "the project configuration codec suite" },
     @{ Pattern = "SUMMARY: 9 of 9 check.s. passed";  Description = "the .vmeta codec suite" },
     @{ Pattern = "\[PASS\] a scene object.s components survive the round trip"; Description = "the .assets scene codec suite" },
     @{ Pattern = "SUMMARY: 8 of 8 check.s. passed";  Description = "the project operations suite" },
-    @{ Pattern = "SUMMARY: 16 of 16 check.s. passed"; Description = "the play mode suite" },
-    @{ Pattern = "SUMMARY: 17 of 17 check.s. passed"; Description = "the scene view navigation and transform toolbar suite" })
+    @{ Pattern = "SUMMARY: 18 of 18 check.s. passed"; Description = "the play mode suite" },
+    @{ Pattern = "SUMMARY: 17 of 17 check.s. passed"; Description = "the scene view navigation and transform toolbar suite" },
+    @{ Pattern = "SUMMARY: 21 of 21 check.s. passed"; Description = "the editor chrome and view state suite" })
 foreach ($suiteCheck in $suiteChecks)
 {
     if (-not (Test-LogContains $standaloneLog $suiteCheck.Pattern))
@@ -164,7 +165,7 @@ if (Test-LogContains $standaloneLog "cannot read the shader container")
 # ---------------------------------------------------------------------------
 Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @(
     "--silent", "--frames=120", "--fixed-delta-time=16.6667",
-    "--editor-host", "--key", "0x71:0") -WorkingDirectory $runDirectory | Out-Null
+    "--editor", "--key", "0x71:0") -WorkingDirectory $runDirectory | Out-Null
 $saveLog = Get-LatestRunLog $runDirectory
 if (-not (Test-LogContains $saveLog "Editor: saved the scene to the project's default scene"))
 {
@@ -173,7 +174,7 @@ if (-not (Test-LogContains $saveLog "Editor: saved the scene to the project's de
 
 Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @(
     "--silent", "--frames=120", "--fixed-delta-time=16.6667",
-    "--editor-host") -WorkingDirectory $runDirectory | Out-Null
+    "--editor") -WorkingDirectory $runDirectory | Out-Null
 $reloadLog = Get-LatestRunLog $runDirectory
 
 if (-not (Test-LogContains $reloadLog "EditorProject: read the project's default scene .* .[1-9][0-9]* object.s.."))

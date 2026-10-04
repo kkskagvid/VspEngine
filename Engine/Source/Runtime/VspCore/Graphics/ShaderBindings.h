@@ -15,8 +15,13 @@ namespace Vsp
 	// SpirvBindingAssigner) and reports them in the shader manifest, so the engine
 	// can check that a shader it loads really uses the set it provides.
 	//
-	// THE ENGINE'S OWN FIVE RESOURCES sit at fixed bindings, whatever a shader
-	// declares:
+	// THERE ARE TWO DESCRIPTOR SETS, because one of the resources answers to a
+	// rule the others do not: the bindless texture array is a VARIABLE-COUNT
+	// binding, and Vulkan requires such a binding to be the LAST binding of the
+	// set that declares it.
+	//
+	// ---- SET 0 (k_nDescriptorSet): the ENGINE'S OWN RESOURCES ----
+	// They sit at fixed bindings, whatever a shader declares:
 	//
 	//   0  the per-frame camera block        a uniform buffer the engine fills once
 	//                                        per frame from the camera the render
@@ -24,21 +29,35 @@ namespace Vsp
 	//   1  the per-draw block                a uniform buffer the pipeline fills per
 	//                                        draw, bound with a DYNAMIC OFFSET so a
 	//                                        frame's draws share one buffer
-	//   2  the bindless sampled-image array   the textures a draw may read
 	//   3  the shared sampler                 the sampler those images are read with
 	//   4  the material block                 a uniform buffer the pipeline fills per
 	//                                        draw, bound with a dynamic offset
 	//
-	// plus the frame's own three blocks at 5, 6 and 7.
+	// plus the frame's own three blocks at 5, 6 and 7. Binding 2 is NOT DECLARED:
+	// it used to hold the bindless array, and a binding number is a contract with
+	// every compiled shader, so the number is left empty rather than re-used.
 	//
-	// THE BINDING SLOT POOL is what the rest of the set is: bindings 8 .. 1023
+	// ---- SET 1 (k_nBindlessDescriptorSet): THE BINDLESS TEXTURE ARRAY ----
+	// ONE binding - the array (k_nBindlessTextures = 0) - and its layout declares
+	// the 65535 ceiling a variable-count binding may have. The count a SET really
+	// has is stated when it is ALLOCATED (4096, 8192 or 65535, chosen from the
+	// device's own limits), so the layout is as wide as the engine could ever need
+	// while the memory a device pays for is the size it was asked for.
+	//
+	// THE BINDING SLOT POOL is what the rest of SET 0 is: bindings 8 .. 15
 	// (USER_BLOCK_BINDING_BASE .. k_nMaxBindingSlotCount - 1) are the slots a
 	// shader's OWN constant buffers are placed in. A block the engine does not
 	// know by name - CONSTANT_BUFFER(MyOwnThing) - is a SLOT, not an error: HLSLCC
 	// gives it the next free slot of the pass, and the engine binds that slot with
 	// the buffer and the dynamic offset a pipeline hands over through
-	// GraphicsPipeline::SetUserBlock. The count is 1024 as a whole, so the set has
-	// 1024 binding slots of which the engine owns the first 8.
+	// GraphicsPipeline::SetUserBlock. The count is 16 as a whole, so the set has
+	// 16 binding slots of which the engine owns the first 8.
+	//
+	// The pool is DELIBERATELY SMALL. A binding slot is a real descriptor: a set
+	// with a thousand of them is a set desktop drivers handle badly, and the
+	// engine's own resources are what need the room. A shader that declares more
+	// of its own constant buffers than the pool has slots is refused BY NAME
+	// while it loads, which is the honest answer.
 	//
 	// The numbering is by RESOURCE, not by declaration order: the camera block a
 	// Pass opens with CONSTANT_BUFFER(PerCamera) always lands on 0 and its
@@ -49,11 +68,22 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 	struct RUNTIME_API ShaderBindings
 	{
-		// Descriptor set every engine resource lives in. The bindings are
-		// declared for BOTH programmable stages, so a shader may read any of them
-		// from whichever stage it needs (a vertex stage transforming by the camera
-		// and a fragment stage taking the camera position from it are both fine).
+		// The set every engine resource EXCEPT the bindless texture array lives in.
+		// Its bindings are declared for BOTH programmable stages, so a shader may
+		// read any of them from whichever stage it needs (a vertex stage
+		// transforming by the camera and a fragment stage taking the camera
+		// position from it are both fine).
 		static constexpr uint32 k_nDescriptorSet = 0;
+
+		// THE BINDLESS TEXTURE ARRAY HAS A SET OF ITS OWN. It is the one resource
+		// whose SIZE is not a fact of the engine but of the device and of the
+		// allocation, so it lives in a descriptor set whose ONLY binding is the
+		// array - and Vulkan requires a variable-count binding to be the LAST (and
+		// here the only) binding of its set. A layout is therefore declared for it
+		// whose single binding carries the 65535 ceiling, and each SET that layout
+		// allocates states the count it really has (4096, 8192 or 65535). A shader
+		// declares its textures the way it always did; HLSLCC numbers them here.
+		static constexpr uint32 k_nBindlessDescriptorSet = 1;
 
 		// -------- The engine's FIXED block names --------
 		// A shader declares a constant buffer by NAME - CONSTANT_BUFFER(PerCamera)
@@ -122,8 +152,10 @@ namespace Vsp
 		// engine's own per-draw properties go, ALL of them in this ONE block.
 		static constexpr uint32 k_nDrawConstantBuffer = 1;
 
-		// Binding of the bindless sampled-image array.
-		static constexpr uint32 k_nBindlessTextures = 2;
+		// Binding of the bindless sampled-image array INSIDE k_nBindlessDescriptorSet.
+		// The array is the only binding that set has, so its binding is 0 and it is
+		// the set's variable-count binding.
+		static constexpr uint32 k_nBindlessTextures = 0;
 
 		// Binding of the sampler those images are read with.
 		static constexpr uint32 k_nBindlessSampler = 3;
@@ -156,11 +188,52 @@ namespace Vsp
 		// engine resources and user block slots together. It is the number the
 		// Vulkan descriptor set layout declares bindings for: a shader can place a
 		// block anywhere inside it, and nothing outside it is ever read.
-		static constexpr uint32 k_nMaxBindingSlotCount = 1024;
+		static constexpr uint32 k_nMaxBindingSlotCount = 16;
 
 		// Number of binding slots a shader's own blocks may use:
 		// k_nUserBlockBindingBase .. k_nMaxBindingSlotCount - 1.
 		static constexpr uint32 k_nMaxUserBlockSlotCount = k_nMaxBindingSlotCount - k_nUserBlockBindingBase;
+
+		// -------- The bindless texture array: ceiling, sizes, chooser --------
+		// The array's LAYOUT declares one variable-count binding whose descriptor
+		// count is the ceiling a Vulkan binding may have (65535 - the largest a
+		// 16-bit descriptor count can express, and the value the roadmap asks for).
+		// The count a SET is really ALLOCATED with is one of the three capacities
+		// below, and WHICH one is not a fact of the engine but of the device: a
+		// device that can hold only 4096 sampled images must not be handed a set of
+		// 65535. The layout is therefore as wide as the engine could ever need while
+		// the memory a device pays for is the size it was asked for.
+		//
+		// The SIZES are here, in the binding table's own header, because they are
+		// part of the contract a compiled shader is checked against - and because a
+		// caller (an automated run that wants to exercise the smaller sets) has to be
+		// able to name one without including a rendering backend.
+		static constexpr uint32 k_nMaxBindlessTextureCount = 65535;
+
+		static constexpr uint32 k_nBindlessTextureCapacitySmall = 4096;
+		static constexpr uint32 k_nBindlessTextureCapacityMedium = 8192;
+		static constexpr uint32 k_nBindlessTextureCapacityLarge = k_nMaxBindlessTextureCount;
+
+		// True when a number is one of the three sizes a bindless set may be
+		// allocated with. A capacity that is none of them is refused by name rather
+		// than rounded to one that exists.
+		static bool IsBindlessTextureCapacity(uint32 uCapacity);
+
+		// The capacity a device can actually hold: the LARGEST of the three that fits
+		// BOTH limits the device reports, and 0 when even the smallest does not fit -
+		// which is a device this bindless-only engine refuses rather than one it
+		// silently under-sizes.
+		static uint32 ChooseBindlessTextureCapacity(
+			uint32 uMaxPerStageSampledImages,
+			uint32 uMaxDescriptorSetSampledImages);
+
+		// The self-test of the numbers above: the three capacities, the ceiling they
+		// fit under, and every branch of the chooser - INCLUDING the two branches a
+		// device that reports an unbounded limit never takes. It is arithmetic over
+		// this header alone, so it runs before a device exists and answers for the
+		// sizes a run would allocate. Returns the number of failed checks; the
+		// report (one line per check and a SUMMARY line) is written into pOutUtf8.
+		static int32 RunSelfTest(char* pOutUtf8, int32 nCapacityBytes);
 
 		// Number of bindings the engine's own resources occupy - below
 		// k_nUserBlockBindingBase, which is what every other number here is.

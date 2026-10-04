@@ -77,6 +77,37 @@ namespace VspEditor.Viewports
 		/// <summary>True once the view has been laid out and has a size to render into.</summary>
 		public bool HasViewportBounds => LastViewportBounds.Width > 0.0f && LastViewportBounds.Height > 0.0f;
 
+		/// <summary>
+		/// The picture area a view laid out in these content bounds draws into: the
+		/// content less the rows the view reports in. A view with chrome of its own above
+		/// the picture overrides it, so LAYOUT and DRAWING agree about where the picture
+		/// is - which is what lets a view be laid out without being drawn (see
+		/// <see cref="LayoutPicture" />).
+		/// </summary>
+		protected virtual UiRect ComputePictureBounds(UiRect contentBounds) =>
+			new UiRect(
+				contentBounds.Left,
+				contentBounds.Top,
+				contentBounds.Width,
+				MathF.Max(0.0f, contentBounds.Height - (InfoRowHeight * 2.0f)));
+
+		/// <summary>
+		/// PUBLISHES THE PICTURE AREA WITHOUT DRAWING THE VIEW. It is what the centre
+		/// column needs when its Scene and Game tabs show ONE view at a time: the tab in
+		/// front draws, and the tab behind is still LAID OUT - its picture rectangle is
+		/// this frame's, so the host keeps rendering a target for it and switching tabs
+		/// shows a picture rather than an empty rectangle.
+		/// </summary>
+		public void LayoutPicture(UiRect bounds)
+		{
+			if (bounds.Width <= 0.0f || bounds.Height <= 0.0f)
+			{
+				return;
+			}
+
+			LastViewportBounds = ComputePictureBounds(GetContentBounds(bounds));
+		}
+
 		/// <summary>Draws the chrome, the picture area and the view's own report.</summary>
 		public void Draw(ImmediateUi ui, Font? font, UiRect bounds)
 		{
@@ -90,16 +121,9 @@ namespace VspEditor.Viewports
 
 			UiRect contentBounds = GetContentBounds(bounds);
 
-			// The picture area is the content less the rows the view reports in.
-			float infoHeight = InfoRowHeight * 2.0f;
-			UiRect viewportBounds = new UiRect(
-				contentBounds.Left,
-				contentBounds.Top,
-				contentBounds.Width,
-				MathF.Max(0.0f, contentBounds.Height - infoHeight));
-
 			// Remembered before it is drawn: a host reads it to size the offscreen
 			// target it renders for this view.
+			UiRect viewportBounds = ComputePictureBounds(contentBounds);
 			LastViewportBounds = viewportBounds;
 
 			DrawViewportArea(ui, font, viewportBounds);
@@ -151,28 +175,37 @@ namespace VspEditor.Viewports
 		private static string FormatCoordinate(float value) =>
 			value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
 
-		private void DrawViewportArea(ImmediateUi ui, Font? font, UiRect viewportBounds)
+		/// <summary>
+		/// The picture itself: the recessed area, the target's colour when the host has
+		/// rendered one, and the placeholder when it has not. A view whose picture is
+		/// FRAMED - the Game view's 16:9 screen - overrides it and calls this for the
+		/// screen it framed.
+		/// </summary>
+		protected virtual void DrawViewportArea(ImmediateUi ui, Font? font, UiRect viewportBounds)
 		{
 			if (viewportBounds.Width <= 0.0f || viewportBounds.Height <= 0.0f)
 			{
 				return;
 			}
 
-			// The recessed area is what tells a person "a picture goes here".
-			ui.Rectangle(viewportBounds, ui.Theme.CanvasColor);
-			ui.Border(viewportBounds, ui.Theme.BorderColor, ui.Theme.LineThickness);
+			// The recessed area is what tells a person "a picture goes here", and it is
+			// drawn with the EDITOR's palette rather than the engine's theme: the theme is
+			// what a game's interface is drawn with, and a viewport that took its colour
+			// from it would change with the game.
+			ui.Rectangle(viewportBounds, EditorPalette.ViewportBackground);
+			ui.Border(viewportBounds, EditorPalette.Border, ui.Theme.LineThickness);
 
 			if (HasTarget)
 			{
 				// The picture, from the slot the host rendered it into. An image is
 				// all a viewport is once the frame has drawn it somewhere.
 				ui.Image(viewportBounds, Target!.ColorBindlessSlot, Color.White);
-				ui.Border(viewportBounds, ui.Theme.BorderColor, ui.Theme.LineThickness);
+				ui.Border(viewportBounds, EditorPalette.Border, ui.Theme.LineThickness);
 				return;
 			}
 
-			ui.Label(font, Title + ": no offscreen picture yet", new Vector2(viewportBounds.Left + 8.0f, viewportBounds.Top + 6.0f), ui.Theme.TextColor);
-			ui.Label(font, DescribeMissing(), new Vector2(viewportBounds.Left + 8.0f, viewportBounds.Top + 26.0f), ui.Theme.TextMutedColor);
+			ui.Label(font, Title + ": no offscreen picture yet", new Vector2(viewportBounds.Left + 8.0f, viewportBounds.Top + 6.0f), EditorPalette.Text);
+			ui.Label(font, DescribeMissing(), new Vector2(viewportBounds.Left + 8.0f, viewportBounds.Top + 26.0f), EditorPalette.TextDim);
 
 			// The line is written once the host has had a few frames to give the view a
 			// target: a host renders from the frame's prepass, so the FIRST frame cannot

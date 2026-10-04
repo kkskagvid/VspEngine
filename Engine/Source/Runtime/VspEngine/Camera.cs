@@ -47,18 +47,18 @@ namespace VspEngine
 				throw new ArgumentNullException(nameof(gameObject));
 			}
 
-			uint nativeHandle = NativeApi.VspCamera_Create(gameObject.NativeHandle);
+			uint nativeHandle = CameraImpl.VspCamera_Create(gameObject.NativeHandle);
 			return nativeHandle != 0 ? new Camera(nativeHandle) : null;
 		}
 
 		/// <summary>Every camera of the scene, in the order the scene stores them.</summary>
 		public static Camera[] All()
 		{
-			int cameraCount = (int)NativeApi.VspScene_GetLiveCameraCount();
+			int cameraCount = (int)SceneImpl.VspScene_GetLiveCameraCount();
 			System.Collections.Generic.List<Camera> cameras = new System.Collections.Generic.List<Camera>(cameraCount);
 			for (uint cameraIndex = 0; cameraIndex < cameraCount; ++cameraIndex)
 			{
-				uint cameraHandle = NativeApi.VspScene_GetCameraHandle(cameraIndex);
+				uint cameraHandle = SceneImpl.VspScene_GetCameraHandle(cameraIndex);
 				if (cameraHandle != 0)
 				{
 					cameras.Add(new Camera(cameraHandle));
@@ -79,7 +79,7 @@ namespace VspEngine
 		{
 			get
 			{
-				uint gameObjectHandle = NativeApi.VspCamera_GetGameObject(NativeHandle);
+				uint gameObjectHandle = CameraImpl.VspCamera_GetGameObject(NativeHandle);
 				return gameObjectHandle != 0 ? new GameObject(gameObjectHandle) : null;
 			}
 		}
@@ -87,47 +87,47 @@ namespace VspEngine
 		/// <summary>How the camera projects the scene.</summary>
 		public CameraProjectionMode ProjectionMode
 		{
-			get => (CameraProjectionMode)NativeApi.VspCamera_GetProjectionMode(NativeHandle);
-			set => NativeApi.VspCamera_SetProjectionMode(NativeHandle, (int)value);
+			get => (CameraProjectionMode)CameraImpl.VspCamera_GetProjectionMode(NativeHandle);
+			set => CameraImpl.VspCamera_SetProjectionMode(NativeHandle, (int)value);
 		}
 
 		/// <summary>Vertical field of view in degrees (perspective cameras).</summary>
 		public float FieldOfView
 		{
-			get => NativeApi.VspCamera_GetFieldOfView(NativeHandle);
-			set => NativeApi.VspCamera_SetFieldOfView(NativeHandle, value);
+			get => CameraImpl.VspCamera_GetFieldOfView(NativeHandle);
+			set => CameraImpl.VspCamera_SetFieldOfView(NativeHandle, value);
 		}
 
 		/// <summary>
 		/// The vertical field of view the camera actually works out to: the
 		/// configured one, or the one a physical camera's lens produces.
 		/// </summary>
-		public float EffectiveFieldOfView => NativeApi.VspCamera_GetEffectiveFieldOfView(NativeHandle);
+		public float EffectiveFieldOfView => CameraImpl.VspCamera_GetEffectiveFieldOfView(NativeHandle);
 
 		/// <summary>Half the height the camera sees, in world units (orthographic).</summary>
 		public float OrthographicSize
 		{
-			get => NativeApi.VspCamera_GetOrthographicSize(NativeHandle);
-			set => NativeApi.VspCamera_SetOrthographicSize(NativeHandle, value);
+			get => CameraImpl.VspCamera_GetOrthographicSize(NativeHandle);
+			set => CameraImpl.VspCamera_SetOrthographicSize(NativeHandle, value);
 		}
 
 		public float NearClipPlane
 		{
-			get => NativeApi.VspCamera_GetNearClipPlane(NativeHandle);
-			set => NativeApi.VspCamera_SetNearClipPlane(NativeHandle, value);
+			get => CameraImpl.VspCamera_GetNearClipPlane(NativeHandle);
+			set => CameraImpl.VspCamera_SetNearClipPlane(NativeHandle, value);
 		}
 
 		public float FarClipPlane
 		{
-			get => NativeApi.VspCamera_GetFarClipPlane(NativeHandle);
-			set => NativeApi.VspCamera_SetFarClipPlane(NativeHandle, value);
+			get => CameraImpl.VspCamera_GetFarClipPlane(NativeHandle);
+			set => CameraImpl.VspCamera_SetFarClipPlane(NativeHandle, value);
 		}
 
 		/// <summary>Width / height of the viewport; 0 follows the render target.</summary>
 		public float Aspect
 		{
-			get => NativeApi.VspCamera_GetAspect(NativeHandle);
-			set => NativeApi.VspCamera_SetAspect(NativeHandle, value);
+			get => CameraImpl.VspCamera_GetAspect(NativeHandle);
+			set => CameraImpl.VspCamera_SetAspect(NativeHandle, value);
 		}
 
 		// -------- The lens, for a physical camera --------
@@ -135,36 +135,36 @@ namespace VspEngine
 		/// <summary>Focal length of the lens, in millimetres.</summary>
 		public float FocalLength
 		{
-			get => NativeApi.VspCamera_GetFocalLength(NativeHandle);
-			set => NativeApi.VspCamera_SetFocalLength(NativeHandle, value);
+			get => CameraImpl.VspCamera_GetFocalLength(NativeHandle);
+			set => CameraImpl.VspCamera_SetFocalLength(NativeHandle, value);
 		}
 
 		/// <summary>Width of the film back, in millimetres (36 for full frame).</summary>
 		public float SensorWidth
 		{
-			get => NativeApi.VspCamera_GetSensorWidth(NativeHandle);
-			set => NativeApi.VspCamera_SetSensorWidth(NativeHandle, value);
+			get => CameraImpl.VspCamera_GetSensorWidth(NativeHandle);
+			set => CameraImpl.VspCamera_SetSensorWidth(NativeHandle, value);
 		}
 
 		/// <summary>Height of the film back, in millimetres (24 for full frame).</summary>
 		public float SensorHeight
 		{
-			get => NativeApi.VspCamera_GetSensorHeight(NativeHandle);
-			set => NativeApi.VspCamera_SetSensorHeight(NativeHandle, value);
+			get => CameraImpl.VspCamera_GetSensorHeight(NativeHandle);
+			set => CameraImpl.VspCamera_SetSensorHeight(NativeHandle, value);
 		}
 
 		/// <summary>Aperture as an f-number; 0 means "no depth of field".</summary>
 		public float Aperture
 		{
-			get => NativeApi.VspCamera_GetAperture(NativeHandle);
-			set => NativeApi.VspCamera_SetAperture(NativeHandle, value);
+			get => CameraImpl.VspCamera_GetAperture(NativeHandle);
+			set => CameraImpl.VspCamera_SetAperture(NativeHandle, value);
 		}
 
 		/// <summary>Distance the lens is focused at, in world units.</summary>
 		public float FocusDistance
 		{
-			get => NativeApi.VspCamera_GetFocusDistance(NativeHandle);
-			set => NativeApi.VspCamera_SetFocusDistance(NativeHandle, value);
+			get => CameraImpl.VspCamera_GetFocusDistance(NativeHandle);
+			set => CameraImpl.VspCamera_SetFocusDistance(NativeHandle, value);
 		}
 
 		// -------- Matrices --------
@@ -174,7 +174,7 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspCamera_GetViewMatrix(NativeHandle, matrixScratch);
+				CameraImpl.VspCamera_GetViewMatrix(NativeHandle, matrixScratch);
 				return ToMatrix4x4(matrixScratch);
 			}
 		}
@@ -184,7 +184,7 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspCamera_GetProjectionMatrix(NativeHandle, matrixScratch);
+				CameraImpl.VspCamera_GetProjectionMatrix(NativeHandle, matrixScratch);
 				return ToMatrix4x4(matrixScratch);
 			}
 		}
@@ -194,7 +194,7 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspCamera_GetViewProjectionMatrix(NativeHandle, matrixScratch);
+				CameraImpl.VspCamera_GetViewProjectionMatrix(NativeHandle, matrixScratch);
 				return ToMatrix4x4(matrixScratch);
 			}
 		}
@@ -204,14 +204,14 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspCamera_GetPosition(NativeHandle, xyzScratch);
+				CameraImpl.VspCamera_GetPosition(NativeHandle, xyzScratch);
 				return new Vector3(xyzScratch[0], xyzScratch[1], xyzScratch[2]);
 			}
 		}
 
 		public void Destroy()
 		{
-			NativeApi.VspCamera_Destroy(NativeHandle);
+			CameraImpl.VspCamera_Destroy(NativeHandle);
 			NativeHandle = 0;
 		}
 

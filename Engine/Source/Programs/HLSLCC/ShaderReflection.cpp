@@ -2,13 +2,20 @@
 
 namespace Hlslcc
 {
+	// The SHADER MODEL the SPIR-V is compiled from. 6.1 is the LOWEST model that
+	// has SV_ViewID, which is how a MULTIVIEW pass knows which view it is filling:
+	// a fragment stage reading the view index is the whole point of multiview, and
+	// 6.0 refuses the semantic with "invalid usage of semantic 'SV_ViewID'". The
+	// model is otherwise a language floor - it adds no target or binding - so
+	// every shader compiled at 6.1 produces the SPIR-V its 6.0 build did, plus the
+	// view index for the ones that ask for it.
 	const char* ToProfileName(ShaderStage eStage)
 	{
 		switch (eStage)
 		{
-		case ShaderStage::Vertex:   return "vs_6_0";
-		case ShaderStage::Fragment: return "ps_6_0";
-		default:                    return "vs_6_0";
+		case ShaderStage::Vertex:   return "vs_6_1";
+		case ShaderStage::Fragment: return "ps_6_1";
+		default:                    return "vs_6_1";
 		}
 	}
 

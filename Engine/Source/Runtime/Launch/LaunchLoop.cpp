@@ -217,7 +217,7 @@ namespace Vsp
 			"--engine-assembly", "--assembly", "--runtime-config", "--dotnet-root",
 			"--paths",
 			"--key", "--mouse", "--capture", "--resize", "--silent", "--no-cursor-lock",
-			"--editor-host",
+			"--editor",
 		};
 
 		for (const char* pKnownName : k_pKnownOptionNames)
@@ -264,7 +264,7 @@ namespace Vsp
 			options.bShowErrorDialog = false;
 			return;
 		}
-		if (sOptionName.Equals("--editor-host"))
+		if (sOptionName.Equals("--editor"))
 		{
 			// START THE EDITOR ITSELF. This run has no game: the editor assembly
 			// (VspEditor.dll) becomes the application of the run, so what the window

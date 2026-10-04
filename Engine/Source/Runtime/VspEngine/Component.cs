@@ -19,8 +19,8 @@ namespace VspEngine
 		/// <summary>Whether the component takes part in updates and rendering.</summary>
 		public bool Enabled
 		{
-			get => NativeApi.VspComponent_IsEnabled(NativeHandle) != 0;
-			set => NativeApi.VspComponent_SetEnabled(NativeHandle, value ? 1 : 0);
+			get => SceneImpl.VspComponent_IsEnabled(NativeHandle) != 0;
+			set => SceneImpl.VspComponent_SetEnabled(NativeHandle, value ? 1 : 0);
 		}
 
 		/// <summary>
@@ -32,7 +32,7 @@ namespace VspEngine
 		{
 			get
 			{
-				cachedGameObject ??= new GameObject(NativeApi.VspComponent_GetOwnerGameObject(NativeHandle));
+				cachedGameObject ??= new GameObject(SceneImpl.VspComponent_GetOwnerGameObject(NativeHandle));
 				return cachedGameObject;
 			}
 		}
@@ -42,7 +42,7 @@ namespace VspEngine
 		{
 			get
 			{
-				cachedTransform ??= new Transform(NativeApi.VspGameObject_GetTransform(GameObject.NativeHandle));
+				cachedTransform ??= new Transform(SceneImpl.VspGameObject_GetTransform(GameObject.NativeHandle));
 				return cachedTransform;
 			}
 		}

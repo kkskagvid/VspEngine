@@ -207,10 +207,10 @@ namespace VspEngine
 			// becomes: a handle means nothing in another run.
 			Dictionary<uint, int> recordIndexByHandle = new Dictionary<uint, int>();
 
-			uint gameObjectCount = NativeApi.VspScene_GetLiveGameObjectCount();
+			uint gameObjectCount = SceneImpl.VspScene_GetLiveGameObjectCount();
 			for (uint gameObjectIndex = 0; gameObjectIndex < gameObjectCount; ++gameObjectIndex)
 			{
-				uint gameObjectHandle = NativeApi.VspScene_GetGameObjectHandle(gameObjectIndex);
+				uint gameObjectHandle = SceneImpl.VspScene_GetGameObjectHandle(gameObjectIndex);
 				if (gameObjectHandle == 0)
 				{
 					continue;
@@ -218,7 +218,7 @@ namespace VspEngine
 
 				GameObject gameObject = new GameObject(gameObjectHandle);
 				Transform? transform = gameObject.HasValidTransform
-					? new Transform(NativeApi.VspGameObject_GetTransform(gameObjectHandle))
+					? new Transform(SceneImpl.VspGameObject_GetTransform(gameObjectHandle))
 					: null;
 
 				SceneObjectRecord objectRecord = new SceneObjectRecord
@@ -276,16 +276,16 @@ namespace VspEngine
 		{
 			Dictionary<uint, uint> renderableByOwner = new Dictionary<uint, uint>();
 
-			uint renderableCount = NativeApi.VspComponent_GetRenderableCount();
+			uint renderableCount = SceneImpl.VspComponent_GetRenderableCount();
 			for (uint renderableIndex = 0; renderableIndex < renderableCount; ++renderableIndex)
 			{
-				uint componentHandle = NativeApi.VspComponent_GetRenderableHandle(renderableIndex);
+				uint componentHandle = SceneImpl.VspComponent_GetRenderableHandle(renderableIndex);
 				if (componentHandle == 0)
 				{
 					continue;
 				}
 
-				uint ownerHandle = NativeApi.VspComponent_GetOwnerGameObject(componentHandle);
+				uint ownerHandle = SceneImpl.VspComponent_GetOwnerGameObject(componentHandle);
 				if (ownerHandle != 0)
 				{
 					renderableByOwner[ownerHandle] = componentHandle;
@@ -698,10 +698,10 @@ namespace VspEngine
 			// The handles are collected first: destroying while walking the scene
 			// would move the objects under the walk.
 			List<uint> gameObjectHandles = new List<uint>();
-			uint gameObjectCount = NativeApi.VspScene_GetLiveGameObjectCount();
+			uint gameObjectCount = SceneImpl.VspScene_GetLiveGameObjectCount();
 			for (uint gameObjectIndex = 0; gameObjectIndex < gameObjectCount; ++gameObjectIndex)
 			{
-				uint gameObjectHandle = NativeApi.VspScene_GetGameObjectHandle(gameObjectIndex);
+				uint gameObjectHandle = SceneImpl.VspScene_GetGameObjectHandle(gameObjectIndex);
 				if (gameObjectHandle != 0)
 				{
 					gameObjectHandles.Add(gameObjectHandle);
@@ -710,7 +710,7 @@ namespace VspEngine
 
 			foreach (uint gameObjectHandle in gameObjectHandles)
 			{
-				NativeApi.VspGameObject_Destroy(gameObjectHandle);
+				SceneImpl.VspGameObject_Destroy(gameObjectHandle);
 			}
 		}
 

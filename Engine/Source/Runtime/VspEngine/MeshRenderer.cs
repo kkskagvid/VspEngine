@@ -60,7 +60,7 @@ namespace VspEngine
 	/// exactly like the engine's script components, and a render pipeline reads
 	/// its material and its mesh:
 	///
-	///     uint materialHandle = NativeApi.VspComponent_GetMaterial(componentHandle);
+	///     uint materialHandle = SceneImpl.VspComponent_GetMaterial(componentHandle);
 	///     uint meshHandle = MeshRendererApi.VspMeshRenderer_GetMesh(componentHandle);
 	///
 	/// It draws THROUGH the <see cref="MeshFilter"/> of the same game object, so

@@ -9,16 +9,19 @@ namespace VspEditor.Project
 {
 	/// <summary>
 	/// THE OPERATIONS THAT MAKE THE EDITOR AN EDITOR: open the project, list its
-	/// assets, create one, delete one, save the project back and save or load the
-	/// project's default scene.
+	/// assets, create one, delete one and save or load the project's default scene.
 	///
 	/// Every operation reports through a bool and an <c>errorText</c>, and each
 	/// failure is LOGGED where it is detected - the same contract the rest of the
 	/// managed engine follows. Nothing throws.
 	///
-	/// The project is the .vproject the run staged (<c>Config/Assembly.vproject</c>);
-	/// the assets are what the walk under the directory it names finds. Neither is
-	/// cached here: a listing is what the disk says NOW.
+	/// The project is <c>Project/Config.json</c>, staged by the project's build
+	/// next to its assets; the assets are what the walk under the directory it
+	/// names finds. Neither is cached here: a listing is what the disk says NOW.
+	///
+	/// THERE IS NO "SAVE PROJECT". The editor does not create or write the project
+	/// file - that is what a source file edited by a person is for - so the editor
+	/// has no operation that could generate one.
 	/// </summary>
 	public static class EditorProject
 	{
@@ -33,8 +36,12 @@ namespace VspEditor.Project
 
 		/// <summary>
 		/// Loads the project the run staged. A project file that is not there is a
-		/// reported fallback: the editor still opens with the built-in defaults, so
-		/// a developer can create the file from the editor.
+		/// reported fallback: the editor still opens with the built-in defaults, so a
+		/// scene can be browsed and edited even before a project file exists.
+		///
+		/// The file is READ, never created: a missing Project/Config.json is a fact
+		/// about the run, and the editor reports it rather than writing one nobody
+		/// asked for.
 		/// </summary>
 		public static bool LoadDefault()
 		{
@@ -42,8 +49,8 @@ namespace VspEditor.Project
 			if (!File.Exists(projectPath))
 			{
 				Debug.LogWarning("EditorProject: no staged project could be opened (" + resolveReason
-					+ "); the editor opens with the built-in project defaults and will write '"
-					+ projectPath + "' on save.");
+					+ "); the editor opens with the built-in project defaults and looks for '"
+					+ projectPath + "' (the editor never writes it).");
 				VspProject fallback = VspProject.Defaults.Clone();
 				fallback.FilePath = projectPath;
 				VspProject.Publish(fallback);
@@ -55,26 +62,9 @@ namespace VspEditor.Project
 			return IsLoaded;
 		}
 
-		/// <summary>Writes the current project back to the file it was read from.</summary>
-		public static bool SaveProject(out string errorText)
-		{
-			errorText = string.Empty;
-			if (string.IsNullOrEmpty(Project.FilePath))
-			{
-				errorText = "the project has no file path, so it cannot be saved";
-				Debug.LogError("EditorProject: " + errorText + ".");
-				return false;
-			}
-
-			// The reason comes back from the file layer; printing it is this
-			// caller's job, which is what keeps a failed save in the log once.
-			if (!VspProjectFile.Save(Project.FilePath, Project, out errorText))
-			{
-				Debug.LogError("EditorProject: " + errorText + ".");
-				return false;
-			}
-			return true;
-		}
+		// THERE IS NO SaveProject. The project file belongs to the project - it is
+		// staged by the project's build and edited like any other source file - so
+		// the editor has nothing to write back and no way to create one.
 
 		/// <summary>Lists the project's assets, reading each one's metadata sidecar.</summary>
 		public static List<AssetEntry> ListAssets(out string errorText) =>
@@ -117,7 +107,7 @@ namespace VspEditor.Project
 				}
 
 				AssetMetaData metadata = AssetMetaData.CreateDefault(safeType);
-				metadata.ImporterName = "EditorCreated";
+				metadata.ImporterType = "EditorCreated";
 				if (!AssetMetaDataFile.Save(assetPath + AssetMetaDataFile.FileExtension, metadata, out errorText))
 				{
 					return false;
@@ -261,33 +251,18 @@ namespace VspEditor.Project
 		}
 
 		/// <summary>
-		/// The project file the run staged, as an absolute path, FOUND by looking in the
-		/// configured directory rather than by being told a name. It is where a save
-		/// writes back to, so the editor edits the project the run actually shipped.
-		///
-		/// A directory that holds no project - or none the directory could be read from -
-		/// falls back to the path a new project WOULD be written to, which is what lets a
-		/// developer create one from the editor. The reason is returned through
+		/// The project file the run staged, as an absolute path. It is
+		/// &lt;executable&gt;/Project/Config.json - the ONE place a project is looked
+		/// for - and the reason it could not be FOUND comes back through
 		/// <paramref name="errorText" /> so the caller can log it once.
+		///
+		/// The path comes back whether or not the file exists: it is what the editor
+		/// reports it looked for, and what a project's build is expected to stage.
 		/// </summary>
 		public static string ResolveDefaultProjectPath(out string errorText)
 		{
-			if (VspProjectFile.TryFindStagedProject(out string foundPath, out errorText))
-			{
-				return foundPath;
-			}
-
-			string executableDirectory = Application.ExecutableDirectory;
-			string fallbackName = string.IsNullOrEmpty(VspProject.Defaults.ProjectName)
-				? "Project"
-				: VspProject.Defaults.ProjectName;
-			string fallbackRelativePath = Path.Combine(
-				VspProject.ProjectDirectoryName, fallbackName + VspProject.FileExtension);
-			if (string.IsNullOrEmpty(executableDirectory))
-			{
-				return fallbackRelativePath;
-			}
-			return Path.GetFullPath(Path.Combine(executableDirectory, fallbackRelativePath));
+			VspProjectFile.TryFindStagedProject(out string foundPath, out errorText);
+			return string.IsNullOrEmpty(foundPath) ? VspProjectFile.GetStagedProjectPath() : foundPath;
 		}
 	}
 }

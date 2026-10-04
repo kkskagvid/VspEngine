@@ -51,6 +51,19 @@ namespace VspEditor
 		private string searchText = string.Empty;
 		private bool hasReportedCycle;
 
+		/// <summary>No layer filter: every object the scene holds is shown.</summary>
+		public const int NoLayerFilter = -1;
+
+		/// <summary>
+		/// Which LAYER the tree shows, or <see cref="NoLayerFilter" /> for all of them.
+		/// It is the toolbar's "Layers" control: the scene records carry a layer, so the
+		/// filter is a reading of the scene rather than a second list kept somewhere else.
+		/// </summary>
+		public int LayerFilter { get; private set; } = NoLayerFilter;
+
+		/// <summary>The layers the last walk of the scene found, in the order they are cycled.</summary>
+		private readonly List<int> sceneLayers = new List<int>(8);
+
 		/// <summary>One flattened row of the tree: what it points at and how deep it sits.</summary>
 		private readonly struct HierarchyRow
 		{
@@ -94,19 +107,13 @@ namespace VspEditor
 
 		public void Draw(ImmediateUi ui, Font? font, UiRect bounds, SceneRecord scene)
 		{
-			DrawFrame(ui, bounds, font, "Hierarchy");
+			DrawFrame(ui, bounds, font, "Hierarchy", EditorIcon.List);
 
 			UiRect contentBounds = GetContentBounds(bounds);
 
 			// THE SEARCH FIELD FIRST, because what it holds decides which rows exist.
-			if (DrawSearchField(ui, font, contentBounds))
-			{
-				BuildRows(scene);
-			}
-			else
-			{
-				BuildRows(scene);
-			}
+			DrawSearchField(ui, font, contentBounds);
+			BuildRows(scene);
 			UpdateDeepestDepth();
 
 			UiRect treeBounds = new UiRect(
@@ -148,6 +155,7 @@ namespace VspEditor
 					isSelected,
 					indent: 4.0f + (row.Depth * EditorPalette.IndentPerDepth) + (row.HasChildren ? 14.0f : 0.0f),
 					textColor: rowObject.ActiveSelf ? null : EditorPalette.TextFaint,
+					icon: IconFor(rowObject),
 					iconColor: IconColorFor(rowObject));
 
 				if (wasClicked)
@@ -167,8 +175,8 @@ namespace VspEditor
 			{
 				string message = objects.Count == 0
 					? "The scene holds no object."
-					: (matchedHandles.Count == 0 && searchText.Length > 0
-						? "No object matches the search."
+					: (matchedHandles.Count == 0 && IsFiltering
+						? "No object matches the search or the layer filter."
 						: "Every object is hidden by a collapsed parent.");
 				EditorDraw.LabelRow(ui, font, new UiRect(treeBounds.Left + 6.0f, treeBounds.Top, treeBounds.Width - 12.0f, RowHeight), message, EditorPalette.TextDim);
 			}
@@ -179,18 +187,38 @@ namespace VspEditor
 		/// tree by the object's NAME: the rows are what a person searches, so nothing
 		/// else is looked at.
 		/// </summary>
-		private bool DrawSearchField(ImmediateUi ui, Font? font, UiRect contentBounds)
+		private void DrawSearchField(ImmediateUi ui, Font? font, UiRect contentBounds)
 		{
 			UiRect searchBounds = new UiRect(
 				contentBounds.Left,
 				contentBounds.Top,
 				contentBounds.Width,
-				EditorPalette.SearchRowHeight - 4.0f);
+				EditorPalette.SearchRowHeight - 5.0f);
 
-			string previousSearchText = searchText;
-			ui.InputFieldControl(SearchFieldId, searchBounds, ref searchText, font, "Search");
-			return !string.Equals(previousSearchText, searchText, StringComparison.Ordinal);
+			EditorDraw.SearchField(ui, font, searchBounds, SearchFieldId, ref searchText, "Search");
 		}
+
+		/// <summary>
+		/// Steps the layer filter on to the next layer the scene holds: All, then each
+		/// layer in turn. The list is built from the LAST walk of the scene, so the filter
+		/// can only offer layers that exist.
+		/// </summary>
+		public void CycleLayerFilter()
+		{
+			if (sceneLayers.Count == 0)
+			{
+				LayerFilter = NoLayerFilter;
+				return;
+			}
+
+			int currentIndex = sceneLayers.IndexOf(LayerFilter);
+			int nextIndex = currentIndex + 1;
+			LayerFilter = nextIndex >= sceneLayers.Count ? NoLayerFilter : sceneLayers[nextIndex];
+		}
+
+		/// <summary>What the layer filter is, as the status bar and the toolbar read it.</summary>
+		public string DescribeLayerFilter() =>
+			LayerFilter == NoLayerFilter ? "Layers: all" : "Layers: " + LayerFilter.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
 		/// <summary>
 		/// Reads how deep the scene's parent chains go, by walking every object up its
@@ -261,12 +289,28 @@ namespace VspEditor
 
 				objects.Add(objectRecord);
 				objectsByHandle[objectRecord.GameObjectHandle] = objectRecord;
-				if (searchText.Length > 0 &&
-					objectRecord.Name.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) >= 0)
+
+				if (!sceneLayers.Contains(objectRecord.Layer))
+				{
+					sceneLayers.Add(objectRecord.Layer);
+				}
+
+				// BOTH FILTERS, one list: an object is a match only while it passes the
+				// search AND the layer filter, and the tree is then built around the
+				// matches - so a row can never be kept by one filter and hidden by the
+				// other without the panel agreeing with itself.
+				bool matchesSearch = searchText.Length == 0 ||
+					objectRecord.Name.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) >= 0;
+				bool matchesLayer = LayerFilter == NoLayerFilter || objectRecord.Layer == LayerFilter;
+				if (matchesSearch && matchesLayer)
 				{
 					matchedHandles.Add(objectRecord.GameObjectHandle);
 				}
 			}
+
+			// The layers are cycled in the order a person reads numbers in, so the Layers
+			// control walks 0, 1, 2 ... rather than the order the scene happens to be in.
+			sceneLayers.Sort();
 
 			foreach (SceneObjectRecord objectRecord in objects)
 			{
@@ -330,7 +374,7 @@ namespace VspEditor
 			// A SEARCH KEEPS THE SHAPE: a row stays when its own name matches, and every
 			// ancestor of a match stays as well - otherwise a matching child would be
 			// invisible under a parent that does not match.
-			bool isVisible = searchText.Length == 0 ||
+			bool isVisible = !IsFiltering ||
 				matchedHandles.Contains(handle) ||
 				HasMatchingDescendant(handle);
 
@@ -339,7 +383,7 @@ namespace VspEditor
 				rows.Add(new HierarchyRow(handle, depth, hasChildren, isExpanded));
 			}
 
-			if (hasChildren && (isExpanded || searchText.Length > 0))
+			if (hasChildren && (isExpanded || IsFiltering))
 			{
 				for (int childIndex = 0; childIndex < children!.Count; ++childIndex)
 				{
@@ -348,9 +392,12 @@ namespace VspEditor
 			}
 		}
 
+		/// <summary>True while the search or the layer filter is narrowing the tree.</summary>
+		private bool IsFiltering => searchText.Length > 0 || LayerFilter != NoLayerFilter;
+
 		private bool HasMatchingDescendant(uint handle)
 		{
-			if (searchText.Length == 0 || !childrenByParent.TryGetValue(handle, out List<uint>? children))
+			if (!IsFiltering || !childrenByParent.TryGetValue(handle, out List<uint>? children))
 			{
 				return false;
 			}
@@ -372,25 +419,68 @@ namespace VspEditor
 		/// mesh, and an empty object draws as a plain mark. The record carries its
 		/// components, so this is a reading rather than a guess.
 		/// </summary>
-		private static Color IconColorFor(SceneObjectRecord objectRecord)
+		private static Color IconColorFor(SceneObjectRecord objectRecord) => KindOf(objectRecord) switch
+		{
+			EditorIcon.Camera => EditorPalette.NodeCamera,
+			EditorIcon.Mesh => EditorPalette.NodeMesh,
+			EditorIcon.Light => EditorPalette.NodeLight,
+			EditorIcon.Canvas => EditorPalette.NodeCanvas,
+			EditorIcon.Ui => EditorPalette.NodeUi,
+			EditorIcon.Script => EditorPalette.NodeScript,
+			_ => EditorPalette.NodeEmpty,
+		};
+
+		private static EditorIcon IconFor(SceneObjectRecord objectRecord) => KindOf(objectRecord);
+
+		/// <summary>
+		/// WHAT AN OBJECT IS, for the mark and the colour a row draws with. Two of the
+		/// answers are READINGS of the record - it carries a camera, it draws geometry -
+		/// and the rest are readings of the NAME, which is honest about where they come
+		/// from: the engine's scene record carries no light, canvas or script component,
+		/// so an object called "Directional Light" is placed by the only thing that says
+		/// so. An object that is none of these is an empty: the mark that means "a
+		/// transform and nothing else".
+		/// </summary>
+		private static EditorIcon KindOf(SceneObjectRecord objectRecord)
 		{
 			foreach (SceneComponentRecord component in objectRecord.Components)
 			{
 				if (string.Equals(component.ComponentType, SceneComponentRecord.CameraType, StringComparison.Ordinal))
 				{
-					return EditorPalette.AssetScene;
-				}
-				if (string.Equals(component.ComponentType, SceneComponentRecord.MeshFilterType, StringComparison.Ordinal))
-				{
-					return EditorPalette.AssetMaterial;
+					return EditorIcon.Camera;
 				}
 			}
 
-			if (objectRecord.Name.IndexOf("light", StringComparison.OrdinalIgnoreCase) >= 0)
+			foreach (SceneComponentRecord component in objectRecord.Components)
 			{
-				return EditorPalette.AssetAudio;
+				if (string.Equals(component.ComponentType, SceneComponentRecord.MeshFilterType, StringComparison.Ordinal) ||
+					string.Equals(component.ComponentType, SceneComponentRecord.MeshRendererType, StringComparison.Ordinal))
+				{
+					return EditorIcon.Mesh;
+				}
 			}
-			return EditorPalette.TextFaint;
+
+			if (Contains(objectRecord.Name, "light"))
+			{
+				return EditorIcon.Light;
+			}
+			if (Contains(objectRecord.Name, "canvas"))
+			{
+				return EditorIcon.Canvas;
+			}
+			if (Contains(objectRecord.Name, "panel") || Contains(objectRecord.Name, "button") ||
+				Contains(objectRecord.Name, "text") || Contains(objectRecord.Name, " ui"))
+			{
+				return EditorIcon.Ui;
+			}
+			if (Contains(objectRecord.Name, "controller") || Contains(objectRecord.Name, "script"))
+			{
+				return EditorIcon.Script;
+			}
+			return EditorIcon.Empty;
 		}
+
+		private static bool Contains(string text, string fragment) =>
+			text.IndexOf(fragment, StringComparison.OrdinalIgnoreCase) >= 0;
 	}
 }

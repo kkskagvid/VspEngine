@@ -40,6 +40,10 @@ namespace Vsp
 
 	static constexpr uint32 k_nMaxRecordedCommandCount = 4096;
 
+	// The most views one MULTIVIEW render target of this engine may have. The
+	// device may offer fewer; a target that asks for more is refused by name.
+	static constexpr uint32 k_nMaxRenderTargetViewCount = 8;
+
 	// Function name an entry point of a compiled shader may have. HLSL shaders
 	// name their stages (PassVertex / PassFragment), so the name a shader was
 	// compiled from travels with it and ends up in the pipeline stage.
@@ -200,11 +204,24 @@ namespace Vsp
 	// COMPATIBLE with a target's render pass and needs no second pipeline. The
 	// attachments end in the layout a shader samples them in, so a target is
 	// read after the pass that wrote it, with no explicit transition.
+	//
+	// MULTIVIEW is a VIEW COUNT. With uViewCount > 1 the target's attachments are
+	// ARRAYS of that many layers and the render pass a pass on it opens carries
+	// the view mask that addresses them all, so ONE pass writes the same geometry
+	// into every view - which is what a stereo pair, a cubemap or a set of
+	// cascades is. A multiview target is drawn by a pipeline built with the SAME
+	// view count (RhiGraphicsPipelineState::uViewCount): the view mask is part of
+	// render pass compatibility, so a single-view pipeline cannot be bound in a
+	// multiview pass.
 	// -------------------------------------------------------------------------
 	struct RhiRenderTargetDescriptor
 	{
 		uint32 uWidth = 0;
 		uint32 uHeight = 0;
+
+		// Views the target's attachments have. 1 is an ordinary single-view
+		// target; more than 1 makes the pass that draws it a MULTIVIEW pass.
+		uint32 uViewCount = 1;
 
 		// A target always has a colour attachment; bHasColor exists so a DUAL
 		// request reads as "what this target is made of" rather than as a switch
@@ -244,6 +261,12 @@ namespace Vsp
 
 		// Alpha blending (src alpha / one minus src alpha) - the 2D default.
 		bool bBlendEnabled = true;
+
+		// Views the render pass this pipeline is built for has to address. 1 is
+		// every pipeline that draws into the window or into a single-view target;
+		// more than 1 builds the pipeline against the MULTIVIEW render pass of
+		// that view count, which is the only pass it may then be bound in.
+		uint32 uViewCount = 1;
 	};
 
 	// One recorded command of a frame. A tagged value with a fixed payload, so

@@ -34,6 +34,21 @@ namespace Vsp
 		uint32 uDeviceId = 0;
 		VulkanFeaturePath eFeaturePath = VulkanFeaturePath::Unsupported;
 		VspString sDeviceName;
+
+		// The device limits the engine's descriptor set is SIZED against, read
+		// from VkPhysicalDeviceLimits: how many sampled images one stage and one
+		// descriptor set may hold. The bindless texture array's per-set capacity
+		// is chosen from them (see VulkanDescriptors::ChooseTextureCapacity).
+		uint32 uMaxPerStageSampledImages = 0;
+		uint32 uMaxDescriptorSetSampledImages = 0;
+
+		// Multiview (Vulkan 1.3 core): whether the device offers it, and how many
+		// views one render pass may address at most. A render pass with a view
+		// mask is what renders the same geometry into several array layers of one
+		// attachment in one pass; a device that does not offer it can only render
+		// single-view, which the renderer reports rather than silently ignoring.
+		bool bSupportsMultiview = false;
+		uint32 uMaxMultiviewViewCount = 1;
 	};
 
 	// -------------------------------------------------------------------------

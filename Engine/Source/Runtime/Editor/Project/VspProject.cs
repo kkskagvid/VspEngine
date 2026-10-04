@@ -3,34 +3,42 @@ using System;
 namespace VspEditor.Project
 {
 	/// <summary>
-	/// THE CURRENT PROJECT, as the .vproject file describes it.
+	/// THE CURRENT PROJECT, as <c>Project/Config.json</c> describes it.
 	///
-	/// A project is IDENTITY (what it is), PATHS (where its parts live), a DEFAULT
-	/// SCENE (what the editor opens), GENERATION settings (how it is built) and
-	/// PACKAGING settings (what a build ships). It is plain data: the editor reads
-	/// it, edits it and writes it back, and nothing in this class touches a file -
-	/// <see cref="VspProjectFile"/> does that.
+	/// A project is IDENTITY (what it is), PATHS (where its parts live), BUILD
+	/// settings (which platform and configuration its content is built for),
+	/// RESOURCE settings (which format its documents are saved in) and PACKAGING
+	/// settings (what a build ships). It is plain data: the editor reads it and
+	/// nothing in this class touches a file - <see cref="VspProjectFile"/> does
+	/// that.
 	///
-	/// Every member has a built-in default, so a project file may state only what
-	/// it cares about; a member that is missing or mistyped keeps its default and
-	/// is counted by the reader, exactly like the game's own project parameters.
+	/// THE FILE IS THE PROJECT'S CONFIGURATION, NOT A DOCUMENT THE EDITOR WRITES.
+	/// The editor used to create and generate a .vproject of its own; it no longer
+	/// does. <c>Project/Config.json</c> belongs to the project (the game stages it,
+	/// next to its assets), it is edited like any other source file, and the editor
+	/// only READS it - so what a project IS cannot drift from what a build staged,
+	/// and a run cannot leave a file behind that nobody wrote on purpose.
+	///
+	/// Every member has a built-in default, so the file may state only what it
+	/// cares about; a member that is missing or mistyped keeps its default and is
+	/// counted by the reader, exactly like the game's own project parameters.
 	/// </summary>
 	public sealed class VspProject
 	{
-		/// <summary>Extension every project file carries.</summary>
-		public const string FileExtension = ".vproject";
+		/// <summary>
+		/// The DIRECTORY the project's configuration is staged in, relative to the
+		/// run directory: a project's own <c>Project</c> folder, staged beside the
+		/// assets it describes.
+		/// </summary>
+		public const string ProjectDirectoryName = "Project";
 
 		/// <summary>
-		/// The DIRECTORY a project file is looked for in, relative to the run
-		/// directory: the same "Config" the engine's own configuration is staged into.
-		///
-		/// The FILE NAME is deliberately not part of this: the editor asks the
-		/// directory what projects are in it (<see cref="VspProjectFile" />), so a game
-		/// whose project is not called "Assembly" is opened by the same editor. What
-		/// used to be here was `Config\\Assembly.vproject` - a literal that named the
-		/// demo's game and made every other project invisible to the editor.
+		/// The FILE NAME of that configuration. It is a fixed name rather than a
+		/// discovered extension: a project is <c>Project/Config.json</c>, exactly
+		/// like the game's own parameters are <c>Config/DemoProject.json</c>, so
+		/// nothing has to guess which file in a directory is the project.
 		/// </summary>
-		public const string ProjectDirectoryName = "Config";
+		public const string ConfigFileName = "Config.json";
 
 		/// <summary>What every member falls back to.</summary>
 		public static readonly VspProject Defaults = new VspProject();
@@ -75,15 +83,18 @@ namespace VspEditor.Project
 
 		// -------- Settings --------
 
-		/// <summary>How the project is generated.</summary>
-		public VspProjectGeneration Generation { get; set; } = new VspProjectGeneration();
+		/// <summary>Which platform and configuration the content is built for.</summary>
+		public VspProjectBuildSettings Build { get; set; } = new VspProjectBuildSettings();
+
+		/// <summary>Which format the project's resource documents are saved in.</summary>
+		public VspProjectResources Resources { get; set; } = new VspProjectResources();
 
 		/// <summary>What a build ships and where it goes.</summary>
 		public VspProjectPackaging Packaging { get; set; } = new VspProjectPackaging();
 
 		/// <summary>
 		/// The absolute path of the project's file, or empty while it has none - it
-		/// is where a save writes back to.
+		/// is where the editor reports it read the project from.
 		/// </summary>
 		public string FilePath { get; set; } = string.Empty;
 
@@ -119,9 +130,9 @@ namespace VspEditor.Project
 			}
 
 			// Paths in the project are relative to the RUN directory, exactly like the
-			// engine's own path configuration - the project file itself sits under it
-			// (Config\Assembly.vproject), so resolving against the file's directory
-			// would put "Assets" under "Config".
+			// engine's own path configuration - the project's file sits under it
+			// (Project\Config.json), so resolving against the file's directory would
+			// put "Assets" under "Project".
 			string baseDirectory = VspEngine.Application.ExecutableDirectory;
 			if (string.IsNullOrEmpty(baseDirectory) && !string.IsNullOrEmpty(FilePath))
 			{
@@ -144,7 +155,8 @@ namespace VspEditor.Project
 			AssetDirectory = AssetDirectory,
 			SourceDirectory = SourceDirectory,
 			OutputDirectory = OutputDirectory,
-			Generation = Generation.Clone(),
+			Build = Build.Clone(),
+			Resources = Resources.Clone(),
 			Packaging = Packaging.Clone(),
 			FilePath = FilePath,
 		};

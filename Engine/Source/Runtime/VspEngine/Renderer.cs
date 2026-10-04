@@ -17,7 +17,7 @@ namespace VspEngine
 		/// </summary>
 		public static Material? GetMaterial(Component component)
 		{
-			uint materialHandle = NativeApi.VspComponent_GetMaterial(component.NativeHandle);
+			uint materialHandle = SceneImpl.VspComponent_GetMaterial(component.NativeHandle);
 			return materialHandle != 0 ? new Material(materialHandle) : null;
 		}
 
@@ -28,15 +28,15 @@ namespace VspEngine
 			{
 				throw new System.ArgumentNullException(nameof(material));
 			}
-			NativeApi.VspComponent_SetMaterial(component.NativeHandle, material.NativeHandle);
+			SceneImpl.VspComponent_SetMaterial(component.NativeHandle, material.NativeHandle);
 		}
 
 		/// <summary>Whether this component takes part in the frame.</summary>
 		public static bool IsRenderable(Component component) =>
-			NativeApi.VspComponent_IsRenderable(component.NativeHandle) != 0;
+			SceneImpl.VspComponent_IsRenderable(component.NativeHandle) != 0;
 
 		/// <summary>Makes the component take part in (or drop out of) the frame.</summary>
 		public static void SetRenderable(Component component, bool isRenderable) =>
-			NativeApi.VspComponent_SetRenderable(component.NativeHandle, isRenderable ? 1 : 0);
+			SceneImpl.VspComponent_SetRenderable(component.NativeHandle, isRenderable ? 1 : 0);
 	}
 }

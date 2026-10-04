@@ -34,7 +34,7 @@ namespace VspEditor
 	/// list, after whatever interface the run published, so the editor is on top of
 	/// it.
 	///
-	/// WHO TURNS IT ON. The RUN does: <c>--editor-host</c> makes VspEditor.dll the
+	/// WHO TURNS IT ON. The RUN does: <c>--editor</c> makes VspEditor.dll the
 	/// run's application, and <see cref="EditorGameModule"/> asks
 	/// <see cref="EditorApplication"/> to start. Nothing here decides that.
 	///
@@ -48,14 +48,26 @@ namespace VspEditor
 		// small on purpose: the panels carry their own borders, so a wide gutter would
 		// be a second, emptier border around each one.
 		private const float Margin = EditorPalette.PanelGap;
-		private const float ColumnWidth = 285.0f;
-		private const float RightColumnWidth = 320.0f;
+
+		// THE DESIGN'S COLUMNS: a 288-pixel column of Hierarchy over Project, a
+		// 330-pixel Inspector, and the views taking what is left. They are FIELDS rather
+		// than constants because the design puts a draggable strip between them: a person
+		// who wants a wider hierarchy drags the strip, and the layout follows.
+		private const float DefaultColumnWidth = 288.0f;
+		private const float DefaultRightColumnWidth = 330.0f;
+		private const float MinimumColumnWidth = 180.0f;
+		private const float MinimumRightColumnWidth = 220.0f;
+		private const float MaximumColumnWidth = 560.0f;
+		private const float MaximumRightColumnWidth = 640.0f;
 		private const float PanelGap = EditorPalette.PanelGap;
 
 		// Below these a column would be narrower than its own content, so the layout
 		// falls back rather than drawing something unreadable.
 		private const float MinimumCenterWidth = 180.0f;
 		private const float MinimumRightWidth = 200.0f;
+
+		/// <summary>The room the draggable strip between two columns takes.</summary>
+		private const float ResizerStripWidth = EditorPalette.ResizerWidth;
 
 		// The dock the retained-mode Panel draws, in the bottom-right corner. It is
 		// HIDDEN until it is asked for: it is the retained-mode half of the interface
@@ -86,6 +98,12 @@ namespace VspEditor
 		private const int WellWindowIdBase = 2100;
 		private const int WellWindowIdStride = 16;
 
+		/// <summary>Which tab of the centre window shows the scene.</summary>
+		private const int SceneTabIndex = 0;
+
+		/// <summary>Which tab of the centre window shows the game rather than the scene.</summary>
+		private const int CenterTabGame = 1;
+
 		// The id the first toolbar button is submitted with; the toolbar spaces its own
 		// buttons out from here, and the range is kept clear of the windows above it.
 		private const int ToolbarButtonIdBase = 2400;
@@ -101,8 +119,7 @@ namespace VspEditor
 		// editor draws, because their initial rectangle depends on the target size.
 		private EditorWindowPanel? hierarchyWindow;
 		private EditorWindowPanel? projectWindow;
-		private EditorWindowPanel? sceneViewWindow;
-		private EditorWindowPanel? gameViewWindow;
+		private EditorWindowPanel? centerWindow;
 		private EditorWindowPanel? inspectorWindow;
 
 		private bool hasPlacedWindows;
@@ -113,6 +130,17 @@ namespace VspEditor
 		private MenuBar? menuBar;
 		private Toolbar? toolbar;
 		private bool isGridShown = true;
+
+		// The workspace's own widths, and the drag the strip between two columns makes.
+		private float leftColumnWidth = DefaultColumnWidth;
+		private float rightColumnWidth = DefaultRightColumnWidth;
+		private float resizerDragStartWidth;
+		private float resizerDragStartX;
+		private int draggingResizerSide;
+
+		// The transform space the transform toolbar edits in: world (the default) or the
+		// object's own local space. The design's "Local / Global" control switches it.
+		private bool isLocalSpace;
 
 		/// <summary>
 		/// The action of a menu ROW that is not a control: a separator or a line of
@@ -158,11 +186,10 @@ namespace VspEditor
 		/// <summary>Buttons the toolbar drew last frame.</summary>
 		public int ToolbarButtonCount => toolbar?.DrawnButtonCount ?? 0;
 
-		/// <summary>Windows the editor hosts.</summary>
+		/// <summary>Windows the editor hosts (the centre column is ONE window with two tabs).</summary>
 		public int WindowCount =>
 			(hierarchyWindow != null ? 1 : 0) + (projectWindow != null ? 1 : 0) +
-			(sceneViewWindow != null ? 1 : 0) + (gameViewWindow != null ? 1 : 0) +
-			(inspectorWindow != null ? 1 : 0);
+			(centerWindow != null ? 1 : 0) + (inspectorWindow != null ? 1 : 0);
 
 		/// <summary>Fields the inspector drew last frame.</summary>
 		public int InspectorFieldCount => inspectorPanel.FieldCount;
@@ -173,8 +200,12 @@ namespace VspEditor
 		/// <summary>Assets the asset browser found.</summary>
 		public int ProjectAssetCount => projectPanel.AssetCount;
 
-		/// <summary>Whether the Scene view drew a frame (for a host that reports).</summary>
-		public bool HasDrawnSceneView => sceneViewPanel.DrawnFrameCount > 0;
+		/// <summary>
+		/// Whether the Scene view has been LAID OUT - which, with the centre column's
+		/// tabs, is the honest question: a view behind the Game tab is laid out every
+		/// frame (so the host keeps a picture for it) and drawn only when it is in front.
+		/// </summary>
+		public bool HasSceneViewLayout => sceneViewPanel.HasViewportBounds;
 
 		/// <summary>True once the Scene view has a camera of its own to navigate.</summary>
 		public bool HasSceneViewCamera => sceneViewPanel.HasEditorCamera;
@@ -189,8 +220,8 @@ namespace VspEditor
 			sceneViewPanel.ViewCamera = camera;
 		}
 
-		/// <summary>Whether the Game view drew a frame (for a host that reports).</summary>
-		public bool HasDrawnGameView => gameViewPanel.DrawnFrameCount > 0;
+		/// <summary>Whether the Game view has been laid out (see <see cref="HasSceneViewLayout" />).</summary>
+		public bool HasGameViewLayout => gameViewPanel.HasViewportBounds;
 
 		/// <summary>How many levels deep the scene's parent chains go (0 = no parenting).</summary>
 		public int HierarchyDeepestDepth => hierarchyPanel.DeepestDepth;
@@ -240,6 +271,13 @@ namespace VspEditor
 				return;
 			}
 
+			// THE EDITOR DRAWS WITH ITS OWN THEME (see EditorTheme): the engine's widgets -
+			// an input field, a toggle, a slider - read the frame's theme, and the engine's
+			// default is a game's look. It is put back before this returns, so the game's
+			// own interface keeps the theme it was drawn with.
+			UiTheme previousTheme = ui.Theme;
+			ui.Theme = EditorTheme.Current;
+
 			SceneRecord scene = SceneSerializer.CaptureScene();
 
 			// THE BACKDROP: what is behind a gap between two panels, and what a panel that
@@ -247,17 +285,25 @@ namespace VspEditor
 			ui.Rectangle(new UiRect(0.0f, 0.0f, width, height), EditorPalette.WindowBackground);
 
 			EnsureChrome();
+
+			// The menu bar's right end says what the editor has open; the project itself is
+			// named again in the status bar, which is the design's own place for it.
 			menuBar!.RightText = DescribeProject();
+			SyncToolbarSelection();
+
 			float chromeHeight = menuBar.Draw(ui, font, new UiRect(0.0f, 0.0f, width, EditorPalette.MenuBarHeight));
 			toolbar!.Draw(ui, font, new UiRect(0.0f, chromeHeight, width, EditorPalette.ToolbarHeight), ToolbarButtonIdBase);
 
 			EnsureWindows();
+
+			// The drag on a strip between two columns is read BEFORE the layout runs, so
+			// the frame that is drawn is the frame the new width belongs to.
+			UpdateColumnResizers(ui);
 			LayoutWindows(width, height);
 
 			EditorWindowPanel hierarchyWindow = this.hierarchyWindow!;
 			EditorWindowPanel projectWindow = this.projectWindow!;
-			EditorWindowPanel sceneViewWindow = this.sceneViewWindow!;
-			EditorWindowPanel gameViewWindow = this.gameViewWindow!;
+			EditorWindowPanel centerWindow = this.centerWindow!;
 			EditorWindowPanel inspectorWindow = this.inspectorWindow!;
 
 			// THE HIERARCHY FIRST: a click in the tree is what the inspector then shows,
@@ -301,37 +347,58 @@ namespace VspEditor
 			// the view none - a drag would move whatever camera the view fell back to, so
 			// the view stops navigating instead.
 			sceneViewPanel.IsNavigationEnabled = sceneViewPanel.HasEditorCamera;
+			sceneViewPanel.IsLocalSpace = isLocalSpace;
 
-			UiRect sceneViewContent = sceneViewWindow.Draw(ui, font, WellWindowIdBase + (WellWindowIdStride * 2), WindowPadding);
-			ReportWindowMove(sceneViewWindow);
-			if (HasContentArea(sceneViewContent))
-			{
-				// THE VIEW DRAWS ITSELF, chrome and report rows included (see
-				// ViewportPanel): the grid goes over the PICTURE, which is the rectangle the
-				// view just laid out, so what a person sees has the design's grid over it
-				// without a second toolbar above it.
-				sceneViewPanel.Draw(ui, font, sceneViewContent);
-				DrawGridOverlay(ui, sceneViewPanel.LastViewportBounds);
-			}
+			// THE CENTRE COLUMN IS ONE WINDOW WITH TWO TABS. The tab in front draws - its
+			// chrome, its picture and its report rows - and the tab behind is LAID OUT, so
+			// the host keeps rendering a picture for it and switching tabs shows one rather
+			// than an empty rectangle (ViewportPanel.LayoutPicture).
+			sceneViewPanel.SelectedRecord = FindObjectRecord(scene, SelectedGameObjectHandle);
 
-			UiRect gameViewContent = gameViewWindow.Draw(ui, font, WellWindowIdBase + (WellWindowIdStride * 3), WindowPadding);
-			ReportWindowMove(gameViewWindow);
-			if (HasContentArea(gameViewContent))
+			UiRect centerContent = centerWindow.Draw(ui, font, WellWindowIdBase + (WellWindowIdStride * 2), WindowPadding);
+			ReportWindowMove(centerWindow);
+			if (HasContentArea(centerContent))
 			{
-				gameViewPanel.Draw(ui, font, gameViewContent);
+				if (centerWindow.ActiveTabIndex == CenterTabGame)
+				{
+					gameViewPanel.Draw(ui, font, centerContent);
+					sceneViewPanel.LayoutPicture(centerContent);
+				}
+				else
+				{
+					// THE VIEW DRAWS ITSELF, chrome and report rows included (see
+					// ViewportPanel): the grid goes over the PICTURE, which is the rectangle
+					// the view just laid out, so what a person sees has the design's grid
+					// over it without a second toolbar above it.
+					sceneViewPanel.Draw(ui, font, centerContent);
+					DrawGridOverlay(ui, sceneViewPanel.LastViewportBounds);
+					gameViewPanel.LayoutPicture(centerContent);
+				}
 			}
 
 			// Read AFTER the hierarchy drew: the selection this frame is the one the
 			// click in that call just made.
-			UiRect inspectorContent = inspectorWindow.Draw(ui, font, WellWindowIdBase + (WellWindowIdStride * 4), WindowPadding);
+			UiRect inspectorContent = inspectorWindow.Draw(ui, font, WellWindowIdBase + (WellWindowIdStride * 3), WindowPadding);
 			ReportWindowMove(inspectorWindow);
 			if (HasContentArea(inspectorContent))
 			{
-				inspectorPanel.Draw(ui, font, inspectorContent, scene, SelectedGameObjectHandle);
+				// THE INSPECTOR EDITS THE LIVE OBJECT, not the captured record: what a
+				// person changes here is the transform and the components the game is
+				// running, seen through the same public API the game itself uses.
+				inspectorPanel.Draw(ui, font, inspectorContent, selectedObject, scene);
 			}
+
+			// THE STRIPS LAST, so the hover they draw is on top of the panels either side
+			// of them, exactly as the design's resizer is.
+			DrawColumnResizers(ui);
 
 			DrawStatusBar(ui, font, width, height);
 			UpdateDock(width, height);
+
+			// The frame's theme goes back exactly as it was found: everything drawn AFTER
+			// the editor - and every canvas of the NEXT frame - is a game's interface, not
+			// the editor's.
+			ui.Theme = previousTheme;
 		}
 
 		/// <summary>
@@ -362,8 +429,7 @@ namespace VspEditor
 
 			EditorWindowPanel hierarchyWindow = this.hierarchyWindow!;
 			EditorWindowPanel projectWindow = this.projectWindow!;
-			EditorWindowPanel sceneViewWindow = this.sceneViewWindow!;
-			EditorWindowPanel gameViewWindow = this.gameViewWindow!;
+			EditorWindowPanel centerWindow = this.centerWindow!;
 			EditorWindowPanel inspectorWindow = this.inspectorWindow!;
 
 			float top = ContentTop + Margin;
@@ -373,12 +439,15 @@ namespace VspEditor
 				columnHeight = 1.0f;
 			}
 
+			// The strips a person drags sit BETWEEN the columns, so the room a column
+			// takes is its width plus the strip beside it.
 			float leftLeft = Margin;
-			float leftWidth = MathF.Min(ColumnWidth, width * 0.42f);
-			float rightWidth = MathF.Min(RightColumnWidth, width * 0.42f);
+			float maximumLeftWidth = MathF.Max(MinimumColumnWidth, (width - (Margin * 2.0f) - MinimumCenterWidth - ResizerStripWidth - (PanelGap * 4.0f)) * 0.5f);
+			float leftWidth = Math.Clamp(leftColumnWidth, MinimumColumnWidth, MathF.Min(MaximumColumnWidth, maximumLeftWidth));
+			float rightWidth = Math.Clamp(rightColumnWidth, MinimumRightColumnWidth, MathF.Min(MaximumRightColumnWidth, width * 0.45f));
 			float rightLeft = width - Margin - rightWidth;
-			float centerLeft = leftLeft + leftWidth + PanelGap;
-			float centerWidth = rightLeft - PanelGap - centerLeft;
+			float centerLeft = leftLeft + leftWidth + PanelGap + ResizerStripWidth;
+			float centerWidth = rightLeft - PanelGap - ResizerStripWidth - centerLeft;
 
 			float hierarchyHeight = columnHeight * 0.42f;
 			float projectTop = top + hierarchyHeight + PanelGap;
@@ -386,42 +455,35 @@ namespace VspEditor
 
 			if (!hasPlacedWindows || !hasMovedAWindow)
 			{
-				// The Project view needs room for its whole report - the folder rows and the
-				// tiles under them. The split gives it that when the target can afford it and
-				// the Hierarchy the rest; the views themselves say how many rows they drew
-				// (Editor: hierarchy ... project N item(s)), so a target too small to show
-				// them all says so rather than hiding it.
-				float availableColumnHeight = columnHeight - PanelGap;
-				float reservedProjectHeight = MathF.Min(ProjectReportHeight, MathF.Max(0.0f, availableColumnHeight - HierarchyMinimumHeight));
-				if (reservedProjectHeight > projectHeight)
-				{
-					// The room comes OFF THE HIERARCHY, which is the panel above it and
-					// the only one that can give any up without leaving the column.
-					hierarchyHeight -= (reservedProjectHeight - projectHeight);
-					projectHeight = reservedProjectHeight;
-					projectTop = top + hierarchyHeight + PanelGap;
-				}
+				// THE DESIGN'S SPLIT: the Hierarchy takes 43 per cent of the column and
+				// the Project the rest. The Project view keeps a floor of its own so the
+				// folder rows and the tiles under them are never squeezed to nothing; a
+				// target too small for that says so through the row counts it reports
+				// (Editor: hierarchy ... project N item(s)) rather than by hiding it.
+				float designHierarchyHeight = columnHeight * 0.43f;
+				float reservedProjectHeight = MathF.Min(ProjectReportHeight, MathF.Max(0.0f, columnHeight - PanelGap - HierarchyMinimumHeight));
+				hierarchyHeight = MathF.Max(HierarchyMinimumHeight, MathF.Min(designHierarchyHeight, columnHeight - PanelGap - reservedProjectHeight));
+				projectHeight = MathF.Max(0.0f, columnHeight - hierarchyHeight - PanelGap);
+				projectTop = top + hierarchyHeight + PanelGap;
 
 				hierarchyWindow.Bounds = new UiRect(leftLeft, top, leftWidth, hierarchyHeight);
 				projectWindow.Bounds = new UiRect(leftLeft, projectTop, leftWidth, projectHeight);
 
 				if (centerWidth >= MinimumCenterWidth && rightWidth >= MinimumRightWidth)
 				{
-					// THREE COLUMNS: the views in the middle, the inspector down the right. The
-					// split favours neither: each view reserves a title, a toolbar and two report
-					// rows of its own, so an uneven split would leave the shorter one a strip.
-					float sceneHeight = columnHeight * 0.55f;
-					sceneViewWindow.Bounds = new UiRect(centerLeft, top, centerWidth, sceneHeight);
-					gameViewWindow.Bounds = new UiRect(centerLeft, top + sceneHeight + PanelGap, centerWidth, columnHeight - sceneHeight - PanelGap);
+					// THREE COLUMNS: the views in the middle, the inspector down the right.
+					// THE VIEWS ARE ONE WINDOW WITH TWO TABS, which is the design's centre
+					// column and what the reference implementation does: Scene and Game are
+					// two ways of looking at one thing, so they share the rectangle and the
+					// tab bar is what switches between them.
+					centerWindow.Bounds = new UiRect(centerLeft, top, centerWidth, columnHeight);
 					inspectorWindow.Bounds = new UiRect(rightLeft, top, rightWidth, columnHeight);
 				}
 				else if (centerWidth >= MinimumCenterWidth)
 				{
 					// TWO COLUMNS: the views take the middle and the inspector goes under
 					// them, which is what a target too narrow for three can still show.
-					float sceneHeight = columnHeight * 0.5f;
-					sceneViewWindow.Bounds = new UiRect(centerLeft, top, centerWidth, sceneHeight);
-					gameViewWindow.Bounds = new UiRect(centerLeft, top + sceneHeight + PanelGap, centerWidth, columnHeight - sceneHeight - PanelGap);
+					centerWindow.Bounds = new UiRect(centerLeft, top, centerWidth, columnHeight * 0.55f);
 					inspectorWindow.Bounds = new UiRect(leftLeft, projectTop + projectHeight + PanelGap, leftWidth, HierarchyMinimumHeight);
 				}
 				else
@@ -430,8 +492,7 @@ namespace VspEditor
 					// keeps a usable width.
 					float stackTop = projectTop + projectHeight + PanelGap;
 					float stackHeight = MathF.Max(60.0f, columnHeight * 0.3f);
-					sceneViewWindow.Bounds = new UiRect(leftLeft, stackTop, leftWidth, stackHeight);
-					gameViewWindow.Bounds = new UiRect(leftLeft, stackTop, leftWidth, stackHeight);
+					centerWindow.Bounds = new UiRect(leftLeft, stackTop, leftWidth, stackHeight);
 					inspectorWindow.Bounds = new UiRect(leftLeft, stackTop, leftWidth, stackHeight);
 				}
 
@@ -440,10 +501,23 @@ namespace VspEditor
 
 			// KEEP EVERY WINDOW ON SCREEN: a window dragged past the edge of a target
 			// that then shrank would be unreachable, with no way to drag it back.
+			// THE STRIPS BETWEEN THE COLUMNS: the design's draggable gaps. Their
+			// rectangles are remembered here because the drag that changes a column's
+			// width is read before the next layout runs.
+			leftResizerBounds = new UiRect(
+				leftLeft + leftWidth + (PanelGap * 0.5f),
+				top,
+				ResizerStripWidth,
+				columnHeight);
+			rightResizerBounds = new UiRect(
+				rightLeft - PanelGap - ResizerStripWidth + (PanelGap * 0.5f),
+				top,
+				ResizerStripWidth,
+				columnHeight);
+
 			hierarchyWindow.ClampToViewport(width, height, Margin);
 			projectWindow.ClampToViewport(width, height, Margin);
-			sceneViewWindow.ClampToViewport(width, height, Margin);
-			gameViewWindow.ClampToViewport(width, height, Margin);
+			centerWindow.ClampToViewport(width, height, Margin);
 			inspectorWindow.ClampToViewport(width, height, Margin);
 		}
 
@@ -471,39 +545,54 @@ namespace VspEditor
 			// FILE: what a person does TO the project.
 			MenuBar.Menu fileMenu = menuBar.AddMenu("File");
 			fileMenu.Items.Add(new MenuBar.MenuItem("Save Scene", OnSaveSceneRequested));
-			fileMenu.Items.Add(new MenuBar.MenuItem("Save Project", OnSaveProjectRequested));
+			fileMenu.Items.Add(new MenuBar.MenuItem("Save Scene (F2)", NoAction));
+			// There is no "Save Project" row: the project file belongs to the project
+			// (Project/Config.json, staged by its build and edited like any other
+			// source file), so the editor has nothing to write back.
 			fileMenu.Items.Add(new MenuBar.MenuItem("", NoAction));
 
-			// EDIT: what a person does to the SELECTION. Every row is the SAME one step the
-			// transform toolbar makes, so the menu is a second way to reach it rather than a
-			// second implementation of it.
+			// EDIT: what a person does to the SELECTION and to the RUN. Every transform row
+			// is the SAME one step the transform toolbar makes, so the menu is a second way
+			// to reach it rather than a second implementation of it; the play rows go
+			// through PlayMode, which is the one place that owns the simulation's state.
 			MenuBar.Menu editMenu = menuBar.AddMenu("Edit");
 			editMenu.Items.Add(new MenuBar.MenuItem("Move the selection", () => TransformSelectionToolbar("position")));
 			editMenu.Items.Add(new MenuBar.MenuItem("Turn the selection", () => TransformSelectionToolbar("rotation")));
 			editMenu.Items.Add(new MenuBar.MenuItem("Scale the selection", () => TransformSelectionToolbar("scale")));
+			editMenu.Items.Add(new MenuBar.MenuItem("", NoAction));
+			editMenu.Items.Add(new MenuBar.MenuItem("Play", OnPlayToggleRequested));
+			editMenu.Items.Add(new MenuBar.MenuItem("Pause", OnPauseRequested));
+			editMenu.Items.Add(new MenuBar.MenuItem("Step one frame", OnStepRequested));
+			editMenu.Items.Add(new MenuBar.MenuItem("Stop", OnStopPlayRequested));
 
 			// ASSETS: what a person does to the PROJECT'S CONTENT.
 			MenuBar.Menu assetsMenu = menuBar.AddMenu("Assets");
 			assetsMenu.Items.Add(new MenuBar.MenuItem("Create an asset", () => projectPanel.CreateSelectedType()));
 			assetsMenu.Items.Add(new MenuBar.MenuItem("Delete the selected asset", () => projectPanel.DeleteSelected()));
+			assetsMenu.Items.Add(new MenuBar.MenuItem("Save the scene", OnSaveSceneRequested));
 			assetsMenu.Items.Add(new MenuBar.MenuItem("Refresh", () => projectPanel.RequestRefresh()));
 
 			// GAMEOBJECT: the scene. The editor reaches the scene through the engine's
 			// public API, so what it may do here is what that API offers.
 			MenuBar.Menu gameObjectMenu = menuBar.AddMenu("GameObject");
 			gameObjectMenu.Items.Add(new MenuBar.MenuItem("Select the first object", OnSelectFirstObjectClicked));
+			gameObjectMenu.Items.Add(new MenuBar.MenuItem("Frame the selection in the scene view", OnFrameSelectionClicked));
 			gameObjectMenu.Items.Add(new MenuBar.MenuItem("Objects are created by the game's own code", NoAction));
 
 			// COMPONENT: what an object is made of. Creating one belongs to the game that
 			// owns the object model, so this menu reports rather than pretends.
 			MenuBar.Menu componentMenu = menuBar.AddMenu("Component");
 			componentMenu.Items.Add(new MenuBar.MenuItem("Components are created by the game's own code", NoAction));
+			componentMenu.Items.Add(new MenuBar.MenuItem("The inspector shows what an object already carries", NoAction));
 
 			// WINDOW: the editor's own parts, which is what makes closing one safe.
 			MenuBar.Menu windowMenu = menuBar.AddMenu("Window");
 			windowMenu.Items.Add(new MenuBar.MenuItem("Show every window", OnShowEveryWindowClicked));
 			windowMenu.Items.Add(new MenuBar.MenuItem("Reset the layout", OnResetLayoutClicked));
-			windowMenu.Items.Add(new MenuBar.MenuItem("Grid", () => isGridShown = !isGridShown));
+			windowMenu.Items.Add(new MenuBar.MenuItem("Show the Scene view (Ctrl+1)", OnShowSceneTabClicked));
+			windowMenu.Items.Add(new MenuBar.MenuItem("Show the Game view (Ctrl+2)", OnShowGameTabClicked));
+			windowMenu.Items.Add(new MenuBar.MenuItem("Grid", OnToggleGridClicked));
+			windowMenu.Items.Add(new MenuBar.MenuItem("Local / Global space", OnToggleSpaceClicked));
 			windowMenu.Items.Add(new MenuBar.MenuItem("Editor dock", OnToggleDockClicked));
 
 			// HELP: what the editor is and what it is doing.
@@ -513,25 +602,45 @@ namespace VspEditor
 
 			toolbar = new Toolbar();
 
-			// THE TOOLS at the left: the transform channel, which is ONE choice out of
-			// three, and the grid.
-			toolbar.AddButton("Move", () => SetTransformChannel("position"), "channel", ToolbarSection.Left);
-			toolbar.AddButton("Rotate", () => SetTransformChannel("rotation"), "channel", ToolbarSection.Left);
-			toolbar.AddButton("Scale", () => SetTransformChannel("scale"), "channel", ToolbarSection.Left);
-			toolbar.AddButton("Grid", () => isGridShown = !isGridShown, "", ToolbarSection.Left);
+			// THE TOOLS at the left, as the design draws them: a MARK per tool, one of
+			// them the current one. Hand pans the view, and the other five choose which
+			// part of the transform a step edits - which is what the transform strip and
+			// the arrow keys then act on (see SceneViewPanel.SelectTool).
+			toolbar.AddButton("", () => OnToolSelected("hand"), ToolGroupName, ToolbarSection.Left, EditorIcon.Hand);
+			toolbar.AddButton("", () => OnToolSelected("move"), ToolGroupName, ToolbarSection.Left, EditorIcon.Move);
+			toolbar.AddButton("", () => OnToolSelected("rotate"), ToolGroupName, ToolbarSection.Left, EditorIcon.Rotate);
+			toolbar.AddButton("", () => OnToolSelected("scale"), ToolGroupName, ToolbarSection.Left, EditorIcon.Scale);
+			toolbar.AddButton("", () => OnToolSelected("rect"), ToolGroupName, ToolbarSection.Left, EditorIcon.Rect);
+			toolbar.AddButton("", () => OnToolSelected("transform"), ToolGroupName, ToolbarSection.Left, EditorIcon.Transform);
+			toolbar.AddSeparator();
+
+			// The three view controls beside them: where the scene view looks, which space
+			// a transform is edited in, and whether the grid is drawn. Each one is a MARK
+			// whose pressed state IS the state it names.
+			toolbar.AddButton("", OnFrameSelectionClicked, "", ToolbarSection.Left, EditorIcon.Pivot);
+			toolbar.AddButton("", OnToggleSpaceClicked, SpaceGroupName, ToolbarSection.Left, EditorIcon.Space);
+			toolbar.AddButton("", OnToggleGridClicked, GridGroupName, ToolbarSection.Left, EditorIcon.Grid);
 
 			// THE PLAY CONTROLS in the middle: they are buttons rather than a group, each
 			// one an ACTION, and the state they change is PlayMode's own. PLAY is the one
 			// control that starts something, which is why it carries its own colour.
-			Toolbar.ToolbarButton playButton = toolbar.AddButton("Play", OnPlayToggleRequested, "play", ToolbarSection.Center);
+			Toolbar.ToolbarButton playButton = toolbar.AddButton("", OnPlayToggleRequested, "", ToolbarSection.Center, EditorIcon.Play);
 			playButton.LabelColor = EditorPalette.PlayGreen;
-			toolbar.AddButton("Pause", OnPlayToggleRequested, "play", ToolbarSection.Center);
-			toolbar.AddButton("Stop", OnStopPlayRequested, "play", ToolbarSection.Center);
+			toolbar.AddButton("", OnPauseRequested, "", ToolbarSection.Center, EditorIcon.Pause);
+			toolbar.AddButton("", OnStepRequested, "", ToolbarSection.Center, EditorIcon.Step);
+			toolbar.AddButton("", OnStopPlayRequested, "", ToolbarSection.Center, EditorIcon.Stop);
 
-			// THE VIEW CONTROLS at the right.
-			toolbar.AddButton("Windows", OnShowEveryWindowClicked, "", ToolbarSection.Right);
-			toolbar.AddButton("Refresh Assets", () => projectPanel.RequestRefresh(), "", ToolbarSection.Right);
+			// THE VIEW CONTROLS at the right: which layers the hierarchy shows, and where
+			// the windows are put.
+			toolbar.AddTextButton("Layers", OnCycleLayerFilterClicked, ToolbarSection.Right);
+			toolbar.AddTextButton("Layout", OnResetLayoutClicked, ToolbarSection.Right);
 		}
+
+		// The names of the toolbar's toggle groups: the tools are one choice, and the
+		// space and the grid are each a mark whose pressed state is its own state.
+		private const string ToolGroupName = "tool";
+		private const string SpaceGroupName = "space";
+		private const string GridGroupName = "grid";
 
 		/// <summary>
 		/// The grid the design draws over the scene view. It is drawn OVER the picture
@@ -549,10 +658,15 @@ namespace VspEditor
 		}
 
 		/// <summary>
-		/// The strip along the bottom: what the run is doing, what the project holds and
-		/// which object is selected. Every item is read from the thing that owns it - the
-		/// play state from <see cref="PlayMode"/>, the counts from the panels that drew
-		/// them - so the status bar cannot say something the editor is not doing.
+		/// The strip along the bottom, which is the design's: a lamp and what the run is
+		/// doing at the left, the project's own counts beside it, and the frame rate and
+		/// the project's identity at the right.
+		///
+		/// Every item is read from the thing that owns it - the play state from
+		/// <see cref="PlayMode"/>, the counts from the panels that drew them, the frame
+		/// rate from the engine's own clock - so the status bar cannot say something the
+		/// editor is not doing. Nothing on it is a control, for the same reason: an item
+		/// that looked pressable and was only a fact would be a lie about the editor.
 		/// </summary>
 		private void DrawStatusBar(ImmediateUi ui, Font? font, int width, int height)
 		{
@@ -560,28 +674,60 @@ namespace VspEditor
 			ui.Rectangle(barBounds, EditorPalette.HeaderBackground);
 			ui.Rectangle(new UiRect(barBounds.Left, barBounds.Top, barBounds.Width, ui.Theme.LineThickness), EditorPalette.Border);
 
-			float itemLeft = barBounds.Left + 8.0f;
+			float itemLeft = barBounds.Left + 12.0f;
 
-			// The PLAY STATE, with a dot whose colour says it: green while a session runs,
-			// grey while none does.
-			Color stateColor = PlayMode.IsActive ? EditorPalette.PlayGreen : EditorPalette.TextFaint;
-			EditorDraw.Icon(ui, itemLeft, barBounds.Top + ((barBounds.Height - EditorPalette.IconSize) * 0.5f), EditorPalette.IconSize, stateColor);
-			itemLeft += EditorPalette.IconSize + 6.0f;
+			// THE LAMP: green while the editor is ready, amber while a session is running
+			// or held - the one colour that says "this is not the resting state" without
+			// being read.
+			float dotTop = barBounds.Top + ((barBounds.Height - 7.0f) * 0.5f);
+			EditorDraw.StatusDot(ui, itemLeft, dotTop, 7.0f, PlayMode.IsActive ? EditorPalette.StatusWarn : EditorPalette.StatusOk);
+			itemLeft += 7.0f + 7.0f;
 
-			itemLeft = DrawStatusItem(ui, font, barBounds, itemLeft, PlayMode.State.ToString());
+			itemLeft = DrawStatusItem(ui, font, barBounds, itemLeft, DescribeRunState());
 			itemLeft = DrawStatusItem(ui, font, barBounds, itemLeft, "Assets: " + projectPanel.AssetCount);
 			itemLeft = DrawStatusItem(ui, font, barBounds, itemLeft, "Scene: " + hierarchyPanel.ObjectCount + " object(s)");
+			itemLeft = DrawStatusItem(ui, font, barBounds, itemLeft, hierarchyPanel.DescribeLayerFilter());
 
-			string rightText = "VspEditor" + (VspProject.Current.IsValid ? " - " + VspProject.Current.ProjectName + " v" + VspProject.Current.ProjectVersion : string.Empty);
-			float rightWidth = EditorDraw.MeasureText(font, rightText);
-			if (itemLeft + 12.0f < barBounds.Right - rightWidth)
+			// THE RIGHT END, from the outside in: the project first, then the frame rate,
+			// so a narrow target loses the frame rate before it loses what is open.
+			string projectText = "VspEditor" + (VspProject.Current.IsValid
+				? " - " + VspProject.Current.ProjectName + " v" + VspProject.Current.ProjectVersion
+				: string.Empty);
+			float projectWidth = EditorDraw.MeasureText(font, projectText);
+			EditorDraw.Text(ui, font, new UiRect(barBounds.Right - projectWidth - 12.0f, barBounds.Top, projectWidth, barBounds.Height),
+				projectText, EditorPalette.TextFaint);
+
+			string fpsText = "FPS: " + FormatFrameRate(Time.FramesPerSecond);
+			float fpsWidth = EditorDraw.MeasureText(font, fpsText);
+			float fpsLeft = barBounds.Right - projectWidth - 28.0f - fpsWidth;
+			if (fpsLeft > itemLeft + 12.0f)
 			{
-				EditorDraw.Text(ui, font, new UiRect(barBounds.Right - rightWidth - 8.0f, barBounds.Top, rightWidth, barBounds.Height),
-					rightText, EditorPalette.TextFaint);
+				EditorDraw.Text(ui, font, new UiRect(fpsLeft, barBounds.Top, fpsWidth, barBounds.Height), fpsText, EditorPalette.TextDim);
 			}
+		}
 
-			// The bar is a READOUT: nothing on it is a control, because every item is a fact
-			// read from the thing that owns it rather than a setting somebody could change.
+		/// <summary>What the lamp is beside: the run's own state, in a word a person reads.</summary>
+		private static string DescribeRunState()
+		{
+			if (PlayMode.IsPlaying)
+			{
+				return "Playing";
+			}
+			if (PlayMode.IsPaused)
+			{
+				return "Paused - step one frame or resume";
+			}
+			return "Ready";
+		}
+
+		/// <summary>The frame rate as a whole number: a status bar is read, not measured.</summary>
+		private static string FormatFrameRate(float framesPerSecond)
+		{
+			if (framesPerSecond <= 0.0f || float.IsNaN(framesPerSecond) || float.IsInfinity(framesPerSecond))
+			{
+				return "-";
+			}
+			return ((int)MathF.Round(framesPerSecond)).ToString(System.Globalization.CultureInfo.InvariantCulture);
 		}
 
 		/// <summary>Selects the first object the tree drew, so the inspector opens on one.</summary>
@@ -593,9 +739,19 @@ namespace VspEditor
 		/// <summary>One item of the status bar, and where the next one starts.</summary>
 		private static float DrawStatusItem(ImmediateUi ui, Font? font, UiRect barBounds, float left, string text)
 		{
+			if (string.IsNullOrEmpty(text))
+			{
+				return left;
+			}
+
 			float textWidth = EditorDraw.MeasureText(font, text);
+			if (left + textWidth > barBounds.Right - 12.0f)
+			{
+				return left;
+			}
+
 			EditorDraw.Text(ui, font, new UiRect(left, barBounds.Top, textWidth, barBounds.Height), text, EditorPalette.TextDim);
-			return left + textWidth + 16.0f;
+			return left + textWidth + 18.0f;
 		}
 
 		/// <summary>What the menu bar's right end says: the project the editor has open.</summary>
@@ -620,11 +776,16 @@ namespace VspEditor
 				return;
 			}
 
-			hierarchyWindow = new EditorWindowPanel("Hierarchy", default) { MinimumWidth = 180.0f, MinimumHeight = 120.0f };
-			projectWindow = new EditorWindowPanel("Project", default) { MinimumWidth = 180.0f, MinimumHeight = 90.0f };
-			sceneViewWindow = new EditorWindowPanel("Scene", default) { MinimumWidth = 200.0f, MinimumHeight = 140.0f };
-			gameViewWindow = new EditorWindowPanel("Game", default) { MinimumWidth = 200.0f, MinimumHeight = 140.0f };
-			inspectorWindow = new EditorWindowPanel("Inspector", default) { MinimumWidth = 200.0f, MinimumHeight = 120.0f };
+			hierarchyWindow = new EditorWindowPanel("Hierarchy", default) { MinimumWidth = 180.0f, MinimumHeight = 120.0f, Icon = EditorIcon.List };
+			projectWindow = new EditorWindowPanel("Project", default) { MinimumWidth = 180.0f, MinimumHeight = 90.0f, Icon = EditorIcon.Folder };
+			inspectorWindow = new EditorWindowPanel("Inspector", default) { MinimumWidth = 200.0f, MinimumHeight = 120.0f, Icon = EditorIcon.Properties };
+
+			// THE CENTRE COLUMN: one window, two tabs, exactly as the design and the
+			// reference implementation have it. Scene and Game are two views of one thing,
+			// so they share the rectangle and the tab bar is what switches between them.
+			centerWindow = new EditorWindowPanel("Scene", default) { MinimumWidth = 220.0f, MinimumHeight = 180.0f, Icon = EditorIcon.Mesh };
+			centerWindow.AddTab("Scene", EditorIcon.Mesh);
+			centerWindow.AddTab("Game", EditorIcon.Canvas);
 
 			// The view inside a window keeps its own title in the TEXT it draws, so the
 			// panel classes are told not to draw a frame of their own.
@@ -663,9 +824,31 @@ namespace VspEditor
 		{
 			if (hierarchyWindow != null) { hierarchyWindow.IsVisible = true; }
 			if (projectWindow != null) { projectWindow.IsVisible = true; }
-			if (sceneViewWindow != null) { sceneViewWindow.IsVisible = true; }
-			if (gameViewWindow != null) { gameViewWindow.IsVisible = true; }
+			if (centerWindow != null) { centerWindow.IsVisible = true; }
 			if (inspectorWindow != null) { inspectorWindow.IsVisible = true; }
+		}
+
+		/// <summary>
+		/// The record of one object of the captured scene, or null while the scene does
+		/// not hold it. The scene view draws its selection outline from this, so the
+		/// outline and the hierarchy's rows come from ONE reading of the scene.
+		/// </summary>
+		private static SceneObjectRecord? FindObjectRecord(SceneRecord scene, uint gameObjectHandle)
+		{
+			if (scene == null || gameObjectHandle == 0u)
+			{
+				return null;
+			}
+
+			foreach (SceneObjectRecord record in scene.Objects)
+			{
+				if (record.GameObjectHandle == gameObjectHandle)
+				{
+					return record;
+				}
+			}
+
+			return null;
 		}
 
 		/// <summary>
@@ -687,6 +870,235 @@ namespace VspEditor
 		{
 			sceneViewPanel.SelectTransformChannel(channelName);
 			sceneViewPanel.StepSelectedTransform();
+		}
+
+		// -----------------------------------------------------------------
+		// The toolbar's controls
+		// -----------------------------------------------------------------
+
+		/// <summary>
+		/// Makes the toolbar SHOW the state the editor is in: which tool is current,
+		/// whether the transform is edited in local space and whether the grid is drawn.
+		/// A toolbar that kept its own copy of those would be a second source of truth,
+		/// and a key that changed one of them would leave the strip lying about it.
+		/// </summary>
+		private void SyncToolbarSelection()
+		{
+			if (toolbar == null)
+			{
+				return;
+			}
+
+			toolbar.SetSelectedIndex(ToolGroupName, ToolbarIndexOfTool(sceneViewPanel.Tool));
+			toolbar.SetSelectedIndex(SpaceGroupName, isLocalSpace ? ToolbarIndexOfIcon(EditorIcon.Space) : -1);
+			toolbar.SetSelectedIndex(GridGroupName, isGridShown ? ToolbarIndexOfIcon(EditorIcon.Grid) : -1);
+		}
+
+		/// <summary>The index of the button that carries a mark, or -1 while none does.</summary>
+		private int ToolbarIndexOfIcon(EditorIcon icon)
+		{
+			for (int buttonIndex = 0; buttonIndex < toolbar!.Buttons.Count; ++buttonIndex)
+			{
+				if (toolbar.Buttons[buttonIndex].Icon == icon)
+				{
+					return buttonIndex;
+				}
+			}
+			return -1;
+		}
+
+		/// <summary>The toolbar position that draws a tool as the current one.</summary>
+		private int ToolbarIndexOfTool(SceneTool tool) => ToolbarIndexOfIcon(ToolIconOf(tool));
+
+		/// <summary>Which mark a tool draws with - the same one the button carries.</summary>
+		private static EditorIcon ToolIconOf(SceneTool tool) => tool switch
+		{
+			SceneTool.Hand => EditorIcon.Hand,
+			SceneTool.Rotate => EditorIcon.Rotate,
+			SceneTool.Scale => EditorIcon.Scale,
+			SceneTool.Rect => EditorIcon.Rect,
+			SceneTool.Transform => EditorIcon.Transform,
+			_ => EditorIcon.Move,
+		};
+
+		/// <summary>Selects the tool the toolbar's mark stands for.</summary>
+		private void OnToolSelected(string toolName) => sceneViewPanel.SelectTool(toolName);
+
+		/// <summary>Puts the scene view's own pivot on the selection, so it is what the view turns around.</summary>
+		private void OnFrameSelectionClicked() => sceneViewPanel.FrameSelection();
+
+		/// <summary>Switches the transform the toolbar edits between world and local space.</summary>
+		private void OnToggleSpaceClicked()
+		{
+			isLocalSpace = !isLocalSpace;
+			sceneViewPanel.IsLocalSpace = isLocalSpace;
+			Debug.Log("Editor: the transform is now edited in " + (isLocalSpace ? "the object's own local space." : "world space."));
+		}
+
+		/// <summary>Turns the scene view's grid on or off.</summary>
+		private void OnToggleGridClicked() => isGridShown = !isGridShown;
+
+		/// <summary>
+		/// Steps the hierarchy's layer filter on to the next layer the scene holds: All,
+		/// then each layer in turn. It is what the design's "Layers" control does in an
+		/// editor whose scene has layers but no layer settings window.
+		/// </summary>
+		private void OnCycleLayerFilterClicked()
+		{
+			hierarchyPanel.CycleLayerFilter();
+			Debug.Log("Editor: the hierarchy now shows " + hierarchyPanel.DescribeLayerFilter() + ".");
+		}
+
+		/// <summary>
+		/// The Pause control: it holds a running session and lets a held one run again -
+		/// the same two transitions the play button reaches, on the control a person
+		/// reaches for when they are already playing.
+		/// </summary>
+		private void OnPauseRequested()
+		{
+			if (PlayMode.IsPlaying)
+			{
+				PlayMode.Pause();
+			}
+			else if (PlayMode.IsPaused)
+			{
+				PlayMode.Resume();
+			}
+			else
+			{
+				Debug.LogError("PlayMode: Pause() was called while the simulation is stopped; there is nothing to hold.");
+			}
+		}
+
+		/// <summary>Lets exactly one frame of a paused session through (<see cref="PlayMode.Step" />).</summary>
+		private void OnStepRequested() => PlayMode.Step();
+
+		/// <summary>Shows the Scene view in the centre column (the Window menu's row and Ctrl+1).</summary>
+		public void ShowSceneView() => SetCenterTab(SceneTabIndex);
+
+		/// <summary>Shows the Game view in the centre column (the Window menu's row and Ctrl+2).</summary>
+		public void ShowGameView() => SetCenterTab(CenterTabGame);
+
+		/// <summary>Shows the Scene view in the centre column (the Window menu's own row).</summary>
+		private void OnShowSceneTabClicked() => SetCenterTab(SceneTabIndex);
+
+		/// <summary>Shows the Game view in the centre column.</summary>
+		private void OnShowGameTabClicked() => SetCenterTab(CenterTabGame);
+
+		/// <summary>
+		/// Puts one of the centre column's two views in front. It is the one place the
+		/// tab is changed from code, so the Window menu's rows and the keyboard reach the
+		/// same state - and it reports which view is shown, because a keyboard shortcut
+		/// that switched a view silently would be a view that moved for no visible reason.
+		/// </summary>
+		private void SetCenterTab(int tabIndex)
+		{
+			EnsureWindows();
+			if (centerWindow == null)
+			{
+				return;
+			}
+
+			centerWindow.ActiveTabIndex = tabIndex;
+			Debug.Log("Editor: the centre column now shows the "
+				+ (tabIndex == CenterTabGame ? "Game" : "Scene") + " view.");
+		}
+
+		// -----------------------------------------------------------------
+		// The strips between the columns
+		// -----------------------------------------------------------------
+
+		// Where the two draggable strips between the columns were laid out, and how tall
+		// the workspace's columns are. They are remembered because the drag is read
+		// BEFORE the next layout runs - a strip that moved with the pointer it is being
+		// dragged by one frame late is a strip that lags the hand.
+		private UiRect leftResizerBounds;
+		private UiRect rightResizerBounds;
+
+		/// <summary>
+		/// Reads the drag on the strip between two columns. A press that lands on one
+		/// starts a drag, and the column keeps the width the strip was at plus however far
+		/// the pointer has moved - so the strip stays under the hand rather than jumping.
+		///
+		/// The drag is the ONE thing in the workspace that changes the layout's own
+		/// measurements, so it also puts the DEFAULT arrangement back in charge: a person
+		/// who drags a strip is asking for a shape, and a window they dragged earlier
+		/// would otherwise keep the old one.
+		/// </summary>
+		private void UpdateColumnResizers(ImmediateUi ui)
+		{
+			UiInputState input = ui.FrameInput;
+
+			if (input.WasMouseButtonPressed)
+			{
+				if (leftResizerBounds.Contains(input.MousePosition))
+				{
+					draggingResizerSide = -1;
+					resizerDragStartX = input.MousePosition.X;
+					resizerDragStartWidth = leftColumnWidth;
+					hasMovedAWindow = false;
+				}
+				else if (rightResizerBounds.Contains(input.MousePosition))
+				{
+					draggingResizerSide = 1;
+					resizerDragStartX = input.MousePosition.X;
+					resizerDragStartWidth = rightColumnWidth;
+					hasMovedAWindow = false;
+				}
+			}
+
+			if (!input.IsMouseButtonDown)
+			{
+				draggingResizerSide = 0;
+				return;
+			}
+
+			if (draggingResizerSide == 0)
+			{
+				return;
+			}
+
+			float delta = input.MousePosition.X - resizerDragStartX;
+			if (draggingResizerSide < 0)
+			{
+				leftColumnWidth = Math.Clamp(resizerDragStartWidth + delta, MinimumColumnWidth, MaximumColumnWidth);
+			}
+			else
+			{
+				// The right strip is dragged the OTHER way: pulling it right makes the
+				// Inspector narrower, which is what the pointer is doing to the column.
+				rightColumnWidth = Math.Clamp(resizerDragStartWidth - delta, MinimumRightColumnWidth, MaximumRightColumnWidth);
+			}
+		}
+
+		/// <summary>
+		/// Draws the two strips: a hairline that lights up under the pointer and while it
+		/// is being dragged, which is the whole of what the design draws there.
+		/// </summary>
+		private void DrawColumnResizers(ImmediateUi ui)
+		{
+			DrawOneResizer(ui, leftResizerBounds, 21000);
+			DrawOneResizer(ui, rightResizerBounds, 21001);
+		}
+
+		private void DrawOneResizer(ImmediateUi ui, UiRect bounds, int id)
+		{
+			if (bounds.Width <= 0.0f || bounds.Height <= 0.0f)
+			{
+				return;
+			}
+
+			// The strip is an ordinary control, so the pointer's hover is the layer's
+			// answer rather than a second hit test here; the click itself is ignored
+			// because a strip is dragged, not pressed.
+			ui.ButtonControl(id, bounds);
+
+			bool isHot = ui.HotId == id || (draggingResizerSide != 0 &&
+				((id == 21000 && draggingResizerSide < 0) || (id == 21001 && draggingResizerSide > 0)));
+			if (isHot)
+			{
+				ui.Rectangle(new UiRect(bounds.Left + ((bounds.Width - 2.0f) * 0.5f), bounds.Top, 2.0f, bounds.Height), EditorPalette.SelectionHighlight);
+			}
 		}
 
 		// -----------------------------------------------------------------
@@ -748,7 +1160,7 @@ namespace VspEditor
 				return;
 			}
 
-			dockCanvas = new Canvas(UiTheme.CreateDefault());
+			dockCanvas = new Canvas(EditorTheme.Current);
 			dockPanel = new Panel("Editor Dock")
 			{
 				// The dock is a fixture of the editor: it may be moved, but hiding it
@@ -767,11 +1179,6 @@ namespace VspEditor
 			saveSceneButton.Literal = "Save Scene";
 			saveSceneButton.Clicked += OnSaveSceneClicked;
 			dockPanel.AddChild(saveSceneButton);
-
-			Button saveProjectButton = new Button();
-			saveProjectButton.Literal = "Save Project";
-			saveProjectButton.Clicked += OnSaveProjectClicked;
-			dockPanel.AddChild(saveProjectButton);
 
 			// THE PLAY CONTROLS: the editor's simulation switch. Play starts a session
 			// against the scene being edited, the SAME button pauses it and resumes it,
@@ -796,9 +1203,6 @@ namespace VspEditor
 		/// <summary>A menu row or a toolbar button asking for what the dock's button asks for.</summary>
 		private void OnSaveSceneRequested() => OnSaveSceneClicked(null);
 
-		/// <summary>A menu row asking for what the dock's button asks for.</summary>
-		private void OnSaveProjectRequested() => OnSaveProjectClicked(null);
-
 		/// <summary>A toolbar button asking for what the dock's button asks for.</summary>
 		private void OnPlayToggleRequested() => OnPlayToggleClicked(null);
 
@@ -814,11 +1218,6 @@ namespace VspEditor
 		private void OnSaveSceneClicked(Button? button = null)
 		{
 			EditorApplication.SaveScene();
-		}
-
-		private void OnSaveProjectClicked(Button? button = null)
-		{
-			EditorProject.SaveProject(out string _);
 		}
 
 		/// <summary>

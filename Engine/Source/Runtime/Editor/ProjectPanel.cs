@@ -18,7 +18,7 @@ namespace VspEditor
 	/// its asset directory.
 	///
 	/// It is both a reader and an actor, which is what makes it a view of a project
-	/// rather than a report about one: it lists the assets the .vproject's asset
+	/// rather than a report about one: it lists the assets the project configuration's asset
 	/// directory holds - grouped into the FOLDERS they sit in, each with its type and
 	/// its .vmeta GUID - and it can CREATE a new asset, DELETE the selected one, SAVE
 	/// the live scene into the project's default scene and SAVE THE PROJECT FILE back.
@@ -85,7 +85,7 @@ namespace VspEditor
 
 		public void Draw(ImmediateUi ui, Font? font, UiRect bounds)
 		{
-			DrawFrame(ui, bounds, font, "Project");
+			DrawFrame(ui, bounds, font, "Project", EditorIcon.Folder);
 
 			if (needsRefresh)
 			{
@@ -142,8 +142,12 @@ namespace VspEditor
 		{
 			float rowTop = contentBounds.Top;
 
-			UiRect createBounds = new UiRect(contentBounds.Left, rowTop, MathF.Min(120.0f, contentBounds.Width * 0.5f), EditorPalette.SearchRowHeight - 4.0f);
-			if (EditorDraw.ToolButton(ui, font, createBounds, ActionButtonIdBase + 4, "Create " + AssetTypes[newAssetTypeIndex] + " \u25be", false))
+			// CREATE, as the design draws it: a control that names what it will make, with
+			// the caret that says pressing it opens the choice. An immediate panel has no
+			// dropdown, so the caret steps the TYPE: the button always says what the next
+			// asset will be, which is the one thing a person needs from it.
+			UiRect createBounds = new UiRect(contentBounds.Left, rowTop, MathF.Min(126.0f, contentBounds.Width * 0.5f), EditorPalette.SearchRowHeight - 5.0f);
+			if (EditorDraw.TextButton(ui, font, createBounds, ActionButtonIdBase + 4, "Create " + AssetTypes[newAssetTypeIndex], false, true))
 			{
 				RunAction(4);
 			}
@@ -153,14 +157,14 @@ namespace VspEditor
 				createBounds.Right + 4.0f,
 				rowTop,
 				MathF.Max(0.0f, contentBounds.Right - createBounds.Right - 4.0f),
-				EditorPalette.SearchRowHeight - 4.0f);
-			ui.InputFieldControl(SearchFieldId, searchBounds, ref searchText, font, "Search");
+				EditorPalette.SearchRowHeight - 5.0f);
+			EditorDraw.SearchField(ui, font, searchBounds, SearchFieldId, ref searchText, "Search");
 
 			rowTop += EditorPalette.SearchRowHeight;
 
-			// THE ACTIONS, four across: what a person does TO the project rather than what
-			// they look at in it.
-			string[] labels = { "New", "Delete", "Save Scene", "Save Project" };
+			// THE ACTIONS, three across: what a person does TO the project's content
+			// rather than what they look at in it. They are the Assets menu's own rows.
+			string[] labels = { "New", "Delete", "Save Scene" };
 			float gap = 4.0f;
 			float buttonWidth = MathF.Max(40.0f, (contentBounds.Width - (gap * (labels.Length - 1))) / labels.Length);
 
@@ -171,13 +175,13 @@ namespace VspEditor
 					rowTop,
 					buttonWidth,
 					RowHeight);
-				if (EditorDraw.ToolButton(ui, font, buttonBounds, ActionButtonIdBase + buttonIndex, labels[buttonIndex], false))
+				if (EditorDraw.TextButton(ui, font, buttonBounds, ActionButtonIdBase + buttonIndex, labels[buttonIndex], false))
 				{
 					RunAction(buttonIndex);
 				}
 			}
 
-			rowTop += RowHeight + 2.0f;
+			rowTop += RowHeight + 3.0f;
 			++itemCount;
 			return rowTop;
 		}
@@ -195,7 +199,7 @@ namespace VspEditor
 			float rowTop = bounds.Top;
 			UiRect rootBounds = new UiRect(bounds.Left, rowTop, bounds.Width, RowHeight);
 			if (EditorDraw.Row(ui, font, rootBounds, FolderRowIdBase, AssetDirectoryName(), selectedFolderIndex < 0, 4.0f,
-				hasCaret: true, isExpanded: true, iconColor: EditorPalette.AssetFolder))
+				hasCaret: true, isExpanded: true, icon: EditorIcon.Folder, iconColor: EditorPalette.AssetFolder))
 			{
 				selectedFolderIndex = -1;
 			}
@@ -213,7 +217,7 @@ namespace VspEditor
 				UiRect rowBounds = new UiRect(bounds.Left, rowTop, bounds.Width, RowHeight);
 				bool isSelected = folderIndex == selectedFolderIndex;
 				if (EditorDraw.Row(ui, font, rowBounds, FolderRowIdBase + 1 + folderIndex, LeafName(folder), isSelected,
-					FolderIndent(folder), iconColor: EditorPalette.AssetFolder))
+					FolderIndent(folder), icon: EditorIcon.Folder, iconColor: EditorPalette.AssetFolder))
 				{
 					selectedFolderIndex = isSelected ? -1 : folderIndex;
 				}
@@ -274,10 +278,15 @@ namespace VspEditor
 					: (ui.HotId == tileId ? EditorPalette.Hover : EditorPalette.PanelBackground);
 				ui.Rectangle(tileBounds, tileFill);
 
+				// The tile's MARK says what KIND it is, drawn in the kind's own colour: at
+				// this size the mark IS the type, which is what the grid is for.
+				string assetKind = AssetKindOf(entry);
 				float iconLeft = tileBounds.Left + ((tileBounds.Width - EditorPalette.TileIconSize) * 0.5f);
-				ui.Rectangle(
+				EditorDraw.Icon(
+					ui,
+					AssetIconFor(assetKind),
 					new UiRect(iconLeft, tileBounds.Top + 6.0f, EditorPalette.TileIconSize, EditorPalette.TileIconSize),
-					EditorPalette.ForAssetKind(AssetKindOf(entry)));
+					EditorPalette.ForAssetKind(assetKind));
 
 				EditorDraw.Text(
 					ui,
@@ -346,6 +355,26 @@ namespace VspEditor
 		private static string AssetKindOf(AssetEntry entry) =>
 			string.IsNullOrEmpty(entry.AssetType) ? "Unknown" : entry.AssetType;
 
+		/// <summary>
+		/// The mark a kind of asset draws with. It is the SAME set the hierarchy uses, so
+		/// a scene object and a scene asset read as the same thing.
+		/// </summary>
+		private static EditorIcon AssetIconFor(string assetKind) => assetKind switch
+		{
+			"Script" => EditorIcon.Script,
+			"Scene" => EditorIcon.Canvas,
+			"Prefab" => EditorIcon.Prefab,
+			"Material" => EditorIcon.Material,
+			"Texture" => EditorIcon.Texture,
+			"Audio" => EditorIcon.Audio,
+			"Shader" => EditorIcon.Shader,
+			"Mesh" => EditorIcon.Mesh,
+			"Model" => EditorIcon.Mesh,
+			"Json" => EditorIcon.Properties,
+			"Data" => EditorIcon.Properties,
+			_ => EditorIcon.Unknown,
+		};
+
 		private string AssetDirectoryName()
 		{
 			string assetDirectory = VspProject.Current.AssetDirectory;
@@ -412,10 +441,6 @@ namespace VspEditor
 					break;
 
 				case 3:
-					EditorProject.SaveProject(out string _);
-					break;
-
-				case 4:
 					// Cycling the type is how a flat immediate-mode panel chooses one
 					// without a dropdown: the button names the type the next New Asset
 					// will be created as.

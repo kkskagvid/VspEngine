@@ -49,7 +49,7 @@ namespace VspEngine.Assets
 	/// <summary>
 	/// THE PROJECT'S ASSETS, AS A LIST.
 	///
-	/// It walks the asset directory the .vproject names, treats every file that is
+	/// It walks the asset directory the project configuration names, treats every file that is
 	/// not itself a .vmeta as an asset, and reads each asset's .vmeta SIDECAR
 	/// (&lt;file&gt;.vmeta) when there is one. A missing sidecar is reported as "no
 	/// metadata"; a malformed one is reported with its reason; neither stops the

@@ -41,7 +41,7 @@ namespace Hlslcc
 	// THE BINDING SLOT POOL. A block whose name is NOT one of the six fixed names
 	// is not an error any more: it is a block of the PASS'S OWN, and it takes the
 	// next free slot of the pool - bindings k_nUserBlockBindingBase (8) to
-	// k_nMaxBindingSlotCount - 1 (1023) - in DECLARATION ORDER. The first such
+	// k_nMaxBindingSlotCount - 1 (15) - in DECLARATION ORDER. The first such
 	// block of a pass is slot 0 (binding 8), the next slot 1 (binding 9), and so
 	// on. The slot is what the pipeline binds the block with, so the order is part
 	// of the contract between this tool and the engine, and a pass that declares

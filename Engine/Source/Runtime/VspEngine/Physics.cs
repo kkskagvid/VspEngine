@@ -123,10 +123,10 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspPhysics_GetGravity(xyzScratch);
+				PhysicsImpl.VspPhysics_GetGravity(xyzScratch);
 				return new Vector3(xyzScratch[0], xyzScratch[1], xyzScratch[2]);
 			}
-			set => NativeApi.VspPhysics_SetGravity(value.X, value.Y, value.Z);
+			set => PhysicsImpl.VspPhysics_SetGravity(value.X, value.Y, value.Z);
 		}
 
 		/// <summary>
@@ -135,19 +135,19 @@ namespace VspEngine
 		/// </summary>
 		public static bool AutoSimulation
 		{
-			get => NativeApi.VspPhysics_GetAutoSimulation() != 0;
-			set => NativeApi.VspPhysics_SetAutoSimulation(value ? 1 : 0);
+			get => PhysicsImpl.VspPhysics_GetAutoSimulation() != 0;
+			set => PhysicsImpl.VspPhysics_SetAutoSimulation(value ? 1 : 0);
 		}
 
 		/// <summary>Passes the solver makes over the contacts of one step.</summary>
 		public static int SolverIterationCount
 		{
-			get => (int)NativeApi.VspPhysics_GetSolverIterationCount();
-			set => NativeApi.VspPhysics_SetSolverIterationCount((uint)(value > 0 ? value : 1));
+			get => (int)PhysicsImpl.VspPhysics_GetSolverIterationCount();
+			set => PhysicsImpl.VspPhysics_SetSolverIterationCount((uint)(value > 0 ? value : 1));
 		}
 
 		/// <summary>Advances the simulation by one step of the given length.</summary>
-		public static void Step(float deltaTime) => NativeApi.VspPhysics_Step(deltaTime);
+		public static void Step(float deltaTime) => PhysicsImpl.VspPhysics_Step(deltaTime);
 
 		/// <summary>
 		/// Length of one FIXED physics step, in seconds (1/60 by default). This is
@@ -161,22 +161,22 @@ namespace VspEngine
 		/// </summary>
 		public static float FixedTimeStep
 		{
-			get => NativeApi.VspPhysics_GetFixedTimeStep();
-			set => NativeApi.VspPhysics_SetFixedTimeStep(value);
+			get => PhysicsImpl.VspPhysics_GetFixedTimeStep();
+			set => PhysicsImpl.VspPhysics_SetFixedTimeStep(value);
 		}
 
 		/// <summary>Fixed steps the last frame ran (0, 1, 2, ...).</summary>
-		public static int StepsLastFrame => (int)NativeApi.VspPhysics_GetLastFrameStepCount();
+		public static int StepsLastFrame => (int)PhysicsImpl.VspPhysics_GetLastFrameStepCount();
 
 		/// <summary>
 		/// Steps dropped because a frame asked for more than the engine runs at
 		/// once. A non-zero value means the machine could not keep up - the
 		/// simulation slows down rather than freezing the frame.
 		/// </summary>
-		public static int DroppedSteps => (int)NativeApi.VspPhysics_GetDroppedStepCount();
+		public static int DroppedSteps => (int)PhysicsImpl.VspPhysics_GetDroppedStepCount();
 
 		/// <summary>Simulation time accumulated but not yet stepped.</summary>
-		public static float AccumulatedTime => NativeApi.VspPhysics_GetAccumulatedTime();
+		public static float AccumulatedTime => PhysicsImpl.VspPhysics_GetAccumulatedTime();
 
 		/// <summary>
 		/// The nearest collider a ray enters, or <see cref="RaycastResult.None"/>
@@ -194,7 +194,7 @@ namespace VspEngine
 			GameObject? ignoredObject = null)
 		{
 			uint ignoredHandle = ignoredObject != null ? ignoredObject.NativeHandle : 0;
-			uint colliderHandle = NativeApi.VspPhysics_Raycast(
+			uint colliderHandle = PhysicsImpl.VspPhysics_Raycast(
 				origin.X, origin.Y, origin.Z,
 				direction.X, direction.Y, direction.Z,
 				maximumDistance,
@@ -215,12 +215,12 @@ namespace VspEngine
 		}
 
 		/// <summary>Contacts the last step resolved.</summary>
-		public static int ContactCount => (int)NativeApi.VspPhysics_GetContactCount();
+		public static int ContactCount => (int)PhysicsImpl.VspPhysics_GetContactCount();
 
 		/// <summary>One contact of the last step.</summary>
 		public static PhysicsContact GetContact(int contactIndex)
 		{
-			NativeApi.VspPhysics_GetContact((uint)contactIndex, contactHandleScratch, contactValueScratch);
+			PhysicsImpl.VspPhysics_GetContact((uint)contactIndex, contactHandleScratch, contactValueScratch);
 			return new PhysicsContact(
 				contactHandleScratch[0] != 0 ? new Collider(contactHandleScratch[0]) : null,
 				contactHandleScratch[1] != 0 ? new Collider(contactHandleScratch[1]) : null,
@@ -234,7 +234,7 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspPhysics_GetStats(statsScratch);
+				PhysicsImpl.VspPhysics_GetStats(statsScratch);
 				return new PhysicsStats(
 					(int)statsScratch[0],
 					(int)statsScratch[1],

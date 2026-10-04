@@ -1,0 +1,59 @@
+// ---------------------------------------------------------------------------
+// MultiviewProbe - THE ENGINE'S MULTIVIEW PROBE SHADER (.vsf).
+//
+// A multiview pass writes the SAME geometry into several array layers of one
+// attachment. Nothing in the engine's bindless array can read such a layer back
+// (the array holds 2D images, one layer per descriptor), so the only way to see
+// what a per-view shader wrote is to copy a layer out - which is what
+// RenderTarget.TryReadViewPixel does and what the multiview self-test uses this
+// shader for.
+//
+// The fragment stage declares SV_ViewID: the view index the pass is filling. It
+// is the ONE piece of per-view vocabulary a multiview shader has, and this shader
+// is the proof that the engine, HLSLCC and the device all agree about it.
+//
+// HLSLCC turns this file into
+//   MultiviewProbe.vsfo                            the container the ENGINE loads
+//   MultiviewProbe.Probe.vert.spv / .frag.spv      the modules, for a debugger
+//   MultiviewProbe.shader.json                     the manifest, for tools
+//   MultiviewProbe.reflection.json                 the full reflection
+// ---------------------------------------------------------------------------
+
+Properties
+{
+    _ViewStep ("View Step", Float) = 0.0625
+}
+
+Shader "Vsp/MultiviewProbe"
+{
+    // The probe draws wherever it is told to: it is a utility pass, not part of
+    // the scene, so it sits in the geometry queue like any other full-screen pass.
+    Queue = "Geometry"
+
+    Pass "Probe"
+    {
+        #pragma vertex ProbeVertex
+        #pragma fragment ProbeFragment
+
+        #include "MultiviewProbeCommon.hlsl"
+
+        // The engine's uniform-block vocabulary (CONSTANT_BUFFER /
+        // CONSTANT_BUFFER_END) is part of the builtin library.
+        #include <Vsp/ConstantBuffer.hlsl>
+
+        // The engine's per-draw block. A full-screen pass sets it before every
+        // draw it records, so a pass that reads it is the shape every pass of this
+        // engine has; the probe takes its per-view STEP from here rather than from
+        // a literal, which is also what keeps the block part of the module instead
+        // of being optimised away.
+        CONSTANT_BUFFER(PreDraw)
+            float4 ViewStep;        // x = the step the view index is multiplied by
+        CONSTANT_BUFFER_END
+
+        float4 ProbeFragment(MultiviewProbeVertexOutput input, uint viewId : SV_ViewID) : SV_Target0
+        {
+            float value = MultiviewProbeValue(viewId, ViewStep.x);
+            return float4(value, value, value, 1.0f);
+        }
+    }
+}

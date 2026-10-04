@@ -92,6 +92,17 @@ Add-CoreCheck "the Vulkan device was created through the engine bindless path" (
 Add-CoreCheck "the swapchain was created" (Test-LogContains $runLog "Swapchain created")
 Add-CoreCheck "the engine services were shut down in reverse creation order" (Test-LogContains $runLog "Shutting the engine services down")
 
+# ---- The engine's own BINDING TABLE: the capacities it may allocate ----
+# The bindless array's layout declares one variable-count binding whose ceiling is
+# 65535, and the count a SET is really allocated with is the largest of the
+# engine's three capacities the device can hold. Which branch the DEVICE takes is
+# the device's business; that every branch is REACHED by the rule is arithmetic,
+# and the engine answers it while it starts.
+Add-CoreCheck "the engine's bindless-capacity self-test answered every branch" (
+    (Test-LogContains $runLog "\[PASS\] a device that holds 8192 slot\(s\) is allocated 8192") -and
+    (Test-LogContains $runLog "\[PASS\] a device that holds exactly 4096 slot\(s\) is allocated 4096") -and
+    (Test-LogContains $runLog "\[PASS\] a device that cannot hold 4096 slot\(s\) is refused rather than under-sized"))
+
 # ---- The editor LAUNCH POLICY, which is native code in VspCore ----
 Add-CoreCheck "the editor engine self-test passed every check" (Test-LogContains $runLog "SUMMARY: 13 of 13 check.s. passed")
 

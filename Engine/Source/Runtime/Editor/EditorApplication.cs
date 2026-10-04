@@ -28,7 +28,7 @@ namespace VspEditor
 	/// cannot read its project still opens.
 	///
 	/// Nothing here decides that this run IS the editor: its configuration
-	/// (--editor-host) is what made VspEditor.dll the application, and
+	/// (--editor) is what made VspEditor.dll the application, and
 	/// <see cref="EditorGameModule"/> is what calls in once the engine loaded it.
 	///
 	/// Nothing throws.
@@ -299,7 +299,7 @@ namespace VspEditor
 					+ window.InspectorFieldCount
 					+ " field(s), project " + window.ProjectItemCount
 					+ " item(s) (" + window.ProjectAssetCount + " asset(s)), scene and game views "
-					+ (window.HasDrawnSceneView && window.HasDrawnGameView ? "drawn" : "not drawn")
+					+ (window.HasSceneViewLayout && window.HasGameViewLayout ? "laid out" : "not laid out")
 					+ ", scene view picture: " + (window.HasSceneViewTarget ? "yes" : "no")
 					+ ", game view picture: " + (window.HasGameViewTarget ? "yes" : "no")
 					+ " (" + lastRenderedViewCount + " view(s) rendered, " + lastViewDrawCount + " draw(s))"
@@ -385,6 +385,22 @@ namespace VspEditor
 					+ sessionFrameCount + " frame(s) in "
 					+ sessionSeconds.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
 					+ " second(s).");
+			}
+
+			// CTRL+1 AND CTRL+2 CHOOSE WHICH OF THE CENTRE COLUMN'S TWO VIEWS IS IN
+			// FRONT, which is the tab bar's own switch reached from the keyboard: the
+			// digits alone belong to the scene view's transform channels, so the modifier
+			// is what keeps the two apart.
+			if (Input.GetModifier(InputModifier.Control))
+			{
+				if (Input.GetKeyDown(KeyCode.Key1))
+				{
+					window?.ShowSceneView();
+				}
+				else if (Input.GetKeyDown(KeyCode.Key2))
+				{
+					window?.ShowGameView();
+				}
 			}
 
 			PlayMode.AccumulatePlayClock();

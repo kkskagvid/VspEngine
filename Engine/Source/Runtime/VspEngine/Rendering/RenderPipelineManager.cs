@@ -140,6 +140,13 @@ namespace VspEngine.Rendering
 			// what it produced.
 			RenderPipelinePrepasses(pipeline, renderContext);
 
+			// MULTIVIEW RENDERING is answered for on the real device, once, HERE:
+			// the pass it records goes into THIS frame's command list, so the device
+			// really executes a multiview render pass with the pipeline built for it.
+			// It runs with no render pass open and hands the frame back to the back
+			// buffer, exactly like the prepasses above.
+			MultiviewRenderingSelfTest.RunOnce(renderContext);
+
 			// ... and then the ENGINE's own hook, which is where a tool that is not the
 			// run's pipeline draws its off-screen passes (the editor's viewports).
 			InvokeFramePrepassHook(renderContext, frameCamera);
@@ -366,17 +373,17 @@ namespace VspEngine.Rendering
 		{
 			frameDrawItems.Clear();
 
-			uint renderableCount = NativeApi.VspComponent_GetRenderableCount();
+			uint renderableCount = SceneImpl.VspComponent_GetRenderableCount();
 			for (uint renderableIndex = 0; renderableIndex < renderableCount; ++renderableIndex)
 			{
-				uint componentHandle = NativeApi.VspComponent_GetRenderableHandle(renderableIndex);
+				uint componentHandle = SceneImpl.VspComponent_GetRenderableHandle(renderableIndex);
 				if (componentHandle == 0)
 				{
 					continue;
 				}
 
-				uint gameObjectHandle = NativeApi.VspComponent_GetOwnerGameObject(componentHandle);
-				uint transformHandle = NativeApi.VspGameObject_GetTransform(gameObjectHandle);
+				uint gameObjectHandle = SceneImpl.VspComponent_GetOwnerGameObject(componentHandle);
+				uint transformHandle = SceneImpl.VspGameObject_GetTransform(gameObjectHandle);
 				if (transformHandle == 0)
 				{
 					continue;
@@ -384,11 +391,11 @@ namespace VspEngine.Rendering
 
 				// The world matrix is what a vertex stage needs; the position is
 				// the same information in the form a 2D-style pipeline reads.
-				NativeApi.VspTransform_GetWorldMatrix(transformHandle, worldMatrixScratch);
-				NativeApi.VspTransform_GetWorldPosition(transformHandle, positionXyzScratch);
+				SceneImpl.VspTransform_GetWorldMatrix(transformHandle, worldMatrixScratch);
+				SceneImpl.VspTransform_GetWorldPosition(transformHandle, positionXyzScratch);
 				Vector3 position = new Vector3(positionXyzScratch[0], positionXyzScratch[1], positionXyzScratch[2]);
 
-				uint materialHandle = NativeApi.VspComponent_GetMaterial(componentHandle);
+				uint materialHandle = SceneImpl.VspComponent_GetMaterial(componentHandle);
 				frameDrawItems.Add(new RenderDrawItem(
 					componentHandle, transformHandle, position, ToMatrix4x4(worldMatrixScratch), materialHandle));
 			}

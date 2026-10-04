@@ -14,6 +14,7 @@
 #include "Editor/EditorEngine.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Graphics/Rhi/RenderCore.h"
+#include "Graphics/ShaderBindings.h"
 #include "Math/Simd.h"
 #include "Platforms/Vulkan/VulkanRenderer.h"
 #include "Physics/PhysicsWorld.h"
@@ -298,6 +299,30 @@ namespace Vsp
 			return false;
 		}
 
+		// The bindless capacity, when the host named none. It is VALIDATED here for
+		// the same reason the backend is: the layout declares one variable-count
+		// binding, and the count a set is allocated with is one of the engine's
+		// three capacities. A number outside them is not a smaller engine - it is a
+		// descriptor set nothing can hold, so the run stops instead of allocating
+		// whatever the driver happens to do with it.
+		if (config.uBindlessTextureCapacity == 0u)
+		{
+			config.uBindlessTextureCapacity = engineConfiguration.GetBindlessTextureCapacity();
+		}
+		if (config.uBindlessTextureCapacity != 0u &&
+			!ShaderBindings::IsBindlessTextureCapacity(config.uBindlessTextureCapacity))
+		{
+			outErrorText = VspFormat::Format(
+				"the bindless texture capacity {} is not one of the engine's capacities ({} to allocate the smallest "
+				"bindless array, {} for the next size up, {} for the layout's ceiling, or 0 to measure the device).",
+				config.uBindlessTextureCapacity,
+				ShaderBindings::k_nBindlessTextureCapacitySmall,
+				ShaderBindings::k_nBindlessTextureCapacityMedium,
+				ShaderBindings::k_nBindlessTextureCapacityLarge);
+			LOG_ERROR(kLogTag, "{}", outErrorText.GetData());
+			return false;
+		}
+
 		return true;
 	}
 
@@ -348,6 +373,26 @@ namespace Vsp
 		else
 		{
 			LOG_ERROR(kLogTag, "The shadow-matrix self-test reported {} failed check(s): {}", nShadowFailedCheckCount, pShadowReportText);
+		}
+
+		// The BINDLESS CAPACITIES are answered the same way, and for the same
+		// reason: which of the engine's three sizes a device is allocated is
+		// decided by two numbers the device reports, so the branches a large device
+		// never takes (8192, 4096, and a device too small to run this engine at all)
+		// are answered by arithmetic here rather than left to a machine nobody has.
+		char sBindingsSelfTestReport[2048] = {};
+		const int32 nBindingsFailedCheckCount = ShaderBindings::RunSelfTest(
+			sBindingsSelfTestReport, sizeof(sBindingsSelfTestReport));
+
+		const char* pBindingsReportText = sBindingsSelfTestReport;
+		if (nBindingsFailedCheckCount == 0)
+		{
+			LOG_INFO(kLogTag, "{}", pBindingsReportText);
+		}
+		else
+		{
+			LOG_ERROR(kLogTag, "The bindless-capacity self-test reported {} failed check(s): {}",
+				nBindingsFailedCheckCount, pBindingsReportText);
 		}
 
 		// The editor's launch policy is arithmetic over names and flags - no device,
@@ -431,7 +476,11 @@ namespace Vsp
 				: "the C++ operator fallback (Math/Simd.h, no SIMD on this build)");
 
 		// 2. Vulkan renderer (logs its own errors, including unsupported devices).
+		//    A capacity the run FORCED is handed over before the renderer
+		//    initializes: it decides the size of the bindless descriptor sets, and
+		//    those are created while that call runs.
 		m_pImpl->pRenderer = std::make_unique<VulkanRenderer>();
+		m_pImpl->pRenderer->SetBindlessTextureCapacityOverride(m_pImpl->Config.uBindlessTextureCapacity);
 		if (!m_pImpl->pRenderer->Initialize(
 			m_pImpl->pApplication->GetWindow()->GetNativeWindowHandle()))
 		{

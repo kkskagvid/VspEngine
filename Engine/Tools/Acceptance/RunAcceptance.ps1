@@ -255,7 +255,11 @@ foreach ($candidate in $validationLayerCandidates) {
 # The shader half of the acceptance test: HLSLCC must turn the game's shaders
 # into the containers the engine loads.
 Write-Host ""
-& (Join-Path $PSScriptRoot "VerifyShaderCompilation.ps1") -Configuration $Configuration -Platform $Platform
+# The OUTPUT ROOT travels with the call: the compiler that runs is the one THIS
+# run built (and the shaders are written into THIS run's Shaders folder), so a run
+# pointed somewhere else with -OutputRoot verifies its own build rather than
+# whatever the standard tree happens to hold.
+& (Join-Path $PSScriptRoot "VerifyShaderCompilation.ps1") -Configuration $Configuration -Platform $Platform -OutputRoot $OutputRoot
 if ($LASTEXITCODE -ne 0) {
     Write-Error "The shader compilation checks failed."
     exit 1
@@ -466,6 +470,36 @@ Add-BehaviourCheck "the application facade reports the engine's window" (
 # summary is the evidence that shadows and post-processing are not just types.
 Add-BehaviourCheck "the engine's offscreen rendering self-test passed every check" (
     $logText -match "SUMMARY: 44 of 44 check\(s\) passed")
+
+# ---- Multiview rendering -----------------------------------------------------
+# One render pass that writes the same geometry into several array layers. It is
+# answered on the device like the offscreen path is, because its failure mode is a
+# validation error: the self-test creates a target at the DEVICE'S OWN view limit,
+# builds the pipeline that pass requires, records one multiview pass into the frame
+# - and then READS EVERY VIEW BACK, because a multiview target's views are array
+# layers no shader of the engine can sample, and the engine's probe shader writes
+# the view index it was given into the colour. The lines below are what says the
+# views really were filled by one pass with their own values, rather than the same
+# picture written into each layer.
+Add-BehaviourCheck "the engine's multiview rendering self-test recorded a multiview pass" (
+    $logText -match "\[PASS\] a frame can record a pass into the multiview target")
+Add-BehaviourCheck "the engine's multiview self-test filled every view with its own value" (
+    $logText -match "\[PASS\] a pixel of every view of the multiview target can be read back" -and
+    $logText -match "\[PASS\] every view of the multiview target was filled with its own value")
+Add-BehaviourCheck "the engine's multiview self-test saw the view index reach the probe shader" (
+    $logText -match "\[PASS\] the view index reached the probe shader")
+
+# ---- The bindless capacity, in every branch ----------------------------------
+# Which of the engine's three capacities a device is allocated is decided by two
+# numbers the device reports, so the branches a LARGE device never takes - 8192,
+# 4096, and a device too small to run this engine at all - are answered by
+# arithmetic while the engine starts. The two PASS lines are what say the smaller
+# sizes really are reached by the rule and not only by a comment, and the
+# 4096/8192 runs further down force those very sets onto the device.
+Add-BehaviourCheck "the engine's bindless-capacity self-test answered every branch" (
+    ($logText -match "\[PASS\] a device that holds 8192 slot\(s\) is allocated 8192, not the 65535 the layout declares") -and
+    ($logText -match "\[PASS\] a device that holds exactly 4096 slot\(s\) is allocated 4096") -and
+    ($logText -match "\[PASS\] a device that cannot hold 4096 slot\(s\) is refused rather than under-sized"))
 
 # ---- Window resize ----------------------------------------------------------
 # A resize is SCHEDULED by the run, so a run that survives one did so on purpose:
@@ -774,6 +808,171 @@ if (-not $rejection) {
 Write-Output "The engine refused the tampered shader: $($rejection.Line.Trim())"
 
 # ---------------------------------------------------------------------------
+# ... and it refuses a container compiled against the PREVIOUS binding table.
+#
+# The bindless texture array moved into a descriptor set of its own, because
+# Vulkan requires a variable-count binding to be the last binding of the set that
+# declares it. Every container therefore has to be RECOMPILED: one built before
+# the change points its sampled images at set 0 binding 2, which is a hole the
+# engine no longer declares.
+#
+# This patches exactly that - the set and the binding of a SAMPLED IMAGE in the
+# reflection record of a real container - and requires the engine to reject it
+# while loading, naming the place the shader asked for and the place the engine
+# provides. That is the contract the breaking change rests on: an old container is
+# refused by name, never bound to a descriptor that means something else.
+# ---------------------------------------------------------------------------
+$staleBytes = [System.IO.File]::ReadAllBytes($containerPath)
+$staleIndexOffset = [System.BitConverter]::ToUInt32($staleBytes, 16)
+$staleEntryCount = [System.BitConverter]::ToUInt32($staleBytes, 12)
+$staleDataOffset = [System.BitConverter]::ToUInt32($staleBytes, 24)
+
+$sampledImageOffset = -1
+for ($entryIndex = 0; $entryIndex -lt $staleEntryCount; $entryIndex++) {
+    $entryOffset = $staleIndexOffset + ($entryIndex * 324)
+    $reflectionOffset = [System.BitConverter]::ToUInt32($staleBytes, $entryOffset + 20)
+    $inputCount = [System.BitConverter]::ToUInt32($staleBytes, $entryOffset + 28)
+    $outputCount = [System.BitConverter]::ToUInt32($staleBytes, $entryOffset + 32)
+    $resourceCount = [System.BitConverter]::ToUInt32($staleBytes, $entryOffset + 36)
+
+    $resourceBase = $staleDataOffset + $reflectionOffset + 24 + (($inputCount + $outputCount) * 84)
+    for ($resourceIndex = 0; $resourceIndex -lt $resourceCount; $resourceIndex++) {
+        $resourceOffset = $resourceBase + ($resourceIndex * 84)
+        $resourceSet = [System.BitConverter]::ToUInt32($staleBytes, $resourceOffset + 68)
+
+        # The bindless texture array is the ONLY resource of the set the engine
+        # gives its own: k_nBindlessDescriptorSet, which is 1.
+        if ($resourceSet -eq 1) { $sampledImageOffset = $resourceOffset; break }
+    }
+    if ($sampledImageOffset -ge 0) { break }
+}
+
+if ($sampledImageOffset -lt 0) {
+    Write-Error "The container reflects no resource in the bindless set; the stale-table check cannot run."
+    exit 1
+}
+
+# Set 1 binding 0 becomes set 0 binding 2: exactly what the compiler wrote before
+# the change, and exactly what the engine must refuse now.
+[System.Array]::Copy([System.BitConverter]::GetBytes([uint32]0), 0, $staleBytes, $sampledImageOffset + 68, 4)
+[System.Array]::Copy([System.BitConverter]::GetBytes([uint32]2), 0, $staleBytes, $sampledImageOffset + 72, 4)
+
+Copy-Item $containerPath $backupPath -Force
+[System.IO.File]::WriteAllBytes($containerPath, $staleBytes)
+try {
+    Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=20", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
+    $staleLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
+    $staleRejection = Select-String -Path $staleLog.FullName -Pattern "at set 0 binding 2, but the engine provides it at set 1 binding 0"
+}
+finally {
+    Move-Item $backupPath $containerPath -Force
+}
+
+if (-not $staleRejection) {
+    Write-Error "The engine loaded a shader whose textures sit on the PREVIOUS binding table (set 0 binding 2)."
+    exit 1
+}
+Write-Output "The engine refused the container built against the previous binding table: $($staleRejection.Line.Trim())"
+
+# ---------------------------------------------------------------------------
+# The SMALLER BINDLESS ARRAYS, which this device would never choose.
+#
+# Every descriptor set of a frame is allocated with ONE of three capacities and
+# the device decides which. A device that reports room for the whole layout is
+# always given the layout's ceiling, so the 4096 and 8192 allocations are code
+# that never runs on it - and a branch that never runs is a branch that is never
+# checked. The engine's own configuration file can therefore CAP the choice
+# (graphics.bindlessTextureCapacity), and this section forces each smaller size
+# through a real run: the engine has to allocate its sets, write every texture
+# slot and draw its frames with the capacity it was given, with the validation
+# layer watching.
+#
+# The file is written next to the engine for the length of the two runs and put
+# back afterwards, whatever happens; the runs' logs are required to be as clean as
+# the long run's.
+# ---------------------------------------------------------------------------
+$engineConfigurationPath = Join-Path $runDirectory "Resource\engine.json"
+$engineConfigurationBackupPath = Join-Path $runDirectory "Resource\engine.json.acceptance-backup"
+
+if (-not (Test-Path $engineConfigurationPath)) {
+    Write-Error "The engine configuration was not staged next to the engine: $engineConfigurationPath"
+    exit 1
+}
+
+Copy-Item $engineConfigurationPath $engineConfigurationBackupPath -Force
+try {
+    foreach ($forcedCapacity in @(4096, 8192)) {
+        # A minimal file that says exactly one thing beyond the defaults: the
+        # capacity this run wants the bindless sets allocated with.
+        $forcedConfiguration = @"
+{
+  "window": { "title": "Vsp Engine", "width": 1280, "height": 720 },
+  "graphics": { "backend": "vulkan", "bindlessTextureCapacity": $forcedCapacity }
+}
+"@
+        # ASCII on purpose: Windows PowerShell's UTF8 encoding writes a byte-order mark,
+        # and the engine's JSON reader takes the file as it is - a BOM would be a
+        # document it cannot parse, which would silently leave the capacity unforced.
+        Set-Content -Path $engineConfigurationPath -Value $forcedConfiguration -Encoding ASCII
+
+        Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=30", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
+        $forcedLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
+
+        # The long run's own rule, applied to these short ones: an error or a
+        # warning in the log is a failure, which is what catches a validation message
+        # about a descriptor set that was allocated with a size it cannot have.
+        # (This script checks its logs inline rather than through the shared helper,
+        # which the per-project scripts dot-source.)
+        $forcedProblems = @(Select-String -Path $forcedLog.FullName -Pattern "\[ERROR\]|\[WARNING\]|\[FATAL\]")
+        if ($forcedProblems.Count -gt 0) {
+            Write-Error "The run forced to $forcedCapacity logged $($forcedProblems.Count) error(s) or warning(s): $($forcedProblems[0].Line)"
+            exit 1
+        }
+
+        $capacityLine = Select-String -Path $forcedLog.FullName -Pattern ("Bindless descriptors ready \(" + $forcedCapacity + " sampled-image slot\(s\) per set")
+        if (-not $capacityLine) {
+            Write-Error "The run that asked for $forcedCapacity slot(s) did not allocate its bindless sets with them."
+            exit 1
+        }
+        Write-Output "The bindless sets were allocated with $forcedCapacity slot(s), as the run asked: $($capacityLine.Line.Trim())"
+    }
+}
+finally {
+    Move-Item $engineConfigurationBackupPath $engineConfigurationPath -Force
+}
+
+# A capacity that is NOT one of the three is refused while the engine starts,
+# rather than quietly rounded to a size that exists: the file names 5000 here, and
+# the run has to fail with the number and the three capacities it could have been.
+Copy-Item $engineConfigurationPath $engineConfigurationBackupPath -Force
+try {
+    $invalidConfiguration = @"
+{
+  "window": { "title": "Vsp Engine", "width": 1280, "height": 720 },
+  "graphics": { "backend": "vulkan", "bindlessTextureCapacity": 5000 }
+}
+"@
+    Set-Content -Path $engineConfigurationPath -Value $invalidConfiguration -Encoding ASCII
+
+    $invalidExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=5", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory
+    $invalidLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
+    $invalidRefusal = Select-String -Path $invalidLog.FullName -Pattern "the bindless texture capacity 5000 is not one of the engine's capacities"
+}
+finally {
+    Move-Item $engineConfigurationBackupPath $engineConfigurationPath -Force
+}
+
+if ($invalidExitCode -eq 0) {
+    Write-Error "The engine started with a bindless texture capacity that is not one of its three capacities."
+    exit 1
+}
+if (-not $invalidRefusal) {
+    Write-Error "The engine refused a capacity of 5000 without naming it."
+    exit 1
+}
+Write-Output "The engine refused a capacity it does not have: $($invalidRefusal.Line.Trim())"
+
+# ---------------------------------------------------------------------------
 # What the cursor does when a run ALLOWS the pointer to be taken.
 #
 # The run above refused, which is what keeps its scheduled pointer positions
@@ -800,14 +999,14 @@ Write-Output "The engine hid the pointer while the game held it, and gave it bac
 # ---------------------------------------------------------------------------
 # The editor, which is what the ENGINE's immediate-mode interface is for.
 #
-# There is ONE way to open it: a run that asks to HOST the editor (--editor-host),
+# There is ONE way to open it: a run that asks to HOST the editor (--editor),
 # in which VspEditor.dll IS the application and nothing else is in the window. Its
 # views are drawn through the immediate-mode layer into the frame's own draw list,
 # and the editor reports what they drew - which is the only way to tell from the
 # outside that the views answered with real content (the scene's objects, the
 # selection's fields, the project's items).
 # ---------------------------------------------------------------------------
-Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=180", "--fixed-delta-time=16.6667", "--editor-host") -WorkingDirectory $runDirectory | Out-Null
+Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=180", "--fixed-delta-time=16.6667", "--editor") -WorkingDirectory $runDirectory | Out-Null
 $editorLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
 # All three views have to answer with content: the scene's objects, the selected
 # object's fields, and the project's items. An editor that drew only its frames
@@ -835,8 +1034,8 @@ Write-Output "The editor drew its views with content: $($editorDrawn.Line.Trim()
 # The editor's own codecs and project operations answered for themselves.
 #
 # Starting the editor registers the .assets scene codec, runs every suite that
-# registered itself (VspTests.dll: the YAML layer, the .vproject codec, the .vmeta
-# codec, the .assets scene codec, the project operations, the play mode, the editor
+# registered itself (VspTests.dll: the YAML layer, the project configuration codec,
+# the .vmeta codec, the .assets scene codec, the project operations, the play mode, the editor
 # window and the scene view's navigation and transform toolbar) and THEN opens the
 # project and its scene. Each suite prints one PASS/FAIL line per check and a
 # summary; the summaries are distinct numbers on purpose, so a check here cannot be
@@ -846,7 +1045,7 @@ $editorCheckFailures = @()
 
 $editorSelfTestPatterns = @(
     @{ Pattern = "SUMMARY: 12 of 12 check\(s\) passed"; Description = "the editor's YAML layer self-test" },
-    @{ Pattern = "SUMMARY: 11 of 11 check\(s\) passed"; Description = "the editor's .vproject codec self-test" },
+    @{ Pattern = "SUMMARY: 11 of 11 check\(s\) passed"; Description = "the editor's project configuration codec self-test" },
     @{ Pattern = "SUMMARY: 9 of 9 check\(s\) passed";   Description = "the editor's .vmeta codec self-test" },
     # The scene codec is anchored on its own line rather than on a check COUNT: a
     # count is shared with other self-tests, and what has to be true is that the
@@ -865,10 +1064,10 @@ foreach ($editorSelfTest in $editorSelfTestPatterns) {
 # The project was STAGED next to the executable, and the editor OPENED it: the
 # reader reports the project's identity, the asset walk reports the project's own
 # content, and the default scene is read through the codec OR created by the host.
-if (-not (Test-Path (Join-Path $runDirectory "Config\Assembly.vproject"))) {
-    $editorCheckFailures += "the staged project file Config\Assembly.vproject"
+if (-not (Test-Path (Join-Path $runDirectory "Project\Config.json"))) {
+    $editorCheckFailures += "the staged project configuration Project\Config.json"
 }
-# WHAT THE PROJECT IS, staged where its own .vproject says it is: the game's code, its
+# WHAT THE PROJECT IS, staged where its own configuration says it is: the game's code, its
 # shaders and its resources all live under Assets, so a staging step that dropped one
 # group would leave the editor browsing a tree that does not describe the project.
 foreach ($stagedItem in @("Assets\Scripts\Game.cs", "Assets\Shaders\LitCube.vsf", "Assets\Resource\Config\DemoProject.json")) {
@@ -877,7 +1076,7 @@ foreach ($stagedItem in @("Assets\Scripts\Game.cs", "Assets\Shaders\LitCube.vsf"
     }
 }
 if (-not (Select-String -Path $editorLog.FullName -Pattern "VspProject: project 'Assembly' v[0-9.]+ read from")) {
-    $editorCheckFailures += "the .vproject reader reporting the Assembly project"
+    $editorCheckFailures += "the project configuration reader reporting the Assembly project"
 }
 # THE ASSET WALK REPORTS WHAT THE PROJECT HOLDS, BY KIND: its scripts, its shaders and
 # its resources. The COUNTS are deliberately NOT pinned - adding a source file to the
@@ -922,7 +1121,7 @@ Write-Output "The editor's codecs, project operations and views answered for the
 # them. THIS is the run the editor's play controls and transform toolbar are driven
 # in, and the one above is where its suites and its project report come from.
 # ---------------------------------------------------------------------------
-# ONE SWITCH: --editor-host. The core (VspCore's EditorEngine) resolves the editor
+# ONE SWITCH: --editor. The core (VspCore's EditorEngine) resolves the editor
 # assembly beside the executable and makes it the run's application, so nothing
 # here has to know the editor's file name or where it was staged.
 # TWO KEYS ARE SCHEDULED here, because the PLAY CONTROLS are what this run has to
@@ -931,7 +1130,7 @@ Write-Output "The editor's codecs, project operations and views answered for the
 # three seconds of engine time, so both presses are due well inside the run.
 Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @(
     "--silent", "--frames=180", "--fixed-delta-time=16.6667",
-    "--editor-host",
+    "--editor",
     "--key", "0x74:0", "--key", "0x75:0",
     "--key", "0x27:0", "--key", "0x32:0", "--key", "0x27:0",
     "--key", "0x33:0", "--key", "0x27:0") -WorkingDirectory $runDirectory | Out-Null
@@ -1013,7 +1212,7 @@ if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: the tran
 # ---------------------------------------------------------------------------
 Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @(
     "--silent", "--frames=120", "--fixed-delta-time=16.6667",
-    "--editor-host", "--key", "0x71:0") -WorkingDirectory $runDirectory | Out-Null
+    "--editor", "--key", "0x71:0") -WorkingDirectory $runDirectory | Out-Null
 $saveLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
 if (-not (Select-String -Path $saveLog.FullName -Pattern "Editor: saved the scene to the project's default scene")) {
     $standaloneFailures += "the editor saving the scene it is editing to the project's default scene"
@@ -1021,7 +1220,7 @@ if (-not (Select-String -Path $saveLog.FullName -Pattern "Editor: saved the scen
 
 Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @(
     "--silent", "--frames=120", "--fixed-delta-time=16.6667",
-    "--editor-host") -WorkingDirectory $runDirectory | Out-Null
+    "--editor") -WorkingDirectory $runDirectory | Out-Null
 $reloadLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
 
 # THE FILE ITSELF: a scene asset names its kind, carries the PARENT LINK as a record

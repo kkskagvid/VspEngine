@@ -1,8 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Text;
-using System.Text.Json;
 
 using VspEngine;
 
@@ -12,27 +9,33 @@ using JsonDocument = VspEngine.JsonDocument;
 namespace VspEditor.Project
 {
 	/// <summary>
-	/// READS AND WRITES the .vproject file.
+	/// FINDS AND READS <c>Project/Config.json</c>: the file that describes a
+	/// project - its identity, its paths, how its content is BUILT and which
+	/// format its resources are SAVED in.
 	///
-	/// Reading goes through the ENGINE's own JSON reader
-	/// (<see cref="JsonDocument"/>), so a project file, a scene file and a UI
-	/// layout are all read by the one JSON implementation the engine has - and a
-	/// member that is missing or of the wrong type keeps its built-in default and
-	/// is COUNTED, then reported in one summary warning. That is the same contract
-	/// the game's own project parameters follow: a half-written file produces a
-	/// running editor and a log line, never a crash and never a silent zero.
+	/// It is the file that replaced the .vproject, and there are two consequences
+	/// worth stating, because they are the whole point of the change:
 	///
-	/// Writing goes through <see cref="Utf8JsonWriter"/> (the engine's reader is
-	/// read-only), indented and in a stable member order, so a file the editor
-	/// wrote is a file a person can diff and the editor can read back unchanged.
+	///   * THE EDITOR DOES NOT CREATE IT AND DOES NOT WRITE IT. There is no Save
+	///     here and no writer behind it: the file belongs to the project, is
+	///     staged by the project's build next to its assets, and is edited like any
+	///     other source file. A run therefore cannot generate a project file, and
+	///     what a build staged cannot drift from what the editor read.
 	///
-	/// Nothing throws: every file failure is caught where it happens and reported
-	/// through <c>errorText</c> or a false return. NOTHING IS PRINTED HERE EITHER:
-	/// a "Try" call answers whether it worked and why not, and the CALLER decides
-	/// whether that reason is an error worth a log line. That split is what lets a
-	/// negative self-test prove a corrupt file is refused - it reads the reason out
-	/// of <c>errorText</c> and passes - without printing an error the run would
-	/// then have to explain away as deliberate.
+	///   * IT IS READ THROUGH THE ENGINE'S OWN JSON READER
+	///     (<see cref="JsonDocument"/>), so a project file, a scene file, a UI
+	///     layout and the game's own parameters are all read by the one JSON
+	///     implementation the engine has - and a member that is missing or of the
+	///     wrong type keeps its built-in default and is COUNTED, then reported in
+	///     one summary warning. A half-written file produces a running editor and a
+	///     log line, never a crash and never a silent zero.
+	///
+	/// Nothing throws: a file failure comes back as a false return with the reason
+	/// in <c>errorText</c>. NOTHING IS PRINTED HERE EITHER: a "Try" call answers
+	/// whether it worked and why not, and the CALLER decides whether that reason is
+	/// an error worth a log line. That split is what lets a negative self-test
+	/// prove a corrupt file is refused without printing an error the run would then
+	/// have to explain away as deliberate.
 	/// </summary>
 	public static class VspProjectFile
 	{
@@ -41,16 +44,11 @@ namespace VspEditor.Project
 		// -----------------------------------------------------------------
 
 		/// <summary>
-		/// FINDS the project a run staged, without being told its name.
-		///
-		/// A project file is looked for in the engine's configured directory
-		/// (<see cref="VspProject.ProjectDirectoryName"/>) under the executable, and the
-		/// FIRST one whose extension is the project extension is opened. When the
-		/// directory holds several, the caller is TOLD so - the editor opens one of them
-		/// rather than refusing to open any, and says which.
-		///
-		/// This is what replaces a literal file name in the editor: a game whose project
-		/// is called anything at all is found by the same rule.
+		/// FINDS the project a run staged. It is <c>&lt;executable&gt;/Project/Config.json</c>
+		/// - a directory AND a file name, never an extension to search for: a
+		/// project names its own configuration, so the editor opens the one the
+		/// build staged rather than whichever file happened to end in the right
+		/// letters.
 		/// </summary>
 		public static bool TryFindStagedProject(out string filePath, out string errorText)
 		{
@@ -71,24 +69,28 @@ namespace VspEditor.Project
 				return false;
 			}
 
-			string[] candidatePaths = System.IO.Directory.GetFiles(
-				projectDirectory, "*" + VspProject.FileExtension, System.IO.SearchOption.TopDirectoryOnly);
-			if (candidatePaths.Length == 0)
+			string candidatePath = System.IO.Path.Combine(projectDirectory, VspProject.ConfigFileName);
+			if (!System.IO.File.Exists(candidatePath))
 			{
-				errorText = "the '" + projectDirectory + "' directory holds no '" + VspProject.FileExtension + "' file";
+				errorText = "the '" + projectDirectory + "' directory holds no '" + VspProject.ConfigFileName + "'";
 				return false;
 			}
 
-			// A STABLE choice: the file names are sorted so the same run opens the same
-			// project every time, whatever order the file system hands them back in.
-			System.Array.Sort(candidatePaths, System.StringComparer.OrdinalIgnoreCase);
-			filePath = candidatePaths[0];
-			if (candidatePaths.Length > 1)
-			{
-				errorText = "the '" + projectDirectory + "' directory holds " + candidatePaths.Length
-					+ " project(s); '" + System.IO.Path.GetFileName(filePath) + "' was opened";
-			}
+			filePath = candidatePath;
 			return true;
+		}
+
+		/// <summary>The path a project's configuration is looked for at, whether or not it exists.</summary>
+		public static string GetStagedProjectPath()
+		{
+			string executableDirectory = VspEngine.Application.ExecutableDirectory;
+			string relativePath = System.IO.Path.Combine(
+				VspProject.ProjectDirectoryName, VspProject.ConfigFileName);
+			if (string.IsNullOrEmpty(executableDirectory))
+			{
+				return relativePath;
+			}
+			return System.IO.Path.GetFullPath(System.IO.Path.Combine(executableDirectory, relativePath));
 		}
 
 		// -----------------------------------------------------------------
@@ -139,11 +141,16 @@ namespace VspEditor.Project
 			project.SourceDirectory = ReadString(paths, "sourceDirectory", project.SourceDirectory, ref mismatchedMemberCount);
 			project.OutputDirectory = ReadString(paths, "outputDirectory", project.OutputDirectory, ref mismatchedMemberCount);
 
-			JsonNode generation = root.GetMember("generation");
-			project.Generation.TargetPlatform = ReadString(generation, "targetPlatform", project.Generation.TargetPlatform, ref mismatchedMemberCount);
-			project.Generation.TargetConfiguration = ReadString(generation, "targetConfiguration", project.Generation.TargetConfiguration, ref mismatchedMemberCount);
-			project.Generation.CompileShadersAtBuild = ReadBoolean(generation, "compileShadersAtBuild", project.Generation.CompileShadersAtBuild, ref mismatchedMemberCount);
-			project.Generation.EditorEnabledByDefault = ReadBoolean(generation, "editorEnabledByDefault", project.Generation.EditorEnabledByDefault, ref mismatchedMemberCount);
+			// HOW IT IS BUILT: the target platform and configuration, and whether the
+			// shaders are compiled as part of a build.
+			JsonNode build = root.GetMember("build");
+			project.Build.TargetPlatform = ReadString(build, "targetPlatform", project.Build.TargetPlatform, ref mismatchedMemberCount);
+			project.Build.TargetConfiguration = ReadString(build, "targetConfiguration", project.Build.TargetConfiguration, ref mismatchedMemberCount);
+			project.Build.CompileShadersAtBuild = ReadBoolean(build, "compileShadersAtBuild", project.Build.CompileShadersAtBuild, ref mismatchedMemberCount);
+
+			// HOW ITS RESOURCES ARE SAVED.
+			JsonNode resources = root.GetMember("resources");
+			project.Resources.SaveFormat = ReadString(resources, "saveFormat", project.Resources.SaveFormat, ref mismatchedMemberCount);
 
 			JsonNode packaging = root.GetMember("packaging");
 			project.Packaging.OutputDirectory = ReadString(packaging, "outputDirectory", project.Packaging.OutputDirectory, ref mismatchedMemberCount);
@@ -161,7 +168,9 @@ namespace VspEditor.Project
 			Debug.Log("VspProject: project '" + project.ProjectName + "' v" + project.ProjectVersion
 				+ " read from '" + filePath + "' (assembly '" + project.GameAssemblyFileName
 				+ "', assets '" + project.AssetDirectory + "', default scene '"
-				+ project.DefaultSceneAssetPath + "').");
+				+ project.DefaultSceneAssetPath + "', built for " + project.Build.TargetConfiguration
+				+ "|" + project.Build.TargetPlatform + ", resources saved as "
+				+ project.Resources.SaveFormat + ").");
 			return true;
 		}
 
@@ -226,103 +235,6 @@ namespace VspEditor.Project
 				return fallback;
 			}
 			return parent.GetMemberBool(memberName, fallback);
-		}
-
-		// -----------------------------------------------------------------
-		// Writing
-		// -----------------------------------------------------------------
-
-		/// <summary>Renders a project as indented, stable JSON.</summary>
-		public static string ToJson(VspProject project)
-		{
-			using MemoryStream stream = new MemoryStream();
-			using (Utf8JsonWriter writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
-			{
-				writer.WriteStartObject();
-
-				writer.WriteStartObject("project");
-				writer.WriteString("name", project.ProjectName);
-				writer.WriteString("version", project.ProjectVersion);
-				writer.WriteString("gameAssembly", project.GameAssemblyFileName);
-				writer.WriteString("defaultScene", project.DefaultSceneAssetPath);
-				writer.WriteEndObject();
-
-				writer.WriteStartObject("paths");
-				writer.WriteString("shaderSourceDirectory", project.ShaderSourceDirectory);
-				writer.WriteString("assetDirectory", project.AssetDirectory);
-				writer.WriteString("sourceDirectory", project.SourceDirectory);
-				writer.WriteString("outputDirectory", project.OutputDirectory);
-				writer.WriteEndObject();
-
-				writer.WriteStartObject("generation");
-				writer.WriteString("targetPlatform", project.Generation.TargetPlatform);
-				writer.WriteString("targetConfiguration", project.Generation.TargetConfiguration);
-				writer.WriteBoolean("compileShadersAtBuild", project.Generation.CompileShadersAtBuild);
-				writer.WriteBoolean("editorEnabledByDefault", project.Generation.EditorEnabledByDefault);
-				writer.WriteEndObject();
-
-				writer.WriteStartObject("packaging");
-				writer.WriteString("outputDirectory", project.Packaging.OutputDirectory);
-				WritePackagingEntries(writer, "directories", project.Packaging.Directories);
-				WritePackagingEntries(writer, "files", project.Packaging.Files);
-				writer.WriteEndObject();
-
-				writer.WriteEndObject();
-			}
-
-			return Encoding.UTF8.GetString(stream.ToArray());
-		}
-
-		private static void WritePackagingEntries(Utf8JsonWriter writer, string memberName, List<PackagingEntry> entries)
-		{
-			writer.WriteStartArray(memberName);
-			foreach (PackagingEntry entry in entries)
-			{
-				writer.WriteStartObject();
-				writer.WriteString("source", entry.Source);
-				writer.WriteString("destination", entry.Destination);
-				writer.WriteEndObject();
-			}
-			writer.WriteEndArray();
-		}
-
-		/// <summary>
-		/// Writes a project to a file (creating its directory when it does not
-		/// exist). Returns false, with the reason in <c>errorText</c>, when the file
-		/// cannot be written.
-		/// </summary>
-		public static bool Save(string filePath, VspProject project, out string errorText)
-		{
-			errorText = string.Empty;
-			if (string.IsNullOrEmpty(filePath))
-			{
-				errorText = "no project file path was given";
-				return false;
-			}
-			if (project == null)
-			{
-				errorText = "there is no project to write";
-				return false;
-			}
-
-			try
-			{
-				string? directory = Path.GetDirectoryName(filePath);
-				if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-				{
-					Directory.CreateDirectory(directory);
-				}
-
-				File.WriteAllText(filePath, ToJson(project));
-				project.FilePath = filePath;
-				Debug.Log("VspProject: the project '" + project.ProjectName + "' was written to '" + filePath + "'.");
-				return true;
-			}
-			catch (Exception exception)
-			{
-				errorText = "cannot write the project file '" + filePath + "': " + exception.Message;
-				return false;
-			}
 		}
 	}
 }

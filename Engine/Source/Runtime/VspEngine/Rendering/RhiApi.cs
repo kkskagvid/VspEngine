@@ -101,8 +101,14 @@ namespace VspEngine.Rendering
 		// back: the colour attachment and the depth attachment each get a BINDLESS
 		// SLOT of their own, which is the whole hand-off. It is what a shadow map,
 		// a depth texture and a post-processing chain are built from.
+		//
+		// viewCount is how many VIEWS the target has: 1 is an ordinary target, and
+		// more than 1 makes the pass that draws it a MULTIVIEW one - both
+		// attachments become arrays of that many layers and one pass writes every
+		// view. A multiview target is drawn by a pipeline built with the same view
+		// count, because a view mask is part of render pass compatibility.
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-		internal static extern int VspRhi_CreateRenderTarget(uint width, uint height, int hasDepth);
+		internal static extern int VspRhi_CreateRenderTarget(uint width, uint height, int hasDepth, uint viewCount);
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspRhi_DestroyRenderTarget(int renderTarget);
@@ -115,6 +121,26 @@ namespace VspEngine.Rendering
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspRhi_GetRenderTargetHeight(int renderTarget);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern uint VspRhi_GetRenderTargetViewCount(int renderTarget);
+
+		// ONE pixel of ONE VIEW of a live target, as 0xAABBGGRR, or -1 when it
+		// could not be read. It is the only way to see what a pass DREW rather
+		// than what a shader would sample, which is what a multiview test needs.
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern long VspRhi_ReadRenderTargetViewPixel(
+			int renderTarget, uint viewIndex, uint x, uint y);
+
+		// Sampled-image slots one bindless descriptor set has: how many textures
+		// and render-target attachments the engine can hold at once.
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern uint VspRhi_GetBindlessTextureCapacity();
+
+		// Views ONE multiview render pass of this device may address (1 when the
+		// device has no multiview).
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern uint VspRhi_GetMaxMultiviewViewCount();
 
 		// ---- Pipeline state builders ----
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
@@ -144,6 +170,9 @@ namespace VspEngine.Rendering
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspRhi_PipelineBuilderSetBlendEnabled(uint builder, int blendEnabled);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspRhi_PipelineBuilderSetViewCount(uint builder, uint viewCount);
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspRhi_PipelineBuilderBuild(uint builder);

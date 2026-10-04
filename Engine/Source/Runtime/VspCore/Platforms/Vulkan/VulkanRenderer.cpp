@@ -140,6 +140,48 @@ namespace Vsp
 		// 2. Bindless descriptors: layout + pool + one set per frame. The
 		//    texture slots stay empty until the managed render pipeline creates
 		//    its textures through CreateTexture.
+		//
+		//    THE CAPACITY IS MEASURED, NOT ASSUMED. The layout declares the
+		//    engine's ceiling (65535) for its one variable-count binding, and the
+		//    number of slots every SET is actually allocated with is the largest of
+		//    the engine's three capacities (4096 / 8192 / 65535) the device's own
+		//    limits can hold. A device that cannot hold even 4096 cannot run this
+		//    bindless engine, and it is refused here by name.
+		const VulkanDeviceProperties& deviceProperties = m_Context.GetDeviceProperties();
+		m_nBindlessTextureCapacity = VulkanDescriptors::ChooseTextureCapacity(
+			deviceProperties.uMaxPerStageSampledImages,
+			deviceProperties.uMaxDescriptorSetSampledImages);
+		if (m_nBindlessTextureCapacity == 0u)
+		{
+			LOG_ERROR(kLogTag,
+				"Unsupported device: '{}' reports {} sampled image(s) per stage and {} per set, and this engine "
+				"needs at least {} for its bindless texture array.",
+				deviceProperties.sDeviceName,
+				deviceProperties.uMaxPerStageSampledImages,
+				deviceProperties.uMaxDescriptorSetSampledImages,
+				VulkanDescriptors::k_nBindlessTextureCapacitySmall);
+			return false;
+		}
+
+		// A capacity a RUN forced caps what the device would have chosen. The cap
+		// is applied HERE, before any set exists, so the layout, the allocation and
+		// every slot the frame hands out agree about the size of the array.
+		if (m_nBindlessTextureCapacityOverride != 0u)
+		{
+			if (m_nBindlessTextureCapacityOverride < m_nBindlessTextureCapacity)
+			{
+				LOG_INFO(kLogTag,
+					"The bindless texture capacity is capped at {} slot(s) for this run (the device itself reports room for {}).",
+					m_nBindlessTextureCapacityOverride, m_nBindlessTextureCapacity);
+				m_nBindlessTextureCapacity = m_nBindlessTextureCapacityOverride;
+			}
+			else
+			{
+				LOG_INFO(kLogTag,
+					"The bindless texture capacity was asked to be {} slot(s), and the device holds {}; the device's own answer is used.",
+					m_nBindlessTextureCapacityOverride, m_nBindlessTextureCapacity);
+			}
+		}
 		const VulkanBuffer* ppFrameCameraBuffers[k_nMaxFramesInFlight] =
 		{
 			&m_Frames[0].CameraUniformBuffer,
@@ -166,7 +208,8 @@ namespace Vsp
 			&m_Frames[1].UserBlockUniformBuffer,
 		};
 		if (!m_BindlessDescriptors.Create(
-			m_Context, k_nMaxFramesInFlight, ppFrameCameraBuffers, ppFrameDrawConstantBuffers,
+			m_Context, k_nMaxFramesInFlight, m_nBindlessTextureCapacity,
+			ppFrameCameraBuffers, ppFrameDrawConstantBuffers,
 			ppFrameGlobalBuffers, ppFrameMaterialBuffers, ppFrameUserBlockBuffers))
 		{
 			return false;
@@ -176,7 +219,11 @@ namespace Vsp
 		// pipelines all come from the managed render pipeline through the
 		// wrapped graphics API.
 		m_bIsInitialized = true;
-		LOG_INFO(kLogTag, "Renderer ready (feature path: Vulkan 1.3 bindless); waiting for the managed render pipeline.");
+		LOG_INFO(kLogTag,
+			"Renderer ready (feature path: Vulkan 1.3 bindless, {} bindless texture slot(s), multiview {}); "
+			"waiting for the managed render pipeline.",
+			m_nBindlessTextureCapacity,
+			deviceProperties.bSupportsMultiview ? "available" : "unavailable");
 		return true;
 	}
 
@@ -601,12 +648,33 @@ namespace Vsp
 			return k_nInvalidRhiHandle;
 		}
 
+		// WHICH RENDER PASS the pipeline is built against follows from the views it
+		// draws: single-view pipelines - everything that draws into the window and
+		// into an ordinary offscreen target - are built against the SWAPCHAIN pass,
+		// which the single-view offscreen pass is compatible with. A multiview
+		// pipeline is built against the multiview offscreen pass of its own view
+		// count, because a view mask is part of render pass compatibility and the
+		// single-view pass could not be bound in it.
+		VkRenderPass vkPipelineRenderPass = m_SwapChain.GetRenderPass();
+		if (state.uViewCount > 1u)
+		{
+			vkPipelineRenderPass = EnsureOffscreenRenderPass(state.uViewCount);
+			if (vkPipelineRenderPass == VK_NULL_HANDLE)
+			{
+				LOG_ERROR(kLogTag,
+					"CreateGraphicsPipeline: the {}-view render pass could not be created, so the pipeline was not built.",
+					state.uViewCount);
+				return k_nInvalidRhiHandle;
+			}
+		}
+
 		PipelineEntry entry;
 		entry.bIsActive = true;
 		if (!entry.Pipeline.Create(
 			m_Context,
-			m_SwapChain.GetRenderPass(),
+			vkPipelineRenderPass,
 			m_BindlessDescriptors.GetLayout(),
+			m_BindlessDescriptors.GetBindlessLayout(),
 			vertexStage,
 			fragmentStage,
 			state))
@@ -1132,6 +1200,16 @@ namespace Vsp
 					RecordRenderPassBegin(commandBuffer, passTarget);
 					bRenderPassActive = true;
 					bRenderPassSeen = true;
+
+					// The target this pass draws into has really been drawn into
+					// now, which is what makes a pixel of it readable back: the
+					// pass's finalLayout is the layout that copy needs, and no
+					// pass means no layout (see ReadRenderTargetViewPixel).
+					if (uCurrentRenderTarget != k_nInvalidRhiHandle &&
+						uCurrentRenderTarget <= m_RenderTargets.GetSize())
+					{
+						m_RenderTargets[uCurrentRenderTarget - 1u].bWasRenderedInto = true;
+					}
 				}
 				break;
 
@@ -1302,18 +1380,26 @@ namespace Vsp
 		uint32 uDrawConstantByteOffset,
 		uint32 uMaterialConstantByteOffset)
 	{
-		// One offset per DYNAMIC binding of the set, in BINDING order: the camera
+		// One offset per DYNAMIC binding of SET 0, in BINDING order: the camera
 		// block (binding 0) is the first slot of its own buffer, the per-draw block
 		// (binding 1) is the slot the draw set, and the material block (binding 4)
 		// is the slot the draw's material was written to. The user block pool's
 		// slots are STATIC descriptors - each names its own fixed offset into the
 		// frame's user block buffer - so they add no offset here.
+		//
+		// SET 1 - the bindless texture array - is bound with them and has no
+		// dynamic offset at all: the whole array is one descriptor.
 		const uint32 uDynamicOffsets[3] = { 0u, uDrawConstantByteOffset, uMaterialConstantByteOffset };
 
-		const VkDescriptorSet descriptorSet = m_BindlessDescriptors.GetSet(m_nCurrentFrameIndex);
+		const VkDescriptorSet descriptorSets[2] =
+		{
+			m_BindlessDescriptors.GetSet(m_nCurrentFrameIndex),
+			m_BindlessDescriptors.GetBindlessSet(m_nCurrentFrameIndex),
+		};
+
 		vkCmdBindDescriptorSets(
 			commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout,
-			0, 1, &descriptorSet, 3, uDynamicOffsets);
+			0, 2, descriptorSets, 3, uDynamicOffsets);
 	}
 
 	bool VulkanRenderer::UploadDrawConstants(uint32 uFrameIndex)
@@ -1447,16 +1533,15 @@ namespace Vsp
 		// UNDEFINED layout rather than in PRESENT_SRC_KHR.
 		ClearPresentedSwapChainImages();
 
-		if (m_VkOffscreenRenderPass != VK_NULL_HANDLE &&
+		if ((m_VkOffscreenRenderPasses[1] != VK_NULL_HANDLE) &&
 			(m_SwapChain.GetImageFormat() != eColorFormatBefore ||
 				m_SwapChain.GetDepthFormat() != eDepthFormatBefore))
 		{
 			m_Context.WaitIdle();
-			vkDestroyRenderPass(m_Context.GetDevice(), m_VkOffscreenRenderPass, nullptr);
-			m_VkOffscreenRenderPass = VK_NULL_HANDLE;
+			DestroyOffscreenRenderPasses();
 
 			LOG_WARNING(kLogTag,
-				"The swapchain's attachment formats changed; the offscreen render pass and every render "
+				"The swapchain's attachment formats changed; the offscreen render passes and every render "
 				"target are rebuilt around the new ones.");
 		}
 
@@ -1620,11 +1705,32 @@ namespace Vsp
 	// sampled after the pass that wrote it with no explicit transition.
 	// -------------------------------------------------------------------------
 
-	bool VulkanRenderer::EnsureOffscreenRenderPass()
+	VkRenderPass VulkanRenderer::EnsureOffscreenRenderPass(uint32 uViewCount)
 	{
-		if (m_VkOffscreenRenderPass != VK_NULL_HANDLE)
+		if (uViewCount == 0u || uViewCount > k_nMaxMultiviewViewCount)
 		{
-			return true;
+			LOG_ERROR(kLogTag, "An offscreen render pass has 1 to {} view(s); {} was asked for.",
+				k_nMaxMultiviewViewCount, uViewCount);
+			return VK_NULL_HANDLE;
+		}
+		if (!m_Context.GetDeviceProperties().bSupportsMultiview && uViewCount > 1u)
+		{
+			LOG_ERROR(kLogTag,
+				"Device '{}' does not offer multiview, so a {}-view render pass cannot be created.",
+				m_Context.GetDeviceProperties().sDeviceName, uViewCount);
+			return VK_NULL_HANDLE;
+		}
+		if (uViewCount > m_Context.GetDeviceProperties().uMaxMultiviewViewCount)
+		{
+			LOG_ERROR(kLogTag, "Device '{}' addresses at most {} view(s) per pass; {} was asked for.",
+				m_Context.GetDeviceProperties().sDeviceName,
+				m_Context.GetDeviceProperties().uMaxMultiviewViewCount, uViewCount);
+			return VK_NULL_HANDLE;
+		}
+
+		if (m_VkOffscreenRenderPasses[uViewCount] != VK_NULL_HANDLE)
+		{
+			return m_VkOffscreenRenderPasses[uViewCount];
 		}
 
 		VkAttachmentDescription colorAttachment = {};
@@ -1697,8 +1803,33 @@ namespace Vsp
 
 		const VkAttachmentDescription attachments[] = { colorAttachment, depthAttachment };
 
+		// MULTIVIEW: the view MASK is what makes one subpass write several layers
+		// of the same attachment. View count 1 declares no multiview at all - the
+		// mask is 0 and the pass is the single-view pass every offscreen target
+		// shares with the window.
+		//
+		// The mask is part of render pass COMPATIBILITY, so a pass of n views is a
+		// pass of its own: a pipeline built for the window's single-view pass may
+		// only be bound in a single-view pass, and a pipeline built for the
+		// n-view pass only in a pass whose masks are the same. That is why the
+		// renderer keeps ONE PASS PER VIEW COUNT rather than one pass with a
+		// variable mask.
+		uint32 uViewMask = 0u;
+		const uint32 uViewCountForPass = uViewCount;
+		VkRenderPassMultiviewCreateInfo multiviewCreateInfo = {};
+		multiviewCreateInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_MULTIVIEW_CREATE_INFO;
+		if (uViewCount > 1u)
+		{
+			uViewMask = (uViewCountForPass >= 32u)
+				? 0xFFFFFFFFu
+				: ((1u << uViewCountForPass) - 1u);
+			multiviewCreateInfo.subpassCount = 1;
+			multiviewCreateInfo.pViewMasks = &uViewMask;
+		}
+
 		VkRenderPassCreateInfo renderPassCreateInfo = {};
 		renderPassCreateInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+		renderPassCreateInfo.pNext = (uViewCount > 1u) ? &multiviewCreateInfo : nullptr;
 		renderPassCreateInfo.attachmentCount = 2;
 		renderPassCreateInfo.pAttachments = attachments;
 		renderPassCreateInfo.subpassCount = 1;
@@ -1707,17 +1838,35 @@ namespace Vsp
 		renderPassCreateInfo.pDependencies = dependencies;
 
 		const VkResult eResult = vkCreateRenderPass(
-			m_Context.GetDevice(), &renderPassCreateInfo, nullptr, &m_VkOffscreenRenderPass);
+			m_Context.GetDevice(), &renderPassCreateInfo, nullptr, &m_VkOffscreenRenderPasses[uViewCount]);
 		if (eResult != VK_SUCCESS)
 		{
-			LOG_ERROR(kLogTag, "vkCreateRenderPass failed for the offscreen render pass (VkResult {}).",
-				static_cast<int32>(eResult));
-			return false;
+			LOG_ERROR(kLogTag, "vkCreateRenderPass failed for the {}-view offscreen render pass (VkResult {}).",
+				uViewCount, static_cast<int32>(eResult));
+			return VK_NULL_HANDLE;
 		}
 
-		LOG_INFO(kLogTag, "Offscreen render pass ready (colour format {}, depth format {}).",
-			static_cast<int32>(m_SwapChain.GetImageFormat()), static_cast<int32>(m_SwapChain.GetDepthFormat()));
-		return true;
+		LOG_INFO(kLogTag, "Offscreen render pass ready for {} view(s) (colour format {}, depth format {}).",
+			uViewCount, static_cast<int32>(m_SwapChain.GetImageFormat()),
+			static_cast<int32>(m_SwapChain.GetDepthFormat()));
+		return m_VkOffscreenRenderPasses[uViewCount];
+	}
+
+	void VulkanRenderer::DestroyOffscreenRenderPasses()
+	{
+		if (!m_Context.IsInitialized())
+		{
+			return;
+		}
+
+		for (uint32 uViewCount = 0u; uViewCount <= k_nMaxMultiviewViewCount; ++uViewCount)
+		{
+			if (m_VkOffscreenRenderPasses[uViewCount] != VK_NULL_HANDLE)
+			{
+				vkDestroyRenderPass(m_Context.GetDevice(), m_VkOffscreenRenderPasses[uViewCount], nullptr);
+				m_VkOffscreenRenderPasses[uViewCount] = VK_NULL_HANDLE;
+			}
+		}
 	}
 
 	uint32 VulkanRenderer::AcquireBindlessSlotExcluding(
@@ -1728,7 +1877,10 @@ namespace Vsp
 		// up to two slots the caller is reserving in the same call skipped: a
 		// render target claims a colour slot and a depth slot at once, and the
 		// second must not land on the first.
-		for (uint32 uSlot = 0; uSlot < VulkanDescriptors::k_nMaxBindlessTextureCount; ++uSlot)
+		// The search runs over the slots this device's sets ACTUALLY have, not over
+		// the layout's 65535 ceiling: a slot beyond the capacity is a slot no
+		// descriptor exists for, so handing one out would name nothing.
+		for (uint32 uSlot = 0; uSlot < m_nBindlessTextureCapacity; ++uSlot)
 		{
 			if (static_cast<int32>(uSlot) == nExcludedColorSlot ||
 				static_cast<int32>(uSlot) == nExcludedDepthSlot)
@@ -1817,39 +1969,57 @@ namespace Vsp
 			return k_nInvalidRhiHandle;
 		}
 
-		if (!EnsureOffscreenRenderPass())
+		// The pass the target is drawn with: the single-view one every offscreen
+		// target shares with the window, or the MULTIVIEW pass of exactly this view
+		// count. A pipeline bound in the pass must have been built for it.
+		const VkRenderPass vkTargetRenderPass = EnsureOffscreenRenderPass(descriptor.uViewCount);
+		if (vkTargetRenderPass == VK_NULL_HANDLE)
 		{
 			return k_nInvalidRhiHandle;
 		}
 
-		const uint32 uColorSlot = AcquireBindlessSlotExcluding(-1, -1);
-		if (uColorSlot == UINT32_MAX)
-		{
-			LOG_ERROR(kLogTag, "The bindless texture array has no free slot for a render target.");
-			return k_nInvalidRhiHandle;
-		}
+		// A MULTIVIEW target's attachments are ARRAY views, and the engine's
+		// bindless array is an array of Texture2D - one layer per descriptor. An
+		// array view is therefore NOT published: a shader cannot sample it through
+		// the engine's bindless vocabulary, and publishing it would hand out a
+		// descriptor whose view does not match the image type the shaders declare.
+		// A multiview target is a RENDER destination, and what it produces is read
+		// back by a copy or by the pass that follows it, not by the bindless array.
+		const bool bPublishAttachments = (descriptor.uViewCount == 1u);
 
-		// The depth claims the NEXT free slot, skipping the colour this very call
-		// is about to take.
+		uint32 uColorSlot = UINT32_MAX;
 		uint32 uDepthSlot = UINT32_MAX;
-		if (descriptor.bHasDepth)
+		if (bPublishAttachments)
 		{
-			uDepthSlot = AcquireBindlessSlotExcluding(static_cast<int32>(uColorSlot), -1);
-			if (uDepthSlot == UINT32_MAX)
+			uColorSlot = AcquireBindlessSlotExcluding(-1, -1);
+			if (uColorSlot == UINT32_MAX)
 			{
-				LOG_ERROR(kLogTag, "The bindless texture array has no free slot for a depth texture.");
+				LOG_ERROR(kLogTag, "The bindless texture array has no free slot for a render target.");
 				return k_nInvalidRhiHandle;
+			}
+
+			// The depth claims the NEXT free slot, skipping the colour this very call
+			// is about to take.
+			if (descriptor.bHasDepth)
+			{
+				uDepthSlot = AcquireBindlessSlotExcluding(static_cast<int32>(uColorSlot), -1);
+				if (uDepthSlot == UINT32_MAX)
+				{
+					LOG_ERROR(kLogTag, "The bindless texture array has no free slot for a depth texture.");
+					return k_nInvalidRhiHandle;
+				}
 			}
 		}
 
 		RenderTargetEntry entry;
 		entry.bIsActive = true;
-		entry.bPublishDepth = descriptor.bHasDepth;
-		entry.nColorBindlessSlot = static_cast<int32>(uColorSlot);
+		entry.bPublishDepth = descriptor.bHasDepth && bPublishAttachments;
+		entry.uViewCount = descriptor.uViewCount;
+		entry.nColorBindlessSlot = (uColorSlot == UINT32_MAX) ? -1 : static_cast<int32>(uColorSlot);
 		entry.nDepthBindlessSlot = (uDepthSlot == UINT32_MAX) ? -1 : static_cast<int32>(uDepthSlot);
 
-		if (!entry.Target.Create(m_Context, m_VkOffscreenRenderPass, descriptor.uWidth, descriptor.uHeight,
-			m_SwapChain.GetImageFormat(), m_SwapChain.GetDepthFormat()))
+		if (!entry.Target.Create(m_Context, vkTargetRenderPass, descriptor.uWidth, descriptor.uHeight,
+			descriptor.uViewCount, m_SwapChain.GetImageFormat(), m_SwapChain.GetDepthFormat()))
 		{
 			// Create() logged the reason.
 			return k_nInvalidRhiHandle;
@@ -1888,8 +2058,8 @@ namespace Vsp
 			return k_nInvalidRhiHandle;
 		}
 
-		LOG_INFO(kLogTag, "Render target {} created ({}x{}, colour slot {}, depth slot {}).",
-			uRenderTargetIndex + 1u, descriptor.uWidth, descriptor.uHeight,
+		LOG_INFO(kLogTag, "Render target {} created ({}x{}, {} view(s), colour slot {}, depth slot {}).",
+			uRenderTargetIndex + 1u, descriptor.uWidth, descriptor.uHeight, descriptor.uViewCount,
 			entry.nColorBindlessSlot, entry.nDepthBindlessSlot);
 		return uRenderTargetIndex + 1u;
 	}
@@ -1936,6 +2106,17 @@ namespace Vsp
 			: entry.nColorBindlessSlot;
 	}
 
+	uint32 VulkanRenderer::GetRenderTargetViewCount(RhiRenderTargetHandle uRenderTarget) const
+	{
+		if (uRenderTarget == k_nInvalidRhiHandle || uRenderTarget > m_RenderTargets.GetSize())
+		{
+			return 1u;
+		}
+
+		const RenderTargetEntry& entry = m_RenderTargets[uRenderTarget - 1u];
+		return entry.bIsActive ? entry.uViewCount : 1u;
+	}
+
 	void VulkanRenderer::GetRenderTargetExtent(
 		RhiRenderTargetHandle uRenderTarget,
 		uint32& outWidth,
@@ -1958,6 +2139,205 @@ namespace Vsp
 		outHeight = entry.Target.GetHeight();
 	}
 
+	// Reads ONE pixel of ONE view of a live target back to the CPU.
+	//
+	// A multiview target's views are LAYERS of one attachment, and no shader of
+	// this engine samples them - the bindless array holds 2D images, not arrays -
+	// so a test that wants to know what a PER-VIEW shader wrote has to copy the
+	// layer out. The pass that drew into the target left it in the layout its
+	// render pass ends with (SHADER_READ_ONLY_OPTIMAL, the layout a shader would
+	// read), so this is a transition to TRANSFER_SRC, a ONE-TEXEL copy and the
+	// transition BACK: the next frame draws into the same target again and has to
+	// find it exactly where the pass expects it.
+	bool VulkanRenderer::ReadRenderTargetViewPixel(
+		RhiRenderTargetHandle uRenderTarget,
+		uint32 uViewIndex,
+		uint32 uX,
+		uint32 uY,
+		uint32& outPixelRgba8)
+	{
+		outPixelRgba8 = 0u;
+
+		if (!m_bIsInitialized)
+		{
+			LOG_ERROR(kLogTag, "Renderer is not initialized.");
+			return false;
+		}
+
+		if (uRenderTarget == k_nInvalidRhiHandle || uRenderTarget > m_RenderTargets.GetSize())
+		{
+			LOG_ERROR(kLogTag, "The render target handle {} is not live.", uRenderTarget);
+			return false;
+		}
+
+		RenderTargetEntry& entry = m_RenderTargets[uRenderTarget - 1u];
+		if (!entry.bIsActive)
+		{
+			LOG_ERROR(kLogTag, "The render target handle {} was already released.", uRenderTarget);
+			return false;
+		}
+
+		if (!entry.bWasRenderedInto)
+		{
+			LOG_ERROR(kLogTag,
+				"Render target {} has not been drawn into by a submitted frame, so its colour attachment "
+				"has no readable content.",
+				uRenderTarget);
+			return false;
+		}
+
+		if (uViewIndex >= entry.uViewCount)
+		{
+			LOG_ERROR(kLogTag, "Render target {} has {} view(s); view {} cannot be read.",
+				uRenderTarget, entry.uViewCount, uViewIndex);
+			return false;
+		}
+
+		if (uX >= entry.Target.GetWidth() || uY >= entry.Target.GetHeight())
+		{
+			LOG_ERROR(kLogTag, "The pixel ({}, {}) lies outside the {}x{} render target {}.",
+				uX, uY, entry.Target.GetWidth(), entry.Target.GetHeight(), uRenderTarget);
+			return false;
+		}
+
+		const VkDevice device = m_Context.GetDevice();
+		const VkImage vkColorImage = entry.Target.GetColorImage();
+
+		// A submitted frame may still be reading the attachment, so the device is
+		// drained first - the same rule DestroyRenderTarget follows.
+		m_Context.WaitIdle();
+
+		const VkDeviceSize k_nPixelByteSize = 4u;
+		VkBuffer stagingBuffer = VK_NULL_HANDLE;
+		VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+		m_Context.AllocateBuffer(
+			k_nPixelByteSize,
+			VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+			stagingBuffer,
+			stagingMemory);
+		if (stagingBuffer == VK_NULL_HANDLE)
+		{
+			LOG_ERROR(kLogTag, "Failed to allocate the staging buffer a render target pixel is read through.");
+			return false;
+		}
+
+		bool bSuccess = true;
+		VkCommandBuffer commandBuffer = m_Context.BeginOneTimeCommandBuffer();
+		if (commandBuffer == VK_NULL_HANDLE)
+		{
+			bSuccess = false;
+		}
+		else
+		{
+			VkImageMemoryBarrier barrier = {};
+			barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+			barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			barrier.image = vkColorImage;
+			barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			barrier.subresourceRange.baseMipLevel = 0;
+			barrier.subresourceRange.levelCount = 1;
+			barrier.subresourceRange.baseArrayLayer = uViewIndex;
+			barrier.subresourceRange.layerCount = 1;
+
+			barrier.oldLayout = VulkanRenderTarget::GetColorSampledLayout();
+			barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+			barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+			barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+			vkCmdPipelineBarrier(commandBuffer,
+				VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+				0, 0, nullptr, 0, nullptr, 1, &barrier);
+
+			VkBufferImageCopy copyRegion = {};
+			copyRegion.bufferOffset = 0;
+			copyRegion.bufferRowLength = 0;
+			copyRegion.bufferImageHeight = 0;
+			copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			copyRegion.imageSubresource.mipLevel = 0;
+			copyRegion.imageSubresource.baseArrayLayer = uViewIndex;
+			copyRegion.imageSubresource.layerCount = 1;
+			copyRegion.imageOffset = { static_cast<int32_t>(uX), static_cast<int32_t>(uY), 0 };
+			copyRegion.imageExtent = { 1u, 1u, 1u };
+			vkCmdCopyImageToBuffer(commandBuffer, vkColorImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+				stagingBuffer, 1, &copyRegion);
+
+			// Hand the layer BACK in the layout the next pass on this target finds
+			// it in, whether or not the copy worked: the target's layout is not
+			// this function's to change for longer than the copy needs.
+			barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+			barrier.newLayout = VulkanRenderTarget::GetColorSampledLayout();
+			barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+			barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+			vkCmdPipelineBarrier(commandBuffer,
+				VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+				0, 0, nullptr, 0, nullptr, 1, &barrier);
+
+			bSuccess = m_Context.EndOneTimeCommandBuffer(commandBuffer);
+		}
+
+		if (bSuccess)
+		{
+			void* pMappedData = nullptr;
+			if (vkMapMemory(device, stagingMemory, 0, k_nPixelByteSize, 0, &pMappedData) != VK_SUCCESS ||
+				pMappedData == nullptr)
+			{
+				LOG_ERROR(kLogTag, "Failed to map the staging buffer a render target pixel is read through.");
+				bSuccess = false;
+			}
+			else
+			{
+				uint8_t pTexelBytes[4] = {};
+				memcpy(pTexelBytes, pMappedData, 4);
+				vkUnmapMemory(device, stagingMemory);
+
+				// The byte order is the FORMAT's, not this engine's: a device that
+				// stores BGRA has to be reported as RGBA at this boundary, so the
+				// two orders are the two the engine's targets can have and any
+				// other format is refused by name rather than misread.
+				const VkFormat eColorFormat = entry.Target.GetColorFormat();
+				uint8_t uRed = 0;
+				uint8_t uGreen = 0;
+				uint8_t uBlue = 0;
+				uint8_t uAlpha = 0;
+				if (eColorFormat == VK_FORMAT_B8G8R8A8_UNORM || eColorFormat == VK_FORMAT_B8G8R8A8_SRGB)
+				{
+					uBlue = pTexelBytes[0];
+					uGreen = pTexelBytes[1];
+					uRed = pTexelBytes[2];
+					uAlpha = pTexelBytes[3];
+				}
+				else if (eColorFormat == VK_FORMAT_R8G8B8A8_UNORM || eColorFormat == VK_FORMAT_R8G8B8A8_SRGB)
+				{
+					uRed = pTexelBytes[0];
+					uGreen = pTexelBytes[1];
+					uBlue = pTexelBytes[2];
+					uAlpha = pTexelBytes[3];
+				}
+				else
+				{
+					LOG_ERROR(kLogTag,
+						"Render target {} has the colour format {} ({}), and this readback orders bytes for "
+						"B8G8R8A8 and R8G8B8A8 only.",
+						uRenderTarget, static_cast<uint32>(eColorFormat), static_cast<int32>(eColorFormat));
+					bSuccess = false;
+				}
+
+				if (bSuccess)
+				{
+					outPixelRgba8 = static_cast<uint32>(uRed) |
+						(static_cast<uint32>(uGreen) << 8u) |
+						(static_cast<uint32>(uBlue) << 16u) |
+						(static_cast<uint32>(uAlpha) << 24u);
+				}
+			}
+		}
+
+		vkDestroyBuffer(device, stagingBuffer, nullptr);
+		vkFreeMemory(device, stagingMemory, nullptr);
+		return bSuccess;
+	}
+
 	void VulkanRenderer::RebuildRenderTargets()
 	{
 		if (!m_Context.IsInitialized() || m_RenderTargets.GetSize() == 0)
@@ -1974,14 +2354,6 @@ namespace Vsp
 			return;
 		}
 
-		// The render pass first: a target's framebuffer names it, and a resize can
-		// have thrown the old one away.
-		if (!EnsureOffscreenRenderPass())
-		{
-			LOG_ERROR(kLogTag, "The offscreen render pass is unavailable; the render target(s) keep their size.");
-			return;
-		}
-
 		m_Context.WaitIdle();
 
 		for (size_t nTargetIndex = 0; nTargetIndex < m_RenderTargets.GetSize(); ++nTargetIndex)
@@ -1992,7 +2364,17 @@ namespace Vsp
 				continue;
 			}
 
-			if (!entry.Target.Recreate(m_Context, m_VkOffscreenRenderPass, extent.width, extent.height))
+			// The render pass first: a target's framebuffer names it, and a resize
+			// can have thrown the old one away. Each target is rebuilt with the pass
+			// of ITS OWN view count.
+			const VkRenderPass vkRenderPass = EnsureOffscreenRenderPass(entry.uViewCount);
+			if (vkRenderPass == VK_NULL_HANDLE)
+			{
+				LOG_ERROR(kLogTag, "Render target {} has no render pass; it keeps its size.", nTargetIndex + 1u);
+				continue;
+			}
+
+			if (!entry.Target.Recreate(m_Context, vkRenderPass, extent.width, extent.height))
 			{
 				LOG_ERROR(kLogTag, "Render target {} could not be rebuilt at {}x{}; it keeps its old size.",
 					nTargetIndex + 1u, extent.width, extent.height);
@@ -2044,11 +2426,7 @@ namespace Vsp
 		}
 		m_RenderTargets.Clear();
 
-		if (m_VkOffscreenRenderPass != VK_NULL_HANDLE)
-		{
-			vkDestroyRenderPass(m_Context.GetDevice(), m_VkOffscreenRenderPass, nullptr);
-			m_VkOffscreenRenderPass = VK_NULL_HANDLE;
-		}
+		DestroyOffscreenRenderPasses();
 	}
 
 	bool VulkanRenderer::ResolveRenderPassTarget(
@@ -2072,7 +2450,9 @@ namespace Vsp
 			else
 			{
 				const RenderTargetEntry& entry = m_RenderTargets[uRenderTarget - 1u];
-				outTarget.vkRenderPass = m_VkOffscreenRenderPass;
+				// The pass the target's own framebuffer belongs to: the shared
+				// single-view one, or the MULTIVIEW one of its view count.
+				outTarget.vkRenderPass = entry.Target.GetRenderPass();
 				outTarget.vkFramebuffer = entry.Target.GetFramebuffer();
 				outTarget.uWidth = entry.Target.GetWidth();
 				outTarget.uHeight = entry.Target.GetHeight();

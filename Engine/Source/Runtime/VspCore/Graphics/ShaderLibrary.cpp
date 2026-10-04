@@ -39,33 +39,49 @@ namespace Vsp
 		{
 			const Shader::ResourceBinding& resource = stage.Resources[uResourceIndex];
 
+			uint32 uExpectedSet = ShaderBindings::k_nDescriptorSet;
 			uint32 uExpectedBinding = 0;
 			switch (resource.eKind)
 			{
 			case ShaderResourceKind::UniformBuffer:
-				// A uniform block is either the frame's camera block (binding 0,
-				// the one a shader declares as CONSTANT_BUFFER(PerCamera)) or the
-				// engine's per-draw block (binding 1, CONSTANT_BUFFER(PreDraw)).
-				// HLSLCC puts each where its NAME says it belongs, and a block at
-				// any OTHER binding is one the engine never binds.
+				// A uniform block is one of the engine's fixed-name blocks - the
+				// camera at binding 0 (CONSTANT_BUFFER(PerCamera)), the per-draw
+				// block at 1 (PreDraw), the material at 4, and the frame's globals,
+				// lighting and shadow at 5, 6 and 7 - or a block of the PASS'S OWN
+				// in the pool at 8..15. HLSLCC puts each where its NAME (or its
+				// slot) says it belongs, and a block at any OTHER binding is one the
+				// engine never binds.
 				if (resource.uDescriptorSet != ShaderBindings::k_nDescriptorSet ||
-					!ShaderBindings::IsUniformBlockBinding(resource.uBinding))
+					(!ShaderBindings::IsUniformBlockBinding(resource.uBinding) &&
+						!ShaderBindings::IsUserBlockSlot(resource.uBinding)))
 				{
 					snprintf(sMessage, sizeof(sMessage),
 						"the shader '%s' reads the uniform block '%s' in its %s stage at set %u binding %u, "
-						"but the engine binds a fixed block at %u, %u, %u, %u, %u and %u",
+						"but the engine binds a fixed block at %u, %u, %u, %u, %u and %u, and a block of the "
+						"pass's own at %u..%u",
 						sShaderName.GetData(), resource.Name, pStageName,
 						resource.uDescriptorSet, resource.uBinding,
 						ShaderBindings::k_nCameraUniformBuffer, ShaderBindings::k_nDrawConstantBuffer,
 						ShaderBindings::k_nPerMaterialUniformBuffer, ShaderBindings::k_nPerFrameUniformBuffer,
-						ShaderBindings::k_nLightingUniformBuffer, ShaderBindings::k_nShadowUniformBuffer);
+						ShaderBindings::k_nLightingUniformBuffer, ShaderBindings::k_nShadowUniformBuffer,
+						ShaderBindings::k_nUserBlockBindingBase, ShaderBindings::k_nMaxBindingSlotCount - 1u);
 					outErrorText = sMessage;
 					return false;
 				}
 				continue;
 
-			case ShaderResourceKind::SampledImage:  uExpectedBinding = ShaderBindings::k_nBindlessTextures; break;
-			case ShaderResourceKind::Sampler:       uExpectedBinding = ShaderBindings::k_nBindlessSampler;  break;
+			case ShaderResourceKind::SampledImage:
+				// The bindless texture array is the ONLY binding of its OWN set: a
+				// variable-count binding has to be the last binding of the set that
+				// declares it, so the array cannot sit among the engine's bindings.
+				uExpectedSet = ShaderBindings::k_nBindlessDescriptorSet;
+				uExpectedBinding = ShaderBindings::k_nBindlessTextures;
+				break;
+
+			case ShaderResourceKind::Sampler:
+				uExpectedBinding = ShaderBindings::k_nBindlessSampler;
+				break;
+
 			default:
 				snprintf(sMessage, sizeof(sMessage),
 					"the shader '%s' reads '%s' (%s) in its %s stage, which the engine cannot provide",
@@ -74,14 +90,14 @@ namespace Vsp
 				return false;
 			}
 
-			if (resource.uDescriptorSet != ShaderBindings::k_nDescriptorSet || resource.uBinding != uExpectedBinding)
+			if (resource.uDescriptorSet != uExpectedSet || resource.uBinding != uExpectedBinding)
 			{
 				snprintf(sMessage, sizeof(sMessage),
 					"the shader '%s' reads '%s' (%s) in its %s stage at set %u binding %u, "
 					"but the engine provides it at set %u binding %u",
 					sShaderName.GetData(), resource.Name, ToShaderResourceKindName(resource.eKind), pStageName,
 					resource.uDescriptorSet, resource.uBinding,
-					ShaderBindings::k_nDescriptorSet, uExpectedBinding);
+					uExpectedSet, uExpectedBinding);
 				outErrorText = sMessage;
 				return false;
 			}
@@ -95,22 +111,29 @@ namespace Vsp
 		{
 			const Shader::ConstantBufferBinding& block = stage.ConstantBuffers[uBlockIndex];
 
-			// A block has to be at the binding its NAME belongs to, not merely at
-			// one of the bindings the engine has: a shader whose camera block sits
-			// where the per-draw block belongs would read the draw's data as the
-			// camera's. The name is the contract, so the name is what is checked -
-			// which also catches a container compiled against an older vocabulary.
-			const char* pExpectedBlockName = ShaderBindings::GetProvidedBlockName(block.uBinding);
-			if (pExpectedBlockName == nullptr || std::strcmp(block.Name, pExpectedBlockName) != 0)
+			// A block at one of the engine's FIXED bindings has to be the block
+			// whose NAME belongs there: a shader whose camera block sits where the
+			// per-draw block belongs would read the draw's data as the camera's. The
+			// name is the contract, so the name is what is checked - which also
+			// catches a container compiled against an older vocabulary.
+			//
+			// A block in the POOL is the PASS'S OWN, so its name is the pass's to
+			// choose and there is nothing to compare it with: it is bound by slot,
+			// which is exactly what the pool is for.
+			if (!ShaderBindings::IsUserBlockSlot(block.uBinding))
 			{
-				snprintf(sMessage, sizeof(sMessage),
-					"the shader '%s' declares the uniform block '%s' in its %s stage at binding %u, "
-					"but the engine binds '%s' at %u (the fixed name of the block there) and '%s' at %u",
-					sShaderName.GetData(), block.Name, pStageName, block.uBinding,
-					ShaderBindings::k_pPerCameraBlockName, ShaderBindings::k_nCameraUniformBuffer,
-					ShaderBindings::k_pPreDrawBlockName, ShaderBindings::k_nDrawConstantBuffer);
-				outErrorText = sMessage;
-				return false;
+				const char* pExpectedBlockName = ShaderBindings::GetProvidedBlockName(block.uBinding);
+				if (pExpectedBlockName == nullptr || std::strcmp(block.Name, pExpectedBlockName) != 0)
+				{
+					snprintf(sMessage, sizeof(sMessage),
+						"the shader '%s' declares the uniform block '%s' in its %s stage at binding %u, "
+						"but the engine binds '%s' at %u (the fixed name of the block there) and '%s' at %u",
+						sShaderName.GetData(), block.Name, pStageName, block.uBinding,
+						ShaderBindings::k_pPerCameraBlockName, ShaderBindings::k_nCameraUniformBuffer,
+						ShaderBindings::k_pPreDrawBlockName, ShaderBindings::k_nDrawConstantBuffer);
+					outErrorText = sMessage;
+					return false;
+				}
 			}
 
 			if (block.uByteSize > ShaderBindings::k_nDrawConstantBufferByteSize)

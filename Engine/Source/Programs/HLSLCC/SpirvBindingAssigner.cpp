@@ -22,8 +22,14 @@ namespace Hlslcc
 		};
 		constexpr uint32_t k_nKindCount = sizeof(k_eKindOrder) / sizeof(k_eKindOrder[0]);
 
-		// Descriptor set every engine resource lives in.
+		// Descriptor set every engine resource EXCEPT the bindless texture array
+		// lives in, and the set the array has to itself.
+		//
+		// The array is the engine's ONE variable-count binding, and Vulkan requires
+		// such a binding to be the last (here: the only) binding of its set. It is
+		// therefore a set of its own rather than a binding of the engine's set.
 		constexpr uint32_t k_nEngineDescriptorSet = 0;
+		constexpr uint32_t k_nBindlessDescriptorSet = 1;
 
 		// -------- The binding slot pool --------
 		// The binding slots a shader's OWN block may take, in declaration order.
@@ -32,7 +38,7 @@ namespace Hlslcc
 		// tool and does not link the engine, so the pool is repeated here the way
 		// the fixed table is - the two numbers are one contract.
 		constexpr uint32_t k_nUserBlockBindingBase = 8;
-		constexpr uint32_t k_nMaxUserBlockSlotCount = 1016;   // 1024 binding slots - 8 engine ones
+		constexpr uint32_t k_nMaxUserBlockSlotCount = 8;      // 16 binding slots - 8 engine ones
 
 		// Where each kind starts inside that set. The numbers MUST match
 		// VspCore/Graphics/ShaderBindings.h: the engine's set has ONE binding per
@@ -43,14 +49,17 @@ namespace Hlslcc
 		struct KindBindingBase
 		{
 			ShaderResourceKind eKind;
+			uint32_t uDescriptorSet;
 			uint32_t uBindingBase;
 		};
 
 		const KindBindingBase k_KindBindingBases[] =
 		{
-			{ ShaderResourceKind::UniformBuffer, 0 },   // k_nCameraUniformBuffer / k_nDrawConstantBuffer
-			{ ShaderResourceKind::SampledImage,  2 },   // k_nBindlessTextures
-			{ ShaderResourceKind::Sampler,       3 },   // k_nBindlessSampler
+			// The engine's own set: the fixed blocks and the shared sampler.
+			{ ShaderResourceKind::UniformBuffer, k_nEngineDescriptorSet,   0 },
+			{ ShaderResourceKind::Sampler,       k_nEngineDescriptorSet,   3 },   // k_nBindlessSampler
+			// The bindless array has a SET of its own, and its binding is 0.
+			{ ShaderResourceKind::SampledImage,  k_nBindlessDescriptorSet, 0 },   // k_nBindlessTextures
 		};
 		constexpr uint32_t k_nKindBindingBaseCount = sizeof(k_KindBindingBases) / sizeof(k_KindBindingBases[0]);
 
@@ -66,6 +75,20 @@ namespace Hlslcc
 				}
 			}
 			return -1;
+		}
+
+		// The DESCRIPTOR SET a kind's resources live in. Every kind the engine
+		// numbers has one, so a shader's own set number is never kept either.
+		uint32_t GetKindDescriptorSet(ShaderResourceKind eKind)
+		{
+			for (uint32_t uBaseIndex = 0; uBaseIndex < k_nKindBindingBaseCount; ++uBaseIndex)
+			{
+				if (k_KindBindingBases[uBaseIndex].eKind == eKind)
+				{
+					return k_KindBindingBases[uBaseIndex].uDescriptorSet;
+				}
+			}
+			return k_nEngineDescriptorSet;
 		}
 
 		// THE ENGINE'S FIXED BLOCK NAMES: the NAME of a constant buffer decides the
@@ -127,6 +150,7 @@ namespace Hlslcc
 		{
 			ShaderResourceKind eKind = ShaderResourceKind::Unknown;
 			char Name[k_nMaxShaderVariableNameLength] = {};
+			uint32_t uDescriptorSet = 0;
 			uint32_t uBinding = 0;
 
 			// True once the engine's rules gave this resource a binding. A kind the
@@ -256,6 +280,7 @@ namespace Hlslcc
 							return HlslccResult::FailReflection;
 						}
 
+						passResource.uDescriptorSet = k_nEngineDescriptorSet;
 						passResource.uBinding = pFixedBlock->uBinding;
 						passResource.bHasEngineBinding = true;
 						continue;
@@ -274,6 +299,7 @@ namespace Hlslcc
 						return HlslccResult::FailReflection;
 					}
 
+					passResource.uDescriptorSet = k_nEngineDescriptorSet;
 					passResource.uBinding = k_nUserBlockBindingBase + uUserBlockSlotIndex;
 					passResource.bHasEngineBinding = true;
 					++uUserBlockSlotIndex;
@@ -282,6 +308,7 @@ namespace Hlslcc
 			}
 
 			uint32_t uKindBinding = static_cast<uint32_t>(nBindingBase);
+			const uint32_t uKindDescriptorSet = GetKindDescriptorSet(k_eKindOrder[uKindIndex]);
 			for (PassResource& passResource : passResources)
 			{
 				if (passResource.eKind != k_eKindOrder[uKindIndex])
@@ -289,6 +316,7 @@ namespace Hlslcc
 					continue;
 				}
 
+				passResource.uDescriptorSet = uKindDescriptorSet;
 				passResource.uBinding = uKindBinding;
 				passResource.bHasEngineBinding = true;
 				++uKindBinding;
@@ -321,7 +349,7 @@ namespace Hlslcc
 					return HlslccResult::FailReflection;
 				}
 
-				stageWords[stageResource.uDescriptorSetWordIndex] = k_nEngineDescriptorSet;
+				stageWords[stageResource.uDescriptorSetWordIndex] = passResource.uDescriptorSet;
 				stageWords[stageResource.uBindingWordIndex] = passResource.uBinding;
 			}
 		}

@@ -43,7 +43,7 @@
       here has to keep them out of the assembly. What the folder holds BESIDE the code
       - the shaders, the project parameters, the translation catalogs and the UI layout
       - is staged next to the executable by the targets below, and the whole tree is
-      what the project's asset directory (Assembly.vproject) is browsed through.
+      what the project's asset directory (Project/Config.json) is browsed through.
     -->
 
     <ItemGroup>
@@ -125,20 +125,24 @@
     </Target>
 
     <!--
-      The game owns its PROJECT FILE too. Assembly.vproject is what the editor
-      opens: its identity, its paths, its generation settings and what a build
-      ships. It is staged under Config, next to the demo's parameters, and its
-      ASSETS are staged under Assets with their folder structure kept - the
-      .vproject names that directory, so the editor finds the same tree the game
-      shipped (Assets\Scripts, Assets\Shaders, Assets\Resource\...).
+      The game owns its PROJECT CONFIGURATION too. Project\Config.json is what the
+      editor opens: its identity, its paths, how its content is built and which
+      format its resources are saved in. The .vproject it replaced was created and
+      written by the editor; this file belongs to the project and the editor only
+      READS it.
+
+      It is staged under Project, keeping the source tree's own shape, and the
+      ASSETS are staged under Assets with their folder structure kept - the config
+      names that directory, so the editor finds the same tree the game shipped
+      (Assets\Scripts, Assets\Shaders, Assets\Resource\...).
     -->
     <Target Name="CopyGameProject" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
         <ItemGroup>
-            <GameProjectFiles Include="$(MSBuildProjectDirectory)\Assembly.vproject" />
+            <GameProjectConfigFiles Include="$(MSBuildProjectDirectory)\Project\Config.json" />
             <GameAssetFiles Include="$(MSBuildProjectDirectory)\Assets\**\*.*" />
         </ItemGroup>
-        <Copy SourceFiles="@(GameProjectFiles)"
-              DestinationFolder="$(EngineIntermediateRoot)\Binaries\$(Configuration)_$(Platform)\Config"
+        <Copy SourceFiles="@(GameProjectConfigFiles)"
+              DestinationFolder="$(EngineIntermediateRoot)\Binaries\$(Configuration)_$(Platform)\Project"
               SkipUnchangedFiles="true"
               ContinueOnError="true" />
         <Copy SourceFiles="@(GameAssetFiles)"

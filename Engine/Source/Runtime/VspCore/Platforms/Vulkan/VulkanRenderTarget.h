@@ -44,11 +44,18 @@ namespace Vsp
 		// same sample count, same subpass attachment indices. That is what lets a
 		// pipeline built for the window render into this target with no second
 		// pipeline.
+		//
+		// uViewCount is how many VIEWS the target has: 1 is an ordinary target,
+		// and more than 1 makes both attachments ARRAYS of that many layers and
+		// makes vkRenderPass the MULTIVIEW pass of that view count (the caller
+		// owns the pass, and it has to be the pass whose view mask addresses
+		// exactly these layers).
 		bool Create(
 			const VulkanContext& context,
 			VkRenderPass vkRenderPass,
 			uint32 uWidth,
 			uint32 uHeight,
+			uint32 uViewCount,
 			VkFormat eColorFormat,
 			VkFormat eDepthFormat);
 
@@ -67,7 +74,23 @@ namespace Vsp
 		bool IsValid() const { return m_VkFramebuffer != VK_NULL_HANDLE; }
 
 		VkFramebuffer GetFramebuffer() const { return m_VkFramebuffer; }
+
+		// The render pass this target's framebuffer belongs to. For a MULTIVIEW
+		// target it is the multiview pass of GetViewCount() views, which is what
+		// the renderer opens the pass with.
+		VkRenderPass GetRenderPass() const { return m_VkRenderPass; }
+
+		// Views this target's attachments have (1 when it is not created).
+		uint32 GetViewCount() const { return m_nViewCount; }
 		VkImageView GetColorView() const { return m_VkColorView; }
+
+		// The colour IMAGE itself, and the format it was created with. A caller
+		// that copies one of its views back to the CPU (VulkanRenderer::
+		// ReadRenderTargetViewPixel) needs the image rather than the view, because
+		// the copy names ONE array layer; the format decides the byte order of the
+		// pixels it reads, which is not the same on every device.
+		VkImage GetColorImage() const { return m_VkColorImage; }
+		VkFormat GetColorFormat() const { return m_eColorFormat; }
 
 		// The view the FRAMEBUFFER names: a depth-stencil format needs both aspects.
 		VkImageView GetDepthView() const { return m_VkDepthView; }
@@ -93,6 +116,7 @@ namespace Vsp
 			VkFormat eFormat,
 			VkImageUsageFlags uUsage,
 			VkImageAspectFlags uAspectMask,
+			uint32 uLayerCount,
 			VkImage& outImage,
 			VkDeviceMemory& outMemory,
 			VkImageView& outView);
@@ -105,6 +129,7 @@ namespace Vsp
 			VkImage vkImage,
 			VkFormat eFormat,
 			VkImageAspectFlags uAspectMask,
+			uint32 uLayerCount,
 			VkImageView& outView);
 
 		// True when a depth format also carries stencil, which is what decides
@@ -130,6 +155,7 @@ namespace Vsp
 
 		uint32 m_nWidth = 0;
 		uint32 m_nHeight = 0;
+		uint32 m_nViewCount = 1;
 		VkFormat m_eColorFormat = VK_FORMAT_UNDEFINED;
 		VkFormat m_eDepthFormat = VK_FORMAT_UNDEFINED;
 	};

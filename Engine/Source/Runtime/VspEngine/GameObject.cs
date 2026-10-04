@@ -23,7 +23,7 @@ namespace VspEngine
 		/// <summary>Creates a new native scene object and wraps its handle.</summary>
 		public static GameObject? Create(string name)
 		{
-			uint nativeHandle = NativeApi.VspGameObject_Create(name);
+			uint nativeHandle = SceneImpl.VspGameObject_Create(name);
 			return nativeHandle != 0 ? new GameObject(nativeHandle) : null;
 		}
 
@@ -39,7 +39,7 @@ namespace VspEngine
 		/// </summary>
 		public static GameObject? FromHandle(uint nativeHandle)
 		{
-			if (nativeHandle == 0u || NativeApi.VspGameObject_GetTransform(nativeHandle) == 0u)
+			if (nativeHandle == 0u || SceneImpl.VspGameObject_GetTransform(nativeHandle) == 0u)
 			{
 				return null;
 			}
@@ -49,15 +49,15 @@ namespace VspEngine
 		/// <summary>Whether this object itself is active (ignores its parents).</summary>
 		public bool ActiveSelf
 		{
-			get => NativeApi.VspGameObject_GetActiveSelf(NativeHandle) != 0;
-			set => NativeApi.VspGameObject_SetActiveSelf(NativeHandle, value ? 1 : 0);
+			get => SceneImpl.VspGameObject_GetActiveSelf(NativeHandle) != 0;
+			set => SceneImpl.VspGameObject_SetActiveSelf(NativeHandle, value ? 1 : 0);
 		}
 
 		/// <summary>Layer index the object belongs to (used for filtering).</summary>
 		public int Layer
 		{
-			get => NativeApi.VspGameObject_GetLayer(NativeHandle);
-			set => NativeApi.VspGameObject_SetLayer(NativeHandle, value);
+			get => SceneImpl.VspGameObject_GetLayer(NativeHandle);
+			set => SceneImpl.VspGameObject_SetLayer(NativeHandle, value);
 		}
 
 		/// <summary>The transform every game object owns.</summary>
@@ -67,14 +67,14 @@ namespace VspEngine
 			{
 				if (cachedTransform == null)
 				{
-					cachedTransform = new Transform(NativeApi.VspGameObject_GetTransform(NativeHandle));
+					cachedTransform = new Transform(SceneImpl.VspGameObject_GetTransform(NativeHandle));
 				}
 				return cachedTransform;
 			}
 		}
 
 		/// <summary>True while the object still owns a live transform.</summary>
-		public bool HasValidTransform => NativeApi.VspGameObject_GetTransform(NativeHandle) != 0;
+		public bool HasValidTransform => SceneImpl.VspGameObject_GetTransform(NativeHandle) != 0;
 
 		/// <summary>
 		/// The game object this one is parented to, or null when it is a scene
@@ -84,19 +84,19 @@ namespace VspEngine
 		{
 			get
 			{
-				uint transformHandle = NativeApi.VspGameObject_GetTransform(NativeHandle);
+				uint transformHandle = SceneImpl.VspGameObject_GetTransform(NativeHandle);
 				if (transformHandle == 0)
 				{
 					return null;
 				}
 
-				uint parentTransformHandle = NativeApi.VspTransform_GetParent(transformHandle);
+				uint parentTransformHandle = SceneImpl.VspTransform_GetParent(transformHandle);
 				if (parentTransformHandle == 0)
 				{
 					return null;
 				}
 
-				uint parentGameObjectHandle = NativeApi.VspTransform_GetOwnerGameObject(parentTransformHandle);
+				uint parentGameObjectHandle = SceneImpl.VspTransform_GetOwnerGameObject(parentTransformHandle);
 				return parentGameObjectHandle != 0 ? new GameObject(parentGameObjectHandle) : null;
 			}
 		}
@@ -104,7 +104,7 @@ namespace VspEngine
 		/// <summary>Releases the native object, its transform and its components.</summary>
 		public void Destroy()
 		{
-			NativeApi.VspGameObject_Destroy(NativeHandle);
+			SceneImpl.VspGameObject_Destroy(NativeHandle);
 			NativeHandle = 0;
 			cachedTransform = null;
 		}

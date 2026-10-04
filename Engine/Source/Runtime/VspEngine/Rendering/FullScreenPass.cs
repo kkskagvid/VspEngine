@@ -22,14 +22,16 @@ namespace VspEngine.Rendering
 		private readonly Shader shader;
 		private readonly int variantIndex;
 		private readonly int passIndex;
+		private readonly int viewCount;
 		private GraphicsPipeline? pipeline;
 		private bool hasReportedFailure;
 
-		private FullScreenPass(Shader shader, int variantIndex, int passIndex)
+		private FullScreenPass(Shader shader, int variantIndex, int passIndex, int viewCount)
 		{
 			this.shader = shader;
 			this.variantIndex = variantIndex;
 			this.passIndex = passIndex;
+			this.viewCount = viewCount;
 		}
 
 		/// <summary>The pass's name, as the shader file writes it.</summary>
@@ -38,8 +40,13 @@ namespace VspEngine.Rendering
 		/// <summary>
 		/// Builds a full-screen pass of one Pass block of a shader. Returns null
 		/// when the pass has no modules of both stages - the reason is in the log.
+		///
+		/// viewCount is how many VIEWS the pass this full-screen draw runs inside
+		/// has: 1 for an ordinary pass, and the target's own view count for a
+		/// MULTIVIEW one, whose pipeline must be built against the multiview render
+		/// pass of that count.
 		/// </summary>
-		public static FullScreenPass? Create(Shader? shader, int passIndex, int variantIndex = 0)
+		public static FullScreenPass? Create(Shader? shader, int passIndex, int variantIndex = 0, int viewCount = 1)
 		{
 			if (shader == null || !shader.IsValid)
 			{
@@ -53,7 +60,14 @@ namespace VspEngine.Rendering
 				return null;
 			}
 
-			return new FullScreenPass(shader, variantIndex, passIndex);
+			if (viewCount < 1 || viewCount > RenderTarget.MaxViewCount)
+			{
+				Debug.LogError("Rendering.FullScreenPass: a pass has 1 to " + RenderTarget.MaxViewCount
+					+ " view(s); " + viewCount + " was asked for.");
+				return null;
+			}
+
+			return new FullScreenPass(shader, variantIndex, passIndex, viewCount);
 		}
 
 		/// <summary>Builds the pass's pipeline on first use and caches it.</summary>
@@ -92,7 +106,8 @@ namespace VspEngine.Rendering
 					.SetTopology(PrimitiveTopology.TriangleList)
 					.SetCullMode(CullMode.None)
 					.SetDepthTest(false, false, CompareOperation.Always)
-					.SetBlendEnabled(false);
+					.SetBlendEnabled(false)
+					.SetViewCount(viewCount);
 
 				built = builder.Build();
 			}

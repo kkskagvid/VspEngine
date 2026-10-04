@@ -75,6 +75,41 @@ namespace Vsp
 			uint32& outWidth,
 			uint32& outHeight) const = 0;
 
+		// Views a live target's attachments have (1 for an unknown handle, so a
+		// caller that asks about a released target is told "not multiview" rather
+		// than handed a number nothing has).
+		virtual uint32 GetRenderTargetViewCount(RhiRenderTargetHandle uRenderTarget) const = 0;
+
+		// Reads ONE PIXEL of ONE VIEW of a live target back to the CPU, as
+		// 0xAABBGGRR - red in the lowest byte, whatever byte order the device
+		// stores. It is the only way to look at what a pass DREW rather than at
+		// what a shader would SAMPLE, which is what a multiview test needs: each
+		// view of a multiview target is a layer no shader of the engine reads.
+		//
+		// The target has to have been drawn into by a submitted frame, because
+		// what makes the copy legal is the layout that pass left behind. The call
+		// drains the device, and returns false - with the reason in the log - for
+		// an unknown handle, a released target, a view or a pixel that does not
+		// exist, or a target nothing has drawn into yet.
+		virtual bool ReadRenderTargetViewPixel(
+			RhiRenderTargetHandle uRenderTarget,
+			uint32 uViewIndex,
+			uint32 uX,
+			uint32 uY,
+			uint32& outPixelRgba8) = 0;
+
+		// Sampled-image slots one bindless descriptor set has, i.e. how many
+		// textures and render-target attachments the engine can hold at once. It
+		// is the capacity the device was measured to support (4096, 8192 or
+		// 65535), not the layout's ceiling.
+		virtual uint32 GetBindlessTextureCapacity() const = 0;
+
+		// The most VIEWS one multiview render pass of this device may address
+		// (VkPhysicalDeviceMultiviewProperties::maxMultiviewViewCount). 1 means
+		// the device has no multiview at all, and a caller that wants N views can
+		// only have min(N, this, the engine's own cap).
+		virtual uint32 GetMaxMultiviewViewCount() const = 0;
+
 		// -------- Wrapped graphics API: pipelines --------
 		virtual RhiPipelineHandle CreateGraphicsPipeline(const RhiGraphicsPipelineState& state) = 0;
 		virtual void DestroyGraphicsPipeline(RhiPipelineHandle uPipeline) = 0;

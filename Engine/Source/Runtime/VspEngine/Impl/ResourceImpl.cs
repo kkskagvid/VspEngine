@@ -6,16 +6,22 @@ namespace VspEngine
 	/// <summary>
 	/// RESOURCES (Classes/Resource: files by resource name), as the managed side calls it.
 	///
-	/// A PARTIAL declaration of <see cref="NativeApi"/>: the class is one entry point
-	/// - every feature calls the native engine as <c>NativeApi.Vsp&lt;Feature&gt;_...</c> -
-	/// and its declarations are split one file per feature so that a feature's whole
-	/// interop surface is read in one place instead of looked up in a list hundreds
-	/// of entries long. Each declaration mirrors ONE native export
+	/// ONE MODULE PER FILE, NAMED AFTER THE FILE: this class is the whole INTEROP
+	/// SURFACE of the feature, read in one place instead of looked up in a list
+	/// hundreds of entries long. A caller names the MODULE - <c>ResourceImpl.Vsp...</c> -
+	/// rather than the one class every feature of the engine used to declare into.
+	/// Each declaration mirrors ONE native export
 	/// (<c>Scripting/&lt;Feature&gt;Export.cpp</c>) with the same name and the same
 	/// argument order; nothing is computed here and nothing is cached.
 	/// </summary>
-	internal static partial class NativeApi
+	internal static class ResourceImpl
 	{
+		/// <summary>
+		/// The native library every declaration below binds to. Each module names it
+		/// itself, so a module is read - and compiled - on its own.
+		/// </summary>
+		private const string LibraryName = "VspCore";
+
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspResource_SetRoot(string rootUtf8);
 

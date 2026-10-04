@@ -27,24 +27,24 @@ namespace VspEngine
 		/// </summary>
 		public static string Root
 		{
-			set => NativeApi.VspResource_SetRoot(value ?? string.Empty);
+			set => ResourceImpl.VspResource_SetRoot(value ?? string.Empty);
 		}
 
 		/// <summary>True when the file a resource name addresses is there.</summary>
 		public static bool Exists(string resourceName) =>
-			NativeApi.VspResource_Exists(resourceName) != 0;
+			ResourceImpl.VspResource_Exists(resourceName) != 0;
 
 		/// <summary>Size of the resource in bytes, or 0 when it cannot be read.</summary>
 		public static ulong GetByteSize(string resourceName) =>
-			NativeApi.VspResource_GetByteSize(resourceName);
+			ResourceImpl.VspResource_GetByteSize(resourceName);
 
 		/// <summary>Removes the resource. False when it was not there.</summary>
 		public static bool Delete(string resourceName) =>
-			NativeApi.VspResource_Delete(resourceName) != 0;
+			ResourceImpl.VspResource_Delete(resourceName) != 0;
 
 		/// <summary>Makes sure a directory exists, parents included.</summary>
 		public static bool CreateDirectory(string resourceName) =>
-			NativeApi.VspResource_CreateDirectory(resourceName) != 0;
+			ResourceImpl.VspResource_CreateDirectory(resourceName) != 0;
 
 		/// <summary>
 		/// Reads a resource as text. False when it cannot be read, or when its text
@@ -55,7 +55,7 @@ namespace VspEngine
 		public static bool TryLoadText(string resourceName, out string text)
 		{
 			byte[] buffer = new byte[LoadBufferByteCount];
-			int byteCount = NativeApi.VspResource_LoadText(resourceName, buffer, buffer.Length);
+			int byteCount = ResourceImpl.VspResource_LoadText(resourceName, buffer, buffer.Length);
 			if (byteCount < 0)
 			{
 				text = string.Empty;
@@ -68,7 +68,7 @@ namespace VspEngine
 
 		/// <summary>Writes text to a resource, replacing it.</summary>
 		public static bool SaveText(string resourceName, string text) =>
-			NativeApi.VspResource_SaveText(resourceName, text ?? string.Empty) != 0;
+			ResourceImpl.VspResource_SaveText(resourceName, text ?? string.Empty) != 0;
 
 		/// <summary>
 		/// Runs the native resource layer's self-test - it writes a document, reads
@@ -89,7 +89,7 @@ namespace VspEngine
 		public static int RunSelfTest(out string reportText)
 		{
 			byte[] reportBuffer = new byte[ReportBufferByteCount];
-			int failedCheckCount = NativeApi.VspResource_RunSelfTest(reportBuffer, reportBuffer.Length);
+			int failedCheckCount = ResourceImpl.VspResource_RunSelfTest(reportBuffer, reportBuffer.Length);
 			if (failedCheckCount < 0)
 			{
 				reportText = string.Empty;

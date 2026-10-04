@@ -57,6 +57,31 @@ namespace VspEditor
 		/// <summary>The title the bar draws.</summary>
 		public string Title { get; set; }
 
+		/// <summary>The mark the tab carries, so a window says WHAT it shows and not only what it is called.</summary>
+		public EditorIcon Icon { get; set; } = EditorIcon.None;
+
+		// A window may hold SEVERAL views, which is what a tab bar is for: the centre
+		// column of the editor shows one of Scene and Game at a time, and the tab bar is
+		// what says which and what switches it.
+		private readonly System.Collections.Generic.List<string> tabTitles = new System.Collections.Generic.List<string>();
+		private readonly System.Collections.Generic.List<EditorIcon> tabIcons = new System.Collections.Generic.List<EditorIcon>();
+
+		/// <summary>Adds a tab. A window with two or more tabs draws a tab bar instead of its title.</summary>
+		public void AddTab(string title, EditorIcon icon)
+		{
+			tabTitles.Add(title ?? string.Empty);
+			tabIcons.Add(icon);
+		}
+
+		/// <summary>How many tabs the window offers.</summary>
+		public int TabCount => tabTitles.Count;
+
+		/// <summary>Which tab of the window is in front.</summary>
+		public int ActiveTabIndex { get; set; }
+
+		/// <summary>True on the frame a click CHANGED the active tab.</summary>
+		public bool DidChangeTab { get; private set; }
+
 		/// <summary>Whether the window is drawn at all; the rectangle is kept either way.</summary>
 		public bool IsVisible { get; set; } = true;
 
@@ -159,7 +184,23 @@ namespace VspEditor
 			// What the window is called is a TAB BAR, which is what the design has, and the
 			// rectangle it hands back is the same one PanelControl would have.
 			ui.Rectangle(bounds, EditorPalette.PanelBackground);
-			EditorDraw.TabBar(ui, font, titleBar, Title);
+			if (tabTitles.Count > 1)
+			{
+				// A WINDOW WITH SEVERAL VIEWS draws them as TABS: a click selects one and
+				// the caller decides what that means - this class only knows which is in
+				// front, because the views are not its business.
+				int clickedTabIndex = EditorDraw.TabBar(ui, font, titleBar, tabTitles, tabIcons, ActiveTabIndex, windowId + 4);
+				DidChangeTab = clickedTabIndex >= 0 && clickedTabIndex != ActiveTabIndex;
+				if (clickedTabIndex >= 0)
+				{
+					ActiveTabIndex = clickedTabIndex;
+				}
+			}
+			else
+			{
+				DidChangeTab = false;
+				EditorDraw.TabBar(ui, font, titleBar, Title, Icon);
+			}
 			ui.Border(bounds, EditorPalette.Border, ui.Theme.LineThickness);
 
 			if (ShowCloseBox)

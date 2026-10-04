@@ -52,7 +52,7 @@ namespace VspEditor
 		/// no-op while <see cref="ShowFrame"/> is false, which is what lets a view be
 		/// hosted inside a window that already drew a title bar.
 		/// </summary>
-		protected void DrawFrame(ImmediateUi ui, UiRect bounds, Font? font, string title)
+		protected void DrawFrame(ImmediateUi ui, UiRect bounds, Font? font, string title, EditorIcon icon = EditorIcon.None)
 		{
 			if (!ShowFrame)
 			{
@@ -60,7 +60,7 @@ namespace VspEditor
 			}
 
 			ui.Rectangle(bounds, EditorPalette.PanelBackground);
-			EditorDraw.TabBar(ui, font, new UiRect(bounds.Left, bounds.Top, bounds.Width, TitleHeight), title);
+			EditorDraw.TabBar(ui, font, new UiRect(bounds.Left, bounds.Top, bounds.Width, TitleHeight), title, icon);
 			ui.Border(bounds, EditorPalette.Border, ui.Theme.LineThickness);
 		}
 

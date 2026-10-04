@@ -30,6 +30,12 @@
         reflection says,
       * #pragma variant strips the variants nobody uses while #pragma
         multi_variant keeps every one of them,
+      * a pass that declares MORE blocks of its own than the engine's binding slot
+        pool has slots is REFUSED by name, and nothing is written for it,
+      * the PER-VIEW vocabulary of a multiview pass is real: the engine's probe
+        shader declares SV_ViewID, the reflection reports it as a builtin input of
+        the fragment stage, and the module the driver executes declares SPIR-V's
+        ViewIndex builtin (spirv-dis, when the SDK ships it),
       * the modules are valid SPIR-V (spirv-val, when the SDK ships it).
 
     Nothing about a shader is hardcoded: its entry points come from its
@@ -65,7 +71,12 @@ param(
         # it, so a run of the editor LOADS this container. Leaving it out of the
         # compile is what made an editor run log "cannot read the shader container
         # 'SceneView.vsfo'" once per frame.
-        "Engine\Shaders\Runtime\SceneView.vsf"),
+        "Engine\Shaders\Runtime\SceneView.vsf",
+        # The engine's MULTIVIEW PROBE: the multiview self-test draws with it and
+        # reads the view index back, so a run LOADS this container. It is the one
+        # shader that declares SV_ViewID - the view index a multiview pass gives a
+        # stage - which is why HLSLCC compiles at shader model 6.1.
+        "Engine\Shaders\Runtime\MultiviewProbe.vsf"),
 
     # The run tree the compiled shaders are written into and read back from.
     # Empty means the standard "Engine\Intermediate".
@@ -213,6 +224,19 @@ if ($env:VULKAN_SDK) {
 if (-not $spirvValPath) {
     $candidate = Get-ChildItem "C:\VulkanSDK\*\Bin\spirv-val.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($candidate) { $spirvValPath = $candidate.FullName }
+}
+
+# spirv-dis is what turns a module into the text that says WHICH builtins it
+# declares, which is the only way to check a BUILTIN the reflection reports
+# without a name (see the multiview section below). It comes with the same SDK.
+$spirvDisPath = $null
+if ($env:VULKAN_SDK) {
+    $candidate = Join-Path $env:VULKAN_SDK "Bin\spirv-dis.exe"
+    if (Test-Path $candidate) { $spirvDisPath = $candidate }
+}
+if (-not $spirvDisPath) {
+    $candidate = Get-ChildItem "C:\VulkanSDK\*\Bin\spirv-dis.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($candidate) { $spirvDisPath = $candidate.FullName }
 }
 
 # ---------------------------------------------------------------------------
@@ -452,12 +476,12 @@ if (Test-Path $bindingsHeaderPath) {
     foreach ($constantName in @(
         "k_nDescriptorSet", "k_nCameraUniformBuffer", "k_nDrawConstantBuffer", "k_nBindlessTextures", "k_nBindlessSampler",
         "k_nPerMaterialUniformBuffer", "k_nPerFrameUniformBuffer", "k_nLightingUniformBuffer", "k_nShadowUniformBuffer",
-        "k_nUserBlockBindingBase", "k_nMaxBindingSlotCount")) {
+        "k_nUserBlockBindingBase", "k_nMaxBindingSlotCount", "k_nBindlessDescriptorSet")) {
         $match = [regex]::Match($bindingsHeader, "$constantName\s*=\s*(\d+)")
         if ($match.Success) { $engineBindings[$constantName] = [int]$match.Groups[1].Value }
     }
 }
-Add-Check "the engine's binding table was read" ($engineBindings.Count -eq 11)
+Add-Check "the engine's binding table was read" ($engineBindings.Count -eq 12)
 
 # Every binding a uniform BLOCK may sit at: the engine binds six of them (see
 # Graphics/ShaderBindings.h - the fixed-name blocks a shader declares).
@@ -485,9 +509,13 @@ function Test-BlockBinding([int]$binding) {
 # Which binding serves which resource kind. A uniform buffer is the one kind the
 # engine provides TWICE - the per-frame camera block on one binding and the
 # per-draw block on another - so it is checked against both.
+# The resource kinds that are NOT uniform buffers, and the set and binding each
+# one lives at. The bindless texture array has a SET of its own
+# (k_nBindlessDescriptorSet), because a variable-count binding has to be the last
+# binding of its set; the sampler stays in the engine's set.
 $engineBindingForKind = @{
-    "sampledImage" = "k_nBindlessTextures"
-    "sampler"      = "k_nBindlessSampler"
+    "sampledImage" = @{ Set = "k_nBindlessDescriptorSet"; Binding = "k_nBindlessTextures" }
+    "sampler"      = @{ Set = "k_nDescriptorSet";        Binding = "k_nBindlessSampler" }
 }
 
 # The resource kinds by the number the container stores, read out of the engine's
@@ -650,12 +678,13 @@ function Test-ResourceBinding($resource)
         }
     }
 
-    $constantName = $engineBindingForKind[$resource.kind]
-    $expectedBinding = $engineBindings[$constantName]
+    $place = $engineBindingForKind[$resource.kind]
+    $expectedSet = $engineBindings[$place.Set]
+    $expectedBinding = $engineBindings[$place.Binding]
 
     return [pscustomobject]@{
         Passed  = ($resource.set -eq $expectedSet -and $resource.binding -eq $expectedBinding)
-        Message = "'$($resource.name)' ($($resource.kind)) sits at set $($resource.set) binding $($resource.binding); the engine provides $constantName at set $expectedSet binding $expectedBinding"
+        Message = "'$($resource.name)' ($($resource.kind)) sits at set $($resource.set) binding $($resource.binding); the engine provides $($place.Binding) at set $expectedSet binding $expectedBinding"
     }
 }
 
@@ -1649,6 +1678,53 @@ else {
 }
 
 # ---------------------------------------------------------------------------
+# a shader that declares MORE own blocks than the pool has slots
+# ---------------------------------------------------------------------------
+# The pool of binding slots is DELIBERATELY small (ShaderBindings.h): eight slots,
+# bindings 8..15, and the engine's own resources take the rest of the set. A pass
+# that declares a ninth block of its own cannot be placed, and "cannot be placed"
+# has exactly one honest answer - refuse the shader BY NAME while it compiles,
+# naming the limit and the bindings it covers - because the alternative is a
+# module whose resource sits outside the descriptor set the engine declares, which
+# a driver refuses at PIPELINE creation instead. This is the boundary of the pool,
+# checked where it is enforced.
+$overflowShaderPath = Join-Path $repositoryRoot "Engine\Tools\Acceptance\Assets\UserBlockOverflowTest.vsf"
+
+if (Test-Path $overflowShaderPath) {
+    $overflowOutputDirectory = Join-Path $variantOutputDirectory "UserBlockOverflow"
+    if (Test-Path $overflowOutputDirectory) { Remove-Item $overflowOutputDirectory -Recurse -Force }
+    New-Item -ItemType Directory -Path $overflowOutputDirectory -Force | Out-Null
+
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    # The lines are joined rather than formatted: Out-String re-renders them at the
+    # host's width, which can WRAP a long diagnostic - and a message cut in half by
+    # a formatter is a message a check cannot read.
+    $overflowLog = (& $hlslccPath $overflowShaderPath --output-directory $overflowOutputDirectory --paths $pathConfigurationFile 2>&1) -join "`n"
+    $ErrorActionPreference = $previousErrorActionPreference
+
+    # The number of own blocks the asset declares, so the check below is a
+    # comparison against the FIXTURE rather than against a literal: a ninth block
+    # was added to the file, and the file is what says so.
+    $overflowBlockCount = @([regex]::Matches((Get-Content $overflowShaderPath -Raw), 'CONSTANT_BUFFER\s*\(\s*OverflowBlock')).Count
+    $poolSlotCount = $maxBindingSlotCount - $userBlockBindingBase
+
+    Add-Check "the pool-overflow asset declares one block more than the pool has slots ($overflowBlockCount block(s), $poolSlotCount slot(s))" (
+        $overflowBlockCount -eq ($poolSlotCount + 1))
+    Add-Check "HLSLCC REFUSED the shader with more own blocks than the pool has slots" ($LASTEXITCODE -ne 0)
+    Add-Check "the refusal names the limit ($poolSlotCount constant buffer(s) of its own)" (
+        $overflowLog -match ("pass declares more than " + $poolSlotCount + " constant buffer\(s\) of\s+its own"))
+    Add-Check "the refusal names the bindings the pool covers ($userBlockBindingBase to $($maxBindingSlotCount - 1))" (
+        $overflowLog -match ("bindings " + $userBlockBindingBase + " to " + ($maxBindingSlotCount - 1)))
+    Add-Check "no container was written for the refused shader" (
+        -not (Test-Path (Join-Path $overflowOutputDirectory "UserBlockOverflowTest.vsfo")))
+    if ($LASTEXITCODE -eq 0) { Write-Host $overflowLog }
+}
+else {
+    Add-Check "the pool-overflow test shader exists" $false
+}
+
+# ---------------------------------------------------------------------------
 # the HLSL builtin library
 # ---------------------------------------------------------------------------
 # <Vsp/...> includes resolve against the builtin library HLSLCC ships next to
@@ -1696,6 +1772,93 @@ if (Test-Path $builtinShaderPath) {
 }
 else {
     Add-Check "the builtin library test shader exists" $false
+}
+
+
+# ---------------------------------------------------------------------------
+# the PER-VIEW shader vocabulary: SV_ViewID
+# ---------------------------------------------------------------------------
+# A multiview pass writes the SAME geometry into several array LAYERS, and the one
+# thing that tells a stage WHICH layer it is filling is the view index: SV_ViewID,
+# which the compiler maps onto SPIR-V's ViewIndex builtin. Shader model 6.0
+# refuses the semantic outright ("invalid usage of semantic 'SV_ViewID'"), so
+# HLSLCC compiles every shader at 6.1 - a language floor, not a second target.
+#
+# The engine's own probe shader is the shader that declares it. The checks below
+# go from the SOURCE (the semantic the file writes) to the REFLECTION the engine
+# reads to the MODULE the driver executes, because "the shader can tell the views
+# apart" is a claim about all three.
+$multiviewProbePath = Join-Path $repositoryRoot "Engine\Shaders\Runtime\MultiviewProbe.vsf"
+$multiviewProbeSource = ""
+if (Test-Path $multiviewProbePath) { $multiviewProbeSource = Get-Content $multiviewProbePath -Raw }
+Add-Check "the engine's multiview probe shader exists" (Test-Path $multiviewProbePath)
+Add-Check "the probe declares the view index semantic (SV_ViewID) in its fragment stage" (
+    $multiviewProbeSource -match 'SV_ViewID')
+
+$multiviewProbeReflectionPath = Join-Path $outputDirectory "MultiviewProbe.reflection.json"
+Add-Check "the probe was compiled into the run's shader directory by this run" (
+    Test-Path $multiviewProbeReflectionPath)
+
+if (Test-Path $multiviewProbeReflectionPath) {
+    $multiviewProbeReflection = Get-Content $multiviewProbeReflectionPath -Raw | ConvertFrom-Json
+    $probeFragmentStage = @($multiviewProbeReflection.stages) | Where-Object { $_.stage -eq "fragment" } | Select-Object -First 1
+    $probeVertexStage = @($multiviewProbeReflection.stages) | Where-Object { $_.stage -eq "vertex" } | Select-Object -First 1
+
+    # The VIEW INDEX is a BUILTIN input of the fragment stage - not an interface
+    # variable the vertex stage would have to hand over - and it is ONE 32-bit
+    # scalar, which is what "the view id" is and a position is not.
+    $probeViewIndexInput = $null
+    if ($null -ne $probeFragmentStage) {
+        $probeViewIndexInput = @($probeFragmentStage.inputs) | Where-Object { $_.builtIn } | Select-Object -First 1
+    }
+    Add-Check "the probe's fragment stage takes the view index as a BUILTIN input" ($null -ne $probeViewIndexInput)
+    Add-Check "the view index is one 32-bit scalar" (
+        $null -ne $probeViewIndexInput -and
+        $probeViewIndexInput.components -eq 1 -and
+        $probeViewIndexInput.byteSize -eq 4 -and
+        $probeViewIndexInput.class -eq "scalar")
+
+    # The vertex stage's corners come from its own index, so the probe needs no
+    # vertex buffer and no vertex attribute: its input is a builtin as well.
+    $probeVertexIdInput = $null
+    if ($null -ne $probeVertexStage) {
+        $probeVertexIdInput = @($probeVertexStage.inputs) | Where-Object { $_.builtIn } | Select-Object -First 1
+    }
+    Add-Check "the probe's vertex stage takes its corner from the vertex index (a BUILTIN, no vertex buffer)" (
+        $null -ne $probeVertexIdInput)
+
+    # A builtin is not a BINDING: the view index arrives as a stage input, so every
+    # descriptor the probe DOES declare has to be one the engine provides - the
+    # per-draw block a full-screen pass fills, and nothing besides.
+    $probeResourceProblems = @()
+    $probeResourceCount = 0
+    foreach ($probeStage in @($multiviewProbeReflection.stages)) {
+        foreach ($probeResource in @($probeStage.resources)) {
+            ++$probeResourceCount
+            $probeVerdict = Test-ResourceBinding $probeResource
+            if (-not $probeVerdict.Passed) { $probeResourceProblems += "$($probeStage.stage): $($probeVerdict.Message)" }
+        }
+    }
+    Add-Check "every descriptor the probe declares sits on the engine's binding (the view index is a BUILTIN, not a binding)" (
+        $probeResourceProblems.Count -eq 0)
+    if ($probeResourceProblems.Count -gt 0) { Write-Host "    $($probeResourceProblems -join ', ')" }
+
+    # THE MODULE ITSELF, when the SDK can disassemble it. The reflection reports a
+    # builtin without a name; the disassembly names it - ViewIndex - and says which
+    # capability the module needs for it (MultiView), and which HLSL model it came
+    # from (610, i.e. shader model 6.1).
+    # One Pass block, so the module is named after the shader: the container's own
+    # naming rule, which the generic checks above already verified.
+    $probeFragmentModulePath = Join-Path $outputDirectory "MultiviewProbe.frag.spv"
+    if ($spirvDisPath -and (Test-Path $probeFragmentModulePath)) {
+        $probeDisassembly = (& $spirvDisPath $probeFragmentModulePath 2>&1) -join "`n"
+        Add-Check "the probe's fragment module declares the ViewIndex builtin" (
+            $probeDisassembly -match "OpDecorate %[0-9]+ BuiltIn ViewIndex")
+        Add-Check "the probe's fragment module asks for the MultiView capability" (
+            $probeDisassembly -match "OpCapability MultiView")
+        Add-Check "the probe was compiled from shader model 6.1 (HLSL 610)" (
+            $probeDisassembly -match "OpSource HLSL 610")
+    }
 }
 
 # ---------------------------------------------------------------------------

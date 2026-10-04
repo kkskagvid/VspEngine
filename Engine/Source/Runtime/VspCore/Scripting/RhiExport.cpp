@@ -136,6 +136,14 @@ CSHARP_EXPORT void VspRhi_PipelineBuilderSetDepthState(
 		static_cast<Vsp::RhiCompareOperation>(nDepthCompare));
 }
 
+// Views the pass the pipeline is built for has to address: 1 for the window and
+// for ordinary offscreen targets, more than 1 to build it against the MULTIVIEW
+// pass of that view count.
+CSHARP_EXPORT void VspRhi_PipelineBuilderSetViewCount(uint32 uBuilder, uint32 uViewCount)
+{
+	Vsp::GraphicsSystem::Get().PipelineBuilderSetViewCount(uBuilder, uViewCount);
+}
+
 CSHARP_EXPORT void VspRhi_PipelineBuilderSetBlendEnabled(uint32 uBuilder, int32 bBlendEnabled)
 {
 	Vsp::GraphicsSystem::Get().PipelineBuilderSetBlendEnabled(uBuilder, bBlendEnabled != 0);
@@ -313,13 +321,18 @@ CSHARP_EXPORT void VspRhi_CmdDrawIndexed(uint32 uIndexCount, uint32 uFirstIndex,
 // binding. The engine owns the render pass they are drawn with, so a pipeline
 // built for the window renders into them unchanged.
 
-CSHARP_EXPORT int32 VspRhi_CreateRenderTarget(uint32 uWidth, uint32 uHeight, int32 nHasDepth)
+// uViewCount is how many VIEWS the target has: 1 is an ordinary target, and more
+// than 1 makes the pass that draws it a MULTIVIEW one, whose attachments are
+// arrays of that many layers. A target with more than one view is drawn by a
+// pipeline built with the SAME view count (VspRhi_PipelineBuilderSetViewCount).
+CSHARP_EXPORT int32 VspRhi_CreateRenderTarget(uint32 uWidth, uint32 uHeight, int32 nHasDepth, uint32 uViewCount)
 {
 	Vsp::RhiRenderTargetDescriptor descriptor;
 	descriptor.uWidth = uWidth;
 	descriptor.uHeight = uHeight;
 	descriptor.bHasColor = true;
 	descriptor.bHasDepth = (nHasDepth != 0);
+	descriptor.uViewCount = uViewCount;
 
 	return static_cast<int32>(Vsp::GraphicsSystem::Get().CreateRenderTarget(descriptor));
 }
@@ -362,6 +375,49 @@ CSHARP_EXPORT int32 VspRhi_GetRenderTargetHeight(int32 uRenderTarget)
 		(uRenderTarget > 0) ? static_cast<Vsp::RhiRenderTargetHandle>(uRenderTarget) : 0u,
 		uWidth, uHeight);
 	return static_cast<int32>(uHeight);
+}
+
+// Views a live target's attachments have. 1 for an unknown or released handle.
+CSHARP_EXPORT uint32 VspRhi_GetRenderTargetViewCount(int32 uRenderTarget)
+{
+	return Vsp::GraphicsSystem::Get().GetRenderTargetViewCount(
+		(uRenderTarget > 0) ? static_cast<Vsp::RhiRenderTargetHandle>(uRenderTarget) : 0u);
+}
+
+// ONE PIXEL of ONE VIEW of a live target, as 0xAABBGGRR (red in the lowest
+// byte), or -1 when it could not be read - an unknown or released handle, a view
+// or a pixel that does not exist, or a target no submitted frame has drawn into.
+//
+// This is the only way to look at what a pass DREW at rather than at what a
+// shader would SAMPLE, and it is what makes a MULTIVIEW test possible: each view
+// of a multiview target is an array layer no shader of the engine samples.
+CSHARP_EXPORT int64 VspRhi_ReadRenderTargetViewPixel(
+	int32 uRenderTarget,
+	uint32 uViewIndex,
+	uint32 uX,
+	uint32 uY)
+{
+	uint32 uPixel = 0u;
+	const bool bRead = Vsp::GraphicsSystem::Get().ReadRenderTargetViewPixel(
+		(uRenderTarget > 0) ? static_cast<Vsp::RhiRenderTargetHandle>(uRenderTarget) : 0u,
+		uViewIndex, uX, uY, uPixel);
+	return bRead ? static_cast<int64>(uPixel) : static_cast<int64>(-1);
+}
+
+// The number of sampled-image slots one bindless descriptor set has: how many
+// textures and render-target attachments the engine can hold at once. It is the
+// capacity the device was measured to support (4096, 8192 or 65535).
+CSHARP_EXPORT uint32 VspRhi_GetBindlessTextureCapacity()
+{
+	return Vsp::GraphicsSystem::Get().GetBindlessTextureCapacity();
+}
+
+// The most views ONE multiview render pass of this device may address. 1 means
+// the device has no multiview; a target of more views than this cannot exist, so
+// the engine refuses it by name.
+CSHARP_EXPORT uint32 VspRhi_GetMaxMultiviewViewCount()
+{
+	return Vsp::GraphicsSystem::Get().GetMaxMultiviewViewCount();
 }
 
 // -------- Back buffer --------

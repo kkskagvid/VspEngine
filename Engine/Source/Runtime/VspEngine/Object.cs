@@ -26,7 +26,7 @@ namespace VspEngine
 		public string Name
 		{
 			get => ReadNativeName(NativeHandle);
-			set => NativeApi.VspObject_SetName(NativeHandle, value);
+			set => SceneImpl.VspObject_SetName(NativeHandle, value);
 		}
 
 		public override string ToString()
@@ -46,7 +46,7 @@ namespace VspEngine
 			}
 
 			byte[] utf8Buffer = new byte[256];
-			int byteCount = NativeApi.VspObject_GetName(nativeHandle, utf8Buffer, utf8Buffer.Length);
+			int byteCount = SceneImpl.VspObject_GetName(nativeHandle, utf8Buffer, utf8Buffer.Length);
 			return byteCount > 0 ? Encoding.UTF8.GetString(utf8Buffer, 0, byteCount) : string.Empty;
 		}
 	}

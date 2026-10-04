@@ -30,16 +30,16 @@ namespace VspEngine
 		/// The engine publishes again whenever the window is resized, so this is
 		/// never a stale size.
 		/// </summary>
-		public static uint WindowWidth => NativeApi.VspApplication_GetWindowWidth();
+		public static uint WindowWidth => ApplicationImpl.VspApplication_GetWindowWidth();
 
 		/// <summary>The window's client height, in pixels.</summary>
-		public static uint WindowHeight => NativeApi.VspApplication_GetWindowHeight();
+		public static uint WindowHeight => ApplicationImpl.VspApplication_GetWindowHeight();
 
 		/// <summary>
 		/// Width / height, or 0 while no window has been published - so a caller
 		/// that divides by it gets zero instead of an infinity.
 		/// </summary>
-		public static float AspectRatio => NativeApi.VspApplication_GetAspectRatio();
+		public static float AspectRatio => ApplicationImpl.VspApplication_GetAspectRatio();
 
 		/// <summary>The window's title, as the configuration named it.</summary>
 		public static string WindowTitle
@@ -47,7 +47,7 @@ namespace VspEngine
 			get
 			{
 				byte[] titleBuffer = new byte[TitleBufferByteCount];
-				if (NativeApi.VspApplication_GetWindowTitle(titleBuffer, titleBuffer.Length) == 0)
+				if (ApplicationImpl.VspApplication_GetWindowTitle(titleBuffer, titleBuffer.Length) == 0)
 				{
 					return string.Empty;
 				}
@@ -62,14 +62,14 @@ namespace VspEngine
 		}
 
 		/// <summary>False once the run has been asked to end, or the window closed.</summary>
-		public static bool IsRunning => NativeApi.VspApplication_IsRunning() != 0;
+		public static bool IsRunning => ApplicationImpl.VspApplication_IsRunning() != 0;
 
 		/// <summary>
 		/// Asks the run to end after the frame in flight: the engine finishes the
 		/// frame it is in, so the input edges and the frame bookkeeping stay
 		/// balanced, and then leaves the loop.
 		/// </summary>
-		public static void RequestExit() => NativeApi.VspApplication_RequestExit();
+		public static void RequestExit() => ApplicationImpl.VspApplication_RequestExit();
 
 		/// <summary>
 		/// Directory the running executable sits in: where a game's own files
@@ -81,7 +81,7 @@ namespace VspEngine
 			get
 			{
 				byte[] directoryBuffer = new byte[PathBufferByteCount];
-				int byteCount = NativeApi.VspPlatform_GetExecutableDirectoryUtf8(directoryBuffer, directoryBuffer.Length);
+				int byteCount = PlatformImpl.VspPlatform_GetExecutableDirectoryUtf8(directoryBuffer, directoryBuffer.Length);
 				return byteCount > 0 ? Encoding.UTF8.GetString(directoryBuffer, 0, byteCount) : string.Empty;
 			}
 		}
@@ -92,7 +92,7 @@ namespace VspEngine
 			get
 			{
 				byte[] pathBuffer = new byte[PathBufferByteCount];
-				int byteCount = NativeApi.VspPaths_GetConfigurationFilePathUtf8(pathBuffer, pathBuffer.Length);
+				int byteCount = PlatformImpl.VspPaths_GetConfigurationFilePathUtf8(pathBuffer, pathBuffer.Length);
 				return byteCount > 0 ? Encoding.UTF8.GetString(pathBuffer, 0, byteCount) : string.Empty;
 			}
 		}
@@ -113,7 +113,7 @@ namespace VspEngine
 			}
 
 			byte[] pathBuffer = new byte[PathBufferByteCount];
-			int byteCount = NativeApi.VspPaths_GetPathUtf8(pathName, pathBuffer, pathBuffer.Length);
+			int byteCount = PlatformImpl.VspPaths_GetPathUtf8(pathName, pathBuffer, pathBuffer.Length);
 			return byteCount > 0 ? Encoding.UTF8.GetString(pathBuffer, 0, byteCount) : string.Empty;
 		}
 
@@ -131,9 +131,9 @@ namespace VspEngine
 			System.IO.Path.Combine(ExecutableDirectory, fileName);
 
 		/// <summary>Game objects the scene currently holds.</summary>
-		public static int GameObjectCount => (int)NativeApi.VspScene_GetLiveGameObjectCount();
+		public static int GameObjectCount => (int)SceneImpl.VspScene_GetLiveGameObjectCount();
 
 		/// <summary>Cameras the scene currently holds.</summary>
-		public static int CameraCount => (int)NativeApi.VspScene_GetLiveCameraCount();
+		public static int CameraCount => (int)SceneImpl.VspScene_GetLiveCameraCount();
 	}
 }

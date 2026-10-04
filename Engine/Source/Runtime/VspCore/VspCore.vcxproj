@@ -175,6 +175,7 @@
     <ClCompile Include="Core\Json\JsonReader.cpp" />
     <ClCompile Include="Graphics\GraphicsSystem.cpp" />
     <ClCompile Include="Graphics\ShaderContainer.cpp" />
+    <ClCompile Include="Graphics\ShaderBindings.cpp" />
     <ClCompile Include="Graphics\ShaderLibrary.cpp" />
     <ClCompile Include="Physics\CollisionDetection.cpp" />
     <ClCompile Include="Physics\PhysicsWorld.cpp" />

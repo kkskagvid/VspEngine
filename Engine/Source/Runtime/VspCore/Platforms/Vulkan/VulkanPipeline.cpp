@@ -91,7 +91,8 @@ namespace Vsp
 	bool VulkanPipeline::Create(
 		const VulkanContext& context,
 		VkRenderPass renderPass,
-		VkDescriptorSetLayout descriptorSetLayout,
+		VkDescriptorSetLayout engineDescriptorSetLayout,
+		VkDescriptorSetLayout bindlessDescriptorSetLayout,
 		const PipelineShaderStage& vertexStage,
 		const PipelineShaderStage& fragmentStage,
 		const RhiGraphicsPipelineState& state)
@@ -103,22 +104,27 @@ namespace Vsp
 		}
 		if (vertexStage.VkShader == VK_NULL_HANDLE || fragmentStage.VkShader == VK_NULL_HANDLE ||
 			vertexStage.pEntryPointName == nullptr || fragmentStage.pEntryPointName == nullptr ||
-			renderPass == VK_NULL_HANDLE || descriptorSetLayout == VK_NULL_HANDLE)
+			renderPass == VK_NULL_HANDLE ||
+			engineDescriptorSetLayout == VK_NULL_HANDLE || bindlessDescriptorSetLayout == VK_NULL_HANDLE)
 		{
-			LOG_ERROR(kLogTag, "A graphics pipeline needs both shader stages (module and entry point), a render pass and a descriptor set layout.");
+			LOG_ERROR(kLogTag, "A graphics pipeline needs both shader stages (module and entry point), a render pass and both descriptor set layouts.");
 			return false;
 		}
 
 		const VkDevice device = context.GetDevice();
 
-		// The pipeline layout has ONE descriptor set - the engine's (see
-		// Graphics/ShaderBindings.h) - and NO push-constant range: a draw carries
-		// its constants in the per-draw uniform buffer the set binds with a
-		// dynamic offset.
+		// The pipeline layout names BOTH of the engine's descriptor sets, in set
+		// order: set 0 is the engine's own resources (see Graphics/ShaderBindings.h)
+		// and set 1 is the bindless texture array, which has a set of its own
+		// because its size is chosen per allocation. There is NO push-constant
+		// range: a draw carries its constants in the per-draw uniform buffer set 0
+		// binds with a dynamic offset.
+		const VkDescriptorSetLayout setLayouts[2] = { engineDescriptorSetLayout, bindlessDescriptorSetLayout };
+
 		VkPipelineLayoutCreateInfo layoutCreateInfo = {};
 		layoutCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-		layoutCreateInfo.setLayoutCount = 1;
-		layoutCreateInfo.pSetLayouts = &descriptorSetLayout;
+		layoutCreateInfo.setLayoutCount = 2;
+		layoutCreateInfo.pSetLayouts = setLayouts;
 		layoutCreateInfo.pushConstantRangeCount = 0;
 		layoutCreateInfo.pPushConstantRanges = nullptr;
 

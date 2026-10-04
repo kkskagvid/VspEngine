@@ -36,13 +36,14 @@ namespace VspTests
 			// Every suite reports the same way: a line per check plus a summary, which
 			// the engine logs with the engine's own PASS/FAIL style.
 			RegisterRunner("the YAML layer", YamlSelfTest.Run);
-			RegisterRunner("the .vproject codec", VspProjectSelfTest.Run);
+			RegisterRunner("the project configuration codec", VspProjectSelfTest.Run);
 			RegisterRunner("the .vmeta codec", AssetMetaDataSelfTest.Run);
 			RegisterRunner("the .assets scene codec", SceneAssetSelfTest.Run);
 			RegisterRunner("the editor's project operations", EditorSelfTest.Run);
 			RegisterRunner("the play mode", PlayModeSelfTest.Run);
 			RegisterRunner("the editor window", EditorWindowSelfTest.Run);
 			RegisterRunner("the scene view's navigation and transform toolbar", SceneViewSelfTest.Run);
+			RegisterRunner("the editor's chrome and view state", EditorUiSelfTest.Run);
 		}
 
 		/// <summary>

@@ -137,6 +137,15 @@ namespace VspEditor.Viewports
 
 		public bool IsValid => transform != null && transform.IsValid;
 
+		/// <summary>
+		/// WHICH FRAME THE POSITION CHANNEL IS READ AND WRITTEN IN: the object's own
+		/// local space, or the world's (the default). Position is the one channel where
+		/// the two really are different answers - a rotation and a scale are the object's
+		/// own in this engine, and there is no second setter for either - so the editor's
+		/// "Local / Global" control chooses the frame of exactly this channel.
+		/// </summary>
+		public bool IsLocalSpace { get; set; }
+
 		public Vector3 Read(TransformChannel channel)
 		{
 			if (transform == null)
@@ -151,7 +160,7 @@ namespace VspEditor.Viewports
 				case TransformChannel.Scale:
 					return transform.LocalScale;
 				default:
-					return transform.Position;
+					return IsLocalSpace ? transform.LocalPosition : transform.Position;
 			}
 		}
 
@@ -171,7 +180,14 @@ namespace VspEditor.Viewports
 					transform.LocalScale = value;
 					break;
 				default:
-					transform.Position = value;
+					if (IsLocalSpace)
+					{
+						transform.LocalPosition = value;
+					}
+					else
+					{
+						transform.Position = value;
+					}
 					break;
 			}
 		}

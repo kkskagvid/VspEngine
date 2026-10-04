@@ -32,6 +32,7 @@ namespace Vsp
 		m_uWindowHeight = k_nDefaultWindowHeight;
 		m_sWindowTitle = k_pDefaultWindowTitle;
 		m_sGraphicsBackend = k_pDefaultGraphicsBackend;
+		m_uBindlessTextureCapacity = k_nDefaultBindlessTextureCapacity;
 	}
 
 	bool EngineConfiguration::Load(const VspString& sConfigurationFilePath)
@@ -75,12 +76,21 @@ namespace Vsp
 		const JsonValue& graphics = configuration["graphics"];
 		ApplyOptionalStringMember(graphics, "backend", m_sGraphicsBackend);
 
+		// 0 means "ask the device", which is spelled by simply NOT naming a
+		// capacity - a file that says 0 and a file that says nothing both leave the
+		// engine to measure. A named value that is not a number keeps the default,
+		// like every other member of this file.
+		m_uBindlessTextureCapacity = graphics.GetMemberUInt32(
+			"bindlessTextureCapacity", m_uBindlessTextureCapacity);
+
 		m_sConfigurationFilePath = sConfigurationFilePath;
 		m_bIsLoaded = true;
 
-		LOG_INFO(kLogTag, "Engine configuration '{}' loaded (window {}x{} '{}', graphics backend '{}').",
+		LOG_INFO(kLogTag,
+			"Engine configuration '{}' loaded (window {}x{} '{}', graphics backend '{}', "
+			"bindless texture capacity {} - 0 is measured from the device).",
 			m_sConfigurationFilePath.GetData(), m_uWindowWidth, m_uWindowHeight,
-			m_sWindowTitle.GetData(), m_sGraphicsBackend.GetData());
+			m_sWindowTitle.GetData(), m_sGraphicsBackend.GetData(), m_uBindlessTextureCapacity);
 		return true;
 	}
 }

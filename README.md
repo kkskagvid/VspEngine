@@ -340,7 +340,7 @@ engine's `Vsp`, so `CONSTANT_BUFFER(PerCamera)` opens `cbuffer VspPerCamera`): a
 block whose name is one of the six is placed **by its name, never by the order a
 stage declares it in**. Any OTHER name is a block of the pass's OWN, and it is not
 an error: it takes the next free slot of the engine's binding **slot pool** -
-bindings 8 through 1023, in declaration order, so the first own block of a pass is
+bindings 8 through 15, in declaration order, so the first own block of a pass is
 binding 8, the next 9, and so on - which a pipeline fills by slot. A pass that
 declares more blocks of its own than the pool has slots is refused.
 
@@ -379,19 +379,47 @@ and 640 - one of each per frame, from the two 3D passes sharing one material.
 **The engine decides where a resource lives, the shader only names it.** A shader
 never writes `[[vk::binding]]`, `[[vk::descriptor_set]]` or `register(...)`: it
 declares the camera block, its per-draw block, the bindless texture array and the
-sampler, and HLSLCC numbers them to match the engine's descriptor set
-(`VspCore/Graphics/ShaderBindings.h`):
+sampler, and HLSLCC numbers them to match the engine's descriptor sets
+(`VspCore/Graphics/ShaderBindings.h`). THERE ARE TWO SETS, because the bindless
+array is a **variable-count binding** and Vulkan requires such a binding to be the
+last one of its set:
 
-| Binding (set 0) | Kind | What the engine binds there | Constant |
-| --------------- | ---- | --------------------------- | -------- |
-| 0 | uniform buffer (dynamic) | `VspPerCamera`: the frame's camera | `k_nCameraUniformBuffer` |
-| 1 | uniform buffer (dynamic) | `VspPreDraw`: the engine's per-draw block | `k_nDrawConstantBuffer` |
-| 2 | sampled image | the 4096-slot bindless texture array | `k_nBindlessTextures` |
-| 3 | sampler | the sampler those images are read with | `k_nBindlessSampler` |
-| 4 | uniform buffer (dynamic) | `VspPerMaterial`: a material's properties | `k_nPerMaterialUniformBuffer` |
-| 5 | uniform buffer | `VspPerFrame`: the frame's index and clock | `k_nPerFrameUniformBuffer` |
-| 6 | uniform buffer | `VspLighting`: the lights the frame is lit by | `k_nLightingUniformBuffer` |
-| 7 | uniform buffer | `VspShadow`: the shadow matrices | `k_nShadowUniformBuffer` |
+| Set | Binding | Kind | What the engine binds there | Constant |
+| --- | ------- | ---- | --------------------------- | -------- |
+| 0 | 0 | uniform buffer (dynamic) | `VspPerCamera`: the frame's camera | `k_nCameraUniformBuffer` |
+| 0 | 1 | uniform buffer (dynamic) | `VspPreDraw`: the engine's per-draw block | `k_nDrawConstantBuffer` |
+| 0 | 3 | sampler | the sampler those images are read with | `k_nBindlessSampler` |
+| 0 | 4 | uniform buffer (dynamic) | `VspPerMaterial`: a material's properties | `k_nPerMaterialUniformBuffer` |
+| 0 | 5 | uniform buffer | `VspPerFrame`: the frame's index and clock | `k_nPerFrameUniformBuffer` |
+| 0 | 6 | uniform buffer | `VspLighting`: the lights the frame is lit by | `k_nLightingUniformBuffer` |
+| 0 | 7 | uniform buffer | `VspShadow`: the shadow matrices | `k_nShadowUniformBuffer` |
+| 0 | 8-15 | uniform buffer | the binding slot pool a shader's OWN blocks land in | `k_nUserBlockBindingBase` |
+| 1 | 0 | sampled image (variable) | the bindless texture array | `k_nBindlessTextures` |
+
+Binding 2 of set 0 is **not declared**: it used to hold the bindless array, and a
+binding number is a contract with every compiled shader, so the number is left
+empty rather than re-pointed at another resource.
+
+**THE BINDLESS ARRAY IS ALLOCATED PER SET.** Its set's layout declares ONE binding
+with the ceiling `65535` - the largest a Vulkan descriptor array may be - and the
+size a set actually gets is stated when it is ALLOCATED
+(`VkDescriptorSetVariableDescriptorCountAllocateInfo`): the largest of the engine's
+three capacities (4096, 8192 or 65535) the device's own limits can hold. The layout
+is therefore always as wide as the engine could ever need, while the memory a
+device pays for is the size it was asked for.
+
+The rule that picks one of the three lives in `ShaderBindings.h`
+(`ChooseBindlessTextureCapacity`) rather than in the Vulkan backend, because a
+capacity is a property of the array the engine DECLARES; the backend asks the
+engine for it. `ShaderBindings.cpp` holds the self-test of that rule, which the
+engine runs while it starts: the interesting branches are the ones a LARGE device
+never takes - a device that holds 8192 is allocated 8192, one that holds 4096 is
+allocated 4096, and one that cannot hold 4096 is refused rather than under-sized -
+so they are answered by arithmetic instead of being left to a machine nobody has.
+A run can also CAP the choice through `graphics.bindlessTextureCapacity` in
+`engine.json` (0 is the default: measure the device), which is how the acceptance
+run forces the 4096 and 8192 allocations onto a device that would always be given
+the ceiling.
 
 Bindings 4-7 are the four blocks beside the camera, and they sit AFTER the
 textures on purpose: a binding belongs to a resource, and the name map is what
@@ -640,42 +668,76 @@ panel, accent bar, divider, title and three buttons are data, and its status lin
 camera hint and pointer marker are code.
 
 **THE EDITOR** (`Engine/Source/Runtime/Editor`) is what the immediate-mode layer is
-for. Its SHAPE is one design - a menu bar, a toolbar, a left column of Hierarchy over
-Project, a middle column of a Scene over a Game view, an Inspector down the right and a
-status bar along the bottom - and its LOOK is the editor's own (`EditorPalette`, the
-design's colours and measurements) drawn through one shared vocabulary of shapes
-(`EditorDraw`: a tab bar, a list row, an icon, a value field, a component head, a vector
-field). It is built out of pieces that each own one thing:
+for. `EditorUI.html` in the repository root is its design document - the one file that
+says what the editor looks like - and the code is that design's own two halves: its LOOK
+is `EditorPalette` (the design's colours and measurements), `EditorDraw` (its shared
+vocabulary of shapes: a tab bar, a list row, a MARK for a kind of object, a value field,
+a dropdown, a tick row, a component head, a vector field) and `EditorTheme` (the same
+palette as a `UiTheme`, which is what makes the engine's OWN widgets - an input field, a
+toggle, a slider - draw in the editor's colours for the frames the editor draws in; it is
+swapped in for the editor's own drawing and put back before the frame ends, so a game's
+interface keeps the engine's theme it was drawn with). Its SHAPE is a menu bar, a toolbar,
+three columns of panels with a draggable strip between them and a status bar along the
+bottom. It is built out of pieces that each own one thing:
 
 - **`MenuBar`** - what a person can ASK FOR (File, Edit, Assets, GameObject, Component,
-  Window, Help), drawn across the top, with a readout of the project at its right end.
-  It owns the OPEN MENU and nothing else: every row hands its work to a callback the
-  editor supplies, so the bar never reaches into the project, the scene or the play
-  state.
+  Window, Help), drawn across the top, with the project's readout and the design's three
+  service marks at its right end. It owns the OPEN MENU and nothing else: every row hands
+  its work to a callback the editor supplies, so the bar never reaches into the project,
+  the scene or the play state. The marks are NOT controls - the editor has no service to
+  sign in to - which is why they are drawn as the decoration they are.
 - **`Toolbar`** - the controls reached for constantly, in a strip under the menu, in
-  three sections: the tools at the left, the play controls centred, the view controls at
-  the right. It owns a TOGGLE GROUP (the transform channel, the play controls) as a
-  selected index a caller reads; it knows nothing about what a transform tool is.
+  three sections, exactly as the design draws them: the six TOOLS and the view switches at
+  the left (Hand, Move, Rotate, Scale, Rect, Transform, then Pivot, Local/Global and Grid),
+  the play controls centred (Play, Pause, Step, Stop), and the Layers and Layout controls
+  at the right. A tool is a MARK and a view switch is a word with a caret, and both are the
+  same button underneath. It owns a TOGGLE GROUP as a selected index a caller reads - so
+  the strip SHOWS the tool the editor is in rather than remembering its own - and it knows
+  nothing about what a transform tool is.
 - **`EditorWindowPanel`** - a window that REMEMBERS: a rectangle that survives the
   frame, a title bar that drags it, a corner grip that resizes it, a close box that
   hides it, and a clamp that keeps it on screen when the target shrinks. This is the
   one thing in an immediate-mode editor that cannot be immediate - which is exactly
-  why it is a class of its own rather than state inside `ImmediateUi`.
+  why it is a class of its own rather than state inside `ImmediateUi`. A window may
+  hold SEVERAL views as TABS (the centre column shows one of Scene and Game at a time),
+  and the two strips between the columns are the same idea in one dimension: a press on
+  one starts a drag that gives the column beside it the width the strip has been pulled
+  to, and the arrangement is laid out from those two widths.
 - **the views** - `HierarchyPanel` (every game object the scene holds, read EVERY
-  frame, as a tree of carets and kind-coloured icons, filtered by its own search field;
-  clicking a row selects it), `InspectorPanel` (the selected object as the COMPONENTS it
-  is made of - a Game Object block, a Transform of vector fields, and a Camera and a
-  Mesh Filter block when the record carries them), `ProjectPanel` (the asset browser as
-  a folder tree beside a grid of kind-coloured tiles, with its own search and its own
-  create/delete/save actions) and the **Scene** and **Game** viewports. None of them
-  draws its own frame when a window hosts it (`EditorPanel.ShowFrame`), because the
-  WINDOW already drew the tab bar a person drags.
+  frame, as a tree of carets and kind-coloured MARKS - a camera, a light, a mesh, a
+  canvas, a piece of interface or an empty - filtered by its own search field and by the
+  LAYER filter the toolbar's Layers control steps through; clicking a row selects it),
+  `InspectorPanel` (the selected object as the COMPONENTS it is made of, AND THE ONE
+  VIEW THAT EDITS: the object's active flag, its name and its layer; a Transform of
+  editable vector fields applied through the transform toolbar's own edit rule; a Camera
+  whose projection, field of view (or orthographic size) and clipping planes are editable;
+  a Mesh Filter whose mesh can be assigned one of the engine's primitives; and every
+  collider and rigidbody the object carries, with the fields the engine exposes. A number
+  is committed on Enter or when the field loses the focus - never on every keystroke - and
+  **Add Component** really adds what the engine has (a camera, a mesh renderer, a box or
+  sphere collider, a rigidbody), each addition logged),
+  `ProjectPanel` (the asset browser as a folder tree beside a grid of kind-marked tiles,
+  with its own search and its own create/delete/save actions) and the **Scene** and
+  **Game** viewports, which are the CENTRE COLUMN'S TWO TABS. The SCENE view carries the
+  design's own tool strip - the same tools the toolbar has, the **2D** switch (the view
+  looks straight down -Z, and switching back restores the pose it came from) and the size
+  of the picture - plus the transform strip that edits the selection, an OUTLINE around
+  what is selected (the object's own bounds, projected through the camera's matrices by
+  `ViewportProjection`, so it is where the object really is), an axis GIZMO drawn from
+  the view's own basis, and the readout line the design draws in the corner. The GAME view
+  frames what the host rendered as a 16:9 screen and carries the run's readout: the mode,
+  the play clock, the frame count and the size the host rendered. Whichever tab is in
+  front, the OTHER view is still LAID OUT every frame (`ViewportPanel.LayoutPicture`), so
+  the host keeps a picture for it and switching tabs shows one. None of them draws its own
+  frame when a window hosts it (`EditorPanel.ShowFrame`), because the WINDOW already drew
+  the tab bar a person drags. `Ctrl+1` and `Ctrl+2` (and the Window menu) choose which
+  of the two is in front.
 
 It is an OVERLAY
 of the engine's UI frame, not part of a game's interface: `UiSystem.ImmediateOverlay`
 is called once per frame with the frame's own draw list, input and projection, so the
 editor's quads are recorded on top of whatever interface the run published, in the same
-buffer and the same render pass. There is ONE way to ask for it: `--editor-host` makes
+buffer and the same render pass. There is ONE way to ask for it: `--editor` makes
 `VspEditor.dll` the run's application, so the editor IS what the window shows rather
 than an overlay on a game - a game has no way to open the editor over its own frame.
 
@@ -815,14 +877,34 @@ engine renders and wants a spatial partition beyond that.
 - **Vulkan 1.3 bindless renderer (no 1.2 fallback)**
   - Device reports **Vulkan < 1.3** or lacks bindless descriptor-indexing features
     (descriptorBindingPartiallyBound / runtimeDescriptorArray /
-    shaderSampledImageArrayNonUniformIndexing) -> startup error: "Unsupported device".
-  - The **only** implementation is the bindless one: a 4096-slot sampled-image array
-    indexed with `nonuniformEXT`. Texture slots are filled on demand by
-    `CreateTexture`, so no texture is created unless a pipeline asks for one.
+    shaderSampledImageArrayNonUniformIndexing / descriptorBindingVariableDescriptorCount)
+    -> startup error: "Unsupported device".
+  - The **only** implementation is the bindless one: a sampled-image array of **4096,
+    8192 or 65535 slots** - the largest the device's own limits can hold - allocated
+    per descriptor set, whose layout declares the 65535 ceiling and whose per-set size
+    is stated at allocation, indexed with `nonuniformEXT`. Texture slots are filled on
+    demand by `CreateTexture`, so no texture is created unless a pipeline asks for
+    one.
+  - **Multiview**: a render target may have more than one view, which makes one render
+    pass write the same geometry into several array layers of its attachments. The
+    engine keeps one offscreen render pass per view count - a view mask is part of
+    render pass compatibility - and a pipeline states the view count it is built for.
+    The engine's multiview self-test creates a target at the DEVICE's own view limit
+    (up to the engine cap of 8), records a real pass into it, and then reads one pixel
+    of EVERY view back (`RenderTarget.TryReadViewPixel`, a one-texel image-to-buffer
+    copy) and checks that each layer carries the value the probe shader computed from
+    its own view index.
+  - **Per-view shader vocabulary**: a stage reads `SV_ViewID`, which the compiler
+    maps onto SPIR-V's `ViewIndex` builtin (and declares the `MultiView` capability
+    for). HLSLCC therefore compiles every shader at **shader model 6.1** - the lowest
+    model that has the semantic; 6.0 refuses it outright. `Engine/Shaders/Runtime/
+    MultiviewProbe.vsf` is the engine's own probe: it writes `(viewIndex + 1) / 16`
+    as a grey, which is what the acceptance run reads back out of each layer.
   - All Vulkan classes log their own errors through the engine Log module - there are
     no `VspString& outErrorText` out-parameters anywhere in `Graphics/Vulkan`.
-  - Images and the sampler are separate descriptors (bindings 1 and 2), which is the
-    layout HLSL `Texture2D` + `SamplerState` compiles to.
+  - Images and the sampler are separate descriptors, which is the layout HLSL
+    `Texture2D` + `SamplerState` compiles to: the sampler is set 0 binding 3 and the
+    images are the variable-count binding of set 1.
 - **.vsf shader pipeline (HLSLCC, build time)** (`Programs/HLSLCC` +
   `Assembly/Assets/Shaders` + `Graphics/ShaderLibrary`):
   - one `.vsf` file per shader with its `Properties` block and its `Shader`
@@ -844,6 +926,13 @@ engine renders and wants a spatial partition beyond that.
     `Vsp/Normal`, `Vsp/Lighting`) that a shader reaches with
     `#include <Vsp/Builtin.hlsl>`; HLSLCC resolves it against its own directory
     (`--builtin-directory` overrides that),
+  - every stage is compiled at **shader model 6.1** (a language floor, not a second
+    target): it is the lowest model that has `SV_ViewID`, which is how a stage of a
+    MULTIVIEW pass knows which array layer it is filling,
+  - a pass that declares **more blocks of its own than the binding slot pool has
+    slots** (eight, bindings 8-15) is refused BY NAME while it compiles, naming the
+    limit and the bindings it covers, so nothing is ever compiled against a binding
+    outside the engine's descriptor set,
   - the shader BELONGS to the game Assembly, which compiles it while it builds;
     the engine only loads the resulting container.
 - **The game owns rendering** (`Assembly/Assets/Scripts/Rendering` + `VspEngine.IGameModule`):
@@ -1264,7 +1353,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunA
 | `RunAcceptance.VspCore.ps1` | `VspCore.vcxproj` | the native runtime answers for itself: the resource round trip, the mesh generator, the collision code, the physics world and the editor launch policy |
 | `RunAcceptance.VspEngine.ps1` | `VspEngine.csproj` (+ the engine shaders) | what a FRAME shows: the engine's sky, the engine's interface drawn from its own JSON layout, the clock, the render graph, the localisation, and the engine's own self-tests |
 | `RunAcceptance.Assembly.ps1` | `Assembly.csproj` (+ the game shaders) | what the GAME does: the cube falls, bounces and rests, the keys push it, the camera follows it, the pointer turns it |
-| `RunAcceptance.VspEditor.ps1` | `VspTests.csproj` (+ the editor shader) | the editor codecs and project operations, its views, windows, menu bar and toolbar, its play controls and transform toolbar, and the scene file round trip |
+| `RunAcceptance.VspEditor.ps1` | `VspTests.csproj` (+ the editor shader) | the editor codecs and project operations, its views, windows, tabbed centre column, menu bar and toolbar, its chrome and view state (the tools, the menus, the layer filter, the 2D switch, the world-to-picture projection and the gizmo's axes, the editor's widget theme, and the inspector's component rows), its play controls - including the one-frame Step - and transform toolbar, and the scene file round trip |
 
 The **self-tests live in their own assembly**, `VspTests.dll`
 (`Engine/Source/Runtime/Tests`). The editor, the engine and the game are therefore
@@ -1461,8 +1550,9 @@ Launch.exe --silent --frames=640 --fixed-delta-time=16.6667 --no-cursor-lock ^
 - `Engine/Intermediate`       - all build outputs: binaries, obj/, NuGet restore caches, generated shader header.
 - `Engine/Tools/Build`        - the build steps: `CompileShaders.ps1` compiles a game's `.vsf` shaders into the run directory's `Shaders` folder.
 - `Engine/Tools/Acceptance`   - the acceptance runner, the shader-compilation verifier and the captured-frame analyzer.
-- `Engine/Source/Runtime/VspEngine/Impl` - the managed side's INTEROP, one file per feature named `<Feature>Impl.cs` (`InputImpl`, `SceneImpl`, `PhysicsImpl`, `CameraImpl`, `MaterialImpl`, `ShaderImpl`, `ResourceImpl`, `TimeImpl`, `ApplicationImpl`, `PlatformImpl`, `LogImpl`). `NativeApi` is `internal static partial`, so every call site still reads `NativeApi.Vsp<Feature>_...` while a feature's whole interop surface (230 declarations in all) is read in one place instead of looked up in a list that long. What stays in `NativeApi.cs` is the class's own contract: the library every declaration binds to and the rule the files follow - one declaration per native export, same name, same argument order.
+- `Engine/Source/Runtime/VspEngine/Impl` - the managed side's INTEROP, one file per feature named `<Feature>Impl.cs` (`InputImpl`, `SceneImpl`, `PhysicsImpl`, `CameraImpl`, `MaterialImpl`, `ShaderImpl`, `ResourceImpl`, `TimeImpl`, `ApplicationImpl`, `PlatformImpl`, `LogImpl`). EACH FILE DECLARES ITS OWN CLASS, named after the file (`CameraImpl`, `SceneImpl`, `InputImpl`, ...), so a call site reads `CameraImpl.VspCamera_...` and a feature's whole interop surface (233 declarations in all) is read in one place instead of looked up in a list that long. There is no shared `NativeApi` class: a module is read - and compiled - on its own, and each one names the library its declarations bind to (`VspCore`) itself. The rule the files follow is the same everywhere: one declaration per native export, same name, same argument order.
 - `Engine/Source/Runtime/VspCore/Classes/Application` - THE RUN ITSELF, as a game reaches it: the window it draws into (size, aspect ratio, title) and whether the run is still going. It has two halves and the names say which is which - the ENGINE PUBLISHES (`PublishWindowSize`/`PublishWindowTitle`, called by `GameEngine` when the window is created and whenever it is resized, because the engine is the only thing that sees the platform window) and a GAME READS (and may `RequestExit`, which shares one flag with `GameEngine::RequestExit` so the two ways of asking for the run to end cannot disagree). It owns NO window: `Core/WindowHost` does - that class was called `Core/Application` and was renamed because it is the window's host, and because the name `Application` belongs to the game-facing concept the roadmap names.
+- `Engine/Source/Runtime/VspCore/Graphics/ShaderBindings` - WHERE a resource lives, as the engine's own contract: the binding table (two descriptor sets, the engine's fixed blocks, the user block pool at bindings 8-15) and the bindless texture array's ceiling and three capacities. It is a header and a small .cpp, and the .cpp is the CAPACITY self-test: which of 4096, 8192 or 65535 a device is allocated is decided by two numbers the device reports, so the branches a large device never takes are answered by arithmetic while the engine starts rather than left to a machine nobody has. Both files know nothing about Vulkan: the backend asks THEM for the numbers.
 - `Engine/Source/Runtime/VspCore/Classes/Resource` - the engine's FILES by resource name: a ROOT a relative name resolves against (an absolute name is left alone), and the read/write pair over the engine's own JSON tree. `LoadJson`/`SaveJson` are what "save an object" means here - a scene, a material, a configuration file - and `CreateJsonDocument` makes a document only when the name is not there yet (overwriting one because someone asked to create it would throw their work away). It holds NO cache: when a file is stale is a policy the caller owns. `RunSelfTest` writes a document, reads it back and compares the two texts, so the writer's quoting and escaping are answered by the code that has to be right about them.
 - `Engine/Source/Runtime/VspCore/Core/Json/JsonWriter` - the half of the JSON module that was missing: a document could be READ and never WRITTEN, which is why saving anything meant hand-printing JSON in managed code and writing it with `System.IO`, past the engine's own file service. It is `JsonReader`'s twin - same tree, same "report through the return value" rule - and it keeps MEMBER ORDER (insertion order), so a document that is read, edited and written back keeps its shape and a diff shows only what changed. Numbers round-trip: a whole value is written without a decimal point, anything else with enough digits that reading it gives the same double. A value nested deeper than `k_nMaximumDepth` is written as `null` with the reason logged rather than recursing until the stack ends.
 - `Engine/Source/Runtime/VspCore/Classes/Cursor` - the pointer, as a game reaches it: `GetMode`/`SetMode` is what the game ASKED FOR (re-applied every frame, so it survives the window losing focus), `IsPointerTaken` is what is ACTUALLY happening (the request, if the run allows it AND the window is the player's). An interface that draws its own pointer asks the second one. The vocabulary itself (`CursorMode`) lives in `Core/Input/CursorMode.h` beside `KeyCode.h`, because the input manager, this facade and the managed `VspEngine.CursorMode` all mirror it.
@@ -1480,7 +1570,8 @@ Launch.exe --silent --frames=640 --fixed-delta-time=16.6667 --no-cursor-lock ^
 - `Engine/Intermediate/Binaries/<config>/Locales` - the game's translation catalogs, staged next to the executable.
 - `Engine/Intermediate/Binaries/<config>/Ui` - the game's UI layouts, staged next to the executable; `UiSystem.LoadLayoutFromJson` resolves a layout name against this folder.
 - `Engine/Intermediate/Binaries/<config>/Config` - the game's PROJECT PARAMETERS, staged next to the executable from `Assembly/Assets/Resource/Config`; `Game.OnGameLoad` reads `DemoProject.json` through the engine's own JSON reader, so which shader the scene is drawn with, the light, the ground, the camera and the cube the script drives are data rather than code.
-- `Engine/Intermediate/Binaries/<config>/Assets` - the PROJECT'S CONTENT, staged with its folder structure kept (`Assets/Scripts`, `Assets/Shaders`, `Assets/Resource/...`). `Assembly.vproject` names this directory as the project's asset directory, so the editor's Project panel browses the same tree the game shipped.
+- `Engine/Intermediate/Binaries/<config>/Project` - the PROJECT CONFIGURATION (`Config.json`), staged from `Assembly/Project` and read - never written - by the editor. It names the project's asset directory, how its content is built (target platform, target configuration, compile-at-build) and which format its resources are saved in. It replaced the `.vproject` the editor used to create, generate and save.
+- `Engine/Intermediate/Binaries/<config>/Assets` - the PROJECT'S CONTENT, staged with its folder structure kept (`Assets/Scripts`, `Assets/Shaders`, `Assets/Resource/...`). `Project/Config.json` names this directory as the project's asset directory, so the editor's Project panel browses the same tree the game shipped.
 - `Engine/Source/Runtime/VspCore/Common/FileSystem` - reading and writing WHOLE files in one place. The loop that opens a file, reads it completely and closes it used to live in two readers (Core/Json, Graphics/ShaderContainer); it lives here now. (Core/Text's typeface loader keeps its own `OpenFileForReading`, because it hands the stream to FreeType, which reads it itself.) The platform part (opening, deleting, creating a directory, asking for a size) stays in `Common/PlatformMisc`. A read error is NOT treated as the end of the file: a caller is never handed a prefix of a document it asked for whole. `CreateDirectory` is the one place that walks the parent chain, because the platform creates a single level.
 - `Config/VspPaths.json` - WHERE a run looks, as data: the .NET roots, the managed assemblies, the asset directories, the log directory, the Vulkan loader and everything the HLSL cross compiler has to find. The executable reads the copy staged next to it (`Engine/Intermediate/Binaries/<config>/VspPaths.json`) and otherwise walks up for this one; `VspCore/Common/VspPaths.h` is the loader and `VspCore/Common/VspPathBuilder.h` is what folds a relative value into an absolute path.
 - `Engine/Intermediate/Binaries/<config>/Shaders` - the compiled shaders the engine loads: the `.vsfo` container per shader, next to the loose SPIR-V modules and the JSON documents the tools read.

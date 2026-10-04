@@ -49,9 +49,11 @@ namespace VspTests
 
 				AssetMetaData meta = new AssetMetaData
 				{
+					FileFormatVersion = AssetMetaData.CurrentFileFormatVersion,
 					AssetGuid = "6f9619ff-8b86-d011-b42d-00cf4fc964ff",
 					AssetType = "Mesh",
-					ImporterName = "DefaultMeshImporter",
+					ImporterType = "DefaultMeshImporter",
+					ImporterSerializedVersion = AssetMetaData.CurrentImporterSerializedVersion,
 				};
 				meta.SetImportSetting("scale", "1.5");
 				meta.SetImportSetting("generateColliders", "false");
@@ -63,9 +65,12 @@ namespace VspTests
 
 				bool didLoad = AssetMetaDataFile.TryLoad(metaPath, out AssetMetaData reloaded, out string _);
 				Check(didLoad, "the written .vmeta file is read back");
-				Check(reloaded.AssetGuid == meta.AssetGuid && reloaded.AssetType == meta.AssetType &&
-					reloaded.ImporterName == meta.ImporterName,
-					"the GUID, the type and the importer survive the round trip");
+				Check(reloaded.FileFormatVersion == meta.FileFormatVersion &&
+					reloaded.AssetGuid == meta.AssetGuid && reloaded.AssetType == meta.AssetType &&
+					reloaded.ImporterType == meta.ImporterType &&
+					reloaded.ImporterSerializedVersion == meta.ImporterSerializedVersion,
+					"the file format version, the GUID, the asset type and the importer's own type and "
+					+ "serializedVersion survive the round trip");
 				Check(reloaded.ImportSettings.Count == 2 &&
 					reloaded.GetImportSetting("scale") == "1.5" &&
 					reloaded.GetImportSetting("generateColliders") == "false",
@@ -78,12 +83,17 @@ namespace VspTests
 					"a .vmeta document can be parsed without touching a file");
 
 				// A member of the wrong shape keeps its default instead of taking the
-				// whole document down.
-				Check(AssetMetaDataFile.TryParse("guid: g\nimporter: 5\nreferences: 7\n",
+				// whole document down. The Importer block is a MAPPING here, so its own
+				// members are what degrade.
+				Check(AssetMetaDataFile.TryParse(
+					"fileFormatVersion: 2\nguid: g\ntype: Mesh\nImporter:\n  type:\n    nested: 1\n  serializedVersion: notanumber\nreferences: 7\n",
 					out AssetMetaData degraded, out string _) &&
+					degraded.FileFormatVersion == 2 &&
 					degraded.AssetGuid == "g" &&
-					degraded.AssetType == new AssetMetaData().AssetType &&
-					degraded.ImporterName.Length == 0 && degraded.References.Count == 0,
+					degraded.AssetType == "Mesh" &&
+					degraded.ImporterType.Length == 0 &&
+					degraded.ImporterSerializedVersion == new AssetMetaData().ImporterSerializedVersion &&
+					degraded.References.Count == 0,
 					"a member of the wrong shape keeps its default");
 
 				// WHAT FOLLOWS PRINTS ENGINE ERRORS ON PURPOSE. The checks below feed
@@ -95,7 +105,7 @@ namespace VspTests
 				Debug.Log("Editor: the errors logged until the next check summary are DELIBERATE: "
 					+ "the self-test is proving that bad input is refused.");
 				// A malformed document is refused, and the refusal names the line.
-				bool malformedRefused = !AssetMetaDataFile.TryParse("guid: g\n  type: Mesh\n", out AssetMetaData _, out string malformedError);
+				bool malformedRefused = !AssetMetaDataFile.TryParse("fileFormatVersion: 2\n  guid: g\n", out AssetMetaData _, out string malformedError);
 				Check(malformedRefused, "a malformed .vmeta document is refused");
 
 				// A missing file is refused with a reason, never an exception.

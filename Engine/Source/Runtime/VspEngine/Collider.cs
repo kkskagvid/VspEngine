@@ -60,24 +60,24 @@ namespace VspEngine
 				throw new ArgumentNullException(nameof(gameObject));
 			}
 
-			uint nativeHandle = NativeApi.VspCollider_Create(gameObject.NativeHandle);
+			uint nativeHandle = PhysicsImpl.VspCollider_Create(gameObject.NativeHandle);
 			if (nativeHandle == 0)
 			{
 				return null;
 			}
 
-			NativeApi.VspCollider_SetShape(nativeHandle, (int)shape);
+			PhysicsImpl.VspCollider_SetShape(nativeHandle, (int)shape);
 			return new Collider(nativeHandle);
 		}
 
 		/// <summary>Every collider of the scene, in the order the scene stores them.</summary>
 		public static Collider[] All()
 		{
-			int colliderCount = (int)NativeApi.VspScene_GetLiveColliderCount();
+			int colliderCount = (int)SceneImpl.VspScene_GetLiveColliderCount();
 			List<Collider> colliders = new List<Collider>(colliderCount);
 			for (uint colliderIndex = 0; colliderIndex < colliderCount; ++colliderIndex)
 			{
-				uint colliderHandle = NativeApi.VspScene_GetColliderHandle(colliderIndex);
+				uint colliderHandle = SceneImpl.VspScene_GetColliderHandle(colliderIndex);
 				if (colliderHandle != 0)
 				{
 					colliders.Add(new Collider(colliderHandle));
@@ -97,7 +97,7 @@ namespace VspEngine
 			List<Collider> colliders = new List<Collider>();
 			foreach (Collider collider in All())
 			{
-				if (NativeApi.VspCollider_GetGameObject(collider.NativeHandle) == gameObject.NativeHandle)
+				if (PhysicsImpl.VspCollider_GetGameObject(collider.NativeHandle) == gameObject.NativeHandle)
 				{
 					colliders.Add(collider);
 				}
@@ -110,7 +110,7 @@ namespace VspEngine
 		{
 			get
 			{
-				uint gameObjectHandle = NativeApi.VspCollider_GetGameObject(NativeHandle);
+				uint gameObjectHandle = PhysicsImpl.VspCollider_GetGameObject(NativeHandle);
 				return gameObjectHandle != 0 ? new GameObject(gameObjectHandle) : null;
 			}
 		}
@@ -118,8 +118,8 @@ namespace VspEngine
 		/// <summary>Which volume this collider occupies.</summary>
 		public ColliderShape Shape
 		{
-			get => (ColliderShape)NativeApi.VspCollider_GetShape(NativeHandle);
-			set => NativeApi.VspCollider_SetShape(NativeHandle, (int)value);
+			get => (ColliderShape)PhysicsImpl.VspCollider_GetShape(NativeHandle);
+			set => PhysicsImpl.VspCollider_SetShape(NativeHandle, (int)value);
 		}
 
 		// -----------------------------------------------------------------
@@ -135,10 +135,10 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspCollider_GetCenter(NativeHandle, xyzScratch);
+				PhysicsImpl.VspCollider_GetCenter(NativeHandle, xyzScratch);
 				return new Vector3(xyzScratch[0], xyzScratch[1], xyzScratch[2]);
 			}
-			set => NativeApi.VspCollider_SetCenter(NativeHandle, value.X, value.Y, value.Z);
+			set => PhysicsImpl.VspCollider_SetCenter(NativeHandle, value.X, value.Y, value.Z);
 		}
 
 		// -----------------------------------------------------------------
@@ -152,8 +152,8 @@ namespace VspEngine
 		/// </summary>
 		public float Restitution
 		{
-			get => NativeApi.VspCollider_GetRestitution(NativeHandle);
-			set => NativeApi.VspCollider_SetRestitution(NativeHandle, value);
+			get => PhysicsImpl.VspCollider_GetRestitution(NativeHandle);
+			set => PhysicsImpl.VspCollider_SetRestitution(NativeHandle, value);
 		}
 
 		/// <summary>
@@ -163,8 +163,8 @@ namespace VspEngine
 		/// </summary>
 		public float Friction
 		{
-			get => NativeApi.VspCollider_GetFriction(NativeHandle);
-			set => NativeApi.VspCollider_SetFriction(NativeHandle, value);
+			get => PhysicsImpl.VspCollider_GetFriction(NativeHandle);
+			set => PhysicsImpl.VspCollider_SetFriction(NativeHandle, value);
 		}
 
 		// -----------------------------------------------------------------
@@ -176,7 +176,7 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspCollider_GetWorldCenter(NativeHandle, xyzScratch);
+				PhysicsImpl.VspCollider_GetWorldCenter(NativeHandle, xyzScratch);
 				return new Vector3(xyzScratch[0], xyzScratch[1], xyzScratch[2]);
 			}
 		}
@@ -187,7 +187,7 @@ namespace VspEngine
 		/// </summary>
 		public void GetWorldBounds(out Vector3 minimum, out Vector3 maximum)
 		{
-			NativeApi.VspCollider_GetWorldBounds(NativeHandle, minimumScratch, maximumScratch);
+			PhysicsImpl.VspCollider_GetWorldBounds(NativeHandle, minimumScratch, maximumScratch);
 			minimum = new Vector3(minimumScratch[0], minimumScratch[1], minimumScratch[2]);
 			maximum = new Vector3(maximumScratch[0], maximumScratch[1], maximumScratch[2]);
 		}
@@ -195,7 +195,7 @@ namespace VspEngine
 		/// <summary>Releases the native collider; the object it belonged to stays.</summary>
 		public void Destroy()
 		{
-			NativeApi.VspCollider_Destroy(NativeHandle);
+			PhysicsImpl.VspCollider_Destroy(NativeHandle);
 			NativeHandle = 0;
 		}
 
@@ -239,10 +239,10 @@ namespace VspEngine
 		{
 			get
 			{
-				NativeApi.VspCollider_GetBoxHalfExtents(NativeHandle, halfExtentsScratch);
+				PhysicsImpl.VspCollider_GetBoxHalfExtents(NativeHandle, halfExtentsScratch);
 				return ReadVector(halfExtentsScratch);
 			}
-			set => NativeApi.VspCollider_SetBoxHalfExtents(NativeHandle, value.X, value.Y, value.Z);
+			set => PhysicsImpl.VspCollider_SetBoxHalfExtents(NativeHandle, value.X, value.Y, value.Z);
 		}
 	}
 
@@ -264,8 +264,8 @@ namespace VspEngine
 		/// <summary>Radius of the ball, in the object's own units.</summary>
 		public float Radius
 		{
-			get => NativeApi.VspCollider_GetSphereRadius(NativeHandle);
-			set => NativeApi.VspCollider_SetSphereRadius(NativeHandle, value);
+			get => PhysicsImpl.VspCollider_GetSphereRadius(NativeHandle);
+			set => PhysicsImpl.VspCollider_SetSphereRadius(NativeHandle, value);
 		}
 	}
 
@@ -293,10 +293,10 @@ namespace VspEngine
 		}
 
 		/// <summary>Vertices of the mesh, in the object's local space.</summary>
-		public int VertexCount => (int)NativeApi.VspCollider_GetMeshVertexCount(NativeHandle);
+		public int VertexCount => (int)PhysicsImpl.VspCollider_GetMeshVertexCount(NativeHandle);
 
 		/// <summary>Triangles of the mesh.</summary>
-		public int TriangleCount => (int)NativeApi.VspCollider_GetMeshTriangleCount(NativeHandle);
+		public int TriangleCount => (int)PhysicsImpl.VspCollider_GetMeshTriangleCount(NativeHandle);
 
 		/// <summary>
 		/// Replaces the mesh. The indices are three per triangle and address the
@@ -327,7 +327,7 @@ namespace VspEngine
 				positionsXyz[(vertexIndex * 3) + 2] = vertex.Z;
 			}
 
-			return NativeApi.VspCollider_SetMesh(
+			return PhysicsImpl.VspCollider_SetMesh(
 				NativeHandle, positionsXyz, (uint)vertices.Length, indices, (uint)indices.Length) != 0;
 		}
 	}

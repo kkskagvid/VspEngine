@@ -228,7 +228,7 @@ namespace VspEngine
 					return null;
 				}
 
-				NativeApi.VspLog_Info("NativeBridge: resolved the managed module '" + assemblyName.Name
+				LogImpl.VspLog_Info("NativeBridge: resolved the managed module '" + assemblyName.Name
 					+ "' from the executable directory.");
 				return loadContext.LoadFromAssemblyPath(candidatePath);
 			};
@@ -249,7 +249,7 @@ namespace VspEngine
 				{
 					if (moduleType != null)
 					{
-						NativeApi.VspLog_Error("GameModule: '" + moduleType.FullName + "' and '" +
+						LogImpl.VspLog_Error("GameModule: '" + moduleType.FullName + "' and '" +
 							candidateType.FullName + "' both implement IGameModule; using the first.");
 						break;
 					}
@@ -272,7 +272,7 @@ namespace VspEngine
 				// A game that cannot start must not tear the process down: the
 				// host keeps running and the log says what happened.
 				gameModule = null;
-				NativeApi.VspLog_Error("GameModule: '" + moduleType.FullName + "' failed to load: " + exception.Message);
+				LogImpl.VspLog_Error("GameModule: '" + moduleType.FullName + "' failed to load: " + exception.Message);
 			}
 		}
 
@@ -296,7 +296,7 @@ namespace VspEngine
 			}
 			catch (Exception exception)
 			{
-				NativeApi.VspLog_Error("GameModule: OnGameUnload failed: " + exception.Message);
+				LogImpl.VspLog_Error("GameModule: OnGameUnload failed: " + exception.Message);
 			}
 		}
 
@@ -452,7 +452,7 @@ namespace VspEngine
 			{
 				// A broken render pipeline must not tear the process down: report
 				// the failure and keep the last submitted frame state.
-				NativeApi.VspLog_Error("RenderFrameDriver: " + exception.Message);
+				LogImpl.VspLog_Error("RenderFrameDriver: " + exception.Message);
 			}
 		}
 
@@ -469,7 +469,7 @@ namespace VspEngine
 			}
 			catch (Exception exception)
 			{
-				NativeApi.VspLog_Error("RenderFrameDriver: " + exception.Message);
+				LogImpl.VspLog_Error("RenderFrameDriver: " + exception.Message);
 			}
 		}
 
