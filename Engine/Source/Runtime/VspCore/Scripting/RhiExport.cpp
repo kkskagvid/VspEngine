@@ -191,6 +191,15 @@ CSHARP_EXPORT void VspRhi_SetFrameLight(float fLightX, float fLightY, float fLig
 	Vsp::RenderCore::Get().SetFrameLightDirection(fLightX, fLightY, fLightZ, fLightW);
 }
 
+// The COLOUR of that light, linear RGB: the call above says which way it travels
+// and how strong it is, this one says what colour it is, and the backend writes
+// both into the frame's VspLighting block (as its LightDirection and LightColor
+// rows). A frame that never sets one is lit white.
+CSHARP_EXPORT void VspRhi_SetFrameLightColor(float fColorRed, float fColorGreen, float fColorBlue)
+{
+	Vsp::RenderCore::Get().SetFrameLightColor(fColorRed, fColorGreen, fColorBlue);
+}
+
 CSHARP_EXPORT void VspRhi_SetFrameCamera(uint32 uCameraHandle)
 {
 	const Vsp::Camera* pCamera = Vsp::Scene::Get().FindCamera(uCameraHandle);

@@ -89,7 +89,7 @@ namespace VspEngine.UI
 		/// tree has been built into the frame's draw list and before it is recorded,
 		/// with the same list, input, theme and projection the tree was built with.
 		/// </summary>
-		public delegate void ImmediateOverlayCallback(ImmediateUi ui, UiInputState input, int width, int height);
+		public delegate void ImmediateOverlayCallback(IMGUIUtility ui, UiInputState input, int width, int height);
 
 		/// <summary>
 		/// What the frame draws immediately, on top of its canvases - the editor is the

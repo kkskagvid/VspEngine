@@ -71,7 +71,10 @@ struct BuildToolOptions
 	wchar_t sPlatform[32] = L"x64";
 	wchar_t sMSBuildPath[k_nMaxPathLength] = {};     // Explicit MSBuild.exe override.
 	wchar_t sRuntimeSource[k_nMaxPathLength] = {};   // Explicit dotnet runtime source dir.
+	wchar_t sShaderSourceDirectory[k_nMaxPathLength] = {}; // Explicit shader source directory.
+	wchar_t sHlslccPath[k_nMaxPathLength] = {};      // Explicit HLSLCC.exe.
 	std::wstring sPathConfigurationFile;             // Explicit VspPaths.json; empty = search for it.
+	bool bShadersOnly = false;                       // Compile the shaders and exit.
 	bool bBuildFirst = false;                        // Invoke MSBuild before staging.
 	bool bCleanRunDirectory = false;                 // Delete the run directory first.
 	bool bListOnly = false;                          // Print the plan without writing.
@@ -421,6 +424,42 @@ static void ResolveFullPath(wchar_t* pOutPath, uint32 uCapacity, const wchar_t* 
 #endif
 }
 
+// The directory this tool runs from, which is where its companions sit - the
+// HLSL cross compiler above all. False when it cannot be resolved.
+static bool GetToolDirectory(wchar_t* pOutPath, uint32 uCapacity)
+{
+	if (pOutPath == nullptr || uCapacity == 0)
+	{
+		return false;
+	}
+
+#if VSP_PLATFORM_WINDOWS
+	wchar_t sExecutablePath[k_nMaxPathLength] = {};
+	if (::GetModuleFileNameW(nullptr, sExecutablePath, k_nMaxPathLength) == 0)
+	{
+		return false;
+	}
+
+	wchar_t sResolvedPath[k_nMaxPathLength] = {};
+	ResolveFullPath(sResolvedPath, k_nMaxPathLength, sExecutablePath);
+
+	// Strip the file name: everything after the last separator is the tool.
+	const size_t nPathLength = wcslen(sResolvedPath);
+	for (size_t nIndex = nPathLength; nIndex > 0; --nIndex)
+	{
+		if (sResolvedPath[nIndex - 1] == k_cPathSeparator || sResolvedPath[nIndex - 1] == L'/')
+		{
+			sResolvedPath[nIndex - 1] = L'\0';
+			break;
+		}
+	}
+
+	return wcscpy_s(pOutPath, uCapacity, sResolvedPath) == 0;
+#else
+	return false;
+#endif
+}
+
 // -------------------------------------------------------------------------
 // Staging plan
 // -------------------------------------------------------------------------
@@ -448,10 +487,13 @@ static const StageFileEntry k_sStageFiles[] =
 	{ L"Assembly.pdb",            nullptr },
 	{ L"Assembly.deps.json",      nullptr },
 	{ L"vulkan-1.dll",            nullptr },
-	// The HLSL cross compiler travels with the run directory: the engine loads
-	// it at startup to compile shaders, and it doubles as the offline tool.
+	// The HLSL cross compiler travels with the run directory: the shader step
+	// below runs it, and it doubles as the offline tool.
 	{ L"HLSLCC.exe",              nullptr },
 	{ L"HLSLCC.pdb",              nullptr },
+	// The build tool itself travels too: an editor in a self-contained run
+	// directory recompiles its project's shaders by running it again.
+	{ L"VspBuildTool.exe",        nullptr },
 };
 static constexpr uint32 k_nStageFileCount =
 	static_cast<uint32>(sizeof(k_sStageFiles) / sizeof(k_sStageFiles[0]));
@@ -986,6 +1028,278 @@ static bool StageShaderAssets(const BuildToolOptions& options)
 	return bAllSucceeded;
 }
 
+// -------------------------------------------------------------------------
+// Shader compilation
+// -------------------------------------------------------------------------
+
+// Collects every .vsf under a directory, recursively. A directory that cannot
+// be walked is reported and makes the whole step fail.
+static void CollectShaderFiles(
+	const wchar_t* pDirectory,
+	std::vector<std::wstring>& outShaderFiles,
+	bool& outAllSucceeded)
+{
+#if VSP_PLATFORM_WINDOWS
+	wchar_t sSearchPattern[k_nMaxPathLength] = {};
+	if (!JoinPath(sSearchPattern, k_nMaxPathLength, pDirectory, L"*"))
+	{
+		PrintError(L"the shader search path does not fit into the path buffer.");
+		outAllSucceeded = false;
+		return;
+	}
+
+	WIN32_FIND_DATAW findData = {};
+	const HANDLE hFindHandle = ::FindFirstFileW(sSearchPattern, &findData);
+	if (hFindHandle == INVALID_HANDLE_VALUE)
+	{
+		PrintError(L"FindFirstFileW failed for '%ls' (Win32 error %d).",
+			sSearchPattern, static_cast<int32>(::GetLastError()));
+		outAllSucceeded = false;
+		return;
+	}
+
+	do
+	{
+		if (wcscmp(findData.cFileName, L".") == 0 || wcscmp(findData.cFileName, L"..") == 0)
+		{
+			continue;
+		}
+
+		wchar_t sChildPath[k_nMaxPathLength] = {};
+		if (!JoinPath(sChildPath, k_nMaxPathLength, pDirectory, findData.cFileName))
+		{
+			outAllSucceeded = false;
+			continue;
+		}
+
+		if ((findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+		{
+			CollectShaderFiles(sChildPath, outShaderFiles, outAllSucceeded);
+			continue;
+		}
+
+		const size_t nNameLength = wcslen(findData.cFileName);
+		if (nNameLength > 4 && _wcsicmp(findData.cFileName + (nNameLength - 4), L".vsf") == 0)
+		{
+			outShaderFiles.push_back(sChildPath);
+		}
+	} while (::FindNextFileW(hFindHandle, &findData) != 0);
+
+	::FindClose(hFindHandle);
+#else
+	outAllSucceeded = false;
+#endif
+}
+
+// Compiles ONE .vsf into the output directory, exactly the way the build's own
+// shader step does: "HLSLCC.exe <shader.vsf> --output-directory <dir> --quiet".
+// Returns the compiler's exit code, or -1 when it could not be started; the
+// compiler's own output is printed when it failed, because "HLSLCC failed"
+// without its message is a mystery.
+static int32 CompileOneShader(
+	const wchar_t* pHlslccPath,
+	const wchar_t* pShaderPath,
+	const wchar_t* pOutputDirectory)
+{
+	wchar_t sCommandLine[k_nMaxCommandLineLength] = {};
+	swprintf_s(sCommandLine, k_nMaxCommandLineLength,
+		L"\"%ls\" \"%ls\" --output-directory \"%ls\" --quiet",
+		pHlslccPath, pShaderPath, pOutputDirectory);
+
+	wchar_t sCompilerOutput[8192] = {};
+	const int32 nExitCode = RunProcessCapturingOutput(
+		pHlslccPath, sCommandLine, nullptr, sCompilerOutput, 8192);
+
+	if (nExitCode != 0 && sCompilerOutput[0] != L'\0')
+	{
+		fwprintf(stdout, L"%ls", sCompilerOutput);
+	}
+	return nExitCode;
+}
+
+// Copies the shader SOURCES next to the compiled output: HLSLCC resolves the
+// .hlsl a .vsf includes while it compiles, and keeping the two together makes
+// the run directory self-describing (the build's shader step does the same).
+static bool CopyShaderSources(
+	const wchar_t* pSourceDirectory,
+	const wchar_t* pOutputDirectory,
+	bool bVerbose)
+{
+	bool bAllSucceeded = true;
+
+#if VSP_PLATFORM_WINDOWS
+	for (const wchar_t* pPattern : { L"*.hlsl", L"*.vsf" })
+	{
+		wchar_t sSearchPattern[k_nMaxPathLength] = {};
+		if (!JoinPath(sSearchPattern, k_nMaxPathLength, pSourceDirectory, pPattern))
+		{
+			PrintError(L"the shader source search path does not fit into the path buffer.");
+			bAllSucceeded = false;
+			continue;
+		}
+
+		WIN32_FIND_DATAW findData = {};
+		const HANDLE hFindHandle = ::FindFirstFileW(sSearchPattern, &findData);
+		if (hFindHandle == INVALID_HANDLE_VALUE)
+		{
+			continue;
+		}
+
+		do
+		{
+			if ((findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+			{
+				continue;
+			}
+
+			wchar_t sSourcePath[k_nMaxPathLength] = {};
+			wchar_t sDestinationPath[k_nMaxPathLength] = {};
+			if (!JoinPath(sSourcePath, k_nMaxPathLength, pSourceDirectory, findData.cFileName) ||
+				!JoinPath(sDestinationPath, k_nMaxPathLength, pOutputDirectory, findData.cFileName))
+			{
+				bAllSucceeded = false;
+				continue;
+			}
+
+			if (CopyFileIfNewer(sSourcePath, sDestinationPath, bVerbose) == FileCopyResult::Failed)
+			{
+				bAllSucceeded = false;
+			}
+		} while (::FindNextFileW(hFindHandle, &findData) != 0);
+
+		::FindClose(hFindHandle);
+	}
+#else
+	bAllSucceeded = false;
+#endif
+
+	return bAllSucceeded;
+}
+
+// Compiles every .vsf of the shader source directory into the run directory's
+// shader folder, then stages the sources beside the results. Returns true when
+// every shader compiled.
+//
+// WHICH sources, WHICH compiler and WHERE the results go are the three
+// questions this answers: --shader-source / --hlslcc / the configured
+// shaderOutputDirectoryName, each with a built-in answer (the repository's game
+// shader folder, HLSLCC.exe next to the tool, and "Shaders"). A staging run
+// whose repository holds no shader source directory is a note rather than a
+// failure - the build may run in any order - but a caller that NAMED a
+// directory gets an error when it is not there.
+static bool CompileShaderAssets(const BuildToolOptions& options)
+{
+	const BuildToolPathConfiguration& paths = BuildToolPathConfiguration::Get();
+
+	// ---- The shader source directory ----
+	wchar_t sShaderSourceDirectory[k_nMaxPathLength] = {};
+	if (options.sShaderSourceDirectory[0] != L'\0')
+	{
+		wcscpy_s(sShaderSourceDirectory, k_nMaxPathLength, options.sShaderSourceDirectory);
+	}
+	else
+	{
+		for (const std::wstring& sCandidate : paths.GetShaderSourceRelativePaths())
+		{
+			if (DirectoryExists(sCandidate.c_str()))
+			{
+				wcscpy_s(sShaderSourceDirectory, k_nMaxPathLength, sCandidate.c_str());
+				break;
+			}
+		}
+	}
+
+	if (sShaderSourceDirectory[0] == L'\0' || !DirectoryExists(sShaderSourceDirectory))
+	{
+		if (options.sShaderSourceDirectory[0] != L'\0')
+		{
+			PrintError(L"the shader source directory '%ls' does not exist.", options.sShaderSourceDirectory);
+			return false;
+		}
+		PrintLine(L"  no shader source directory is present; nothing to compile.");
+		return true;
+	}
+
+	// ---- The compiler ----
+	wchar_t sHlslccPath[k_nMaxPathLength] = {};
+	if (options.sHlslccPath[0] != L'\0')
+	{
+		wcscpy_s(sHlslccPath, k_nMaxPathLength, options.sHlslccPath);
+	}
+	else
+	{
+		wchar_t sToolDirectory[k_nMaxPathLength] = {};
+		if (!GetToolDirectory(sToolDirectory, k_nMaxPathLength))
+		{
+			PrintError(L"the directory this tool runs from could not be resolved, so '%ls' could not be found.",
+				paths.GetShaderCompilerFileName().c_str());
+			return false;
+		}
+		JoinPath(sHlslccPath, k_nMaxPathLength, sToolDirectory, paths.GetShaderCompilerFileName().c_str());
+	}
+
+	if (!FileExists(sHlslccPath))
+	{
+		PrintError(L"the HLSL compiler '%ls' does not exist; pass --hlslcc <path>.", sHlslccPath);
+		return false;
+	}
+
+	// ---- The output directory ----
+	wchar_t sOutputDirectory[k_nMaxPathLength] = {};
+	if (!JoinPath(sOutputDirectory, k_nMaxPathLength, options.sOutputDirectory,
+		paths.GetShaderOutputDirectoryName().c_str()))
+	{
+		PrintError(L"the shader output path does not fit into the path buffer.");
+		return false;
+	}
+	if (!EnsureDirectoryExists(sOutputDirectory))
+	{
+		PrintError(L"failed to create the shader directory '%ls'.", sOutputDirectory);
+		return false;
+	}
+
+	// ---- Every .vsf, compiled ----
+	std::vector<std::wstring> shaderFiles;
+	bool bAllSucceeded = true;
+	CollectShaderFiles(sShaderSourceDirectory, shaderFiles, bAllSucceeded);
+	if (!bAllSucceeded)
+	{
+		return false;
+	}
+
+	PrintLine(L"Compiling shaders:");
+	PrintLine(L"  sources  : %ls", sShaderSourceDirectory);
+	PrintLine(L"  compiler : %ls", sHlslccPath);
+	PrintLine(L"  output   : %ls", sOutputDirectory);
+
+	uint32 uCompiledCount = 0;
+	for (const std::wstring& sShaderFile : shaderFiles)
+	{
+		if (options.bVerbose)
+		{
+			PrintLine(L"  compiling: %ls", sShaderFile.c_str());
+		}
+
+		const int32 nExitCode = CompileOneShader(sHlslccPath, sShaderFile.c_str(), sOutputDirectory);
+		if (nExitCode != 0)
+		{
+			PrintError(L"HLSLCC failed for '%ls' (exit code %d).", sShaderFile.c_str(), nExitCode);
+			bAllSucceeded = false;
+			continue;
+		}
+		++uCompiledCount;
+	}
+
+	if (!CopyShaderSources(sShaderSourceDirectory, sOutputDirectory, options.bVerbose))
+	{
+		bAllSucceeded = false;
+	}
+
+	PrintLine(L"VspBuildTool shader build finished: %u shader(s) compiled into '%ls'.",
+		uCompiledCount, sOutputDirectory);
+	return bAllSucceeded;
+}
+
 // Stages the asset directories the configuration names into the run directory,
 // each under the name it is given there: a game's parameters, its UI layouts and
 // its translation catalogs are staged by this step, so the list of them is data
@@ -1074,6 +1388,11 @@ static void PrintStagingPlan(const BuildToolOptions& options)
 	}
 
 	PrintLine(L"  [stage] %ls\\<config>_<platform>\\Shaders -> Shaders\\", paths.GetBinariesRelativePath().c_str());
+	for (const std::wstring& sShaderSource : paths.GetShaderSourceRelativePaths())
+	{
+		PrintLine(L"  [shaders] %ls -> %ls\\%ls", sShaderSource.c_str(),
+			options.sOutputDirectory, paths.GetShaderOutputDirectoryName().c_str());
+	}
 	EnsureDotNetRuntime(options, true);
 }
 
@@ -1097,6 +1416,9 @@ static void PrintUsage()
 		L"  --output <dir>             Run directory to stage into.\n"
 		L"                             (default: the configured binaries directory)\n"
 		L"  --runtime-source <dir>     Source directory of the C# runtime.\n"
+		L"  --shaders                  Compile the project's shaders and exit (no staging).\n"
+		L"  --shader-source <dir>      Shader source directory (default: the configured one).\n"
+		L"  --hlslcc <path>            HLSLCC.exe to run (default: the one next to this tool).\n"
 		L"  --paths <file>             The path configuration this run reads (VspPaths.json).\n"
 		L"  --clean                    Delete the run directory before staging.\n"
 		L"  --list                     Print the staging plan only (no writes).\n"
@@ -1137,6 +1459,10 @@ static bool ParseCommandLineOptions(int32 nArgumentCount, wchar_t** pArguments, 
 		{
 			outOptions.bCleanRunDirectory = true;
 		}
+		else if (WideTextEqualsIgnoreCase(pArgument, L"--shaders"))
+		{
+			outOptions.bShadersOnly = true;
+		}
 		else if (WideTextEqualsIgnoreCase(pArgument, L"--list"))
 		{
 			outOptions.bListOnly = true;
@@ -1169,6 +1495,14 @@ static bool ParseCommandLineOptions(int32 nArgumentCount, wchar_t** pArguments, 
 		{
 			wcscpy_s(outOptions.sRuntimeSource, k_nMaxPathLength, pValue);
 		}
+		else if ((pValue = ReadValueAfter(pArgument, L"--shader-source=")) != nullptr)
+		{
+			wcscpy_s(outOptions.sShaderSourceDirectory, k_nMaxPathLength, pValue);
+		}
+		else if ((pValue = ReadValueAfter(pArgument, L"--hlslcc=")) != nullptr)
+		{
+			wcscpy_s(outOptions.sHlslccPath, k_nMaxPathLength, pValue);
+		}
 		else if ((pValue = ReadValueAfter(pArgument, L"--paths=")) != nullptr)
 		{
 			outOptions.sPathConfigurationFile = pValue;
@@ -1179,6 +1513,8 @@ static bool ParseCommandLineOptions(int32 nArgumentCount, wchar_t** pArguments, 
 			WideTextEqualsIgnoreCase(pArgument, L"--root") ||
 			WideTextEqualsIgnoreCase(pArgument, L"--output") ||
 			WideTextEqualsIgnoreCase(pArgument, L"--runtime-source") ||
+			WideTextEqualsIgnoreCase(pArgument, L"--shader-source") ||
+			WideTextEqualsIgnoreCase(pArgument, L"--hlslcc") ||
 			WideTextEqualsIgnoreCase(pArgument, L"--paths"))
 		{
 			if (nIndex + 1 >= nArgumentCount)
@@ -1211,6 +1547,14 @@ static bool ParseCommandLineOptions(int32 nArgumentCount, wchar_t** pArguments, 
 			else if (WideTextEqualsIgnoreCase(pArgument, L"--runtime-source"))
 			{
 				wcscpy_s(outOptions.sRuntimeSource, k_nMaxPathLength, pSpaceValue);
+			}
+			else if (WideTextEqualsIgnoreCase(pArgument, L"--shader-source"))
+			{
+				wcscpy_s(outOptions.sShaderSourceDirectory, k_nMaxPathLength, pSpaceValue);
+			}
+			else if (WideTextEqualsIgnoreCase(pArgument, L"--hlslcc"))
+			{
+				wcscpy_s(outOptions.sHlslccPath, k_nMaxPathLength, pSpaceValue);
 			}
 			else if (WideTextEqualsIgnoreCase(pArgument, L"--paths"))
 			{
@@ -1390,6 +1734,13 @@ int wmain(int nArgumentCount, wchar_t** pArguments)
 	ResolveFullPath(sResolvedOutput, k_nMaxPathLength, options.sOutputDirectory);
 	wcscpy_s(options.sOutputDirectory, k_nMaxPathLength, sResolvedOutput);
 
+	// A SHADER-ONLY RUN: compile the shaders and exit. It never stages anything,
+	// which is what lets an editor recompile while a run of its own is alive.
+	if (options.bShadersOnly)
+	{
+		return CompileShaderAssets(options) ? 0 : 1;
+	}
+
 	if (options.bListOnly)
 	{
 		PrintStagingPlan(options);
@@ -1430,14 +1781,24 @@ int wmain(int nArgumentCount, wchar_t** pArguments)
 		return 1;
 	}
 
-	// 4. Stage the HLSL shader assets the engine compiles at startup.
+	// 4. Stage the compiled HLSL shader containers a build wrote, for a run
+	//    directory the build itself does not write into.
 	if (!StageShaderAssets(options))
 	{
 		PrintError(L"shader asset staging failed.");
 		return 1;
 	}
 
-	// 4b. Stage the asset directories the configuration names (the game's
+	// 4b. Compile the shader SOURCES over them, so what a run loads is what the
+	//     sources currently say. A repository without a shader source directory
+	//     is a note rather than a failure: the build may run in any order.
+	if (!CompileShaderAssets(options))
+	{
+		PrintError(L"shader compilation failed.");
+		return 1;
+	}
+
+	// 4c. Stage the asset directories the configuration names (the game's
 	//     parameters, layouts and translation catalogs among them).
 	if (!StageConfiguredDirectories(options))
 	{

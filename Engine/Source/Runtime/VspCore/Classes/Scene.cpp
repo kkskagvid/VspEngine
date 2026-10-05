@@ -105,6 +105,10 @@ namespace Vsp
 		m_Cameras.Clear();
 		m_Rigidbodies.Clear();
 		m_Colliders.Clear();
+
+		// The selections point into the tables above, so they are cleared with them.
+		m_uMainCameraHandle = k_nInvalidObjectHandle;
+		m_uMainDirectionalLightHandle = k_nInvalidObjectHandle;
 	}
 
 	// -------------------------------------------------------------------------
@@ -153,6 +157,14 @@ namespace Vsp
 		// would keep an invisible shape in the simulation and, worse, keep a
 		// rigidbody driving a transform that no longer exists.
 		DestroyOwnedPhysicsObjects(uGameObjectHandle);
+
+		// A camera belongs to the game object it was created for, so a camera of
+		// THIS object stops being the scene's main camera with it.
+		const Camera* pMainCamera = FindCamera(m_uMainCameraHandle);
+		if (pMainCamera != nullptr && pMainCamera->GetOwnerGameObjectHandle() == uGameObjectHandle)
+		{
+			m_uMainCameraHandle = k_nInvalidObjectHandle;
+		}
 
 		const NativeObjectHandle uTransformHandle = pGameObject->GetTransformHandle();
 		pGameObject->ResetSceneLinks();
@@ -251,6 +263,14 @@ namespace Vsp
 			pGameObject->DetachComponentHandle(uComponentHandle);
 		}
 
+		// A destroyed light is never the scene's main light afterwards: the
+		// selection is cleared HERE, which is also the path DestroyGameObject takes
+		// for every component it owns.
+		if (m_uMainDirectionalLightHandle == uComponentHandle)
+		{
+			m_uMainDirectionalLightHandle = k_nInvalidObjectHandle;
+		}
+
 		pComponent->ResetSceneLinks();
 		ReleaseObjectSlot(m_Components, GetObjectHandleSlotIndex(uComponentHandle));
 		return true;
@@ -264,6 +284,140 @@ namespace Vsp
 	const Component* Scene::FindComponent(NativeObjectHandle uComponentHandle) const
 	{
 		return ResolveHandle(m_Components, uComponentHandle, NativeObjectKind::Component);
+	}
+
+	// -------------------------------------------------------------------------
+	// Directional lights
+	// -------------------------------------------------------------------------
+
+	NativeObjectHandle Scene::CreateDirectionalLight(NativeObjectHandle uGameObjectHandle)
+	{
+		const NativeObjectHandle uLightHandle = CreateComponent(uGameObjectHandle, ComponentKind::DirectionalLight);
+		if (uLightHandle == k_nInvalidObjectHandle)
+		{
+			// CreateComponent already said why (an unknown game object, no slot).
+			return k_nInvalidObjectHandle;
+		}
+
+		// THE FIRST LIGHT OF AN EMPTY SELECTION IS THE MAIN ONE, so a scene that
+		// has a directional light is lit without anybody having to select it - and
+		// a scene that has none stays unlit, which is the other half of the same
+		// rule.
+		if (m_uMainDirectionalLightHandle == k_nInvalidObjectHandle)
+		{
+			SetMainDirectionalLight(uLightHandle);
+		}
+
+		return uLightHandle;
+	}
+
+	bool Scene::DestroyDirectionalLight(NativeObjectHandle uDirectionalLightHandle)
+	{
+		if (FindDirectionalLight(uDirectionalLightHandle) == nullptr)
+		{
+			return false;
+		}
+
+		if (m_uMainDirectionalLightHandle == uDirectionalLightHandle)
+		{
+			m_uMainDirectionalLightHandle = k_nInvalidObjectHandle;
+		}
+
+		return DestroyComponent(uDirectionalLightHandle);
+	}
+
+	Component* Scene::FindDirectionalLight(NativeObjectHandle uDirectionalLightHandle)
+	{
+		Component* pComponent = FindComponent(uDirectionalLightHandle);
+		if (pComponent == nullptr || pComponent->GetComponentKind() != ComponentKind::DirectionalLight)
+		{
+			return nullptr;
+		}
+		return pComponent;
+	}
+
+	const Component* Scene::FindDirectionalLight(NativeObjectHandle uDirectionalLightHandle) const
+	{
+		return const_cast<Scene*>(this)->FindDirectionalLight(uDirectionalLightHandle);
+	}
+
+	bool Scene::IsLiveDirectionalLight(const Component& component) const
+	{
+		return component.IsValid() &&
+			component.IsEnabled() &&
+			component.GetComponentKind() == ComponentKind::DirectionalLight &&
+			IsActiveGameObject(component.GetOwnerGameObjectHandle());
+	}
+
+	uint32 Scene::GetLiveDirectionalLightCount() const
+	{
+		uint32 uLiveCount = 0;
+		for (size_t nSlotIndex = 0; nSlotIndex < m_Components.GetSize(); ++nSlotIndex)
+		{
+			if (IsLiveDirectionalLight(m_Components[nSlotIndex]))
+			{
+				++uLiveCount;
+			}
+		}
+		return uLiveCount;
+	}
+
+	NativeObjectHandle Scene::GetLiveDirectionalLightHandle(uint32 uLiveLightIndex) const
+	{
+		uint32 uLiveIndex = 0;
+		for (size_t nSlotIndex = 0; nSlotIndex < m_Components.GetSize(); ++nSlotIndex)
+		{
+			const Component& component = m_Components[nSlotIndex];
+			if (!IsLiveDirectionalLight(component))
+			{
+				continue;
+			}
+
+			if (uLiveIndex == uLiveLightIndex)
+			{
+				return component.GetHandle();
+			}
+			++uLiveIndex;
+		}
+		return k_nInvalidObjectHandle;
+	}
+
+	bool Scene::SetMainDirectionalLight(NativeObjectHandle uDirectionalLightHandle)
+	{
+		if (uDirectionalLightHandle == k_nInvalidObjectHandle)
+		{
+			// Clearing the selection is a legitimate request: the scene then has no
+			// main light and a frame is drawn unlit.
+			for (size_t nSlotIndex = 0; nSlotIndex < m_Components.GetSize(); ++nSlotIndex)
+			{
+				m_Components[nSlotIndex].GetMutableDirectionalLightState().SetMainLight(false);
+			}
+			m_uMainDirectionalLightHandle = k_nInvalidObjectHandle;
+			return true;
+		}
+
+		Component* pLight = FindDirectionalLight(uDirectionalLightHandle);
+		if (pLight == nullptr)
+		{
+			LOG_ERROR(kLogTag, "Cannot select the main light: the handle {} is not a live directional light.",
+				static_cast<uint32>(uDirectionalLightHandle));
+			return false;
+		}
+
+		// ONE SUN PER SCENE: every other light stops being the main one, so the
+		// flag and the handle below can never disagree.
+		for (size_t nSlotIndex = 0; nSlotIndex < m_Components.GetSize(); ++nSlotIndex)
+		{
+			Component& component = m_Components[nSlotIndex];
+			if (component.IsValid() && component.GetComponentKind() == ComponentKind::DirectionalLight)
+			{
+				component.GetMutableDirectionalLightState().SetMainLight(
+					component.GetHandle() == uDirectionalLightHandle);
+			}
+		}
+
+		m_uMainDirectionalLightHandle = uDirectionalLightHandle;
+		return true;
 	}
 
 	// -------------------------------------------------------------------------
@@ -299,8 +453,46 @@ namespace Vsp
 			return false;
 		}
 
+		if (m_uMainCameraHandle == uCameraHandle)
+		{
+			m_uMainCameraHandle = k_nInvalidObjectHandle;
+		}
+
 		pCamera->SetOwnerGameObjectHandle(k_nInvalidObjectHandle);
 		ReleaseObjectSlot(m_Cameras, GetObjectHandleSlotIndex(uCameraHandle));
+		return true;
+	}
+
+	bool Scene::SetMainCamera(NativeObjectHandle uCameraHandle)
+	{
+		if (uCameraHandle == k_nInvalidObjectHandle)
+		{
+			// Clearing the selection is a legitimate request: the scene then has no
+			// main camera and a frame drawn through it renders nothing.
+			for (size_t nSlotIndex = 0; nSlotIndex < m_Cameras.GetSize(); ++nSlotIndex)
+			{
+				m_Cameras[nSlotIndex].SetMainCamera(false);
+			}
+			m_uMainCameraHandle = k_nInvalidObjectHandle;
+			return true;
+		}
+
+		Camera* pCamera = FindCamera(uCameraHandle);
+		if (pCamera == nullptr)
+		{
+			LOG_ERROR(kLogTag, "Cannot select the main camera: the handle {} is not a live camera.",
+				static_cast<uint32>(uCameraHandle));
+			return false;
+		}
+
+		// One main camera at a time, exactly like the main light: the flag every
+		// camera carries and the handle above are written together.
+		for (size_t nSlotIndex = 0; nSlotIndex < m_Cameras.GetSize(); ++nSlotIndex)
+		{
+			m_Cameras[nSlotIndex].SetMainCamera(m_Cameras[nSlotIndex].GetHandle() == uCameraHandle);
+		}
+
+		m_uMainCameraHandle = uCameraHandle;
 		return true;
 	}
 

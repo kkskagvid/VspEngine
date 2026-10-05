@@ -198,6 +198,13 @@ namespace VspEngine.Rendering
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspRhi_SetFrameLight(float lightX, float lightY, float lightZ, float lightW);
 
+		// The COLOUR of that light, linear RGB: the call above says which way it
+		// travels and how strong it is, this one says what colour it is. Both are
+		// written into the frame's lighting block, as its LightDirection and
+		// LightColor rows.
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspRhi_SetFrameLightColor(float colorRed, float colorGreen, float colorBlue);
+
 		// WHERE the next render pass draws and what it clears to. Handle 0 is the
 		// BACK BUFFER, so a pipeline that never calls this records exactly the
 		// frame it always did.

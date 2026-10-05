@@ -43,6 +43,15 @@ namespace Vsp
 		// The window's title, as the configuration named it.
 		static const VspString& GetWindowTitle();
 
+		// Where the window sits on the desktop, in screen pixels, as the last move
+		// event reported it. 0 until the engine has published a position.
+		static int32 GetWindowPositionX();
+		static int32 GetWindowPositionY();
+
+		// True while the platform window reports focus. It starts true: a run whose
+		// window has not said otherwise is the one the user is looking at.
+		static bool IsWindowFocused();
+
 		// False once the run has been asked to end, or the window was closed.
 		static bool IsRunning();
 
@@ -54,5 +63,7 @@ namespace Vsp
 		// -------- The engine publishes --------
 		static void PublishWindowSize(uint32 uWidth, uint32 uHeight);
 		static void PublishWindowTitle(const VspString& sTitle);
+		static void PublishWindowPosition(int32 nPositionX, int32 nPositionY);
+		static void PublishWindowFocus(bool bIsFocused);
 	};
 }

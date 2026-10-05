@@ -80,6 +80,36 @@ namespace Vsp
 		Component* FindComponent(NativeObjectHandle uComponentHandle);
 		const Component* FindComponent(NativeObjectHandle uComponentHandle) const;
 
+		// -------- Directional lights --------
+		// Creates a directional light component on a game object: the object's
+		// rotation AIMS the light (its forward is the direction every ray travels)
+		// until the light stops following its object. Returns the component handle
+		// (0 on failure).
+		//
+		// The FIRST light of an empty selection becomes the scene's main light, so a
+		// scene that has a light IS lit without anybody having to select one.
+		NativeObjectHandle CreateDirectionalLight(NativeObjectHandle uGameObjectHandle);
+
+		// Releases one directional light (which is one component). Returns false when
+		// the handle is not a live light.
+		bool DestroyDirectionalLight(NativeObjectHandle uDirectionalLightHandle);
+
+		// A component handle resolved AS a light, or nullptr when it is not one.
+		Component* FindDirectionalLight(NativeObjectHandle uDirectionalLightHandle);
+		const Component* FindDirectionalLight(NativeObjectHandle uDirectionalLightHandle) const;
+
+		// Lights of the scene that take part in a frame: the light components of
+		// ENABLED components on ACTIVE game objects, in table order. The index is a
+		// position in the live walk, not a slot index.
+		uint32 GetLiveDirectionalLightCount() const;
+		NativeObjectHandle GetLiveDirectionalLightHandle(uint32 uLiveLightIndex) const;
+
+		// The ONE main directional light of the scene, or 0 while it has none.
+		// Selecting a light clears the selection on the previous one: a scene has one
+		// sun, and a frame is lit by that one.
+		NativeObjectHandle GetMainDirectionalLightHandle() const { return m_uMainDirectionalLightHandle; }
+		bool SetMainDirectionalLight(NativeObjectHandle uDirectionalLightHandle);
+
 		// -------- Cameras --------
 		// Creates a camera on a game object: the object's transform is where the
 		// camera sits and which way it looks. Returns the camera handle (0 on
@@ -96,6 +126,12 @@ namespace Vsp
 		// Cameras of the scene, in table order.
 		uint32 GetLiveCameraCount() const;
 		NativeObjectHandle GetLiveCameraHandle(uint32 uLiveCameraIndex) const;
+
+		// The ONE main camera of the scene, or 0 while none was selected: it is the
+		// camera a render of the scene is drawn through, and "no main camera" is a
+		// frame nobody looks at. Selecting a camera clears the previous selection.
+		NativeObjectHandle GetMainCameraHandle() const { return m_uMainCameraHandle; }
+		bool SetMainCamera(NativeObjectHandle uCameraHandle);
 
 		// -------- Physics --------
 		// Creates a rigidbody on a game object: the object's transform becomes the
@@ -213,6 +249,10 @@ namespace Vsp
 
 		bool IsActiveGameObject(NativeObjectHandle uGameObjectHandle) const;
 
+		// True when the component is a light that takes part in a frame: a live,
+		// enabled directional light on an active game object.
+		bool IsLiveDirectionalLight(const Component& component) const;
+
 		// Releases every collider and rigidbody the given game object owns;
 		// called while the object itself is being destroyed.
 		void DestroyOwnedPhysicsObjects(NativeObjectHandle uGameObjectHandle);
@@ -226,6 +266,11 @@ namespace Vsp
 		ArrayList<Camera> m_Cameras;
 		ArrayList<Rigidbody> m_Rigidbodies;
 		ArrayList<Collider> m_Colliders;
+
+		// The scene's own selections. Destroying the object a selection points at
+		// clears it, so a stale handle is never the scene's answer.
+		NativeObjectHandle m_uMainCameraHandle = k_nInvalidObjectHandle;
+		NativeObjectHandle m_uMainDirectionalLightHandle = k_nInvalidObjectHandle;
 
 		// Returned by GetObjectName for handles that do not resolve.
 		VspString m_sEmptyName;

@@ -1,3 +1,5 @@
+using System.Numerics;
+
 using VspEngine;
 using VspEngine.Rendering;
 
@@ -8,36 +10,29 @@ namespace VspEditor
 	///
 	/// The engine hosts ONE game assembly and, right after loading it, calls
 	/// <see cref="IGameModule.OnGameLoad"/> on the single type that implements
-	/// <see cref="IGameModule"/>. Naming VspEditor.dll as that assembly is what
-	/// makes the editor a PROGRAM: the run starts with no game at all, this starts
-	/// the editor, and what the window shows is the editor - the engine still opens
-	/// the frame, paints it and draws the interface every frame, so a run with no
-	/// pipeline is a cleared window with the editor's views on it.
+	/// <see cref="IGameModule"/>. Naming VspEditor.dll as that assembly is what makes
+	/// the editor a PROGRAM: the run starts with no game at all, this starts the
+	/// editor, and what the window shows is the editor - the engine still opens the
+	/// frame, paints it and draws the interface every frame, so a run with no pipeline
+	/// is a cleared window with the editor's windows on it.
 	///
 	/// IT IS HOW THE EDITOR OPENS AT ALL: a run that hosts the editor names this
-	/// assembly as its game, and nothing else calls
-	/// <see cref="EditorApplication.Start"/>. Start answers that the editor is
-	/// already running when something has opened it, so it opens once however many
-	/// callers ask.
+	/// assembly as its game, and nothing else calls <see cref="EditorApplication.Start"/>.
+	/// Start answers that the editor is already running when something has opened it,
+	/// so it opens once however many callers ask.
 	///
-	/// Nothing throws: a module that cannot start is reported in the engine log and
-	/// the host keeps running, which is the contract <see cref="IGameModule"/>
-	/// states.
+	/// Nothing throws: a module that cannot start is reported in the engine log and the
+	/// host keeps running, which is the contract <see cref="IGameModule"/> states.
 	/// </summary>
 	public sealed class EditorGameModule : IGameModule
 	{
-		// The camera the Scene view navigates with. The host owns it and releases it
-		// when the editor stops, so it is not left in the project's scene.
-		private static GameObject? editorCameraObject;
-		private static Camera? editorCamera;
-
-		// The pipeline this host installs so the editor's views have a picture. It is
-		// remembered so taking it away releases exactly what was installed.
-		private static EditorRenderPipeline? editorPipeline;
+		// The pipeline this host installs when the run has none. It is remembered so
+		// taking it away releases exactly what was installed.
+		private static RenderPipeline? installedFallbackPipeline;
 
 		/// <summary>
-		/// Starts the editor. Called once by the engine, after this assembly loaded
-		/// and before the first frame.
+		/// Starts the editor. Called once by the engine, after this assembly loaded and
+		/// before the first frame.
 		/// </summary>
 		public void OnGameLoad()
 		{
@@ -56,61 +51,65 @@ namespace VspEditor
 				return;
 			}
 
-			// THE SCENE THE VIEWS SHOW. A project whose scene is EMPTY has nothing for
+			// THE SCENE THE WINDOWS SHOW. A project whose scene is EMPTY has nothing for
 			// an editor to look at, and an editor window that shows nothing is not a
-			// working editor. The host therefore gives an empty scene a camera and a
-			// mesh - and only an empty one: a scene with content is the project's, and
-			// changing it would be the editor editing without being asked.
-			//
-			// THE SCENE VIEW GETS A CAMERA OF ITS OWN, created after the project's scene
-			// was opened (Start does that), so a scene that ships its own camera keeps the
-			// Game view - the Game view follows the scene's camera, and this one is only
-			// what the Scene view navigates.
+			// working editor. The host therefore gives an empty scene a camera, a light
+			// and a mesh - and only an empty one: a scene with content is the project's,
+			// and changing it would be the editor editing without being asked.
 			SeedEmptyScene();
 
-			CreateEditorCamera();
-
-			// THE EDITOR DRAWS THE SCENE ITSELF. A run whose application is the editor
-			// has no game pipeline, so nothing would render the scene and the Scene and
-			// Game views would only ever hold placeholders. Installing this host's
-			// pipeline is what gives them a picture; it is installed HERE, and not by a
-			// game that merely opened the editor over its own run, because a game's
-			// pipeline is the one that should draw a game's scene.
+			// THE EDITOR'S OWN FRAME. A run whose application is the editor has no game
+			// pipeline, so nothing would render the scene behind the editor's windows.
+			// Installing the engine's built-in pipeline is what gives the window a scene
+			// to show; it is installed HERE, and not by a game that merely opened the
+			// editor over its own run, because a game's pipeline is the one that should
+			// draw a game's scene.
 			InstallRenderPipeline();
 
 			Debug.Log("Editor: running as the APPLICATION (the game assembly is VspEditor.dll): there is "
-				+ "no game above it, so the editor's own views are the whole window.");
+				+ "no game above it, so the editor's own windows are the whole interface.");
 		}
 
 		/// <summary>
-		/// Installs this host's render pipeline, once: it gives the run the SCENE's own
-		/// camera as its frame camera, so the window shows the scene's sky behind the
-		/// editor. The editor's VIEWPICTURES do not come from it - they are drawn by the
-		/// editor's own off-screen passes, which run whatever the run's pipeline is.
+		/// Gives the run a pipeline ONLY IF THE PROJECT HAS NONE: the editor does not
+		/// have a rendering pipeline of its own, so it renders with the project's - and
+		/// what it installs here is the ENGINE's BUILT-IN one, which is the fallback every
+		/// run shares (<see cref="VspEngine.Rendering.BuiltinRenderPipeline"/>).
+		///
+		/// Reading <see cref="RenderPipelineManager.ActivePipeline"/> is what asks the
+		/// question: its getter builds the pipeline a project registered as its default,
+		/// so a project that HAS one is used and none is installed over it.
 		/// </summary>
 		private static void InstallRenderPipeline()
 		{
-			if (editorPipeline != null)
+			if (installedFallbackPipeline != null)
 			{
 				return;
 			}
 
-			editorPipeline = new EditorRenderPipeline();
-			RenderPipelineManager.ActivePipeline = editorPipeline;
+			if (RenderPipelineManager.ActivePipeline != null)
+			{
+				Debug.Log("Editor: the run renders with the PROJECT's own pipeline ('"
+					+ RenderPipelineManager.ActivePipeline.GetType().Name + "'); the editor draws no frame of its own.");
+				return;
+			}
 
-			Debug.Log("Editor: the editor frames the run with the scene's own camera (this run installed no "
-				+ "pipeline), and its views render themselves into their own offscreen targets.");
+			installedFallbackPipeline = new BuiltinRenderPipeline();
+			RenderPipelineManager.ActivePipeline = installedFallbackPipeline;
+
+			Debug.Log("Editor: the project installed no rendering pipeline, so the run is framed by the ENGINE'S "
+				+ "BUILT-IN pipeline (it draws the scene's meshes from the scene's main camera).");
 		}
 
 		/// <summary>
-		/// Gives an EMPTY scene the two things an editor is useful with: a camera to
-		/// look through (which is also the Game view's camera) and a mesh to look at.
-		/// It does nothing to a scene that already has an object, and it says what it
-		/// did - a scene that changed without being told so is worse than an empty one.
+		/// Gives an EMPTY scene the three things an editor is useful with: a camera to
+		/// look through, a light that lights it and a mesh to look at. It does nothing to
+		/// a scene that already has an object, and it says what it did - a scene that
+		/// changed without being told so is worse than an empty one.
 		/// </summary>
 		private static void SeedEmptyScene()
 		{
-			if (Application.GameObjectCount > 0)
+			if (VspEngine.Application.GameObjectCount > 0)
 			{
 				return;
 			}
@@ -118,19 +117,45 @@ namespace VspEditor
 			GameObject? cameraObject = GameObject.Create("Main Camera");
 			if (cameraObject != null)
 			{
-				if (Camera.Create(cameraObject) == null)
+				Camera? mainCamera = Camera.Create(cameraObject);
+				if (mainCamera == null)
 				{
-					Debug.LogError("Editor: the default scene's camera could not be created, so the Game view "
-						+ "has nothing to look through.");
+					Debug.LogError("Editor: the default scene's camera could not be created, so nothing is "
+						+ "rendered through it.");
 				}
 				else
 				{
-					cameraObject.Transform.LocalPosition = new System.Numerics.Vector3(0.0f, 1.5f, -5.0f);
-					cameraObject.Transform.LocalEulerAngles = new System.Numerics.Vector3(16.0f, 0.0f, 0.0f);
+					cameraObject.Transform.LocalPosition = new Vector3(0.0f, 1.5f, -5.0f);
+					cameraObject.Transform.LocalEulerAngles = new Vector3(16.0f, 0.0f, 0.0f);
+
+					// AND THE SCENE'S OWN CAMERA IS THE MAIN ONE: a scene is rendered
+					// through the camera somebody SELECTED, so the editor's default scene
+					// selects the camera it just made.
+					Camera.Main = mainCamera;
 				}
 			}
 
-			// A PARENT AND ITS CHILD, so the hierarchy view has a parent chain to show:
+			// A SUN, for the same reason: a scene is LIT by a DirectionalLight component
+			// and by nothing else, so the editor's default scene carries one - straight
+			// down, which is the light every view of it is read under.
+			GameObject? sunObject = GameObject.Create("Directional Light");
+			if (sunObject != null)
+			{
+				DirectionalLight? sun = DirectionalLight.Create(sunObject);
+				if (sun == null)
+				{
+					Debug.LogError("Editor: the default scene's directional light could not be created, so the "
+						+ "scene is drawn unlit until one is added.");
+				}
+				else
+				{
+					sun.UseTransformRotation = false;
+					sun.Direction = new Vector3(0.0f, -1.0f, 0.0f);
+					sunObject.Transform.LocalEulerAngles = new Vector3(90.0f, 0.0f, 0.0f);
+				}
+			}
+
+			// A PARENT AND ITS CHILD, so the hierarchy window has a parent chain to show:
 			// the editor's own default scene is the one place it can demonstrate one
 			// without touching a project's scene.
 			GameObject? stageObject = GameObject.Create("Editor Stage");
@@ -152,57 +177,14 @@ namespace VspEditor
 
 				if (MeshRenderer.Create(cubeObject) == null)
 				{
-					Debug.LogError("Editor: the default scene's mesh renderer could not be created, so the "
-						+ "cube is not drawn.");
+					Debug.LogError("Editor: the default scene's mesh renderer could not be created, so the cube "
+						+ "is not drawn.");
 				}
 			}
 
 			Debug.Log("Editor: the project's scene was empty, so the editor host created a default scene "
-				+ "(a camera, a stage and the cube parented to it) for the views to show; it is not saved "
-				+ "until Save Scene is used.");
-		}
-
-		/// <summary>
-		/// Creates the camera the Scene view navigates with. Failure is reported and
-		/// the view is simply left without one, in which case it stops navigating
-		/// rather than moving the scene's own camera.
-		/// </summary>
-		private static void CreateEditorCamera()
-		{
-			editorCameraObject = GameObject.Create("Editor Camera");
-			if (editorCameraObject == null)
-			{
-				Debug.LogError("Editor: the editor camera object could not be created, so the Scene view "
-					+ "has no camera of its own to navigate and will not move the scene's.");
-				return;
-			}
-
-			editorCamera = Camera.Create(editorCameraObject);
-			if (editorCamera == null)
-			{
-				Debug.LogError("Editor: the editor camera could not be created, so the Scene view has no "
-					+ "camera of its own to navigate and will not move the scene's.");
-				editorCameraObject.Destroy();
-				editorCameraObject = null;
-				return;
-			}
-
-			// AND IT STARTS LOOKING AT THE SCENE rather than sitting in the middle of it: a
-			// camera at the origin is inside whatever the scene put there, and a view that
-			// shows the inside of a cube is not a view of anything.
-			editorCameraObject.Transform.LocalPosition = new System.Numerics.Vector3(6.0f, 4.0f, -8.0f);
-			editorCameraObject.Transform.LocalEulerAngles = new System.Numerics.Vector3(18.0f, -36.0f, 0.0f);
-
-			EditorApplication.SetSceneViewCamera(editorCamera);
-
-			// THE EDITOR'S CAMERA IS THE EDITOR'S: a save leaves it out of the project's
-			// scene, because a scene that carried it would gain another camera every time
-			// the file was opened again.
-			EditorApplication.SetEditorOwnedObject(editorCameraObject);
-
-			Debug.Log("Editor: the Scene view has its own camera ('" + editorCamera.Name
-				+ "') and a save leaves it out of the project's scene; the Game view keeps "
-				+ "following the scene's camera.");
+				+ "(a camera, a sun, a stage and the cube parented to it) for the windows to show; it is not "
+				+ "saved until Save Scene is used.");
 		}
 
 		/// <summary>
@@ -211,26 +193,17 @@ namespace VspEditor
 		/// </summary>
 		public void OnGameUnload()
 		{
-			// The pipeline goes first: releasing it gives back the targets the views
-			// were showing, while the graphics device is still alive.
-			if (editorPipeline != null)
+			// The pipeline goes first: releasing it gives back the targets it made while
+			// the graphics device is still alive.
+			if (installedFallbackPipeline != null)
 			{
-				if (ReferenceEquals(RenderPipelineManager.ActivePipeline, editorPipeline))
+				if (ReferenceEquals(RenderPipelineManager.ActivePipeline, installedFallbackPipeline))
 				{
 					// The manager disposes the pipeline it replaces, which is this one.
 					RenderPipelineManager.ActivePipeline = null;
 				}
-				editorPipeline = null;
+				installedFallbackPipeline = null;
 			}
-
-			EditorApplication.SetSceneViewCamera(null);
-			EditorApplication.SetEditorOwnedObject(null);
-			editorCamera = null;
-
-			// Destroying the object releases its camera with it, so the project's
-			// scene is left as it was found.
-			editorCameraObject?.Destroy();
-			editorCameraObject = null;
 
 			EditorApplication.Shutdown();
 		}

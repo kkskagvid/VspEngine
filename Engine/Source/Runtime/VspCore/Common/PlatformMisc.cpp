@@ -716,6 +716,21 @@ namespace Vsp
 	}
 
 	// -------------------------------------------------------------------------
+	// Process
+	// -------------------------------------------------------------------------
+
+	uint64 PlatformMisc::GetCurrentProcessId()
+	{
+#if VSP_PLATFORM_WINDOWS
+		return static_cast<uint64>(::GetCurrentProcessId());
+#else
+		// No process identity on this platform yet: report 0, and a caller that
+		// builds a unique name from it falls back to the name it already had.
+		return 0;
+#endif
+	}
+
+	// -------------------------------------------------------------------------
 	// HighResolutionTimer
 	// -------------------------------------------------------------------------
 

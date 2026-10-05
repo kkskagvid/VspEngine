@@ -365,6 +365,16 @@ namespace
 		L"Microsoft Visual Studio\\2022\\Enterprise\\MSBuild\\Current\\Bin\\MSBuild.exe",
 	};
 	const wchar_t* const k_pDefaultBinariesRelativePath = L"Engine\\Intermediate\\Binaries";
+
+	// The shader step: where a game keeps its .vsf sources, the compiler that
+	// turns them into the containers the engine loads, and the name of the folder
+	// inside the run directory those containers go to.
+	const wchar_t* const k_pDefaultShaderSourceRelativePaths[] =
+	{
+		L"Assembly\\Assets\\Shaders",
+	};
+	const wchar_t* const k_pDefaultShaderCompilerFileName = L"HLSLCC.exe";
+	const wchar_t* const k_pDefaultShaderOutputDirectoryName = L"Shaders";
 }
 
 BuildToolPathConfiguration& BuildToolPathConfiguration::Get()
@@ -400,6 +410,14 @@ void BuildToolPathConfiguration::ApplyDefaults()
 	// are staged by the tool itself and are not part of them.
 	m_StagedFiles.clear();
 	m_StagedDirectories.clear();
+
+	m_ShaderSourceRelativePaths.clear();
+	for (const wchar_t* pPath : k_pDefaultShaderSourceRelativePaths)
+	{
+		m_ShaderSourceRelativePaths.push_back(pPath);
+	}
+	m_sShaderCompilerFileName = k_pDefaultShaderCompilerFileName;
+	m_sShaderOutputDirectoryName = k_pDefaultShaderOutputDirectoryName;
 }
 
 std::wstring BuildToolPathConfiguration::JoinWithRepositoryRoot(
@@ -560,6 +578,30 @@ bool BuildToolPathConfiguration::Load(const std::wstring& sExplicitFilePath, con
 	else
 	{
 		++uMissingMemberCount;
+	}
+
+	// The shader members are read the same way, but they are NOT counted as
+	// missing: they were added after the first path files were written, and a
+	// project that never compiles shaders is not a project with a broken
+	// configuration - the built-in defaults above are the same values.
+	rawValues.clear();
+	if (cursor.ReadStringArrayMember(L"shaderSourceRelativePaths", rawValues))
+	{
+		m_ShaderSourceRelativePaths.clear();
+		for (const std::wstring& sRelativePath : rawValues)
+		{
+			m_ShaderSourceRelativePaths.push_back(JoinWithRepositoryRoot(sRepositoryRoot, sRelativePath));
+		}
+	}
+
+	if (cursor.ReadStringMember(L"shaderCompilerFileName", sValue))
+	{
+		m_sShaderCompilerFileName = sValue;
+	}
+
+	if (cursor.ReadStringMember(L"shaderOutputDirectoryName", sValue))
+	{
+		m_sShaderOutputDirectoryName = sValue;
 	}
 
 	m_sConfigurationFilePath = sFilePath;

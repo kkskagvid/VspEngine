@@ -75,4 +75,40 @@ Shader "Vsp/SceneView"
             return float4(DiffuseColor.rgb * fShade, DiffuseColor.a);
         }
     }
+
+    // -----------------------------------------------------------------------
+    // THE FORWARD PASS: the same mesh and the same per-draw block, lit by the
+    // FRAME's light instead of by the pass's own constant.
+    //
+    // It exists because the engine's BUILT-IN render pipeline draws a run's
+    // scene when the project installed no pipeline of its own, and a scene that
+    // is drawn - rather than merely inspected - has to be lit by the scene's
+    // own directional light (VspEngine.DirectionalLight), which the engine
+    // resolves into the VspLighting block every frame. The Unlit pass above is
+    // what the editor's VIEWS draw with: a reading aid, lit the same way every
+    // time so two views of a scene are comparable.
+    // -----------------------------------------------------------------------
+    Pass "Forward"
+    {
+        LightMode = "Forward"
+
+        #pragma vertex SceneViewVertex
+        #pragma fragment SceneViewLitFragment
+
+        #include "SceneViewCommon.hlsl"
+
+        SceneViewVertexOutput SceneViewVertex(SceneViewVertexInput input)
+        {
+            SceneViewVertexOutput output;
+            const float4 fWorldPosition = mul(WorldMatrix, float4(input.Position, 1.0f));
+            output.Position = mul(ViewProjectionMatrix, fWorldPosition);
+            output.Normal = normalize(mul(input.Normal, (float3x3)WorldMatrix));
+            return output;
+        }
+
+        float4 SceneViewLitFragment(SceneViewVertexOutput input) : SV_Target0
+        {
+            return float4(SceneViewShadeLit(input.Normal, DiffuseColor), DiffuseColor.a);
+        }
+    }
 }

@@ -111,5 +111,17 @@ namespace VspEngine
 
 		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspCamera_GetPosition(uint cameraHandle, [Out] float[] outXyz);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspCamera_IsMain(uint cameraHandle);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspCamera_SetIsMain(uint cameraHandle, int isMain);
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern uint VspScene_GetMainCamera();
+
+		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspScene_SetMainCamera(uint cameraHandle);
 	}
 }

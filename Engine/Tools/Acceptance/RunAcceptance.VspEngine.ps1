@@ -98,7 +98,7 @@ Add-EngineCheck "the layout went through the engine JSON reader" (Test-LogContai
 Add-EngineCheck "the frame was assembled by the render graph" (Test-LogContains $runLog "RenderGraph")
 Add-EngineCheck "the localisation catalog was read by the engine" (Test-LogContains $runLog "locale .[^.]+. with [1-9][0-9]* translation")
 Add-EngineCheck "the resource self-test passed every check" (Test-LogContains $runLog "SUMMARY: 6 of 6 check.s. passed")
-Add-EngineCheck "the immediate-mode UI layer passed its self-test" (Test-LogContains $runLog "SUMMARY: 26 of 26 check.s. passed")
+Add-EngineCheck "the immediate-mode UI layer passed its self-test" (Test-LogContains $runLog "SUMMARY: 43 of 43 check.s. passed")
 # The editor suites are NOT asserted here: they are registered by VspTests and run
 # when the editor starts, and this run does not open the editor - that is the
 # VspEditor script's job. Asserting them here would assert a suite this run never

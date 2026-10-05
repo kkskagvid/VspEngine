@@ -19,9 +19,10 @@ namespace Hlslcc
 	// shader settings and every Pass with its HLSL in one file - and produces, for
 	// every variant the build keeps, one SPIR-V module per stage of every pass.
 	//
-	// The compiler is the whole product: the command line tool HLSLCC.exe and the
-	// engine's runtime shader compiler are both thin wrappers around it, so a
-	// shader compiles to exactly the same result either way.
+	// The compiler is the whole product: the command line tool HLSLCC.exe is a thin
+	// wrapper around it, and it is the ONLY caller in this repository - the runtime
+	// does not link this library, it loads the containers the tool wrote
+	// (VspCore/Graphics/ShaderLibrary).
 	//
 	// Nothing throws: every entry point reports through HlslccResult and a
 	// message the caller can log.
@@ -166,8 +167,9 @@ namespace Hlslcc
 			CompiledShader& outShader,
 			std::string& outErrorText);
 
-		// Compiles shader source that is already in memory (the engine does this
-		// for game shaders that ship as text).
+		// Compiles shader source that is already in memory. It is the entry point a
+		// caller holding text uses - the command line tool reads the file itself -
+		// and nothing in this repository calls it yet.
 		static HlslccResult CompileSource(
 			const std::string& sSourceText,
 			const std::string& sSourceName,

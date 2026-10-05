@@ -82,6 +82,20 @@ namespace Vsp
 			m_fFrameLightDirection[3] = fLightW;
 		}
 
+		// The COLOUR of that light, linear RGB: the direction row says which way
+		// the light travels and how strong it is, this row says what colour it is.
+		// The backend writes the two as the first two float4 rows of the VspLighting
+		// block, so a shader that declares LightDirection and LightColor reads both.
+		// White until a scene's light says otherwise.
+		const float* GetFrameLightColor() const { return m_fFrameLightColor; }
+		void SetFrameLightColor(float fColorRed, float fColorGreen, float fColorBlue)
+		{
+			m_fFrameLightColor[0] = fColorRed;
+			m_fFrameLightColor[1] = fColorGreen;
+			m_fFrameLightColor[2] = fColorBlue;
+			m_fFrameLightColor[3] = 0.0f;
+		}
+
 		// -------- The frame's shadow matrices --------
 		// A light-space view-projection the engine fits to the frame's camera: the
 		// light looks along the direction it TRAVELS, the box is centred on the
@@ -228,6 +242,9 @@ namespace Vsp
 		// Straight down, at full intensity, until a frame says otherwise: the light
 		// a scene is lit by when nothing has described one.
 		float m_fFrameLightDirection[4] = { 0.0f, -1.0f, 0.0f, 1.0f };
+
+		// Linear RGB, alpha unused. White until a frame's light is given a colour.
+		float m_fFrameLightColor[4] = { 1.0f, 1.0f, 1.0f, 0.0f };
 
 		// What the batcher skipped, and the state it compares against. The three
 		// handles are invalidated wherever the backend's own binding is reset

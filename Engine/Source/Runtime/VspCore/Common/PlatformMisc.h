@@ -155,6 +155,14 @@ namespace Vsp
 		// platform cannot name a thread, which the callers treat as "unknown" and
 		// do not report on.
 		static uint64 GetCurrentThreadId();
+
+		// Identifier of THIS PROCESS, as the platform names it. The HOST uses it to
+		// name the log file it writes: a name built from the second a run started in
+		// is not unique - two runs started in the same second would APPEND to one
+		// file, and every reader of "the newest log" would then be reading both - so
+		// the process id is what makes a run's log its own. Returns 0 when the
+		// platform cannot name a process.
+		static uint64 GetCurrentProcessId();
 	};
 
 	// -------------------------------------------------------------------------

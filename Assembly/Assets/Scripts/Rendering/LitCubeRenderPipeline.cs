@@ -80,6 +80,12 @@ namespace Assembly.Rendering
         private GameObject? groundObject;
         private MeshCollider? groundCollider;
 
+        // The scene's sun: the object that carries the DirectionalLight component.
+        // It belongs to the SCENE rather than to this pipeline's own bookkeeping,
+        // because the engine is what resolves the scene's main light into a frame.
+        private GameObject? sunObject;
+        private DirectionalLight? sunLight;
+
         private GameObject? cameraObject;
         private Camera? camera;
         private ThirdPersonCameraRig? cameraRig;
@@ -341,6 +347,12 @@ namespace Assembly.Rendering
             groundObject?.Destroy();
             groundObject = null;
 
+            // The scene's sun goes with the scene this pipeline built: destroying its
+            // object releases the DirectionalLight component with it.
+            sunLight = null;
+            sunObject?.Destroy();
+            sunObject = null;
+
             whiteTexture?.Dispose();
             whiteTexture = null;
 
@@ -499,7 +511,7 @@ namespace Assembly.Rendering
             // widgets into a scratch list and reads the list back - how many quads
             // each widget is made of, and which of the presses it was given become
             // clicks.
-            int immediateUiFailedCheckCount = VspEngine.UI.IMGUI.ImmediateUi.RunSelfTest(out string immediateUiReportText);
+            int immediateUiFailedCheckCount = VspEngine.UI.IMGUI.IMGUIUtility.RunSelfTest(out string immediateUiReportText);
             if (immediateUiFailedCheckCount == 0 && immediateUiReportText.Length > 0)
             {
                 Debug.Log(immediateUiReportText);
@@ -517,11 +529,16 @@ namespace Assembly.Rendering
                 project.BackgroundColor.X, project.BackgroundColor.Y,
                 project.BackgroundColor.Z, project.BackgroundColor.W);
 
-            // The frame's LIGHT belongs to the engine now: it travels in the engine's
-            // VspLighting block (CONSTANT_BUFFER(Lighting)) rather than in the
-            // per-draw block of every draw, so each draw of the frame is lit by the
-            // same light and this pipeline no longer hands one to the shader.
-            RenderSettings.LightDirection = new Vector4(project.LightDirection, project.LightIntensity);
+            // THE SCENE'S SUN: a DirectionalLight component, which is what a scene
+            // has to carry for its frames to be lit at all. The engine resolves the
+            // scene's MAIN directional light into the frame's VspLighting block
+            // (CONSTANT_BUFFER(Lighting)) once per frame, so each draw of the frame
+            // is lit by the same light and this pipeline never hands one to a shader.
+            if (!CreateSceneLight())
+            {
+                FailResourceCreation("the scene's directional light could not be created");
+                return;
+            }
 
             // How far from the camera shadows are drawn. It is the frame's, like the
             // light: the engine fits the light's box to it, so this is what decides
@@ -534,8 +551,9 @@ namespace Assembly.Rendering
             Debug.LogInfo("LitCubeRenderPipeline: shader '" + shader.ShaderName + "' ready ("
                 + shader.VariantCount + " variant(s), queue " + shader.RenderQueue + ").");
             Debug.LogInfo("LitCubeRenderPipeline: 3D scene ready (cube spins "
-                + project.CubeSpinDegreesPerSecond + " deg/s; light shines straight down from ("
-                + project.LightDirection.X + ", " + project.LightDirection.Y + ", " + project.LightDirection.Z + ")).");
+                + project.CubeSpinDegreesPerSecond + " deg/s; its DirectionalLight component shines along ("
+                + project.LightDirection.X + ", " + project.LightDirection.Y + ", " + project.LightDirection.Z
+                + ") at intensity " + FormatFloat(project.LightIntensity) + ").");
             Debug.LogInfo("LitCubeRenderPipeline: the frame's sky is the engine's (RenderSettings.Skybox is "
                 + (RenderSettings.Skybox == null ? "the engine's default" : "a material the game replaced") + ").");
         }
@@ -740,6 +758,60 @@ namespace Assembly.Rendering
             cameraRig = ThirdPersonCameraRig.Attach(cameraObject, camera);
             ThirdPersonCameraRig.ApplyProjectParameters(project);
             cameraRig.Update(0.0f);
+            return true;
+        }
+
+        /// <summary>
+        /// Gives the scene its SUN: an object with a <see cref="DirectionalLight"/>
+        /// component, aimed along the direction the project parameters name and made
+        /// the scene's main light.
+        ///
+        /// WHY IT IS THE SCENE'S AND NOT THE PIPELINE'S. A frame's light is resolved
+        /// by the engine from the scene's main directional light, so the light is a
+        /// COMPONENT of the scene like a camera is - it survives a pipeline change, a
+        /// saved scene keeps it, and a scene that has none is drawn unlit. The demo
+        /// creates it once, here, and the engine does the rest every frame.
+        /// </summary>
+        private bool CreateSceneLight()
+        {
+            if (sunLight != null)
+            {
+                return true;
+            }
+
+            sunObject = GameObject.Create("Sun");
+            if (sunObject == null)
+            {
+                FailResourceCreation("the sun object could not be created");
+                return false;
+            }
+
+            sunLight = DirectionalLight.Create(sunObject);
+            if (sunLight == null)
+            {
+                FailResourceCreation("the DirectionalLight component could not be created");
+                return false;
+            }
+
+            // The light TRAVELS along the direction the project names and is not
+            // aimed by the object's rotation, so the parameters are the whole of
+            // where the sun points.
+            sunLight.UseTransformRotation = false;
+            sunLight.Direction = project.LightDirection;
+            sunLight.Intensity = project.LightIntensity;
+            sunLight.Color = new VspEngine.Rendering.Color(1.0f, 1.0f, 1.0f);
+
+            // ONE SUN: the scene's main light is the one the engine resolves every
+            // frame. The first light of a scene becomes the main one by itself; this
+            // says so as well, so the line is true even in a scene that already had
+            // another light.
+            sunLight.IsMain = true;
+
+            Vector3 worldDirection = sunLight.Direction;
+            Debug.Log("LitCubeRenderPipeline: the scene's DirectionalLight is ready on '" + sunObject.Name
+                + "' (it travels along (" + FormatVector(worldDirection) + "), is not aimed by the object's rotation"
+                + " and is the scene's main light, so every draw of the frame is lit by it without distance"
+                + " attenuation).");
             return true;
         }
 

@@ -100,6 +100,9 @@
         "Microsoft Visual Studio\\2022\\Enterprise\\MSBuild\\Current\\Bin\\MSBuild.exe"
       ],
       "binariesRelativePath": "Engine\\Intermediate\\Binaries",
+      "shaderSourceRelativePaths": [ "Assembly\\Assets\\Shaders" ],
+      "shaderCompilerFileName": "HLSLCC.exe",
+      "shaderOutputDirectoryName": "Shaders",
       "stagedFiles": [
         { "name": "Launch.runtimeconfig.json", "sourceRelativePath": "Engine\\Source\\Runtime\\Launch\\Config\\Launch.runtimeconfig.json" },
         { "name": "VspPaths.json", "sourceRelativePath": "Config\\VspPaths.json" },

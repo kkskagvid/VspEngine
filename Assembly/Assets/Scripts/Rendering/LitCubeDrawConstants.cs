@@ -6,7 +6,7 @@ namespace Assembly.Rendering
 	/// <summary>
 	/// The per-draw constant block the demo's 3D shader declares: where THIS draw
 	/// is. Neither the light nor the material is here - the light is the frame's
-	/// (<see cref="VspEngine.Rendering.RenderSettings.LightDirection"/>, the
+	/// (<see cref="VspEngine.Rendering.RenderSettings.FrameLight"/>, the
 	/// VspLighting block) and the material travels in its own block
 	/// (<see cref="LitCubeMaterialConstants"/>, the VspPerMaterial block), which the
 	/// engine binds with the draw's own offset.

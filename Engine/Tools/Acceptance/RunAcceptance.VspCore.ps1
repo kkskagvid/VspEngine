@@ -103,6 +103,17 @@ Add-CoreCheck "the engine's bindless-capacity self-test answered every branch" (
     (Test-LogContains $runLog "\[PASS\] a device that holds exactly 4096 slot\(s\) is allocated 4096") -and
     (Test-LogContains $runLog "\[PASS\] a device that cannot hold 4096 slot\(s\) is refused rather than under-sized"))
 
+# ---- The directional light (Classes/DirectionalLight), which is native code ----
+# A scene is lit by a DirectionalLight component and by nothing else, so the rules the
+# light rests on - one direction for every ray, no attenuation with distance, nothing
+# about where the light stands - are answered by the native self-test the engine runs
+# while it starts. The PASS lines are what say the arithmetic really was checked.
+Add-CoreCheck "the directional light answered its known-answer checks" (
+    (Test-LogContains $runLog "\[PASS\] a light that was never configured travels straight down") -and
+    (Test-LogContains $runLog "\[PASS\] a light that follows its object travels along the owner's forward") -and
+    (Test-LogContains $runLog "\[PASS\] where a light stands does not change the direction it travels") -and
+    (Test-LogContains $runLog "\[PASS\] a directional light's light does not attenuate with distance"))
+
 # ---- The editor LAUNCH POLICY, which is native code in VspCore ----
 Add-CoreCheck "the editor engine self-test passed every check" (Test-LogContains $runLog "SUMMARY: 13 of 13 check.s. passed")
 

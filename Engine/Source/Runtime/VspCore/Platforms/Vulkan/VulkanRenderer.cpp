@@ -949,6 +949,14 @@ namespace Vsp
 		// shader's block - a draw never carries the light itself.
 		uint8 sLightingBlock[ShaderBindings::k_nDrawConstantBufferByteSize] = {};
 		memcpy(sLightingBlock, RenderCore::Get().GetFrameLightDirection(), sizeof(float) * 4u);
+
+		// The SECOND row is the light's colour: a shader reads the first row as
+		// "which way the light travels and how strong it is" and this one as "what
+		// colour it is", so the two together are the frame's light.
+		memcpy(
+			sLightingBlock + (sizeof(float) * 4u),
+			RenderCore::Get().GetFrameLightColor(),
+			sizeof(float) * 4u);
 		frame.FrameGlobalsUniformBuffer.WriteData(
 			m_Context,
 			ShaderBindings::k_nDrawConstantBufferByteSize,

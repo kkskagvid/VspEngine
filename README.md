@@ -19,8 +19,14 @@ managed runtime: script base types, the object model, the input/time facades, th
 interop bridge and the render-pipeline framework) and **Assembly.dll** (the game
 Assembly: the user scripts, the render pipeline and the shaders of its scene).
 
-The engine ships **no pipeline of its own** - the flow of a frame is a game's to
-write - but it does own the FRAME that flow runs inside: it opens the frame's
+The engine ships **no GAME pipeline of its own** - the flow of a frame is a game's
+to write - and the one pipeline it does own is the FALLBACK:
+`VspEngine.Rendering.BuiltinRenderPipeline`, which draws the frame's own draw list
+through the engine's `Vsp/SceneView` shader from the scene's MAIN camera when no
+project installed a pipeline of its own. The editor is the caller that relies on
+that rule: `VspEditor` has no rendering pipeline of its own, so it renders with the
+PROJECT's pipeline and with the built-in one when the project brings none. The
+engine also owns the FRAME that flow runs inside: it opens the frame's
 render pass, clears it and paints the **sky** into it before the game's first pass
 runs, and it is what a skybox is configured through (a material in
 `RenderSettings.Skybox`, replaced like any other material).
@@ -428,12 +434,16 @@ places a block, so nothing that already worked had to move.
 `VspPerFrame` and `VspLighting` are FILLED BY THE ENGINE: the first carries the
 frame's index and clock (elapsed, delta and unscaled delta time), and the second
 carries the frame's light - which is why a draw no longer hands a light to its
-shader. `VspLighting` is the frame's, set once with `RenderSettings.LightDirection`
-(xyz = the direction the light travels, w = intensity) and written into the block
-by the backend, so two draws of one frame cannot be lit differently. The demo's
-shader reads it by declaring `CONSTANT_BUFFER(Lighting)`, and its per-draw block
-became 96 bytes of what is genuinely the DRAW's own (world matrix, colour, ambient
-fill).
+shader. `VspLighting` is the frame's and it is RESOLVED FROM THE SCENE: the engine
+reads the scene's MAIN `VspEngine.DirectionalLight` once per frame
+(`RenderPipelineManager.ResolveFrameLight`) and writes its direction and intensity
+into the block's first row (xyz = the direction the light travels, w = intensity)
+and its colour into the second (`float4 LightColor`), so two draws of one frame
+cannot be lit differently and a scene with NO directional light is drawn unlit
+rather than handed a default sun. `RenderSettings.FrameLight` / `FrameLightColor`
+are the readout of what the frame is being lit by. The demo's shader reads the block
+by declaring `CONSTANT_BUFFER(Lighting)`, and its per-draw block became 96 bytes of
+what is genuinely the DRAW's own (world matrix, colour, ambient fill).
 
 `VspPerMaterial` is FILLED PER DRAW: a pipeline sets what a draw is made of with
 `CommandBuffer.SetMaterialConstants`, the engine copies it into that draw's own
@@ -669,69 +679,61 @@ camera hint and pointer marker are code.
 
 **THE EDITOR** (`Engine/Source/Runtime/Editor`) is what the immediate-mode layer is
 for. `EditorUI.html` in the repository root is its design document - the one file that
-says what the editor looks like - and the code is that design's own two halves: its LOOK
-is `EditorPalette` (the design's colours and measurements), `EditorDraw` (its shared
-vocabulary of shapes: a tab bar, a list row, a MARK for a kind of object, a value field,
-a dropdown, a tick row, a component head, a vector field) and `EditorTheme` (the same
-palette as a `UiTheme`, which is what makes the engine's OWN widgets - an input field, a
-toggle, a slider - draw in the editor's colours for the frames the editor draws in; it is
-swapped in for the editor's own drawing and put back before the frame ends, so a game's
-interface keeps the engine's theme it was drawn with). Its SHAPE is a menu bar, a toolbar,
-three columns of panels with a draggable strip between them and a status bar along the
-bottom. It is built out of pieces that each own one thing:
+says what the editor looks like - and the code is SEVEN FILES, and each of them owns one thing - which is what "the
+views are windows whose drawing lives in OnGUI" means in code:
 
-- **`MenuBar`** - what a person can ASK FOR (File, Edit, Assets, GameObject, Component,
-  Window, Help), drawn across the top, with the project's readout and the design's three
-  service marks at its right end. It owns the OPEN MENU and nothing else: every row hands
-  its work to a callback the editor supplies, so the bar never reaches into the project,
-  the scene or the play state. The marks are NOT controls - the editor has no service to
-  sign in to - which is why they are drawn as the decoration they are.
-- **`Toolbar`** - the controls reached for constantly, in a strip under the menu, in
-  three sections, exactly as the design draws them: the six TOOLS and the view switches at
-  the left (Hand, Move, Rotate, Scale, Rect, Transform, then Pivot, Local/Global and Grid),
-  the play controls centred (Play, Pause, Step, Stop), and the Layers and Layout controls
-  at the right. A tool is a MARK and a view switch is a word with a caret, and both are the
-  same button underneath. It owns a TOGGLE GROUP as a selected index a caller reads - so
-  the strip SHOWS the tool the editor is in rather than remembering its own - and it knows
-  nothing about what a transform tool is.
-- **`EditorWindowPanel`** - a window that REMEMBERS: a rectangle that survives the
-  frame, a title bar that drags it, a corner grip that resizes it, a close box that
-  hides it, and a clamp that keeps it on screen when the target shrinks. This is the
-  one thing in an immediate-mode editor that cannot be immediate - which is exactly
-  why it is a class of its own rather than state inside `ImmediateUi`. A window may
-  hold SEVERAL views as TABS (the centre column shows one of Scene and Game at a time),
-  and the two strips between the columns are the same idea in one dimension: a press on
-  one starts a drag that gives the column beside it the width the strip has been pulled
-  to, and the arrangement is laid out from those two widths.
-- **the views** - `HierarchyPanel` (every game object the scene holds, read EVERY
-  frame, as a tree of carets and kind-coloured MARKS - a camera, a light, a mesh, a
-  canvas, a piece of interface or an empty - filtered by its own search field and by the
-  LAYER filter the toolbar's Layers control steps through; clicking a row selects it),
-  `InspectorPanel` (the selected object as the COMPONENTS it is made of, AND THE ONE
-  VIEW THAT EDITS: the object's active flag, its name and its layer; a Transform of
-  editable vector fields applied through the transform toolbar's own edit rule; a Camera
-  whose projection, field of view (or orthographic size) and clipping planes are editable;
-  a Mesh Filter whose mesh can be assigned one of the engine's primitives; and every
-  collider and rigidbody the object carries, with the fields the engine exposes. A number
-  is committed on Enter or when the field loses the focus - never on every keystroke - and
-  **Add Component** really adds what the engine has (a camera, a mesh renderer, a box or
-  sphere collider, a rigidbody), each addition logged),
-  `ProjectPanel` (the asset browser as a folder tree beside a grid of kind-marked tiles,
-  with its own search and its own create/delete/save actions) and the **Scene** and
-  **Game** viewports, which are the CENTRE COLUMN'S TWO TABS. The SCENE view carries the
-  design's own tool strip - the same tools the toolbar has, the **2D** switch (the view
-  looks straight down -Z, and switching back restores the pose it came from) and the size
-  of the picture - plus the transform strip that edits the selection, an OUTLINE around
-  what is selected (the object's own bounds, projected through the camera's matrices by
-  `ViewportProjection`, so it is where the object really is), an axis GIZMO drawn from
-  the view's own basis, and the readout line the design draws in the corner. The GAME view
-  frames what the host rendered as a 16:9 screen and carries the run's readout: the mode,
-  the play clock, the frame count and the size the host rendered. Whichever tab is in
-  front, the OTHER view is still LAID OUT every frame (`ViewportPanel.LayoutPicture`), so
-  the host keeps a picture for it and switching tabs shows one. None of them draws its own
-  frame when a window hosts it (`EditorPanel.ShowFrame`), because the WINDOW already drew
-  the tab bar a person drags. `Ctrl+1` and `Ctrl+2` (and the Window menu) choose which
-  of the two is in front.
+- **Why there is no separate look.** The editor's colours and marks live in ONE place
+  (`EditorColors` and `EditorIcon`, in `EditorWindow.cs`) and the views draw their rows
+  with the ENGINE'S own immediate-mode controls (`IMGUIUtility`: a tree node, a list row,
+  a button, a number field, a toggle, a drop-down, a scrollbar). There is no second
+  interface to keep in step with the engine's, and a control that changes its look changes
+  the editor's too.
+- **The chrome is the application's.** `EditorApplication` draws the menu bar (File, Edit,
+  GameObject, View, Play), the toolbar (the play controls and what creates a scene object)
+  and the status bar with `IMGUIUtility.MenuBarControl`, `ButtonControl` and `Label`.
+  `EditorUI.html` in the repository root remains the design document.
+- **`EditorWindow`** - THE BASE CLASS OF EVERY EDITOR WINDOW, and the one thing in an
+  immediate-mode editor that cannot be immediate: a rectangle that survives the frame,
+  the window's NAME in a title bar at its top-left, a CLOSE BOX at its top-right, a
+  corner grip that resizes it, free movement by dragging the bar, and a content
+  rectangle derived from its own bounds every frame so the window adapts to whatever
+  size it is given. A subclass overrides ONE method - `void OnGUI()` - which the base
+  calls once per frame after the chrome is drawn, with `Ui`, `Font` and
+  `ContentBounds` already in hand, so code written there IS the window's drawing and
+  runs automatically. A press that lands in a window raises it (`ZOrder`), so the
+  window a person clicked is the one in front. `EditorDockWindow` derives from it and
+  adds DOCKING: a window is docked to an edge of the workspace or floating over it,
+  and pulling a docked window's title bar away from its dock floats it.
+- **`HierarchyWindow`** - every game object the scene holds, read EVERY frame from the
+  scene record the application captured, as a tree of carets and kind marks, with its own
+  search field (a match keeps the path to it), a collapse per parent, a wheel scroll and a
+  click that SELECTS the object the inspector then shows. The drawing is `OnGUI`.
+- **`InspectorWindow`** - the selected object as the COMPONENTS it is made of, AND THE ONE
+  VIEW THAT EDITS: its name, its active flag and its layer; a Transform of editable vector
+  fields; a Camera whose projection, field of view (or orthographic size), clipping planes
+  and "Main Camera" flag are editable; a Mesh Filter whose mesh can be assigned one of the
+  engine's primitives; a Directional Light with its direction, colour, intensity and main
+  flag; and every collider and rigidbody the object carries. A number is committed on Enter
+  or when the field loses the focus - never on every keystroke - and **Add Component**
+  really adds what the engine has (a mesh filter, a mesh renderer, a camera, a directional
+  light, a box or sphere collider, a rigidbody), each addition logged. The drawing is
+  `OnGUI`.
+- **`ProjectWindow`** - the asset browser: the project's folders beside the assets of the
+  selected one, with a search, a refresh and the create/delete actions a browser needs. The
+  project itself is this file's other half: `Project` (the identity, paths, build, resource
+  and packaging members of `Project/Config.json`), `ProjectFile` (which reads it and never
+  writes it) and `ProjectAssets` (list, create and delete). The drawing is `OnGUI`.
+- **`EditorApplication`** - the entry point and the shell: the overlay, the chrome, the
+  three windows' layout and z-order, the selection, the scene file
+  (`SceneSerializer`), the play state (its nested `PlayMode`, what **F5**/**F6** drive) and
+  the SHADER BUILD: when the scene changes or a play session starts, it runs
+  `VspBuildTool.exe --shaders` for the project, which is what "VspEditor works in
+  coordination with VspBuildTool" means in code. **F2** saves the scene through the same
+  call the menu's Save Scene makes.
+- **`EditorGameModule`** - the `IGameModule` that starts the editor when the run names
+  `VspEditor.dll` as its application, seeds an empty project scene (a camera, a sun, a
+  stage and the cube parented to it), installs the engine's built-in pipeline when the
+  project brought none, and releases both when the run ends.
 
 It is an OVERLAY
 of the engine's UI frame, not part of a game's interface: `UiSystem.ImmediateOverlay`
@@ -753,9 +755,14 @@ still has to READ the files a project ships; the editor only decides WHEN to loo
 once, it holds its own state, and a frame walks the tree twice - resolving
 positions and hit-testing, then drawing - which is what a JSON layout needs and
 what the demo's HUD uses. `VspEngine/UI/IMGUI` is the other paradigm:
-`ImmediateUi` keeps NOTHING, a frame calls the widgets it wants and what each call
-draws is the whole of a widget's life, so a widget's identity is an `id` argument
-rather than an object. The two share the frame's draw list, its captured input and
+`IMGUIUtility` (a `partial` class, ONE FILE PER CONTROL) keeps NOTHING, a frame
+calls the widgets it wants and what each call draws is the whole of a widget's life,
+so a widget's identity is an `id` argument rather than an object. Its controls are a
+label, a button, an IMAGE button, an image, a panel, a toggle, a horizontal and a
+VERTICAL slider, a scrollbar, an input field, INTEGER and FLOATING-POINT numeric
+fields, a TREE NODE, a LIST BOX, a DROP-DOWN, a MENU BAR with menu items, a TAB BAR,
+a COLOUR PICKER and a COLOUR EDITOR (a hex field beside it) - and WINDOW FOCUS, which
+is what a window layer raises a window by. The two share the frame's draw list, its captured input and
 the theme (`UI/UiTypes`, `UI/UiTheme`, `UI/UiRenderer` stay in `UI/` for exactly
 that reason), so one panel can come from a layout document and the next be drawn
 immediately, both landing in one draw list in submission order.
@@ -871,6 +878,43 @@ never torques a body, so an object turns through its angular velocity alone);
 mesh-against-mesh pairs have no narrowphase and are reported as skipped; and the
 broadphase is a plain sweep over all pairs, which is right for the scenes this
 engine renders and wants a spatial partition beyond that.
+
+### 12. What renders the scene, what lights it and what looks at it
+
+Three rules the roadmap work settled, each answered in ONE place:
+
+- **THE PIPELINE IS THE PROJECT'S, WITH A BUILT-IN FALLBACK.**
+  `RenderPipelineManager.ActivePipeline` is the project's pipeline if its assembly
+  installed one. When none did, the run is framed by
+  `Rendering/BuiltinRenderPipeline`: it records no pass of its own - the engine has
+  already cleared the frame, painted its sky and handed it the camera - and draws
+  every draw item the engine gathered through the engine's `Vsp/SceneView` shader at
+  its world matrix. `VspEditor` installs that fallback ONLY when
+  `ActivePipeline` is null (`EditorGameModule`), which is what "the editor has no
+  pipeline of its own" means in code.
+
+- **THE SCENE'S MAIN CAMERA IS A SELECTION.** `Camera.Main` (and
+  `Camera.IsMain`) select the ONE camera a scene is rendered through;
+  `Scene::SetMainCamera` clears the flag on the previous one, so a scene can hold a
+  second camera (a tool's own view) without two of them claiming the frame.
+  `Camera.GetMainCamera()` answers the selected camera or NULL, and a scene with no
+  main camera is a frame nobody looks at: the built-in pipeline draws nothing, and the
+  editor's Inspector is where a camera is selected (its "Main Camera" toggle). The
+  editor owns no camera of its own: its windows ARE the interface, and the scene behind
+  them is the run's own frame.
+
+- **THE SCENE'S SUN IS A `DirectionalLight` COMPONENT.** Every ray of it travels
+  the same direction, nothing about it attenuates with distance and where its object
+  stands changes nothing - there is no position in its data at all
+  (`Classes/DirectionalLight`). It is aimed by the rotation of the object it belongs
+  to while `UseTransformRotation` is on, or by the direction it was given when it is
+  not. A scene has at most ONE main directional light (the first one created, or the
+  one `IsMain` selected) and the ENGINE resolves that light into the frame's
+  `VspLighting` block every frame - so **a scene with no DirectionalLight is drawn
+  unlit**, and adding one is the whole of "this scene has a sun". The native
+  self-test the engine runs while it starts answers the arithmetic of it: unit-length
+  directions, the owner's rotation aiming the light, position independence and no
+  attenuation.
 
 ## Features
 
@@ -1258,7 +1302,21 @@ VspBuildTool.exe --list                  # print the staging plan (no writes)
 VspBuildTool.exe --config Release        # stage the Release binaries
 VspBuildTool.exe --output Run\Debug_x64  # stage into a custom run directory
 VspBuildTool.exe --clean                 # delete the run directory first
+VspBuildTool.exe --shaders               # compile the project's shaders and exit
+VspBuildTool.exe --shaders --shader-source Assembly\Assets\Shaders \
+                 --output <run directory> --hlslcc <run directory>\HLSLCC.exe
 ```
+
+`--shaders` is the mode the EDITOR runs (VspEditor's `ShaderBuild`): it compiles every
+`.vsf` of the shader source directory with HLSLCC into `<output>\Shaders`, copies the
+`.hlsl`/`.vsf` sources next to the results and exits without staging anything - which is
+what lets an editor recompile while a run of its own is alive. The source directory, the
+compiler's file name and the output folder's name all come from `Config/VspPaths.json`
+(`shaderSourceRelativePaths`, `shaderCompilerFileName`, `shaderOutputDirectoryName`), and
+`--shader-source`/`--hlslcc` override them. A source directory the configuration names but
+the repository does not have is a note rather than a failure (a build may run in any
+order); a `--shader-source` that is not there, a missing compiler or a shader that fails
+to compile is an error and a non-zero exit.
 
 The stager copies Launch.exe/.pdb, VspCore.dll/.pdb, VspEngine.dll/.pdb,
 Assembly.dll/.pdb, the .deps.json files, Launch.runtimeconfig.json, VspPaths.json

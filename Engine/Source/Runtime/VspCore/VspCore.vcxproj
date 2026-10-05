@@ -24,6 +24,7 @@
     <ClInclude Include="Classes\Camera.h" />
     <ClInclude Include="Classes\Collider.h" />
     <ClInclude Include="Classes\Component.h" />
+    <ClInclude Include="Classes\DirectionalLight.h" />
     <ClInclude Include="Classes\Rigidbody.h" />
     <ClInclude Include="Classes\Shader.h" />
     <ClInclude Include="Classes\Material.h" />
@@ -124,6 +125,7 @@
     <ClCompile Include="Classes\Camera.cpp" />
     <ClCompile Include="Classes\Collider.cpp" />
     <ClCompile Include="Classes\Component.cpp" />
+    <ClCompile Include="Classes\DirectionalLight.cpp" />
     <ClCompile Include="Classes\Rigidbody.cpp" />
     <ClCompile Include="Classes\Shader.cpp" />
     <ClCompile Include="Classes\Material.cpp" />
@@ -205,6 +207,7 @@
     <ClCompile Include="Scripting\AssetExport.cpp" />
     <ClCompile Include="Scripting\ResourceExport.cpp" />
     <ClCompile Include="Scripting\CameraExport.cpp" />
+    <ClCompile Include="Scripting\DirectionalLightExport.cpp" />
     <ClCompile Include="Scripting\SceneExport.cpp" />
     <ClCompile Include="Scripting\RhiExport.cpp" />
     <ClCompile Include="Scripting\ScriptEngine.cpp" />

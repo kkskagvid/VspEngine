@@ -16,5 +16,9 @@ namespace Vsp
 		// keep the next occupant of its slot pointing at a mesh.
 		m_uMeshHandle = k_nInvalidObjectHandle;
 		m_uMeshFilterHandle = k_nInvalidObjectHandle;
+
+		// A released light must not keep the next occupant of its slot pointing
+		// along the previous light's direction either.
+		m_DirectionalLightState = DirectionalLightState();
 	}
 }

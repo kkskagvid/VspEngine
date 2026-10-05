@@ -4,7 +4,6 @@ using System.IO;
 using System.Text;
 
 using VspEditor;
-using VspEditor.Project;
 
 using VspEngine;
 using VspEngine.Assets;
@@ -39,7 +38,7 @@ namespace VspTests
 				report.Append(hasPassed ? "  [PASS] " : "  [FAIL] ").Append(description).Append('\n');
 			}
 
-			string? scratchDirectory = EditorTemporaryDirectory.Create("editor");
+			string? scratchDirectory = EditorApplication.TemporaryDirectory.Create("editor");
 			if (scratchDirectory == null)
 			{
 				report.Append("  [FAIL] a scratch directory could not be created, so the editor operations were not exercised\n");
@@ -62,7 +61,7 @@ namespace VspTests
 					"  \"paths\": { \"assetDirectory\": \"Assets\" },\n" +
 					"  \"build\": { \"targetPlatform\": \"x64\", \"targetConfiguration\": \"Debug\", \"compileShadersAtBuild\": true },\n" +
 					"  \"resources\": { \"saveFormat\": \"Json\" } }");
-				Check(VspProjectFile.TryLoad(projectPath, out VspProject reloadedProject, out string _) &&
+				Check(ProjectFile.TryLoad(projectPath, out Project reloadedProject, out string _) &&
 					reloadedProject.ProjectName == "SelfTestProject" &&
 					reloadedProject.Resources.SaveFormat == "Json",
 					"a project configuration is read back by the editor's own operation");
@@ -116,7 +115,7 @@ namespace VspTests
 			}
 			finally
 			{
-				EditorTemporaryDirectory.Delete(scratchDirectory);
+				EditorApplication.TemporaryDirectory.Delete(scratchDirectory);
 			}
 
 			report.Append("SUMMARY: ").Append(checkCount - failedCheckCount).Append(" of ").Append(checkCount).Append(" check(s) passed\n");

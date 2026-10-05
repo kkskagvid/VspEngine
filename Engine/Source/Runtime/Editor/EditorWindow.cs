@@ -1,1240 +1,536 @@
 using System;
+using System.Numerics;
 
-using VspEditor.Project;
-using VspEditor.Viewports;
-
-using VspEngine;
 using VspEngine.Rendering;
 using VspEngine.UI;
 using VspEngine.UI.IMGUI;
 
 namespace VspEditor
 {
-	/// <summary>
-	/// THE EDITOR: the views, drawn with the engine's IMMEDIATE-MODE interface.
-	///
-	/// WHY IMMEDIATE MODE for the views. An editor's views are a FUNCTION of the
-	/// current state - the scene right now, the selection right now - and almost
-	/// nothing about them survives an event. A retained tree would have to be kept
-	/// in step with a scene that is running under it; an immediate view cannot
-	/// be out of step, because it is rebuilt from the scene every frame.
-	///
-	/// THE SHAPE IS THE DESIGN'S: a menu bar, a toolbar, three columns of panels and a
-	/// status bar. The left column is the Hierarchy over the Project browser, the middle
-	/// is the Scene over the Game, and the right is the Inspector - which is what makes
-	/// the editor recognisable before anything is read.
-	///
-	/// EVERY PANEL IS STILL A WINDOW. A window remembers where it was put, drags by its
-	/// tab bar, resizes by its corner grip and hides by its close box
-	/// (<see cref="EditorWindowPanel"/>), and the arrangement below is the DEFAULT it
-	/// starts from - not something the editor keeps undoing.
-	///
-	/// WHERE IT DRAWS. It is an OVERLAY of the engine's UI frame
-	/// (<c>UiSystem.ImmediateOverlay</c>): its quads go into the frame's own draw
-	/// list, after whatever interface the run published, so the editor is on top of
-	/// it.
-	///
-	/// WHO TURNS IT ON. The RUN does: <c>--editor</c> makes VspEditor.dll the
-	/// run's application, and <see cref="EditorGameModule"/> asks
-	/// <see cref="EditorApplication"/> to start. Nothing here decides that.
-	///
-	/// Nothing throws and nothing is allocated per frame beyond the object list the
-	/// hierarchy view reuses.
-	/// </summary>
-	public sealed class EditorWindow
+	/// <summary>Which edge a dockable window is docked to.</summary>
+	public enum EditorDockSide
 	{
-		// -------- The workspace --------
-		// The three columns of the design, and the gap between everything. The gap is
-		// small on purpose: the panels carry their own borders, so a wide gutter would
-		// be a second, emptier border around each one.
-		private const float Margin = EditorPalette.PanelGap;
+		/// <summary>Not docked: the window floats over the workspace.</summary>
+		Floating,
 
-		// THE DESIGN'S COLUMNS: a 288-pixel column of Hierarchy over Project, a
-		// 330-pixel Inspector, and the views taking what is left. They are FIELDS rather
-		// than constants because the design puts a draggable strip between them: a person
-		// who wants a wider hierarchy drags the strip, and the layout follows.
-		private const float DefaultColumnWidth = 288.0f;
-		private const float DefaultRightColumnWidth = 330.0f;
-		private const float MinimumColumnWidth = 180.0f;
-		private const float MinimumRightColumnWidth = 220.0f;
-		private const float MaximumColumnWidth = 560.0f;
-		private const float MaximumRightColumnWidth = 640.0f;
-		private const float PanelGap = EditorPalette.PanelGap;
+		/// <summary>The left column.</summary>
+		Left,
 
-		// Below these a column would be narrower than its own content, so the layout
-		// falls back rather than drawing something unreadable.
-		private const float MinimumCenterWidth = 180.0f;
-		private const float MinimumRightWidth = 200.0f;
+		/// <summary>The right column.</summary>
+		Right,
 
-		/// <summary>The room the draggable strip between two columns takes.</summary>
-		private const float ResizerStripWidth = EditorPalette.ResizerWidth;
+		/// <summary>The bottom strip.</summary>
+		Bottom,
 
-		// The dock the retained-mode Panel draws, in the bottom-right corner. It is
-		// HIDDEN until it is asked for: it is the retained-mode half of the interface
-		// (see the class doc), and the design's status bar is what a person sees by
-		// default.
-		private const float DockWidth = 280.0f;
-		private const float DockHeight = 150.0f;
+		/// <summary>The centre area.</summary>
+		Center,
+	}
 
-		// Padding between a window and the view inside it. It is deliberately small:
-		// the view inside keeps its OWN content layout.
-		private const float WindowPadding = 2.0f;
+	/// <summary>
+	/// THE MARK A WINDOW CARRIES, so a title says WHAT a window shows and not only
+	/// what it is called. It is an enum rather than an image because the editor
+	/// draws its own marks from rectangles: a glyph a font may not carry would
+	/// leave a window looking like an empty box.
+	/// </summary>
+	public enum EditorIcon
+	{
+		None,
+		Hierarchy,
+		Inspector,
+		Project,
+		Play,
+		Pause,
+		Stop,
+		Save,
+		Create,
+	}
 
-		// How much of its report the Project view is given room for when the target can
-		// afford it, and the smallest the Hierarchy is ever squeezed to.
-		private const float ProjectReportHeight = 330.0f;
-		private const float HierarchyMinimumHeight = 110.0f;
+	/// <summary>
+	/// THE EDITOR'S ONE PALETTE, and its measurements with it: a window, a row and
+	/// a mark never name a colour of their own, so the whole editor changes its
+	/// look in one place. It lives in this file because this file is the editor's
+	/// chrome - the window frame, the title bar, the close box and the grip - and
+	/// the views draw their rows with the engine's own immediate-mode controls.
+	/// </summary>
+	internal static class EditorColors
+	{
+		public static readonly Color WindowBackground = FromRgb(0x282828);
+		public static readonly Color PanelBackground = FromRgb(0x383838);
+		public static readonly Color TitleBackground = FromRgb(0x2d2d2d);
+		public static readonly Color HeaderBackground = FromRgb(0x3c3c3c);
+		public static readonly Color InputBackground = FromRgb(0x2a2a2a);
+		public static readonly Color Border = FromRgb(0x191919);
+		public static readonly Color Text = FromRgb(0xd2d2d2);
+		public static readonly Color TextDim = FromRgb(0x969696);
+		public static readonly Color TextBright = FromRgb(0xffffff);
+		public static readonly Color TextFaint = FromRgb(0x7a7a7a);
+		public static readonly Color Selection = FromRgb(0x2c5d87);
+		public static readonly Color Hover = FromRgb(0x484848);
 
-		// Where the WINDOWS start and stop: the menu bar and the toolbar are drawn across
-		// the top of the frame and the status bar across the bottom, so nothing may be
-		// laid out underneath either of them.
-		private const float ContentTop = EditorPalette.MenuBarHeight + EditorPalette.ToolbarHeight;
-		private const float ContentBottom = EditorPalette.StatusBarHeight;
+		/// <summary>Height of the menu bar across the top of the editor.</summary>
+		public const float MenuBarHeight = 24.0f;
 
-		// The id the first window is submitted with. Each window uses a STRIDE of ids
-		// because <see cref="EditorWindowPanel"/> needs three of its own (the close box,
-		// the title bar and the grip) - two windows sharing one id would be one window
-		// to the immediate layer.
-		private const int WellWindowIdBase = 2100;
-		private const int WellWindowIdStride = 16;
+		/// <summary>Height of the toolbar under the menu bar.</summary>
+		public const float ToolbarHeight = 30.0f;
 
-		/// <summary>Which tab of the centre window shows the scene.</summary>
-		private const int SceneTabIndex = 0;
+		/// <summary>Height of the status bar across the bottom.</summary>
+		public const float StatusBarHeight = 20.0f;
 
-		/// <summary>Which tab of the centre window shows the game rather than the scene.</summary>
-		private const int CenterTabGame = 1;
+		/// <summary>Height of one row of a list.</summary>
+		public const float RowHeight = 20.0f;
 
-		// The id the first toolbar button is submitted with; the toolbar spaces its own
-		// buttons out from here, and the range is kept clear of the windows above it.
-		private const int ToolbarButtonIdBase = 2400;
+		/// <summary>Gap between two windows, and between the chrome and them.</summary>
+		public const float PanelGap = 3.0f;
 
+		/// <summary>Width a field's name takes before its value starts.</summary>
+		public const float FieldNameWidth = 110.0f;
 
-		private readonly HierarchyPanel hierarchyPanel = new HierarchyPanel();
-		private readonly InspectorPanel inspectorPanel = new InspectorPanel();
-		private readonly ProjectPanel projectPanel = new ProjectPanel();
-		private readonly SceneViewPanel sceneViewPanel = new SceneViewPanel();
-		private readonly GameViewPanel gameViewPanel = new GameViewPanel();
+		private static Color FromRgb(int rgb) => new Color(
+			((rgb >> 16) & 0xFF) / 255.0f,
+			((rgb >> 8) & 0xFF) / 255.0f,
+			(rgb & 0xFF) / 255.0f,
+			1.0f);
 
-		// The window each view is hosted in. They are created on the first frame the
-		// editor draws, because their initial rectangle depends on the target size.
-		private EditorWindowPanel? hierarchyWindow;
-		private EditorWindowPanel? projectWindow;
-		private EditorWindowPanel? centerWindow;
-		private EditorWindowPanel? inspectorWindow;
+		/// <summary>The mark colour of one icon: what a window shows, at a glance.</summary>
+		public static Color ForIcon(EditorIcon icon) => icon switch
+		{
+			EditorIcon.Hierarchy => FromRgb(0xb8b8b8),
+			EditorIcon.Inspector => FromRgb(0x9baec4),
+			EditorIcon.Project => FromRgb(0xd4b062),
+			EditorIcon.Play => FromRgb(0x7fc46b),
+			EditorIcon.Pause => FromRgb(0xffd86b),
+			EditorIcon.Stop => FromRgb(0xe06a6a),
+			EditorIcon.Save => FromRgb(0x8fa5c0),
+			EditorIcon.Create => FromRgb(0x7ac36b),
+			_ => FromRgb(0x9a9a9a),
+		};
+	}
 
-		private bool hasPlacedWindows;
-		private bool hasMovedAWindow;
+	/// <summary>
+	/// THE BASE CLASS OF EVERY WINDOW THE EDITOR SHOWS: a rectangle that SURVIVES THE
+	/// FRAME, a title bar that drags it - the window's NAME at its top-left and its
+	/// CLOSE BOX at its top-right - a corner grip that resizes it, and a CONTENT
+	/// rectangle that follows whatever size it has been given.
+	///
+	/// WHY THIS IS NOT PART OF IMGUIUtility. The immediate layer keeps NOTHING - that
+	/// is what makes it immediate - and a window is precisely the one thing in an
+	/// editor that has to remember where it was put. The split is therefore:
+	///
+	///   * the immediate layer supplies the primitives a window is drawn with and the
+	///     pointer edges a gesture is read from (<see cref="IMGUIUtility.FrameInput"/>, and
+	///     <see cref="IMGUIUtility.ButtonControl"/> for the close box);
+	///   * this class owns the rectangle, the drag, the z-order and the visibility,
+	///     which are the pieces that have to outlive the frame.
+	///
+	/// HOW A WINDOW IS WRITTEN. A subclass overrides ONE method,
+	/// <see cref="OnGUI"/>, which the base calls once per frame after the chrome is
+	/// drawn and after <see cref="Ui"/>, <see cref="Font"/> and
+	/// <see cref="ContentBounds"/> are set - so the code inside OnGUI IS the window's
+	/// drawing and nothing else has to call it. <see cref="EditorDockWindow"/> is the
+	/// dockable window built on this class, and the editor's views
+	/// (<see cref="HierarchyWindow"/>, <see cref="InspectorWindow"/>,
+	/// <see cref="ProjectWindow"/>) are subclasses of it that draw in OnGUI.
+	///
+	/// ONE RECTANGLE PER FRAME. A move is applied BEFORE anything is drawn, so the
+	/// frame that is drawn and the content rectangle handed back to the caller are
+	/// derived from the SAME rectangle in the SAME frame - which is what keeps a
+	/// window's contents inside its own border while it moves.
+	///
+	/// Nothing throws: a window with no room, or a drag with no pointer, changes
+	/// nothing and is reported where it matters.
+	/// </summary>
+	public abstract class EditorWindow
+	{
+		/// <summary>The height of the bar a window is dragged by, in pixels.</summary>
+		public const float TitleBarHeight = 22.0f;
 
-		// The chrome across the top of the frame: the menu bar of what a person can ASK
-		// FOR, and the toolbar of the controls they reach for constantly.
-		private MenuBar? menuBar;
-		private Toolbar? toolbar;
-		private bool isGridShown = true;
+		/// <summary>The side of the corner grip, in pixels.</summary>
+		public const float ResizeGripSize = 14.0f;
 
-		// The workspace's own widths, and the drag the strip between two columns makes.
-		private float leftColumnWidth = DefaultColumnWidth;
-		private float rightColumnWidth = DefaultRightColumnWidth;
-		private float resizerDragStartWidth;
-		private float resizerDragStartX;
-		private int draggingResizerSide;
+		private UiRect bounds;
+		private UiRect dragStartBounds;
+		private Vector2 dragStartPointerPosition;
+		private bool isDragging;
+		private bool isResizing;
 
-		// The transform space the transform toolbar edits in: world (the default) or the
-		// object's own local space. The design's "Local / Global" control switches it.
-		private bool isLocalSpace;
+		/// <summary>Opens a window at a rectangle, with a title a person reads.</summary>
+		protected EditorWindow(string title, UiRect initialBounds)
+		{
+			Title = title ?? string.Empty;
+			bounds = initialBounds;
+		}
 
-		/// <summary>
-		/// The action of a menu ROW that is not a control: a separator or a line of
-		/// explanation. It is the menu bar's own marker (<see cref="MenuBar.NoAction" />),
-		/// so a row that does nothing is drawn as text rather than as a control.
-		/// </summary>
-		private static Action NoAction => MenuBar.NoAction;
+		/// <summary>The title the bar draws.</summary>
+		public string Title { get; set; }
 
-		private Canvas? dockCanvas;
-		private Panel? dockPanel;
-		private Button? playToggleButton;
-		private Button? stopPlayButton;
-		private bool isDockShown;
+		/// <summary>The mark the title carries, so a window says WHAT it shows and not only what it is called.</summary>
+		public EditorIcon Icon { get; set; } = EditorIcon.None;
 
-		private bool hasAutoSelected;
+		// A window may hold SEVERAL views, which is what a tab bar is for: the centre
+		// column of an editor shows one view at a time, and the tab bar is what says
+		// which and what switches it.
+		private readonly System.Collections.Generic.List<string> tabTitles = new System.Collections.Generic.List<string>();
+		private readonly System.Collections.Generic.List<EditorIcon> tabIcons = new System.Collections.Generic.List<EditorIcon>();
 
-		/// <summary>False stops it drawing; the state it holds is kept.</summary>
+		/// <summary>Adds a tab. A window with two or more tabs draws a tab bar instead of its title.</summary>
+		public void AddTab(string title, EditorIcon icon)
+		{
+			tabTitles.Add(title ?? string.Empty);
+			tabIcons.Add(icon);
+		}
+
+		/// <summary>How many tabs the window offers.</summary>
+		public int TabCount => tabTitles.Count;
+
+		/// <summary>Which tab of the window is in front.</summary>
+		public int ActiveTabIndex { get; set; }
+
+		/// <summary>True on the frame a click CHANGED the active tab.</summary>
+		public bool DidChangeTab { get; private set; }
+
+		/// <summary>Whether the window is drawn at all; the rectangle is kept either way.</summary>
 		public bool IsVisible { get; set; } = true;
 
-		/// <summary>
-		/// Whether an editor that opens with NOTHING selected selects the scene's
-		/// first object, so its inspector is not empty on the first frame. It happens
-		/// ONCE: after that the user's selection - including "nothing" - is what the
-		/// editor keeps.
-		/// </summary>
-		public bool AutoSelectFirstObject { get; set; } = true;
+		/// <summary>Whether a press on the title bar may move it.</summary>
+		public bool CanMove { get; set; } = true;
 
-		/// <summary>The object the hierarchy view has selected (0 = none).</summary>
-		public uint SelectedGameObjectHandle => hierarchyPanel.SelectedGameObjectHandle;
+		/// <summary>Whether a press on the corner grip may resize it.</summary>
+		public bool CanResize { get; set; } = true;
 
-		/// <summary>Objects the scene held when the hierarchy last drew (for a host that reports).</summary>
-		public int HierarchyObjectCount => hierarchyPanel.ObjectCount;
+		/// <summary>Whether the bar draws the close box.</summary>
+		public bool ShowCloseBox { get; set; } = true;
 
-		/// <summary>Rows the hierarchy tree actually drew (a collapsed parent hides its children).</summary>
-		public int HierarchyRowCount => hierarchyPanel.RowCount;
+		/// <summary>Smallest the window may be dragged to.</summary>
+		public float MinimumWidth { get; set; } = 140.0f;
+		public float MinimumHeight { get; set; } = 80.0f;
 
-		/// <summary>Rows the menu bar drew last frame (its titles, and an open drop-down).</summary>
-		public int MenuRowCount => menuBar?.DrawnItemCount ?? 0;
+		/// <summary>True while the title bar is being dragged.</summary>
+		public bool IsMoving => isDragging;
 
-		/// <summary>Menus the menu bar offers.</summary>
-		public int MenuCount => menuBar?.Menus.Count ?? 0;
-
-		/// <summary>Buttons the toolbar drew last frame.</summary>
-		public int ToolbarButtonCount => toolbar?.DrawnButtonCount ?? 0;
-
-		/// <summary>Windows the editor hosts (the centre column is ONE window with two tabs).</summary>
-		public int WindowCount =>
-			(hierarchyWindow != null ? 1 : 0) + (projectWindow != null ? 1 : 0) +
-			(centerWindow != null ? 1 : 0) + (inspectorWindow != null ? 1 : 0);
-
-		/// <summary>Fields the inspector drew last frame.</summary>
-		public int InspectorFieldCount => inspectorPanel.FieldCount;
-
-		/// <summary>Rows the project view drew last frame.</summary>
-		public int ProjectItemCount => projectPanel.ItemCount;
-
-		/// <summary>Assets the asset browser found.</summary>
-		public int ProjectAssetCount => projectPanel.AssetCount;
+		/// <summary>True while the corner grip is being dragged.</summary>
+		public bool IsResizing => isResizing;
 
 		/// <summary>
-		/// Whether the Scene view has been LAID OUT - which, with the centre column's
-		/// tabs, is the honest question: a view behind the Game tab is laid out every
-		/// frame (so the host keeps a picture for it) and drawn only when it is in front.
+		/// WHERE THE WINDOW SITS IN THE WORKSPACE'S STACK: a window with a larger number
+		/// is drawn LATER and is therefore in front. The workspace raises the window that
+		/// took the frame's press (<see cref="WasPressedThisFrame"/>), which is what "the
+		/// window that was clicked comes to the front" means.
 		/// </summary>
-		public bool HasSceneViewLayout => sceneViewPanel.HasViewportBounds;
-
-		/// <summary>True once the Scene view has a camera of its own to navigate.</summary>
-		public bool HasSceneViewCamera => sceneViewPanel.HasEditorCamera;
+		public int ZOrder { get; set; }
 
 		/// <summary>
-		/// Gives the Scene view its own camera (null takes it away). See
-		/// <see cref="EditorApplication.SetSceneViewCamera"/> for who calls this and
-		/// why a view with no camera must not navigate.
+		/// True on the frame the frame's press landed INSIDE this window, chrome or
+		/// content. It is what the workspace reads to raise the window a person just
+		/// clicked, so the window they are working in is the one nothing else covers.
 		/// </summary>
-		public void SetSceneViewCamera(Camera? camera)
+		public bool WasPressedThisFrame { get; private set; }
+
+		// -------- What a subclass draws with --------
+		// They are set by Draw before OnGUI runs, so a subclass never has to be handed
+		// the frame's resources: inside OnGUI they are simply there.
+
+		/// <summary>The frame's immediate-mode layer; valid inside <see cref="OnGUI"/>.</summary>
+		protected IMGUIUtility Ui { get; private set; } = null!;
+
+		/// <summary>The editor's font, or null when none was loaded; valid inside <see cref="OnGUI"/>.</summary>
+		protected Font? Font { get; private set; }
+
+		/// <summary>The rectangle the window's content goes in; valid inside <see cref="OnGUI"/>.</summary>
+		protected UiRect ContentBounds { get; private set; }
+
+		/// <summary>
+		/// WHAT THIS WINDOW SHOWS. It is called by <see cref="Draw"/> once per frame, after
+		/// the window's chrome has been drawn and after <see cref="Ui"/>, <see cref="Font"/>
+		/// and <see cref="ContentBounds"/> have been set - so the code in it IS the
+		/// window's drawing, and nothing else has to call it.
+		/// </summary>
+		protected abstract void OnGUI();
+
+		/// <summary>
+		/// True when the close box was CLICKED on the last draw. The window hides itself
+		/// when that happens, so a caller does not have to act on it - it is here so the
+		/// box can be checked without a person watching a rectangle disappear.
+		/// </summary>
+		public bool WasCloseClicked { get; private set; }
+
+		/// <summary>Where the window sits, in UI pixel space.</summary>
+		public UiRect Bounds
 		{
-			sceneViewPanel.ViewCamera = camera;
-		}
-
-		/// <summary>Whether the Game view has been laid out (see <see cref="HasSceneViewLayout" />).</summary>
-		public bool HasGameViewLayout => gameViewPanel.HasViewportBounds;
-
-		/// <summary>How many levels deep the scene's parent chains go (0 = no parenting).</summary>
-		public int HierarchyDeepestDepth => hierarchyPanel.DeepestDepth;
-
-		/// <summary>The camera the Scene view looks through (null while it has none).</summary>
-		public Camera? SceneViewCamera => sceneViewPanel.ViewCamera;
-
-		/// <summary>The camera the Game view resolved for the frame it last drew.</summary>
-		public Camera? GameViewCamera => gameViewPanel.ViewCamera;
-
-		/// <summary>The rectangle the Scene view's picture area drew into (empty before its first draw).</summary>
-		public UiRect SceneViewBounds => sceneViewPanel.LastViewportBounds;
-
-		/// <summary>The rectangle the Game view's picture area drew into (empty before its first draw).</summary>
-		public UiRect GameViewBounds => gameViewPanel.LastViewportBounds;
-
-		/// <summary>True while the Scene view has an offscreen target to show.</summary>
-		public bool HasSceneViewTarget => sceneViewPanel.HasTarget;
-
-		/// <summary>True while the Game view has an offscreen target to show.</summary>
-		public bool HasGameViewTarget => gameViewPanel.HasTarget;
-
-		/// <summary>
-		/// Gives the views the offscreen targets a host rendered for them (null takes
-		/// them away). This is the hand-off the panels document: the HOST creates the
-		/// target, renders the view's camera into it and releases it, and the panel
-		/// only draws what is in it.
-		/// </summary>
-		public void SetViewTargets(RenderTarget? sceneViewTarget, RenderTarget? gameViewTarget)
-		{
-			sceneViewPanel.Target = sceneViewTarget;
-			gameViewPanel.Target = gameViewTarget;
+			get => bounds;
+			set => bounds = value;
 		}
 
 		/// <summary>
-		/// Draws the editor into the frame the immediate-mode layer has open. The
-		/// font is an argument because immediate mode resolves no fonts of its own;
-		/// with none the panels still draw their frames and rows, without text.
-		///
-		/// THE ORDER IS THE DESIGN'S: the chrome across the top, the workspace under it,
-		/// the status bar at the bottom, and the open menu over everything.
+		/// The rectangle the window CONTENT goes in, in ABSOLUTE pixel space: inside
+		/// the border and below the title bar. It is what a caller lays its own content
+		/// out in, and it is derived from the rectangle every time rather than stored,
+		/// so a window that was just dragged cannot hand back the last frame's rect.
 		/// </summary>
-		public void Draw(ImmediateUi ui, Font? font, int width, int height)
+		public UiRect GetContentBounds(float padding)
 		{
-			if (ui == null || !ui.IsFrameOpen || !IsVisible || width <= 0 || height <= 0)
-			{
-				return;
-			}
-
-			// THE EDITOR DRAWS WITH ITS OWN THEME (see EditorTheme): the engine's widgets -
-			// an input field, a toggle, a slider - read the frame's theme, and the engine's
-			// default is a game's look. It is put back before this returns, so the game's
-			// own interface keeps the theme it was drawn with.
-			UiTheme previousTheme = ui.Theme;
-			ui.Theme = EditorTheme.Current;
-
-			SceneRecord scene = SceneSerializer.CaptureScene();
-
-			// THE BACKDROP: what is behind a gap between two panels, and what a panel that
-			// does not cover its window shows through.
-			ui.Rectangle(new UiRect(0.0f, 0.0f, width, height), EditorPalette.WindowBackground);
-
-			EnsureChrome();
-
-			// The menu bar's right end says what the editor has open; the project itself is
-			// named again in the status bar, which is the design's own place for it.
-			menuBar!.RightText = DescribeProject();
-			SyncToolbarSelection();
-
-			float chromeHeight = menuBar.Draw(ui, font, new UiRect(0.0f, 0.0f, width, EditorPalette.MenuBarHeight));
-			toolbar!.Draw(ui, font, new UiRect(0.0f, chromeHeight, width, EditorPalette.ToolbarHeight), ToolbarButtonIdBase);
-
-			EnsureWindows();
-
-			// The drag on a strip between two columns is read BEFORE the layout runs, so
-			// the frame that is drawn is the frame the new width belongs to.
-			UpdateColumnResizers(ui);
-			LayoutWindows(width, height);
-
-			EditorWindowPanel hierarchyWindow = this.hierarchyWindow!;
-			EditorWindowPanel projectWindow = this.projectWindow!;
-			EditorWindowPanel centerWindow = this.centerWindow!;
-			EditorWindowPanel inspectorWindow = this.inspectorWindow!;
-
-			// THE HIERARCHY FIRST: a click in the tree is what the inspector then shows,
-			// so it is drawn - and read back - before the inspector.
-			UiRect hierarchyContent = hierarchyWindow.Draw(ui, font, WellWindowIdBase, WindowPadding);
-			ReportWindowMove(hierarchyWindow);
-			if (HasContentArea(hierarchyContent))
-			{
-				hierarchyPanel.Draw(ui, font, hierarchyContent, scene);
-
-				if (!hasAutoSelected && AutoSelectFirstObject && hierarchyPanel.ObjectCount > 0)
-				{
-					// The tree the hierarchy just built is where this comes from, so the
-					// editor selects an object the scene really has - and the inspector
-					// draws its fields in this same frame.
-					hasAutoSelected = true;
-					hierarchyPanel.SelectedGameObjectHandle = hierarchyPanel.GetFirstGameObjectHandle();
-				}
-			}
-
-			UiRect projectContent = projectWindow.Draw(ui, font, WellWindowIdBase + WellWindowIdStride, WindowPadding);
-			ReportWindowMove(projectWindow);
-			if (HasContentArea(projectContent))
-			{
-				projectPanel.Draw(ui, font, projectContent);
-			}
-
-			// EACH VIEW LOOKS THROUGH ITS OWN CAMERA, resolved before it draws so the
-			// line under the picture names the camera that frame.
-			sceneViewPanel.ResolveViewCamera();
-			gameViewPanel.ResolveViewCamera();
-
-			// WHAT THE SELECTION IS, so the transform toolbar edits something. Resolved
-			// through the engine public handle accessor: the editor is a separate
-			// assembly and never sees the engine internals.
-			GameObject? selectedObject = GameObject.FromHandle(SelectedGameObjectHandle);
-			sceneViewPanel.SelectedTransform =
-				(selectedObject != null && selectedObject.HasValidTransform) ? selectedObject.Transform : null;
-
-			// NAVIGATION ONLY WRITES A CAMERA THE VIEW OWNS. Without one - a host that gave
-			// the view none - a drag would move whatever camera the view fell back to, so
-			// the view stops navigating instead.
-			sceneViewPanel.IsNavigationEnabled = sceneViewPanel.HasEditorCamera;
-			sceneViewPanel.IsLocalSpace = isLocalSpace;
-
-			// THE CENTRE COLUMN IS ONE WINDOW WITH TWO TABS. The tab in front draws - its
-			// chrome, its picture and its report rows - and the tab behind is LAID OUT, so
-			// the host keeps rendering a picture for it and switching tabs shows one rather
-			// than an empty rectangle (ViewportPanel.LayoutPicture).
-			sceneViewPanel.SelectedRecord = FindObjectRecord(scene, SelectedGameObjectHandle);
-
-			UiRect centerContent = centerWindow.Draw(ui, font, WellWindowIdBase + (WellWindowIdStride * 2), WindowPadding);
-			ReportWindowMove(centerWindow);
-			if (HasContentArea(centerContent))
-			{
-				if (centerWindow.ActiveTabIndex == CenterTabGame)
-				{
-					gameViewPanel.Draw(ui, font, centerContent);
-					sceneViewPanel.LayoutPicture(centerContent);
-				}
-				else
-				{
-					// THE VIEW DRAWS ITSELF, chrome and report rows included (see
-					// ViewportPanel): the grid goes over the PICTURE, which is the rectangle
-					// the view just laid out, so what a person sees has the design's grid
-					// over it without a second toolbar above it.
-					sceneViewPanel.Draw(ui, font, centerContent);
-					DrawGridOverlay(ui, sceneViewPanel.LastViewportBounds);
-					gameViewPanel.LayoutPicture(centerContent);
-				}
-			}
-
-			// Read AFTER the hierarchy drew: the selection this frame is the one the
-			// click in that call just made.
-			UiRect inspectorContent = inspectorWindow.Draw(ui, font, WellWindowIdBase + (WellWindowIdStride * 3), WindowPadding);
-			ReportWindowMove(inspectorWindow);
-			if (HasContentArea(inspectorContent))
-			{
-				// THE INSPECTOR EDITS THE LIVE OBJECT, not the captured record: what a
-				// person changes here is the transform and the components the game is
-				// running, seen through the same public API the game itself uses.
-				inspectorPanel.Draw(ui, font, inspectorContent, selectedObject, scene);
-			}
-
-			// THE STRIPS LAST, so the hover they draw is on top of the panels either side
-			// of them, exactly as the design's resizer is.
-			DrawColumnResizers(ui);
-
-			DrawStatusBar(ui, font, width, height);
-			UpdateDock(width, height);
-
-			// The frame's theme goes back exactly as it was found: everything drawn AFTER
-			// the editor - and every canvas of the NEXT frame - is a game's interface, not
-			// the editor's.
-			ui.Theme = previousTheme;
-		}
-
-		/// <summary>
-		/// True when a window handed back room to draw a view in. A CLOSED window hands
-		/// back an empty rectangle, and a view drawn into one would report rows it did
-		/// not draw and a picture it does not have - so a closed window is skipped
-		/// instead of being asked.
-		/// </summary>
-		private static bool HasContentArea(UiRect contentBounds)
-		{
-			return contentBounds.Width > 0.0f && contentBounds.Height > 0.0f;
-		}
-
-		/// <summary>
-		/// The arrangement is the design's - Hierarchy over Project on the left, Scene
-		/// over Game in the middle, Inspector down the right - expressed as window
-		/// rectangles. A target too narrow for three columns falls back to TWO, and one
-		/// too narrow for those to ONE, because a column narrower than its own content is
-		/// worse than a taller stack.
-		///
-		/// A window a person has MOVED keeps the position it was moved to: the layout
-		/// only runs while a window has not been dragged, which is what makes an
-		/// arrangement a DEFAULT rather than something the editor keeps undoing.
-		/// </summary>
-		private void LayoutWindows(int width, int height)
-		{
-			EnsureWindows();
-
-			EditorWindowPanel hierarchyWindow = this.hierarchyWindow!;
-			EditorWindowPanel projectWindow = this.projectWindow!;
-			EditorWindowPanel centerWindow = this.centerWindow!;
-			EditorWindowPanel inspectorWindow = this.inspectorWindow!;
-
-			float top = ContentTop + Margin;
-			float columnHeight = height - top - ContentBottom - Margin;
-			if (columnHeight < 1.0f)
-			{
-				columnHeight = 1.0f;
-			}
-
-			// The strips a person drags sit BETWEEN the columns, so the room a column
-			// takes is its width plus the strip beside it.
-			float leftLeft = Margin;
-			float maximumLeftWidth = MathF.Max(MinimumColumnWidth, (width - (Margin * 2.0f) - MinimumCenterWidth - ResizerStripWidth - (PanelGap * 4.0f)) * 0.5f);
-			float leftWidth = Math.Clamp(leftColumnWidth, MinimumColumnWidth, MathF.Min(MaximumColumnWidth, maximumLeftWidth));
-			float rightWidth = Math.Clamp(rightColumnWidth, MinimumRightColumnWidth, MathF.Min(MaximumRightColumnWidth, width * 0.45f));
-			float rightLeft = width - Margin - rightWidth;
-			float centerLeft = leftLeft + leftWidth + PanelGap + ResizerStripWidth;
-			float centerWidth = rightLeft - PanelGap - ResizerStripWidth - centerLeft;
-
-			float hierarchyHeight = columnHeight * 0.42f;
-			float projectTop = top + hierarchyHeight + PanelGap;
-			float projectHeight = columnHeight - hierarchyHeight - PanelGap;
-
-			if (!hasPlacedWindows || !hasMovedAWindow)
-			{
-				// THE DESIGN'S SPLIT: the Hierarchy takes 43 per cent of the column and
-				// the Project the rest. The Project view keeps a floor of its own so the
-				// folder rows and the tiles under them are never squeezed to nothing; a
-				// target too small for that says so through the row counts it reports
-				// (Editor: hierarchy ... project N item(s)) rather than by hiding it.
-				float designHierarchyHeight = columnHeight * 0.43f;
-				float reservedProjectHeight = MathF.Min(ProjectReportHeight, MathF.Max(0.0f, columnHeight - PanelGap - HierarchyMinimumHeight));
-				hierarchyHeight = MathF.Max(HierarchyMinimumHeight, MathF.Min(designHierarchyHeight, columnHeight - PanelGap - reservedProjectHeight));
-				projectHeight = MathF.Max(0.0f, columnHeight - hierarchyHeight - PanelGap);
-				projectTop = top + hierarchyHeight + PanelGap;
-
-				hierarchyWindow.Bounds = new UiRect(leftLeft, top, leftWidth, hierarchyHeight);
-				projectWindow.Bounds = new UiRect(leftLeft, projectTop, leftWidth, projectHeight);
-
-				if (centerWidth >= MinimumCenterWidth && rightWidth >= MinimumRightWidth)
-				{
-					// THREE COLUMNS: the views in the middle, the inspector down the right.
-					// THE VIEWS ARE ONE WINDOW WITH TWO TABS, which is the design's centre
-					// column and what the reference implementation does: Scene and Game are
-					// two ways of looking at one thing, so they share the rectangle and the
-					// tab bar is what switches between them.
-					centerWindow.Bounds = new UiRect(centerLeft, top, centerWidth, columnHeight);
-					inspectorWindow.Bounds = new UiRect(rightLeft, top, rightWidth, columnHeight);
-				}
-				else if (centerWidth >= MinimumCenterWidth)
-				{
-					// TWO COLUMNS: the views take the middle and the inspector goes under
-					// them, which is what a target too narrow for three can still show.
-					centerWindow.Bounds = new UiRect(centerLeft, top, centerWidth, columnHeight * 0.55f);
-					inspectorWindow.Bounds = new UiRect(leftLeft, projectTop + projectHeight + PanelGap, leftWidth, HierarchyMinimumHeight);
-				}
-				else
-				{
-					// ONE COLUMN: the views are stacked under the left column, so every view
-					// keeps a usable width.
-					float stackTop = projectTop + projectHeight + PanelGap;
-					float stackHeight = MathF.Max(60.0f, columnHeight * 0.3f);
-					centerWindow.Bounds = new UiRect(leftLeft, stackTop, leftWidth, stackHeight);
-					inspectorWindow.Bounds = new UiRect(leftLeft, stackTop, leftWidth, stackHeight);
-				}
-
-				hasPlacedWindows = true;
-			}
-
-			// KEEP EVERY WINDOW ON SCREEN: a window dragged past the edge of a target
-			// that then shrank would be unreachable, with no way to drag it back.
-			// THE STRIPS BETWEEN THE COLUMNS: the design's draggable gaps. Their
-			// rectangles are remembered here because the drag that changes a column's
-			// width is read before the next layout runs.
-			leftResizerBounds = new UiRect(
-				leftLeft + leftWidth + (PanelGap * 0.5f),
+			float top = bounds.Top + TitleBarHeight + padding;
+			return new UiRect(
+				bounds.Left + padding,
 				top,
-				ResizerStripWidth,
-				columnHeight);
-			rightResizerBounds = new UiRect(
-				rightLeft - PanelGap - ResizerStripWidth + (PanelGap * 0.5f),
-				top,
-				ResizerStripWidth,
-				columnHeight);
-
-			hierarchyWindow.ClampToViewport(width, height, Margin);
-			projectWindow.ClampToViewport(width, height, Margin);
-			centerWindow.ClampToViewport(width, height, Margin);
-			inspectorWindow.ClampToViewport(width, height, Margin);
+				MathF.Max(0.0f, bounds.Width - (padding * 2.0f)),
+				MathF.Max(0.0f, bounds.Bottom - padding - top));
 		}
 
-		// -----------------------------------------------------------------
-		// Chrome
-		// -----------------------------------------------------------------
-
 		/// <summary>
-		/// Creates the menu bar and the toolbar once, with what they offer.
+		/// Draws the window and lets a person move, resize or close it. Returns the
+		/// rectangle its content goes in, or an empty rectangle while the window is
+		/// hidden - which is what a caller tests before drawing into it.
 		///
-		/// WHAT EACH OFFERS is an ACTION, and every action goes through a call the
-		/// editor already has - the same one a keyboard shortcut makes - so a menu item,
-		/// a toolbar button and a key cannot drift apart. Nothing is offered that does
-		/// nothing: a row that acted on nothing would be a lie about the editor.
+		/// IDS. Every interactive piece is submitted with an id the CALLER gives, so two
+		/// windows in one frame never share one: the immediate layer remembers hot, active
+		/// and focused by id, and two windows with the same id would be one window to it.
 		/// </summary>
-		private void EnsureChrome()
+		public UiRect Draw(IMGUIUtility ui, Font? font, int windowId, float padding)
 		{
-			if (menuBar != null)
+			if (ui == null || !ui.IsFrameOpen || !IsVisible || bounds.Width <= 0.0f || bounds.Height <= 0.0f)
 			{
-				return;
+				WasPressedThisFrame = false;
+				return default;
 			}
 
-			menuBar = new MenuBar();
+			// MOVE FIRST, DRAW AFTER: ONE RECTANGLE FOR THE WHOLE FRAME. The drag is
+			// applied BEFORE a single pixel is drawn, so the frame that is drawn and the
+			// content rectangle handed back at the end are derived from the SAME
+			// rectangle.
+			UpdateDragAndResize(ui);
 
-			// FILE: what a person does TO the project.
-			MenuBar.Menu fileMenu = menuBar.AddMenu("File");
-			fileMenu.Items.Add(new MenuBar.MenuItem("Save Scene", OnSaveSceneRequested));
-			fileMenu.Items.Add(new MenuBar.MenuItem("Save Scene (F2)", NoAction));
-			// There is no "Save Project" row: the project file belongs to the project
-			// (Project/Config.json, staged by its build and edited like any other
-			// source file), so the editor has nothing to write back.
-			fileMenu.Items.Add(new MenuBar.MenuItem("", NoAction));
+			// THE CLICK THAT RAISES THE WINDOW is the frame's press landing anywhere in it,
+			// chrome or content: a window is brought to the front by working in it.
+			WasPressedThisFrame = ui.FrameInput.WasMouseButtonPressed && bounds.Contains(ui.FrameInput.MousePosition);
 
-			// EDIT: what a person does to the SELECTION and to the RUN. Every transform row
-			// is the SAME one step the transform toolbar makes, so the menu is a second way
-			// to reach it rather than a second implementation of it; the play rows go
-			// through PlayMode, which is the one place that owns the simulation's state.
-			MenuBar.Menu editMenu = menuBar.AddMenu("Edit");
-			editMenu.Items.Add(new MenuBar.MenuItem("Move the selection", () => TransformSelectionToolbar("position")));
-			editMenu.Items.Add(new MenuBar.MenuItem("Turn the selection", () => TransformSelectionToolbar("rotation")));
-			editMenu.Items.Add(new MenuBar.MenuItem("Scale the selection", () => TransformSelectionToolbar("scale")));
-			editMenu.Items.Add(new MenuBar.MenuItem("", NoAction));
-			editMenu.Items.Add(new MenuBar.MenuItem("Play", OnPlayToggleRequested));
-			editMenu.Items.Add(new MenuBar.MenuItem("Pause", OnPauseRequested));
-			editMenu.Items.Add(new MenuBar.MenuItem("Step one frame", OnStepRequested));
-			editMenu.Items.Add(new MenuBar.MenuItem("Stop", OnStopPlayRequested));
+			// The title bar and the corner grip are two ordinary controls, so the press,
+			// the release and the drag threshold are the layer's own rules and not a second
+			// implementation of them here. Their rectangles are read AFTER the move, which
+			// is what draws them where the window now is.
+			UiRect titleBar = TitleBarBounds();
+			UiRect closeBox = CloseBoxBounds();
+			UiRect resizeGrip = ResizeGripBounds();
 
-			// ASSETS: what a person does to the PROJECT'S CONTENT.
-			MenuBar.Menu assetsMenu = menuBar.AddMenu("Assets");
-			assetsMenu.Items.Add(new MenuBar.MenuItem("Create an asset", () => projectPanel.CreateSelectedType()));
-			assetsMenu.Items.Add(new MenuBar.MenuItem("Delete the selected asset", () => projectPanel.DeleteSelected()));
-			assetsMenu.Items.Add(new MenuBar.MenuItem("Save the scene", OnSaveSceneRequested));
-			assetsMenu.Items.Add(new MenuBar.MenuItem("Refresh", () => projectPanel.RequestRefresh()));
-
-			// GAMEOBJECT: the scene. The editor reaches the scene through the engine's
-			// public API, so what it may do here is what that API offers.
-			MenuBar.Menu gameObjectMenu = menuBar.AddMenu("GameObject");
-			gameObjectMenu.Items.Add(new MenuBar.MenuItem("Select the first object", OnSelectFirstObjectClicked));
-			gameObjectMenu.Items.Add(new MenuBar.MenuItem("Frame the selection in the scene view", OnFrameSelectionClicked));
-			gameObjectMenu.Items.Add(new MenuBar.MenuItem("Objects are created by the game's own code", NoAction));
-
-			// COMPONENT: what an object is made of. Creating one belongs to the game that
-			// owns the object model, so this menu reports rather than pretends.
-			MenuBar.Menu componentMenu = menuBar.AddMenu("Component");
-			componentMenu.Items.Add(new MenuBar.MenuItem("Components are created by the game's own code", NoAction));
-			componentMenu.Items.Add(new MenuBar.MenuItem("The inspector shows what an object already carries", NoAction));
-
-			// WINDOW: the editor's own parts, which is what makes closing one safe.
-			MenuBar.Menu windowMenu = menuBar.AddMenu("Window");
-			windowMenu.Items.Add(new MenuBar.MenuItem("Show every window", OnShowEveryWindowClicked));
-			windowMenu.Items.Add(new MenuBar.MenuItem("Reset the layout", OnResetLayoutClicked));
-			windowMenu.Items.Add(new MenuBar.MenuItem("Show the Scene view (Ctrl+1)", OnShowSceneTabClicked));
-			windowMenu.Items.Add(new MenuBar.MenuItem("Show the Game view (Ctrl+2)", OnShowGameTabClicked));
-			windowMenu.Items.Add(new MenuBar.MenuItem("Grid", OnToggleGridClicked));
-			windowMenu.Items.Add(new MenuBar.MenuItem("Local / Global space", OnToggleSpaceClicked));
-			windowMenu.Items.Add(new MenuBar.MenuItem("Editor dock", OnToggleDockClicked));
-
-			// HELP: what the editor is and what it is doing.
-			MenuBar.Menu helpMenu = menuBar.AddMenu("Help");
-			helpMenu.Items.Add(new MenuBar.MenuItem("VspEditor: the engine's own editor", NoAction));
-			helpMenu.Items.Add(new MenuBar.MenuItem("Save Scene (F2), Play/Pause (F5), Stop (F6)", NoAction));
-
-			toolbar = new Toolbar();
-
-			// THE TOOLS at the left, as the design draws them: a MARK per tool, one of
-			// them the current one. Hand pans the view, and the other five choose which
-			// part of the transform a step edits - which is what the transform strip and
-			// the arrow keys then act on (see SceneViewPanel.SelectTool).
-			toolbar.AddButton("", () => OnToolSelected("hand"), ToolGroupName, ToolbarSection.Left, EditorIcon.Hand);
-			toolbar.AddButton("", () => OnToolSelected("move"), ToolGroupName, ToolbarSection.Left, EditorIcon.Move);
-			toolbar.AddButton("", () => OnToolSelected("rotate"), ToolGroupName, ToolbarSection.Left, EditorIcon.Rotate);
-			toolbar.AddButton("", () => OnToolSelected("scale"), ToolGroupName, ToolbarSection.Left, EditorIcon.Scale);
-			toolbar.AddButton("", () => OnToolSelected("rect"), ToolGroupName, ToolbarSection.Left, EditorIcon.Rect);
-			toolbar.AddButton("", () => OnToolSelected("transform"), ToolGroupName, ToolbarSection.Left, EditorIcon.Transform);
-			toolbar.AddSeparator();
-
-			// The three view controls beside them: where the scene view looks, which space
-			// a transform is edited in, and whether the grid is drawn. Each one is a MARK
-			// whose pressed state IS the state it names.
-			toolbar.AddButton("", OnFrameSelectionClicked, "", ToolbarSection.Left, EditorIcon.Pivot);
-			toolbar.AddButton("", OnToggleSpaceClicked, SpaceGroupName, ToolbarSection.Left, EditorIcon.Space);
-			toolbar.AddButton("", OnToggleGridClicked, GridGroupName, ToolbarSection.Left, EditorIcon.Grid);
-
-			// THE PLAY CONTROLS in the middle: they are buttons rather than a group, each
-			// one an ACTION, and the state they change is PlayMode's own. PLAY is the one
-			// control that starts something, which is why it carries its own colour.
-			Toolbar.ToolbarButton playButton = toolbar.AddButton("", OnPlayToggleRequested, "", ToolbarSection.Center, EditorIcon.Play);
-			playButton.LabelColor = EditorPalette.PlayGreen;
-			toolbar.AddButton("", OnPauseRequested, "", ToolbarSection.Center, EditorIcon.Pause);
-			toolbar.AddButton("", OnStepRequested, "", ToolbarSection.Center, EditorIcon.Step);
-			toolbar.AddButton("", OnStopPlayRequested, "", ToolbarSection.Center, EditorIcon.Stop);
-
-			// THE VIEW CONTROLS at the right: which layers the hierarchy shows, and where
-			// the windows are put.
-			toolbar.AddTextButton("Layers", OnCycleLayerFilterClicked, ToolbarSection.Right);
-			toolbar.AddTextButton("Layout", OnResetLayoutClicked, ToolbarSection.Right);
-		}
-
-		// The names of the toolbar's toggle groups: the tools are one choice, and the
-		// space and the grid are each a mark whose pressed state is its own state.
-		private const string ToolGroupName = "tool";
-		private const string SpaceGroupName = "space";
-		private const string GridGroupName = "grid";
-
-		/// <summary>
-		/// The grid the design draws over the scene view. It is drawn OVER the picture
-		/// because that is where the design puts it, and it is what the Window menu's Grid
-		/// row and the view toolbar's switch turn off.
-		/// </summary>
-		private void DrawGridOverlay(ImmediateUi ui, UiRect pictureBounds)
-		{
-			if (!isGridShown)
+			bool closeClicked = ShowCloseBox && ui.ButtonControl(windowId + 2, closeBox);
+			WasCloseClicked = closeClicked;
+			if (closeClicked)
 			{
-				return;
+				IsVisible = false;
+				isDragging = false;
+				isResizing = false;
+				return default;
 			}
 
-			EditorDraw.Grid(ui, pictureBounds, 32.0f, new Color(1.0f, 1.0f, 1.0f, 0.05f));
-		}
+			// THE WINDOW'S OWN CHROME, drawn here rather than through
+			// <see cref="IMGUIUtility.PanelControl"/>: a panel control draws an ENGINE
+			// panel with the frame's theme, and a window's frame is the editor's own look
+			// (see <see cref="EditorColors"/>).
+			ui.Rectangle(bounds, EditorColors.PanelBackground);
+			DrawTitleBar(ui, font, titleBar, windowId);
+			ui.Border(bounds, EditorColors.Border, ui.Theme.LineThickness);
 
-		/// <summary>
-		/// The strip along the bottom, which is the design's: a lamp and what the run is
-		/// doing at the left, the project's own counts beside it, and the frame rate and
-		/// the project's identity at the right.
-		///
-		/// Every item is read from the thing that owns it - the play state from
-		/// <see cref="PlayMode"/>, the counts from the panels that drew them, the frame
-		/// rate from the engine's own clock - so the status bar cannot say something the
-		/// editor is not doing. Nothing on it is a control, for the same reason: an item
-		/// that looked pressable and was only a fact would be a lie about the editor.
-		/// </summary>
-		private void DrawStatusBar(ImmediateUi ui, Font? font, int width, int height)
-		{
-			UiRect barBounds = new UiRect(0.0f, height - EditorPalette.StatusBarHeight, width, EditorPalette.StatusBarHeight);
-			ui.Rectangle(barBounds, EditorPalette.HeaderBackground);
-			ui.Rectangle(new UiRect(barBounds.Left, barBounds.Top, barBounds.Width, ui.Theme.LineThickness), EditorPalette.Border);
-
-			float itemLeft = barBounds.Left + 12.0f;
-
-			// THE LAMP: green while the editor is ready, amber while a session is running
-			// or held - the one colour that says "this is not the resting state" without
-			// being read.
-			float dotTop = barBounds.Top + ((barBounds.Height - 7.0f) * 0.5f);
-			EditorDraw.StatusDot(ui, itemLeft, dotTop, 7.0f, PlayMode.IsActive ? EditorPalette.StatusWarn : EditorPalette.StatusOk);
-			itemLeft += 7.0f + 7.0f;
-
-			itemLeft = DrawStatusItem(ui, font, barBounds, itemLeft, DescribeRunState());
-			itemLeft = DrawStatusItem(ui, font, barBounds, itemLeft, "Assets: " + projectPanel.AssetCount);
-			itemLeft = DrawStatusItem(ui, font, barBounds, itemLeft, "Scene: " + hierarchyPanel.ObjectCount + " object(s)");
-			itemLeft = DrawStatusItem(ui, font, barBounds, itemLeft, hierarchyPanel.DescribeLayerFilter());
-
-			// THE RIGHT END, from the outside in: the project first, then the frame rate,
-			// so a narrow target loses the frame rate before it loses what is open.
-			string projectText = "VspEditor" + (VspProject.Current.IsValid
-				? " - " + VspProject.Current.ProjectName + " v" + VspProject.Current.ProjectVersion
-				: string.Empty);
-			float projectWidth = EditorDraw.MeasureText(font, projectText);
-			EditorDraw.Text(ui, font, new UiRect(barBounds.Right - projectWidth - 12.0f, barBounds.Top, projectWidth, barBounds.Height),
-				projectText, EditorPalette.TextFaint);
-
-			string fpsText = "FPS: " + FormatFrameRate(Time.FramesPerSecond);
-			float fpsWidth = EditorDraw.MeasureText(font, fpsText);
-			float fpsLeft = barBounds.Right - projectWidth - 28.0f - fpsWidth;
-			if (fpsLeft > itemLeft + 12.0f)
+			if (ShowCloseBox)
 			{
-				EditorDraw.Text(ui, font, new UiRect(fpsLeft, barBounds.Top, fpsWidth, barBounds.Height), fpsText, EditorPalette.TextDim);
+				DrawCloseMark(ui, closeBox);
 			}
+			DrawResizeGrip(ui, resizeGrip);
+
+			// THE CONTENT, drawn by the window itself: this is where a subclass says what
+			// it shows, with the chrome already done and the frame's resources in hand. The
+			// rectangle it is given is derived from the window's CURRENT bounds, which is
+			// what makes every window adapt to the size it has been given.
+			Ui = ui;
+			Font = font;
+			ContentBounds = GetContentBounds(padding);
+			OnGUI();
+
+			return ContentBounds;
 		}
 
-		/// <summary>What the lamp is beside: the run's own state, in a word a person reads.</summary>
-		private static string DescribeRunState()
+		/// <summary>The title bar: one tab's title and mark, or the tab bar when the window holds several views.</summary>
+		private void DrawTitleBar(IMGUIUtility ui, Font? font, UiRect titleBar, int windowId)
 		{
-			if (PlayMode.IsPlaying)
+			if (tabTitles.Count > 1)
 			{
-				return "Playing";
-			}
-			if (PlayMode.IsPaused)
-			{
-				return "Paused - step one frame or resume";
-			}
-			return "Ready";
-		}
-
-		/// <summary>The frame rate as a whole number: a status bar is read, not measured.</summary>
-		private static string FormatFrameRate(float framesPerSecond)
-		{
-			if (framesPerSecond <= 0.0f || float.IsNaN(framesPerSecond) || float.IsInfinity(framesPerSecond))
-			{
-				return "-";
-			}
-			return ((int)MathF.Round(framesPerSecond)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-		}
-
-		/// <summary>Selects the first object the tree drew, so the inspector opens on one.</summary>
-		private void OnSelectFirstObjectClicked()
-		{
-			hierarchyPanel.SelectedGameObjectHandle = hierarchyPanel.GetFirstGameObjectHandle();
-		}
-
-		/// <summary>One item of the status bar, and where the next one starts.</summary>
-		private static float DrawStatusItem(ImmediateUi ui, Font? font, UiRect barBounds, float left, string text)
-		{
-			if (string.IsNullOrEmpty(text))
-			{
-				return left;
-			}
-
-			float textWidth = EditorDraw.MeasureText(font, text);
-			if (left + textWidth > barBounds.Right - 12.0f)
-			{
-				return left;
-			}
-
-			EditorDraw.Text(ui, font, new UiRect(left, barBounds.Top, textWidth, barBounds.Height), text, EditorPalette.TextDim);
-			return left + textWidth + 18.0f;
-		}
-
-		/// <summary>What the menu bar's right end says: the project the editor has open.</summary>
-		private static string DescribeProject()
-		{
-			if (!VspProject.Current.IsValid)
-			{
-				return string.Empty;
-			}
-			return VspProject.Current.ProjectName + " v" + VspProject.Current.ProjectVersion;
-		}
-
-		/// <summary>
-		/// Creates the five window rectangles once, with their titles, and switches the
-		/// frame of every hosted view OFF: the WINDOW draws the tab bar a person drags,
-		/// and a frame drawn inside it as well would be a second title bar.
-		/// </summary>
-		private void EnsureWindows()
-		{
-			if (hierarchyWindow != null)
-			{
-				return;
-			}
-
-			hierarchyWindow = new EditorWindowPanel("Hierarchy", default) { MinimumWidth = 180.0f, MinimumHeight = 120.0f, Icon = EditorIcon.List };
-			projectWindow = new EditorWindowPanel("Project", default) { MinimumWidth = 180.0f, MinimumHeight = 90.0f, Icon = EditorIcon.Folder };
-			inspectorWindow = new EditorWindowPanel("Inspector", default) { MinimumWidth = 200.0f, MinimumHeight = 120.0f, Icon = EditorIcon.Properties };
-
-			// THE CENTRE COLUMN: one window, two tabs, exactly as the design and the
-			// reference implementation have it. Scene and Game are two views of one thing,
-			// so they share the rectangle and the tab bar is what switches between them.
-			centerWindow = new EditorWindowPanel("Scene", default) { MinimumWidth = 220.0f, MinimumHeight = 180.0f, Icon = EditorIcon.Mesh };
-			centerWindow.AddTab("Scene", EditorIcon.Mesh);
-			centerWindow.AddTab("Game", EditorIcon.Canvas);
-
-			// The view inside a window keeps its own title in the TEXT it draws, so the
-			// panel classes are told not to draw a frame of their own.
-			hierarchyPanel.ShowFrame = false;
-			projectPanel.ShowFrame = false;
-			sceneViewPanel.ShowFrame = false;
-			gameViewPanel.ShowFrame = false;
-			inspectorPanel.ShowFrame = false;
-		}
-
-		/// <summary>
-		/// Remembers that a person moved a window, which is what stops the default layout
-		/// from putting it back where it was on the next frame.
-		/// </summary>
-		private void ReportWindowMove(EditorWindowPanel window)
-		{
-			if (window.IsMoving || window.IsResizing)
-			{
-				hasMovedAWindow = true;
-			}
-		}
-
-		/// <summary>
-		/// Puts every window back where the DEFAULT layout puts it. It is what a person
-		/// reaches for after dragging something somewhere unhelpful, and what makes
-		/// moving a window safe.
-		/// </summary>
-		private void OnResetLayoutClicked()
-		{
-			hasPlacedWindows = false;
-			hasMovedAWindow = false;
-		}
-
-		/// <summary>Shows every window again, including the ones a close box hid.</summary>
-		private void OnShowEveryWindowClicked()
-		{
-			if (hierarchyWindow != null) { hierarchyWindow.IsVisible = true; }
-			if (projectWindow != null) { projectWindow.IsVisible = true; }
-			if (centerWindow != null) { centerWindow.IsVisible = true; }
-			if (inspectorWindow != null) { inspectorWindow.IsVisible = true; }
-		}
-
-		/// <summary>
-		/// The record of one object of the captured scene, or null while the scene does
-		/// not hold it. The scene view draws its selection outline from this, so the
-		/// outline and the hierarchy's rows come from ONE reading of the scene.
-		/// </summary>
-		private static SceneObjectRecord? FindObjectRecord(SceneRecord scene, uint gameObjectHandle)
-		{
-			if (scene == null || gameObjectHandle == 0u)
-			{
-				return null;
-			}
-
-			foreach (SceneObjectRecord record in scene.Objects)
-			{
-				if (record.GameObjectHandle == gameObjectHandle)
+				// A WINDOW WITH SEVERAL VIEWS draws them as TABS: the engine's own tab bar
+				// is the control, so the hit rules are the immediate layer's.
+				int clickedTabIndex = ui.TabBarControl(windowId + 4, titleBar, tabTitles, ActiveTabIndex, font);
+				DidChangeTab = clickedTabIndex >= 0 && clickedTabIndex != ActiveTabIndex;
+				if (clickedTabIndex >= 0)
 				{
-					return record;
+					ActiveTabIndex = clickedTabIndex;
 				}
+				return;
 			}
 
-			return null;
+			DidChangeTab = false;
+			ui.Rectangle(titleBar, EditorColors.TitleBackground);
+
+			// The mark first, at the left, then the name: a window that is a mark and
+			// nothing else still says which view it is.
+			float markSize = 9.0f;
+			float markLeft = titleBar.Left + 7.0f;
+			float markTop = titleBar.Top + ((titleBar.Height - markSize) * 0.5f);
+			ui.Rectangle(new UiRect(markLeft, markTop, markSize, markSize), EditorColors.ForIcon(Icon));
+
+			Vector2 titlePosition = new Vector2(markLeft + markSize + 6.0f, titleBar.Top + 3.0f);
+			ui.Label(font, Title, titlePosition, EditorColors.Text);
 		}
 
 		/// <summary>
-		/// Selects a transform channel in the TOOLBAR and moves the transform toolbar to
-		/// the same one, so a menu item, a toolbar button and a keyboard key reach one
-		/// state instead of three.
+		/// Called when a title-bar MOVE ends: a window that was dragged to where it wants
+		/// to be can act on it, which is how a dockable window undocks
+		/// (<see cref="EditorDockWindow"/>). A plain window does nothing.
 		/// </summary>
-		private void SetTransformChannel(string channelName)
+		protected virtual void OnMoveFinished()
 		{
-			sceneViewPanel.SelectTransformChannel(channelName);
 		}
 
-		/// <summary>
-		/// What the Edit menu items do to the selection: the SAME edit the transform
-		/// toolbar makes for one step, so the menu is a second way to reach it rather
-		/// than a second implementation of it.
-		/// </summary>
-		private void TransformSelectionToolbar(string channelName)
-		{
-			sceneViewPanel.SelectTransformChannel(channelName);
-			sceneViewPanel.StepSelectedTransform();
-		}
+		/// <summary>The rectangle the title bar occupies, in absolute pixel space.</summary>
+		private UiRect TitleBarBounds() =>
+			new UiRect(bounds.Left, bounds.Top, bounds.Width, TitleBarHeight);
 
-		// -----------------------------------------------------------------
-		// The toolbar's controls
-		// -----------------------------------------------------------------
+		/// <summary>The rectangle the close box occupies, at the right of the title bar.</summary>
+		private UiRect CloseBoxBounds() =>
+			new UiRect(bounds.Right - TitleBarHeight, bounds.Top, TitleBarHeight, TitleBarHeight);
+
+		/// <summary>The rectangle the corner grip occupies, at the bottom-right corner.</summary>
+		private UiRect ResizeGripBounds() =>
+			new UiRect(bounds.Right - ResizeGripSize, bounds.Bottom - ResizeGripSize, ResizeGripSize, ResizeGripSize);
 
 		/// <summary>
-		/// Makes the toolbar SHOW the state the editor is in: which tool is current,
-		/// whether the transform is edited in local space and whether the grid is drawn.
-		/// A toolbar that kept its own copy of those would be a second source of truth,
-		/// and a key that changed one of them would leave the strip lying about it.
+		/// The close box's mark: a cross drawn from two staircases of pixels, because a
+		/// glyph a font may not carry would leave the box looking like an empty square.
 		/// </summary>
-		private void SyncToolbarSelection()
+		private static void DrawCloseMark(IMGUIUtility ui, UiRect closeBox)
 		{
-			if (toolbar == null)
+			if (!ui.IsFrameOpen || closeBox.Width <= 8.0f)
 			{
 				return;
 			}
 
-			toolbar.SetSelectedIndex(ToolGroupName, ToolbarIndexOfTool(sceneViewPanel.Tool));
-			toolbar.SetSelectedIndex(SpaceGroupName, isLocalSpace ? ToolbarIndexOfIcon(EditorIcon.Space) : -1);
-			toolbar.SetSelectedIndex(GridGroupName, isGridShown ? ToolbarIndexOfIcon(EditorIcon.Grid) : -1);
-		}
-
-		/// <summary>The index of the button that carries a mark, or -1 while none does.</summary>
-		private int ToolbarIndexOfIcon(EditorIcon icon)
-		{
-			for (int buttonIndex = 0; buttonIndex < toolbar!.Buttons.Count; ++buttonIndex)
+			float left = closeBox.Left + ((closeBox.Width - 7.0f) * 0.5f);
+			float top = closeBox.Top + ((closeBox.Height - 7.0f) * 0.5f);
+			for (int step = 0; step < 4; ++step)
 			{
-				if (toolbar.Buttons[buttonIndex].Icon == icon)
-				{
-					return buttonIndex;
-				}
+				ui.Rectangle(new UiRect(left + step, top + step, 2.0f, 2.0f), EditorColors.TextDim);
+				ui.Rectangle(new UiRect(left + 5.0f - step, top + step, 2.0f, 2.0f), EditorColors.TextDim);
 			}
-			return -1;
-		}
-
-		/// <summary>The toolbar position that draws a tool as the current one.</summary>
-		private int ToolbarIndexOfTool(SceneTool tool) => ToolbarIndexOfIcon(ToolIconOf(tool));
-
-		/// <summary>Which mark a tool draws with - the same one the button carries.</summary>
-		private static EditorIcon ToolIconOf(SceneTool tool) => tool switch
-		{
-			SceneTool.Hand => EditorIcon.Hand,
-			SceneTool.Rotate => EditorIcon.Rotate,
-			SceneTool.Scale => EditorIcon.Scale,
-			SceneTool.Rect => EditorIcon.Rect,
-			SceneTool.Transform => EditorIcon.Transform,
-			_ => EditorIcon.Move,
-		};
-
-		/// <summary>Selects the tool the toolbar's mark stands for.</summary>
-		private void OnToolSelected(string toolName) => sceneViewPanel.SelectTool(toolName);
-
-		/// <summary>Puts the scene view's own pivot on the selection, so it is what the view turns around.</summary>
-		private void OnFrameSelectionClicked() => sceneViewPanel.FrameSelection();
-
-		/// <summary>Switches the transform the toolbar edits between world and local space.</summary>
-		private void OnToggleSpaceClicked()
-		{
-			isLocalSpace = !isLocalSpace;
-			sceneViewPanel.IsLocalSpace = isLocalSpace;
-			Debug.Log("Editor: the transform is now edited in " + (isLocalSpace ? "the object's own local space." : "world space."));
-		}
-
-		/// <summary>Turns the scene view's grid on or off.</summary>
-		private void OnToggleGridClicked() => isGridShown = !isGridShown;
-
-		/// <summary>
-		/// Steps the hierarchy's layer filter on to the next layer the scene holds: All,
-		/// then each layer in turn. It is what the design's "Layers" control does in an
-		/// editor whose scene has layers but no layer settings window.
-		/// </summary>
-		private void OnCycleLayerFilterClicked()
-		{
-			hierarchyPanel.CycleLayerFilter();
-			Debug.Log("Editor: the hierarchy now shows " + hierarchyPanel.DescribeLayerFilter() + ".");
 		}
 
 		/// <summary>
-		/// The Pause control: it holds a running session and lets a held one run again -
-		/// the same two transitions the play button reaches, on the control a person
-		/// reaches for when they are already playing.
+		/// The corner grip's mark: three steps that grow towards the corner, which is what
+		/// says WHERE the grip is without a label.
 		/// </summary>
-		private void OnPauseRequested()
+		private void DrawResizeGrip(IMGUIUtility ui, UiRect resizeGrip)
 		{
-			if (PlayMode.IsPlaying)
-			{
-				PlayMode.Pause();
-			}
-			else if (PlayMode.IsPaused)
-			{
-				PlayMode.Resume();
-			}
-			else
-			{
-				Debug.LogError("PlayMode: Pause() was called while the simulation is stopped; there is nothing to hold.");
-			}
-		}
-
-		/// <summary>Lets exactly one frame of a paused session through (<see cref="PlayMode.Step" />).</summary>
-		private void OnStepRequested() => PlayMode.Step();
-
-		/// <summary>Shows the Scene view in the centre column (the Window menu's row and Ctrl+1).</summary>
-		public void ShowSceneView() => SetCenterTab(SceneTabIndex);
-
-		/// <summary>Shows the Game view in the centre column (the Window menu's row and Ctrl+2).</summary>
-		public void ShowGameView() => SetCenterTab(CenterTabGame);
-
-		/// <summary>Shows the Scene view in the centre column (the Window menu's own row).</summary>
-		private void OnShowSceneTabClicked() => SetCenterTab(SceneTabIndex);
-
-		/// <summary>Shows the Game view in the centre column.</summary>
-		private void OnShowGameTabClicked() => SetCenterTab(CenterTabGame);
-
-		/// <summary>
-		/// Puts one of the centre column's two views in front. It is the one place the
-		/// tab is changed from code, so the Window menu's rows and the keyboard reach the
-		/// same state - and it reports which view is shown, because a keyboard shortcut
-		/// that switched a view silently would be a view that moved for no visible reason.
-		/// </summary>
-		private void SetCenterTab(int tabIndex)
-		{
-			EnsureWindows();
-			if (centerWindow == null)
+			if (!CanResize)
 			{
 				return;
 			}
 
-			centerWindow.ActiveTabIndex = tabIndex;
-			Debug.Log("Editor: the centre column now shows the "
-				+ (tabIndex == CenterTabGame ? "Game" : "Scene") + " view.");
+			for (int step = 0; step < 3; ++step)
+			{
+				float length = 4.0f + (step * 4.0f);
+				ui.Rectangle(
+					new UiRect(resizeGrip.Right - length - 2.0f, resizeGrip.Bottom - 3.0f - (step * 4.0f), length, 2.0f),
+					EditorColors.TextFaint);
+			}
 		}
 
-		// -----------------------------------------------------------------
-		// The strips between the columns
-		// -----------------------------------------------------------------
-
-		// Where the two draggable strips between the columns were laid out, and how tall
-		// the workspace's columns are. They are remembered because the drag is read
-		// BEFORE the next layout runs - a strip that moved with the pointer it is being
-		// dragged by one frame late is a strip that lags the hand.
-		private UiRect leftResizerBounds;
-		private UiRect rightResizerBounds;
-
 		/// <summary>
-		/// Reads the drag on the strip between two columns. A press that lands on one
-		/// starts a drag, and the column keeps the width the strip was at plus however far
-		/// the pointer has moved - so the strip stays under the hand rather than jumping.
+		/// The one place the drag state changes. A press that lands on the title bar
+		/// starts a MOVE, a press that lands on the corner grip starts a RESIZE, and
+		/// both keep the pointer pixel they were grabbed at so the window does not jump
+		/// under the hand. The drag ends when the pointer button comes up - and it ends
+		/// even if the pointer left the window, which is what a drag is.
 		///
-		/// The drag is the ONE thing in the workspace that changes the layout's own
-		/// measurements, so it also puts the DEFAULT arrangement back in charge: a person
-		/// who drags a strip is asking for a shape, and a window they dragged earlier
-		/// would otherwise keep the old one.
+		/// A drag that was never STARTED does nothing: the two flags below are the
+		/// whole state, and neither is set without a press that landed on this window.
+		///
+		/// THE PRESS IS TESTED AGAINST THE RECTANGLE THE WINDOW WAS LAST DRAWN WITH,
+		/// which is the one it holds when this runs first in <see cref="Draw"/>: because
+		/// the move happens before anything is drawn, what the pointer saw and what is
+		/// hit here cannot disagree.
 		/// </summary>
-		private void UpdateColumnResizers(ImmediateUi ui)
+		private void UpdateDragAndResize(IMGUIUtility ui)
 		{
+			UiRect titleBar = TitleBarBounds();
+			UiRect resizeGrip = ResizeGripBounds();
 			UiInputState input = ui.FrameInput;
 
 			if (input.WasMouseButtonPressed)
 			{
-				if (leftResizerBounds.Contains(input.MousePosition))
+				// THE CLOSE BOX IS NOT A DRAG HANDLE. It sits INSIDE the title bar, so a
+				// press on it would otherwise move the window as well as close it, and a
+				// hand that shook by a pixel on the way to clicking the box would drag the
+				// window instead of closing it.
+				bool isOnCloseBox = ShowCloseBox && CloseBoxBounds().Contains(input.MousePosition);
+
+				if (CanResize && resizeGrip.Contains(input.MousePosition))
 				{
-					draggingResizerSide = -1;
-					resizerDragStartX = input.MousePosition.X;
-					resizerDragStartWidth = leftColumnWidth;
-					hasMovedAWindow = false;
+					isResizing = true;
+					dragStartPointerPosition = input.MousePosition;
+					dragStartBounds = bounds;
 				}
-				else if (rightResizerBounds.Contains(input.MousePosition))
+				else if (CanMove && !isOnCloseBox && titleBar.Contains(input.MousePosition))
 				{
-					draggingResizerSide = 1;
-					resizerDragStartX = input.MousePosition.X;
-					resizerDragStartWidth = rightColumnWidth;
-					hasMovedAWindow = false;
+					isDragging = true;
+					dragStartPointerPosition = input.MousePosition;
+					dragStartBounds = bounds;
 				}
 			}
 
 			if (!input.IsMouseButtonDown)
 			{
-				draggingResizerSide = 0;
-				return;
-			}
-
-			if (draggingResizerSide == 0)
-			{
-				return;
-			}
-
-			float delta = input.MousePosition.X - resizerDragStartX;
-			if (draggingResizerSide < 0)
-			{
-				leftColumnWidth = Math.Clamp(resizerDragStartWidth + delta, MinimumColumnWidth, MaximumColumnWidth);
-			}
-			else
-			{
-				// The right strip is dragged the OTHER way: pulling it right makes the
-				// Inspector narrower, which is what the pointer is doing to the column.
-				rightColumnWidth = Math.Clamp(resizerDragStartWidth - delta, MinimumRightColumnWidth, MaximumRightColumnWidth);
-			}
-		}
-
-		/// <summary>
-		/// Draws the two strips: a hairline that lights up under the pointer and while it
-		/// is being dragged, which is the whole of what the design draws there.
-		/// </summary>
-		private void DrawColumnResizers(ImmediateUi ui)
-		{
-			DrawOneResizer(ui, leftResizerBounds, 21000);
-			DrawOneResizer(ui, rightResizerBounds, 21001);
-		}
-
-		private void DrawOneResizer(ImmediateUi ui, UiRect bounds, int id)
-		{
-			if (bounds.Width <= 0.0f || bounds.Height <= 0.0f)
-			{
-				return;
-			}
-
-			// The strip is an ordinary control, so the pointer's hover is the layer's
-			// answer rather than a second hit test here; the click itself is ignored
-			// because a strip is dragged, not pressed.
-			ui.ButtonControl(id, bounds);
-
-			bool isHot = ui.HotId == id || (draggingResizerSide != 0 &&
-				((id == 21000 && draggingResizerSide < 0) || (id == 21001 && draggingResizerSide > 0)));
-			if (isHot)
-			{
-				ui.Rectangle(new UiRect(bounds.Left + ((bounds.Width - 2.0f) * 0.5f), bounds.Top, 2.0f, bounds.Height), EditorPalette.SelectionHighlight);
-			}
-		}
-
-		// -----------------------------------------------------------------
-		// The retained-mode dock
-		// -----------------------------------------------------------------
-
-		/// <summary>
-		/// Keeps the retained-mode dock and its placement in step with the frame. The dock
-		/// is drawn by the engine (it is <see cref="UiSystem.EditorCanvas"/>), not by this
-		/// overlay, so all this has to do is publish it while it is asked for and keep it
-		/// in the corner.
-		/// </summary>
-		private void UpdateDock(int width, int height)
-		{
-			if (!isDockShown)
-			{
-				// A HIDDEN dock is not offered to the engine at all, so the engine is not
-				// asked to lay out and draw a canvas nothing is in.
-				if (UiSystem.EditorCanvas != null)
+				if (isDragging)
 				{
-					UiSystem.EditorCanvas = null;
+					// The MOVE just ended: a window that acts on where it was left (a
+					// dockable window, which undocks when it is pulled away) hears about it
+					// here, while it still knows both rectangles.
+					isDragging = false;
+					isResizing = false;
+					OnMoveFinished();
+					return;
 				}
+
+				isResizing = false;
 				return;
 			}
 
-			EnsureDock();
-
-			// The labels say what the next click DOES: a button labelled with the current
-			// state would read "playing" beside a click that pauses.
-			if (playToggleButton != null)
+			Vector2 dragDelta = input.MousePosition - dragStartPointerPosition;
+			if (isDragging)
 			{
-				playToggleButton.Literal = PlayMode.IsStopped
-					? "Play"
-					: (PlayMode.IsPaused ? "Resume" : "Pause");
+				bounds = new UiRect(
+					dragStartBounds.Left + dragDelta.X,
+					dragStartBounds.Top + dragDelta.Y,
+					dragStartBounds.Width,
+					dragStartBounds.Height);
 			}
-
-			if (stopPlayButton != null)
+			else if (isResizing)
 			{
-				stopPlayButton.Literal = PlayMode.IsActive ? "Stop" : "Stop (nothing playing)";
+				bounds = new UiRect(
+					dragStartBounds.Left,
+					dragStartBounds.Top,
+					MathF.Max(MinimumWidth, dragStartBounds.Width + dragDelta.X),
+					MathF.Max(MinimumHeight, dragStartBounds.Height + dragDelta.Y));
 			}
-
-			if (dockPanel != null)
-			{
-				dockPanel.Bounds = new UiRect(
-					MathF.Max(Margin, width - DockWidth - Margin),
-					MathF.Max(Margin, height - ContentBottom - DockHeight - Margin),
-					DockWidth,
-					DockHeight);
-			}
-		}
-
-		/// <summary>Turns the retained-mode dock on or off, from the Window menu.</summary>
-		private void OnToggleDockClicked() => isDockShown = !isDockShown;
-
-		private void EnsureDock()
-		{
-			if (dockCanvas != null)
-			{
-				return;
-			}
-
-			dockCanvas = new Canvas(EditorTheme.Current);
-			dockPanel = new Panel("Editor Dock")
-			{
-				// The dock is a fixture of the editor: it may be moved, but hiding it
-				// here would leave no way back.
-				ShowCloseButton = false,
-				CanResize = false,
-			};
-			dockCanvas.AddChild(dockPanel);
-
-			Toggle dockToggle = new Toggle();
-			dockToggle.Literal = "Editor dock";
-			dockToggle.IsOn = true;
-			dockPanel.AddChild(dockToggle);
-
-			Button saveSceneButton = new Button();
-			saveSceneButton.Literal = "Save Scene";
-			saveSceneButton.Clicked += OnSaveSceneClicked;
-			dockPanel.AddChild(saveSceneButton);
-
-			// THE PLAY CONTROLS: the editor's simulation switch. Play starts a session
-			// against the scene being edited, the SAME button pauses it and resumes it,
-			// and Stop ends the session and puts the engine clock back the way it was
-			// found. The labels follow the state (see UpdateDock), so a person reads what
-			// the button will DO next rather than what the session is doing now.
-			playToggleButton = new Button();
-			playToggleButton.Literal = "Play";
-			playToggleButton.Clicked += OnPlayToggleClicked;
-			dockPanel.AddChild(playToggleButton);
-
-			stopPlayButton = new Button();
-			stopPlayButton.Literal = "Stop";
-			stopPlayButton.Clicked += OnStopPlayClicked;
-			dockPanel.AddChild(stopPlayButton);
-
-			// Publish it: the engine's UI frame draws it, syncs its fonts and gives
-			// it the same input the immediate panels get.
-			UiSystem.EditorCanvas = dockCanvas;
-		}
-
-		/// <summary>A menu row or a toolbar button asking for what the dock's button asks for.</summary>
-		private void OnSaveSceneRequested() => OnSaveSceneClicked(null);
-
-		/// <summary>A toolbar button asking for what the dock's button asks for.</summary>
-		private void OnPlayToggleRequested() => OnPlayToggleClicked(null);
-
-		/// <summary>A toolbar button asking for what the dock's button asks for.</summary>
-		private void OnStopPlayRequested() => OnStopPlayClicked(null);
-
-		/// <summary>
-		/// The dock's Save Scene button and the File menu's row. It goes through the
-		/// editor's ONE save, so the button and the keyboard shortcut cannot drift apart -
-		/// and so a failure is reported instead of leaving a person believing their work
-		/// is on disk.
-		/// </summary>
-		private void OnSaveSceneClicked(Button? button = null)
-		{
-			EditorApplication.SaveScene();
 		}
 
 		/// <summary>
-		/// The Play/Pause button: ONE action for every state, so the same control starts,
-		/// holds and resumes a session and a held click cannot reach a state no other
-		/// control could. The state machine is <see cref="PlayMode"/>'s, which reports an
-		/// action that does not apply instead of changing anything.
+		/// KEEPS A WINDOW ON SCREEN when the render target shrinks under it: a window
+		/// dragged to the right of a wider window would otherwise be invisible with no
+		/// way to drag it back.
 		/// </summary>
-		private void OnPlayToggleClicked(Button? button = null)
+		public void ClampToViewport(int viewportWidth, int viewportHeight, float margin)
 		{
-			PlayMode.Toggle();
-		}
-
-		/// <summary>Ends the play session and puts the engine clock back as it was found.</summary>
-		private void OnStopPlayClicked(Button? button = null)
-		{
-			PlayMode.Stop();
+			float maximumLeft = MathF.Max(margin, viewportWidth - bounds.Width - margin);
+			float maximumTop = MathF.Max(margin, viewportHeight - TitleBarHeight - margin);
+			bounds = new UiRect(
+				Math.Clamp(bounds.Left, margin, maximumLeft),
+				Math.Clamp(bounds.Top, margin, maximumTop),
+				bounds.Width,
+				bounds.Height);
 		}
 	}
 }

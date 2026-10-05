@@ -42,7 +42,7 @@ namespace VspTests
 			// the codec here so the test does not depend on who else did.
 			SceneAssetCodecs.Current = new SceneAssetCodec();
 
-			string? scratchDirectory = EditorTemporaryDirectory.Create("assets");
+			string? scratchDirectory = EditorApplication.TemporaryDirectory.Create("assets");
 			if (scratchDirectory == null)
 			{
 				report.Append("  [FAIL] a scratch directory could not be created, so nothing could be round-tripped\n");
@@ -209,7 +209,7 @@ namespace VspTests
 			}
 			finally
 			{
-				EditorTemporaryDirectory.Delete(scratchDirectory);
+				EditorApplication.TemporaryDirectory.Delete(scratchDirectory);
 			}
 
 			report.Append("SUMMARY: ").Append(checkCount - failedCheckCount).Append(" of ").Append(checkCount).Append(" check(s) passed\n");

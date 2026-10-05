@@ -3,7 +3,6 @@ using System.IO;
 using System.Text;
 
 using VspEditor;
-using VspEditor.Project;
 
 using VspEngine;
 
@@ -45,7 +44,7 @@ namespace VspTests
 				report.Append(hasPassed ? "  [PASS] " : "  [FAIL] ").Append(description).Append('\n');
 			}
 
-			string? scratchDirectory = EditorTemporaryDirectory.Create("projectconfig");
+			string? scratchDirectory = EditorApplication.TemporaryDirectory.Create("projectconfig");
 			if (scratchDirectory == null)
 			{
 				report.Append("  [FAIL] a scratch directory could not be created, so nothing could be read back\n");
@@ -71,7 +70,7 @@ namespace VspTests
 					"}";
 				File.WriteAllText(projectPath, document);
 
-				bool didLoad = VspProjectFile.TryLoad(projectPath, out VspProject reloaded, out string loadError);
+				bool didLoad = ProjectFile.TryLoad(projectPath, out Project reloaded, out string loadError);
 				Check(didLoad, "a project configuration is read back (" + loadError + ")");
 
 				Check(reloaded.ProjectName == "RoundTripProject" && reloaded.ProjectVersion == "2.3.4",
@@ -99,18 +98,18 @@ namespace VspTests
 				// contract the game's own project parameters follow.
 				string minimalPath = Path.Combine(scratchDirectory, "Minimal.json");
 				File.WriteAllText(minimalPath, "{ \"project\": { \"name\": \"Minimal\" } }");
-				bool didLoadMinimal = VspProjectFile.TryLoad(minimalPath, out VspProject minimal, out string _);
+				bool didLoadMinimal = ProjectFile.TryLoad(minimalPath, out Project minimal, out string _);
 				Check(didLoadMinimal &&
 					minimal.ProjectName == "Minimal" &&
-					minimal.ProjectVersion == VspProject.Defaults.ProjectVersion &&
-					minimal.Build.TargetPlatform == VspProject.Defaults.Build.TargetPlatform &&
-					minimal.Resources.SaveFormat == VspProject.Defaults.Resources.SaveFormat,
+					minimal.ProjectVersion == Project.Defaults.ProjectVersion &&
+					minimal.Build.TargetPlatform == Project.Defaults.Build.TargetPlatform &&
+					minimal.Resources.SaveFormat == Project.Defaults.Resources.SaveFormat,
 					"a member a file does not state keeps its built-in default");
 
 				// THE PROJECT IS LOOKED FOR AT ONE PLACE, AND THAT PLACE IS A NAME:
 				// Project/Config.json, never "whatever ends in the right letters".
-				string stagedPath = VspProjectFile.GetStagedProjectPath();
-				Check(stagedPath.EndsWith(Path.Combine(VspProject.ProjectDirectoryName, VspProject.ConfigFileName),
+				string stagedPath = ProjectFile.GetStagedProjectPath();
+				Check(stagedPath.EndsWith(Path.Combine(Project.ProjectDirectoryName, Project.ConfigFileName),
 						StringComparison.OrdinalIgnoreCase),
 					"the project is looked for at Project/Config.json");
 
@@ -125,20 +124,20 @@ namespace VspTests
 				// A file that is not JSON at all is refused, not half-read.
 				string brokenPath = Path.Combine(scratchDirectory, "Broken.json");
 				File.WriteAllText(brokenPath, "{ this is not json ");
-				Check(!VspProjectFile.TryLoad(brokenPath, out VspProject _, out string _),
+				Check(!ProjectFile.TryLoad(brokenPath, out Project _, out string _),
 					"a project configuration that is not JSON is refused");
 
 				// A missing file is refused with the reason, never created and never an
 				// exception: the editor READS the project, it does not write one.
 				string absentPath = Path.Combine(scratchDirectory, "Absent.json");
-				Check(!VspProjectFile.TryLoad(absentPath, out VspProject _, out string missingError) &&
+				Check(!ProjectFile.TryLoad(absentPath, out Project _, out string missingError) &&
 					missingError.Length > 0 &&
 					!File.Exists(absentPath),
 					"a missing project configuration is refused with a reason and is not created");
 			}
 			finally
 			{
-				EditorTemporaryDirectory.Delete(scratchDirectory);
+				EditorApplication.TemporaryDirectory.Delete(scratchDirectory);
 			}
 
 			report.Append("SUMMARY: ").Append(checkCount - failedCheckCount).Append(" of ").Append(checkCount).Append(" check(s) passed\n");

@@ -44,6 +44,13 @@ namespace Vsp
 	class RUNTIME_API Camera : public NativeObject
 	{
 	public:
+		// -------- The scene's main camera --------
+		// A scene has AT MOST ONE main camera: the one a render of the scene is
+		// drawn through. Selecting one is the scene's business (Classes/Scene),
+		// which is what clears the flag on the previous one; this is the flag.
+		bool IsMainCamera() const { return m_bIsMainCamera; }
+		void SetMainCamera(bool bIsMainCamera) { m_bIsMainCamera = bIsMainCamera; }
+
 		// -------- Owner --------
 		// The game object the camera belongs to: its transform is the camera's
 		// place in the scene.
@@ -120,6 +127,10 @@ namespace Vsp
 
 	private:
 		NativeObjectHandle m_uOwnerGameObjectHandle = k_nInvalidObjectHandle;
+
+		// False until the scene is told which camera its frames are drawn through:
+		// "no main camera" is a frame nobody looks at, which is a real state.
+		bool m_bIsMainCamera = false;
 
 		CameraProjectionMode m_eProjectionMode = CameraProjectionMode::Perspective;
 

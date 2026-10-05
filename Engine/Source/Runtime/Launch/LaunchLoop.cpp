@@ -12,6 +12,7 @@
 #include "Core/Json/JsonReader.h"
 #include "Core/Logging/Log.h"
 #include "Core/Logging/LogBackend.h"
+#include "Core/String/VspStringFormat.h"
 #include "Core/Output/OutputDevice.h"
 #include "Core/String/VspString.h"
 #include "Editor/EditorEngine.h"
@@ -643,8 +644,18 @@ namespace Vsp
 			LOG_WARNING(kLogTag, "The system clock could not be read; the log file uses a fallback name.");
 		}
 
+		// THE LOG IS THE RUN'S OWN. A name built from the second a run started in is
+		// not unique - two runs started in the same second would append to ONE file,
+		// and a caller that reads "the newest log" would then be reading the run
+		// before it, deliberate errors and all. The process id is what makes the name
+		// unique, and it comes from the platform facade rather than from a platform
+		// header here.
+		const uint64 uProcessId = PlatformMisc::GetCurrentProcessId();
+		const VspString sLogFileName = uProcessId != 0
+			? VspFormat::Format("{}-{}.log", sTimeStampText.GetData(), uProcessId)
+			: sTimeStampText + ".log";
 		const VspString sLogFilePath = VspPathBuilder(VspPaths::Get().GetLogDirectory())
-			.ToPathWith(sTimeStampText + ".log");
+			.ToPathWith(sLogFileName);
 		if (s_FileOutputDevice.Open(sLogFilePath))
 		{
 			Log::AddBackend(&s_FileLogBackend);

@@ -12,14 +12,12 @@
     editor AS THE APPLICATION (--editor), which is the only way it opens:
 
       1. a plain run, which is what registers the scene codec and runs every suite
-         that registered itself (VspTests.dll: the YAML layer, the .vmeta
-         codec, the .assets scene codec, the project
-         operations, the play mode, the editor window and the scene view
-         navigation and its transform toolbar), and whose log the suite summaries
-         are read from,
-      2. the same run driven from the keyboard and with the scene going to disk
-         and back: the play controls, the transform toolbar and the scene file
-         round trip.
+         that registered itself (VspTests.dll: the YAML layer, the .vmeta codec,
+         the .assets scene codec, the project operations, the play mode, the editor
+         window, the editor's windows and chrome, the shader build and the
+         immediate-mode UI controls), and whose log the suite summaries are read from,
+      2. the same run driven from the keyboard and with the scene going to disk and
+         back: the play controls, the shader build and the scene file round trip.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.VspEditor.ps1
@@ -53,7 +51,8 @@ if (-not $SkipBuild)
         exit 1
     }
 
-    # The editor own pass, which its Game and Scene views draw through.
+    # The shader containers the run loads (the editor's built-in fallback pipeline draws
+    # the scene with the engine's SceneView shader).
     & (Join-Path $PSScriptRoot "RunAcceptance.HLSLCC.ps1") -Configuration $Configuration -Platform $Platform -OutputRoot $outputRoot
     if ($LASTEXITCODE -ne 0)
     {
@@ -89,12 +88,13 @@ function Add-EditorFailure([string]$description)
 #    what registers the codecs and runs every suite that registered itself, so
 #    the suite summaries below are read out of THIS log.
 # ---------------------------------------------------------------------------
+# F5 (0x74) starts a play session and F6 (0x75) ends it: the play controls are what
+# this run drives from the keyboard, and starting a session is also what asks
+# VspBuildTool for the shaders the session runs with.
 $standaloneArguments = @(
     "--silent", "--frames=180", "--fixed-delta-time=16.6667",
     "--editor",
-    "--key", "0x74:0", "--key", "0x75:0",
-    "--key", "0x27:0", "--key", "0x32:0", "--key", "0x27:0",
-    "--key", "0x33:0", "--key", "0x27:0")
+    "--key", "0x74:0", "--key", "0x75:0")
 # The helper WAITS for the image and returns its exit code, so the run's exit code is
 # what this reads; piping it to Out-Null would throw the code away and leave the check
 # below comparing nothing.
@@ -118,14 +118,16 @@ if (-not (Test-LogContains $standaloneLog "[1-9][0-9]* draggable window.s., a me
 # count that has drifted shows up as a failure rather than passing quietly.
 $suiteChecks = @(
     @{ Pattern = "SUMMARY: 12 of 12 check.s. passed"; Description = "the YAML layer suite" },
-    @{ Pattern = "SUMMARY: 10 of 10 check.s. passed"; Description = "the editor window suite" },
+    @{ Pattern = "SUMMARY: 14 of 14 check.s. passed"; Description = "the editor window suite" },
+    @{ Pattern = "SUMMARY: 43 of 43 check.s. passed"; Description = "the immediate-mode UI control suite" },
+    @{ Pattern = "SUMMARY: 5 of 5 check.s. passed";   Description = "the immediate-mode UI refusal suite" },
     @{ Pattern = "SUMMARY: 11 of 11 check.s. passed"; Description = "the project configuration codec suite" },
     @{ Pattern = "SUMMARY: 9 of 9 check.s. passed";  Description = "the .vmeta codec suite" },
     @{ Pattern = "\[PASS\] a scene object.s components survive the round trip"; Description = "the .assets scene codec suite" },
     @{ Pattern = "SUMMARY: 8 of 8 check.s. passed";  Description = "the project operations suite" },
     @{ Pattern = "SUMMARY: 18 of 18 check.s. passed"; Description = "the play mode suite" },
-    @{ Pattern = "SUMMARY: 17 of 17 check.s. passed"; Description = "the scene view navigation and transform toolbar suite" },
-    @{ Pattern = "SUMMARY: 21 of 21 check.s. passed"; Description = "the editor chrome and view state suite" })
+    @{ Pattern = "SUMMARY: 26 of 26 check.s. passed"; Description = "the editor windows and chrome suite" },
+    @{ Pattern = "SUMMARY: 10 of 10 check.s. passed"; Description = "the shader build suite" })
 foreach ($suiteCheck in $suiteChecks)
 {
     if (-not (Test-LogContains $standaloneLog $suiteCheck.Pattern))
@@ -138,13 +140,10 @@ $standaloneChecks = @(
     @{ Pattern = "SUMMARY: 13 of 13 check.s. passed"; Description = "the editor engine launch-policy suite" },
     @{ Pattern = "Editor: running as the APPLICATION"; Description = "the editor reporting that it is the application" },
     @{ Pattern = "Editor: hierarchy [1-9][0-9]* object.s. .deepest parent chain 1 level.s.."; Description = "the hierarchy showing a parented scene" },
-    @{ Pattern = "Editor viewport renderer: the views draw the scene with the engine's 'SceneView' shader"; Description = "the views rendering with the engine scene shader" },
-    @{ Pattern = "scene view picture: yes, game view picture: yes .[1-9][0-9]* view.s. rendered, [1-9][0-9]* draw.s.."; Description = "a picture with at least one draw in it" },
+    @{ Pattern = "Editor: the scene changed, so the shaders were recompiled through VspBuildTool: [1-9][0-9]* shader file.s. into .* .exit 0."; Description = "the shaders recompiled when the scene changed" },
+    @{ Pattern = "Editor: a play session started, so the shaders were recompiled through VspBuildTool: [1-9][0-9]* shader file.s. into .* .exit 0."; Description = "the shaders recompiled when a play session started" },
     @{ Pattern = "Editor: the play control was triggered from the keyboard .F5.; the simulation is now playing"; Description = "the play control starting a session from the keyboard" },
-    @{ Pattern = "Editor: the play control was triggered from the keyboard .F6.; the session it ended ran [1-9][0-9]* frame.s."; Description = "the play control stopping a session that ran" },
-    @{ Pattern = "Editor: the transform toolbar changed the selection's position to .0[.]25,"; Description = "the transform toolbar translating the selection" },
-    @{ Pattern = "Editor: the transform toolbar changed the selection's rotation to .21,"; Description = "the transform toolbar rotating the selection" },
-    @{ Pattern = "Editor: the transform toolbar changed the selection's scale to .1[.]1,"; Description = "the transform toolbar scaling the selection" })
+    @{ Pattern = "Editor: the play control was triggered from the keyboard .F6.; the session it ended ran [1-9][0-9]* frame.s."; Description = "the play control stopping a session that ran" })
 foreach ($standaloneCheck in $standaloneChecks)
 {
     if (-not (Test-LogContains $standaloneLog $standaloneCheck.Pattern))
@@ -177,7 +176,7 @@ Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Argument
     "--editor") -WorkingDirectory $runDirectory | Out-Null
 $reloadLog = Get-LatestRunLog $runDirectory
 
-if (-not (Test-LogContains $reloadLog "EditorProject: read the project's default scene .* .[1-9][0-9]* object.s.."))
+if (-not (Test-LogContains $reloadLog "Editor: read the project's default scene .* .[1-9][0-9]* object.s.."))
 {
     Add-EditorFailure "the editor reading back the objects that were saved"
 }

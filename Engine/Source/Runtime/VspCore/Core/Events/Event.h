@@ -12,6 +12,8 @@ namespace Vsp
         None = 0,
         WindowClose,
         WindowResize,
+        WindowMove,
+        WindowFocus,
         MouseMoved,
         MouseButtonPressed,
         MouseButtonReleased,

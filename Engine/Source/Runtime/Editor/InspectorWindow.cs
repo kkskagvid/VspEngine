@@ -1,0 +1,716 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+using VspEngine;
+using VspEngine.Rendering;
+using VspEngine.UI;
+using VspEngine.UI.IMGUI;
+
+namespace VspEditor
+{
+	/// <summary>
+	/// THE INSPECTOR, AS A WINDOW: the SELECTED object, shown as what it is MADE OF -
+	/// its identity, its transform and one section per component - with every value
+	/// editable in place.
+	///
+	/// WHAT IT DRAWS IS THE LIVE OBJECT: an edit writes the engine object in the
+	/// same frame it is made, so there is no copy that could drift from the scene.
+	/// The scene RECORD is read beside it for the one thing a live query cannot
+	/// answer - which components an object carries - because the engine exposes
+	/// components through their own types rather than through a list.
+	///
+	/// THE DRAWING IS <see cref="OnGUI"/>: the base class draws the window's chrome
+	/// and then calls it. <see cref="FieldCount"/> counts the rows actually drawn,
+	/// which is what the editor reports.
+	///
+	/// Nothing throws: no selection, a dead object or a component the engine no
+	/// longer has draws what there is and reports zeros.
+	/// </summary>
+	public sealed class InspectorWindow : EditorDockWindow
+	{
+		private const int NameFieldId = 9001;
+		private const int ActiveToggleId = 9002;
+		private const int LayerFieldId = 9003;
+		private const int PositionFieldIdBase = 9100;
+		private const int RotationFieldIdBase = 9110;
+		private const int ScaleFieldIdBase = 9120;
+		private const int ProjectionDropdownId = 9200;
+		private const int FieldOfViewFieldId = 9201;
+		private const int NearClipFieldId = 9202;
+		private const int FarClipFieldId = 9203;
+		private const int OrthographicSizeFieldId = 9204;
+		private const int MainCameraToggleId = 9205;
+		private const int AssignMeshButtonId = 9300;
+		private const int LightDirectionFieldIdBase = 9310;
+		private const int LightIntensityFieldId = 9320;
+		private const int LightColorFieldId = 9321;
+		private const int LightTransformToggleId = 9322;
+		private const int LightMainToggleId = 9323;
+		private const int ColliderCenterFieldIdBase = 9330;
+		private const int ColliderSizeFieldIdBase = 9340;
+		private const int ColliderRadiusFieldId = 9350;
+		private const int RestitutionFieldId = 9351;
+		private const int FrictionFieldId = 9352;
+		private const int MassFieldId = 9400;
+		private const int UseGravityToggleId = 9401;
+		private const int IsKinematicToggleId = 9402;
+		private const int LinearDragFieldId = 9403;
+		private const int AddComponentDropdownId = 9500;
+		private const int AddComponentButtonId = 9501;
+
+		/// <summary>What the Add Component control can add, in the order it offers them.</summary>
+		private static readonly string[] AddableComponents =
+			{ "Mesh Filter", "Mesh Renderer", "Camera", "Directional Light", "Box Collider", "Sphere Collider", "Rigidbody" };
+
+		private static readonly string[] BuiltinMeshNames = { "Cube", "Sphere", "Plane" };
+
+		private readonly List<Collider> colliderBuffer = new List<Collider>(4);
+
+		private float cursorTop;
+		private string nameText = string.Empty;
+		private uint nameTextHandle;
+		private int addComponentIndex = -1;
+		private int assignMeshIndex;
+		private readonly HashSet<string> collapsedComponents = new HashSet<string>(StringComparer.Ordinal);
+
+		/// <summary>Opens the window at a rectangle. The application places it.</summary>
+		public InspectorWindow(string title, UiRect initialBounds)
+			: base(title, initialBounds)
+		{
+			Icon = EditorIcon.Inspector;
+		}
+
+		/// <summary>The object to show (null = nothing selected).</summary>
+		public GameObject? SelectedObject { get; set; }
+
+		/// <summary>The scene record of the frame, used for the components an object carries.</summary>
+		public SceneRecord? Scene { get; set; }
+
+		/// <summary>Rows the inspector drew last frame.</summary>
+		public int FieldCount { get; private set; }
+
+		/// <summary>
+		/// WHAT THE WINDOW SHOWS, drawn by the base class once the chrome is done.
+		/// </summary>
+		protected override void OnGUI()
+		{
+			FieldCount = 0;
+			cursorTop = ContentBounds.Top;
+			collapsedComponents.Clear();
+
+			UiRect content = ContentBounds;
+			if (content.Width <= 16.0f || content.Height <= 16.0f)
+			{
+				return;
+			}
+
+			GameObject? target = SelectedObject;
+			if (target == null || !target.IsValid || !target.HasValidTransform)
+			{
+				Ui.Label(Font, "Nothing selected", new Vector2(content.Left + 6.0f, cursorTop + 3.0f), EditorColors.TextDim);
+				return;
+			}
+
+			DrawObjectHeader(content, target);
+			DrawTransformSection(content, target);
+
+			SceneObjectRecord? record = FindRecord(Scene, target.NativeHandle);
+			MeshFilter? meshFilter = MeshRenderer.FindMeshFilter(target);
+
+			if (meshFilter != null || HasRecordedComponent(record, SceneComponentRecord.MeshFilterType))
+			{
+				DrawMeshFilterSection(content, target, meshFilter);
+			}
+			if (HasRecordedComponent(record, SceneComponentRecord.MeshRendererType))
+			{
+				DrawMeshRendererSection(content, target);
+			}
+
+			Camera? camera = FindCamera(target);
+			if (camera != null || HasRecordedComponent(record, SceneComponentRecord.CameraType))
+			{
+				DrawCameraSection(content, camera);
+			}
+
+			DrawDirectionalLightSection(content, target);
+			DrawColliderSection(content, target);
+			DrawRigidbodySection(content, target);
+			DrawAddComponentSection(content, target);
+		}
+
+		// -----------------------------------------------------------------
+		// The object itself
+		// -----------------------------------------------------------------
+
+		/// <summary>The object's identity: its name, whether it is active and its layer.</summary>
+		private void DrawObjectHeader(UiRect content, GameObject target)
+		{
+			// The name is edited in a field, so the buffer is refilled when the
+			// SELECTION changes rather than every frame: a field that reset its text
+			// each frame could not be typed into.
+			if (nameTextHandle != target.NativeHandle || nameText.Length == 0)
+			{
+				nameText = target.Name;
+				nameTextHandle = target.NativeHandle;
+			}
+
+			UiRect nameRow = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, "Name", new Vector2(nameRow.Left + 4.0f, nameRow.Top + 3.0f), EditorColors.TextDim);
+			UiRect nameField = FieldBounds(nameRow);
+			FieldCount++;
+			if (Ui.InputFieldControl(NameFieldId, nameField, ref nameText, Font, "Name") && nameText.Length > 0)
+			{
+				target.Name = nameText;
+			}
+
+			UiRect activeRow = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, "Active", new Vector2(activeRow.Left + 4.0f, activeRow.Top + 3.0f), EditorColors.TextDim);
+			bool isActive = target.ActiveSelf;
+			UiRect activeBox = new UiRect(activeRow.Left + EditorColors.FieldNameWidth, activeRow.Top + 2.0f, 16.0f, 16.0f);
+			FieldCount++;
+			if (Ui.ToggleControl(ActiveToggleId, activeBox, ref isActive))
+			{
+				target.ActiveSelf = isActive;
+			}
+
+			UiRect layerRow = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, "Layer", new Vector2(layerRow.Left + 4.0f, layerRow.Top + 3.0f), EditorColors.TextDim);
+			int layer = target.Layer;
+			UiRect layerField = FieldBounds(layerRow);
+			FieldCount++;
+			if (Ui.IntFieldControl(LayerFieldId, layerField, ref layer, 0, 31, Font))
+			{
+				target.Layer = layer;
+			}
+		}
+
+		/// <summary>The transform: position, rotation and scale, in the object's own space.</summary>
+		private void DrawTransformSection(UiRect content, GameObject target)
+		{
+			DrawSectionHeader(content, "Transform");
+			Transform transform = target.Transform;
+
+			Vector3 position = transform.LocalPosition;
+			if (DrawVectorRow(content, "Position", PositionFieldIdBase, ref position, -10000.0f, 10000.0f))
+			{
+				transform.LocalPosition = position;
+			}
+
+			Vector3 rotation = transform.LocalEulerAngles;
+			if (DrawVectorRow(content, "Rotation", RotationFieldIdBase, ref rotation, -3600.0f, 3600.0f))
+			{
+				transform.LocalEulerAngles = rotation;
+			}
+
+			Vector3 scale = transform.LocalScale;
+			if (DrawVectorRow(content, "Scale", ScaleFieldIdBase, ref scale, 0.0001f, 10000.0f))
+			{
+				transform.LocalScale = scale;
+			}
+		}
+
+		// -----------------------------------------------------------------
+		// The components
+		// -----------------------------------------------------------------
+
+		/// <summary>A mesh filter: which mesh it holds, and the engine's own primitives to give it.</summary>
+		private void DrawMeshFilterSection(UiRect content, GameObject target, MeshFilter? meshFilter)
+		{
+			DrawSectionHeader(content, "Mesh Filter");
+			DrawReadOnlyRow(content, "Mesh", meshFilter != null && meshFilter.Mesh != null ? meshFilter.Mesh.Name : "(none)");
+
+			UiRect row = TakeRow(content, EditorColors.RowHeight);
+			UiRect button = new UiRect(row.Left + 4.0f, row.Top, MathF.Min(160.0f, row.Width - 8.0f), row.Height);
+			FieldCount++;
+			if (Ui.ButtonControl(AssignMeshButtonId, button, "Assign " + BuiltinMeshNames[assignMeshIndex], Font))
+			{
+				AssignBuiltinMesh(meshFilter, target);
+			}
+		}
+
+		/// <summary>A mesh renderer: what it draws, read-only, plus whether it is enabled.</summary>
+		private void DrawMeshRendererSection(UiRect content, GameObject target)
+		{
+			DrawSectionHeader(content, "Mesh Renderer");
+			MeshFilter? meshFilter = MeshRenderer.FindMeshFilter(target);
+			DrawReadOnlyRow(content, "Mesh", meshFilter != null && meshFilter.Mesh != null ? meshFilter.Mesh.Name : "(none)");
+			DrawReadOnlyRow(content, "Material", HasRecordedComponent(FindRecord(Scene, target.NativeHandle), SceneComponentRecord.MeshRendererType)
+				? "shader material"
+				: "(none)");
+		}
+
+		/// <summary>A camera: its lens, its clipping planes and whether it is the one the run renders through.</summary>
+		private void DrawCameraSection(UiRect content, Camera? camera)
+		{
+			DrawSectionHeader(content, "Camera");
+			if (camera == null || !camera.IsValid)
+			{
+				DrawReadOnlyRow(content, "Camera", "(not available)");
+				return;
+			}
+
+			UiRect projectionRow = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, "Projection", new Vector2(projectionRow.Left + 4.0f, projectionRow.Top + 3.0f), EditorColors.TextDim);
+			FieldCount++;
+			int projectionIndex = camera.ProjectionMode == CameraProjectionMode.Orthographic ? 1 : 0;
+			if (Ui.DropdownControl(ProjectionDropdownId, FieldBounds(projectionRow), new[] { "Perspective", "Orthographic" }, ref projectionIndex, Font))
+			{
+				camera.ProjectionMode = projectionIndex == 1 ? CameraProjectionMode.Orthographic : CameraProjectionMode.Perspective;
+			}
+
+			if (camera.ProjectionMode == CameraProjectionMode.Orthographic)
+			{
+				float orthographicSize = camera.OrthographicSize;
+				if (DrawFloatRow(content, "Size", OrthographicSizeFieldId, ref orthographicSize, 0.01f, 10000.0f))
+				{
+					camera.OrthographicSize = orthographicSize;
+				}
+			}
+			else
+			{
+				float fieldOfView = camera.FieldOfView;
+				if (DrawFloatRow(content, "Field of View", FieldOfViewFieldId, ref fieldOfView, 1.0f, 179.0f))
+				{
+					camera.FieldOfView = fieldOfView;
+				}
+			}
+
+			float nearClip = camera.NearClipPlane;
+			if (DrawFloatRow(content, "Near", NearClipFieldId, ref nearClip, 0.001f, 10000.0f))
+			{
+				camera.NearClipPlane = nearClip;
+			}
+
+			float farClip = camera.FarClipPlane;
+			if (DrawFloatRow(content, "Far", FarClipFieldId, ref farClip, 0.001f, 1000000.0f))
+			{
+				camera.FarClipPlane = farClip;
+			}
+
+			UiRect mainRow = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, "Main Camera", new Vector2(mainRow.Left + 4.0f, mainRow.Top + 3.0f), EditorColors.TextDim);
+			bool isMain = camera.IsMain;
+			FieldCount++;
+			UiRect mainBox = new UiRect(mainRow.Left + EditorColors.FieldNameWidth, mainRow.Top + 2.0f, 16.0f, 16.0f);
+			if (Ui.ToggleControl(MainCameraToggleId, mainBox, ref isMain) && isMain)
+			{
+				// ONE MAIN CAMERA: selecting this one clears every other, which is the
+				// rule the engine's own scene keeps.
+				Camera.Main = camera;
+			}
+		}
+
+		/// <summary>A directional light: its one direction, its colour and its intensity.</summary>
+		private void DrawDirectionalLightSection(UiRect content, GameObject target)
+		{
+			DirectionalLight? light = FindDirectionalLight(target);
+			if (light == null || !light.IsValid)
+			{
+				return;
+			}
+
+			DrawSectionHeader(content, "Directional Light");
+
+			Vector3 direction = light.Direction;
+			if (DrawVectorRow(content, "Direction", LightDirectionFieldIdBase, ref direction, -1.0f, 1.0f))
+			{
+				light.Direction = direction;
+			}
+
+			float intensity = light.Intensity;
+			if (DrawFloatRow(content, "Intensity", LightIntensityFieldId, ref intensity, 0.0f, 100.0f))
+			{
+				light.Intensity = intensity;
+			}
+
+			UiRect colorRow = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, "Color", new Vector2(colorRow.Left + 4.0f, colorRow.Top + 3.0f), EditorColors.TextDim);
+			Color color = light.Color;
+			FieldCount++;
+			if (Ui.ColorFieldControl(LightColorFieldId, FieldBounds(colorRow), ref color, Font))
+			{
+				light.Color = color;
+			}
+
+			UiRect transformRow = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, "Use Rotation", new Vector2(transformRow.Left + 4.0f, transformRow.Top + 3.0f), EditorColors.TextDim);
+			bool useTransformRotation = light.UseTransformRotation;
+			FieldCount++;
+			UiRect transformBox = new UiRect(transformRow.Left + EditorColors.FieldNameWidth, transformRow.Top + 2.0f, 16.0f, 16.0f);
+			if (Ui.ToggleControl(LightTransformToggleId, transformBox, ref useTransformRotation))
+			{
+				light.UseTransformRotation = useTransformRotation;
+			}
+
+			UiRect mainRow = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, "Main Light", new Vector2(mainRow.Left + 4.0f, mainRow.Top + 3.0f), EditorColors.TextDim);
+			bool isMain = light.IsMain;
+			FieldCount++;
+			UiRect mainBox = new UiRect(mainRow.Left + EditorColors.FieldNameWidth, mainRow.Top + 2.0f, 16.0f, 16.0f);
+			if (Ui.ToggleControl(LightMainToggleId, mainBox, ref isMain) && isMain)
+			{
+				DirectionalLight.Main = light;
+			}
+		}
+
+		/// <summary>Every collider the object carries, one section each.</summary>
+		private void DrawColliderSection(UiRect content, GameObject target)
+		{
+			colliderBuffer.Clear();
+			colliderBuffer.AddRange(Collider.GetColliders(target));
+			if (colliderBuffer.Count == 0)
+			{
+				return;
+			}
+
+			for (int colliderIndex = 0; colliderIndex < colliderBuffer.Count; ++colliderIndex)
+			{
+				Collider collider = colliderBuffer[colliderIndex];
+				DrawSectionHeader(content, collider.Shape + " Collider");
+
+				if (collider is BoxCollider boxCollider)
+				{
+					Vector3 size = boxCollider.Size;
+					if (DrawVectorRow(content, "Size", ColliderSizeFieldIdBase + (colliderIndex * 10), ref size, 0.001f, 10000.0f))
+					{
+						boxCollider.Size = size;
+					}
+				}
+				else if (collider is SphereCollider sphereCollider)
+				{
+					float radius = sphereCollider.Radius;
+					if (DrawFloatRow(content, "Radius", ColliderRadiusFieldId + (colliderIndex * 10), ref radius, 0.001f, 10000.0f))
+					{
+						sphereCollider.Radius = radius;
+					}
+				}
+
+				Vector3 center = collider.Center;
+				if (DrawVectorRow(content, "Center", ColliderCenterFieldIdBase + (colliderIndex * 10), ref center, -10000.0f, 10000.0f))
+				{
+					collider.Center = center;
+				}
+
+				float restitution = collider.Restitution;
+				if (DrawFloatRow(content, "Restitution", RestitutionFieldId + (colliderIndex * 10), ref restitution, 0.0f, 1.0f))
+				{
+					collider.Restitution = restitution;
+				}
+
+				float friction = collider.Friction;
+				if (DrawFloatRow(content, "Friction", FrictionFieldId + (colliderIndex * 10), ref friction, 0.0f, 1.0f))
+				{
+					collider.Friction = friction;
+				}
+			}
+		}
+
+		/// <summary>A rigidbody: its mass, gravity, kinematic flag and drag.</summary>
+		private void DrawRigidbodySection(UiRect content, GameObject target)
+		{
+			Rigidbody? rigidbody = Rigidbody.Get(target);
+			if (rigidbody == null || !rigidbody.IsValid)
+			{
+				return;
+			}
+
+			DrawSectionHeader(content, "Rigidbody");
+
+			float mass = rigidbody.Mass;
+			if (DrawFloatRow(content, "Mass", MassFieldId, ref mass, 0.0001f, 100000.0f))
+			{
+				rigidbody.Mass = mass;
+			}
+
+			UiRect gravityRow = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, "Use Gravity", new Vector2(gravityRow.Left + 4.0f, gravityRow.Top + 3.0f), EditorColors.TextDim);
+			bool useGravity = rigidbody.UseGravity;
+			FieldCount++;
+			UiRect gravityBox = new UiRect(gravityRow.Left + EditorColors.FieldNameWidth, gravityRow.Top + 2.0f, 16.0f, 16.0f);
+			if (Ui.ToggleControl(UseGravityToggleId, gravityBox, ref useGravity))
+			{
+				rigidbody.UseGravity = useGravity;
+			}
+
+			UiRect kinematicRow = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, "Is Kinematic", new Vector2(kinematicRow.Left + 4.0f, kinematicRow.Top + 3.0f), EditorColors.TextDim);
+			bool isKinematic = rigidbody.IsKinematic;
+			FieldCount++;
+			UiRect kinematicBox = new UiRect(kinematicRow.Left + EditorColors.FieldNameWidth, kinematicRow.Top + 2.0f, 16.0f, 16.0f);
+			if (Ui.ToggleControl(IsKinematicToggleId, kinematicBox, ref isKinematic))
+			{
+				rigidbody.IsKinematic = isKinematic;
+			}
+
+			float linearDrag = rigidbody.LinearDrag;
+			if (DrawFloatRow(content, "Linear Drag", LinearDragFieldId, ref linearDrag, 0.0f, 1000.0f))
+			{
+				rigidbody.LinearDrag = linearDrag;
+			}
+		}
+
+		/// <summary>The Add Component control: one component of the chosen kind is added.</summary>
+		private void DrawAddComponentSection(UiRect content, GameObject target)
+		{
+			DrawSectionHeader(content, "Add Component");
+
+			UiRect row = TakeRow(content, EditorColors.RowHeight);
+			UiRect dropdown = new UiRect(row.Left + 4.0f, row.Top, MathF.Max(60.0f, row.Width - 90.0f), row.Height);
+			UiRect button = new UiRect(dropdown.Right + 4.0f, row.Top, MathF.Min(80.0f, MathF.Max(40.0f, row.Right - dropdown.Right - 8.0f)), row.Height);
+			FieldCount++;
+
+			Ui.DropdownControl(AddComponentDropdownId, dropdown, AddableComponents, ref addComponentIndex, Font, "Component");
+			if (Ui.ButtonControl(AddComponentButtonId, button, "Add", Font) && addComponentIndex >= 0 && addComponentIndex < AddableComponents.Length)
+			{
+				AddComponent(AddableComponents[addComponentIndex], target);
+			}
+		}
+
+		// -----------------------------------------------------------------
+		// Drawing helpers
+		// -----------------------------------------------------------------
+
+		/// <summary>The rectangle for the next row, and the cursor moves past it.</summary>
+		private UiRect TakeRow(UiRect content, float height)
+		{
+			UiRect row = new UiRect(content.Left, cursorTop, content.Width, height);
+			cursorTop += height + 2.0f;
+			return row;
+		}
+
+		/// <summary>The rectangle a field's control occupies, right of its name.</summary>
+		private static UiRect FieldBounds(UiRect row) =>
+			new UiRect(
+				row.Left + EditorColors.FieldNameWidth,
+				row.Top,
+				MathF.Max(20.0f, row.Width - EditorColors.FieldNameWidth - 4.0f),
+				row.Height);
+
+		/// <summary>A component's title bar, which is what says where a section starts.</summary>
+		private void DrawSectionHeader(UiRect content, string title)
+		{
+			UiRect row = TakeRow(content, EditorColors.RowHeight);
+			Ui.Rectangle(row, EditorColors.HeaderBackground);
+			Ui.Label(Font, title, new Vector2(row.Left + 6.0f, row.Top + 3.0f), EditorColors.TextBright);
+			FieldCount++;
+		}
+
+		/// <summary>A row whose value cannot be edited here.</summary>
+		private void DrawReadOnlyRow(UiRect content, string label, string value)
+		{
+			UiRect row = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, label, new Vector2(row.Left + 4.0f, row.Top + 3.0f), EditorColors.TextDim);
+			Ui.Label(Font, value, new Vector2(row.Left + EditorColors.FieldNameWidth, row.Top + 3.0f), EditorColors.Text);
+			FieldCount++;
+		}
+
+		/// <summary>A name and one editable number.</summary>
+		private bool DrawFloatRow(UiRect content, string label, int id, ref float value, float minimum, float maximum)
+		{
+			UiRect row = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, label, new Vector2(row.Left + 4.0f, row.Top + 3.0f), EditorColors.TextDim);
+			FieldCount++;
+			return Ui.FloatFieldControl(id, FieldBounds(row), ref value, minimum, maximum, 3, Font);
+		}
+
+		/// <summary>A name and three editable numbers, one per axis.</summary>
+		private bool DrawVectorRow(UiRect content, string label, int idBase, ref Vector3 value, float minimum, float maximum)
+		{
+			UiRect row = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, label, new Vector2(row.Left + 4.0f, row.Top + 3.0f), EditorColors.TextDim);
+
+			const float axisLetterWidth = 12.0f;
+			float fieldsLeft = row.Left + EditorColors.FieldNameWidth;
+			float fieldsWidth = MathF.Max(30.0f, row.Width - EditorColors.FieldNameWidth - 4.0f);
+			float fieldWidth = MathF.Max(20.0f, (fieldsWidth - (axisLetterWidth * 3.0f)) / 3.0f);
+
+			float[] components = { value.X, value.Y, value.Z };
+			bool wasChanged = false;
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				float fieldLeft = fieldsLeft + (axis * (fieldWidth + axisLetterWidth));
+				Ui.Label(Font, ((char)('X' + axis)).ToString(),
+					new Vector2(fieldLeft, row.Top + 3.0f), AxisColor(axis));
+				UiRect fieldBounds = new UiRect(fieldLeft + axisLetterWidth, row.Top, fieldWidth, row.Height);
+				FieldCount++;
+				if (Ui.FloatFieldControl(idBase + axis, fieldBounds, ref components[axis], minimum, maximum, 3, Font))
+				{
+					wasChanged = true;
+				}
+			}
+
+			if (wasChanged)
+			{
+				value = new Vector3(components[0], components[1], components[2]);
+			}
+			return wasChanged;
+		}
+
+		private static Color AxisColor(int axis) => axis switch
+		{
+			0 => new Color(0.88f, 0.42f, 0.42f, 1.0f),
+			1 => new Color(0.56f, 0.88f, 0.42f, 1.0f),
+			_ => new Color(0.42f, 0.61f, 0.88f, 1.0f),
+		};
+
+		// -----------------------------------------------------------------
+		// Editing the engine
+		// -----------------------------------------------------------------
+
+		/// <summary>
+		/// ONE COMPONENT IS ADDED, through the engine's own factory for that kind, and
+		/// the result is logged: a control that quietly did nothing would be worse than
+		/// one that fails loudly.
+		/// </summary>
+		private static void AddComponent(string componentName, GameObject selectedObject)
+		{
+			switch (componentName)
+			{
+				case "Mesh Filter":
+					if (MeshFilter.Create(selectedObject) != null)
+					{
+						Debug.Log("Editor: the inspector added a Mesh Filter to '" + selectedObject.Name + "'.");
+					}
+					break;
+				case "Mesh Renderer":
+					if (MeshRenderer.Create(selectedObject) != null)
+					{
+						Debug.Log("Editor: the inspector added a Mesh Renderer to '" + selectedObject.Name + "'.");
+					}
+					break;
+				case "Camera":
+					if (Camera.Create(selectedObject) != null)
+					{
+						Debug.Log("Editor: the inspector added a Camera to '" + selectedObject.Name + "'.");
+					}
+					break;
+				case "Directional Light":
+					if (DirectionalLight.Create(selectedObject) != null)
+					{
+						Debug.Log("Editor: the inspector added a Directional Light to '" + selectedObject.Name + "'.");
+					}
+					break;
+				case "Box Collider":
+					if (BoxCollider.Create(selectedObject) != null)
+					{
+						Debug.Log("Editor: the inspector added a Box Collider to '" + selectedObject.Name + "'.");
+					}
+					break;
+				case "Sphere Collider":
+					if (SphereCollider.Create(selectedObject) != null)
+					{
+						Debug.Log("Editor: the inspector added a Sphere Collider to '" + selectedObject.Name + "'.");
+					}
+					break;
+				case "Rigidbody":
+					if (Rigidbody.Create(selectedObject) != null)
+					{
+						Debug.Log("Editor: the inspector added a Rigidbody to '" + selectedObject.Name + "'.");
+					}
+					break;
+			}
+		}
+
+		/// <summary>
+		/// Gives the object's mesh filter one of the engine's own primitives, cycling
+		/// through them: a mesh is what makes an object visible, and the engine builds
+		/// these three itself, so the inspector can hand one over without a mesh browser.
+		/// </summary>
+		private void AssignBuiltinMesh(MeshFilter? meshFilter, GameObject selectedObject)
+		{
+			if (meshFilter == null || !meshFilter.IsValid)
+			{
+				Debug.LogError("InspectorWindow: '" + selectedObject.Name + "' has no mesh filter, so no mesh was assigned.");
+				return;
+			}
+
+			Mesh? mesh = assignMeshIndex switch
+			{
+				1 => Mesh.CreateSphere(0.5f, 24, 16),
+				2 => Mesh.CreatePlane(10.0f, 10.0f, 4, 4),
+				_ => Mesh.CreateCube(1.0f),
+			};
+
+			if (mesh == null)
+			{
+				Debug.LogError("InspectorWindow: the engine could not build the '" + BuiltinMeshNames[assignMeshIndex] + "' mesh.");
+				return;
+			}
+
+			meshFilter.Mesh = mesh;
+			Debug.Log("Editor: the inspector set '" + selectedObject.Name + "' mesh to " + BuiltinMeshNames[assignMeshIndex] + ".");
+			assignMeshIndex = (assignMeshIndex + 1) % BuiltinMeshNames.Length;
+		}
+
+		// -----------------------------------------------------------------
+		// Reading the object
+		// -----------------------------------------------------------------
+
+		/// <summary>The record of one object in this frame's scene, or null.</summary>
+		private static SceneObjectRecord? FindRecord(SceneRecord? scene, uint handle)
+		{
+			if (scene == null || handle == 0u)
+			{
+				return null;
+			}
+
+			for (int objectIndex = 0; objectIndex < scene.Objects.Count; ++objectIndex)
+			{
+				if (scene.Objects[objectIndex].GameObjectHandle == handle)
+				{
+					return scene.Objects[objectIndex];
+				}
+			}
+			return null;
+		}
+
+		/// <summary>Whether the record says the object carries a component of the given type.</summary>
+		private static bool HasRecordedComponent(SceneObjectRecord? record, string componentType)
+		{
+			if (record == null)
+			{
+				return false;
+			}
+
+			for (int componentIndex = 0; componentIndex < record.Components.Count; ++componentIndex)
+			{
+				if (string.Equals(record.Components[componentIndex].ComponentType, componentType, StringComparison.Ordinal))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>The camera on one object, found by its owner - the engine's own query.</summary>
+		private static Camera? FindCamera(GameObject gameObject)
+		{
+			Camera[] cameras = Camera.All();
+			for (int cameraIndex = 0; cameraIndex < cameras.Length; ++cameraIndex)
+			{
+				GameObject? owner = cameras[cameraIndex].OwnerGameObject;
+				if (owner != null && owner.NativeHandle == gameObject.NativeHandle)
+				{
+					return cameras[cameraIndex];
+				}
+			}
+			return null;
+		}
+
+		/// <summary>The directional light on one object, found by its owner.</summary>
+		private static DirectionalLight? FindDirectionalLight(GameObject gameObject)
+		{
+			DirectionalLight[] lights = DirectionalLight.All();
+			for (int lightIndex = 0; lightIndex < lights.Length; ++lightIndex)
+			{
+				GameObject owner = lights[lightIndex].GameObject;
+				if (owner != null && owner.NativeHandle == gameObject.NativeHandle)
+				{
+					return lights[lightIndex];
+				}
+			}
+			return null;
+		}
+	}
+}

@@ -33,6 +33,14 @@ namespace VspEngine.Rendering
 		private static RenderPipeline? activePipeline;
 		private static Func<RenderPipeline>? defaultPipelineFactory;
 
+		// Scratch buffers the native light resolver fills, and what the last frame
+		// reported, so the transition between "lit by the scene's sun" and "the scene
+		// has no light" is said ONCE instead of once per frame.
+		private static readonly float[] frameLightDirectionIntensity = new float[4];
+		private static readonly float[] frameLightColorRgb = new float[3];
+		private static uint lastFrameLightHandle;
+		private static bool hasReportedNoFrameLight;
+
 		// The target a post-processed frame's scene is rendered into, and the size it
 		// was built for. The engine owns it because it belongs to the FRAME rather
 		// than to an effect: several effects of one chain all read the same picture.
@@ -105,6 +113,14 @@ namespace VspEngine.Rendering
 			OffscreenRenderingSelfTest.RunOnce();
 
 			GatherDrawItems();
+
+			// THE FRAME'S LIGHT is the SCENE's: the main directional light the scene
+			// selected, resolved into the block every lit shader of this frame reads.
+			// A scene with no directional light is lit by nothing, which is what makes
+			// "the scene must have a Directional Light to be lit" true rather than a
+			// default nobody asked for.
+			ResolveFrameLight();
+
 			renderContext.BeginFrame(frameDrawItems, RhiApi.VspRhi_GetBackbufferWidth(), RhiApi.VspRhi_GetBackbufferHeight());
 
 			RenderPipeline? pipeline = ActivePipeline;
@@ -364,6 +380,69 @@ namespace VspEngine.Rendering
 			frameTargetWidth = 0;
 			frameTargetHeight = 0;
 		}
+
+		/// <summary>
+		/// Writes the light this frame is lit by: the scene's MAIN directional light,
+		/// or no light at all when the scene has none.
+		///
+		/// WHY THE ENGINE DOES IT. The light belongs to the FRAME, like the camera and
+		/// the sky: a shader reads it from the engine's own lighting block, and two
+		/// draws of one frame cannot be lit differently. What a scene is lit BY is the
+		/// scene's business - a <see cref="VspEngine.DirectionalLight"/> component -
+		/// so the engine is the only place the two meet: the scene says which light,
+		/// the frame says how a shader reads it.
+		///
+		/// A scene with no light resolves to zero intensity rather than to a default
+		/// sun, and that transition is reported once, because "everything went dark"
+		/// with nothing in the log is the one failure a person cannot diagnose.
+		/// </summary>
+		private static void ResolveFrameLight()
+		{
+			uint mainLightHandle = DirectionalLightImpl.VspScene_GetMainDirectionalLight();
+			bool hasLight =
+				mainLightHandle != 0 &&
+				DirectionalLight.TryResolveFrameLight(mainLightHandle, frameLightDirectionIntensity, frameLightColorRgb) &&
+				frameLightDirectionIntensity[3] > 0.0f;
+
+			if (hasLight)
+			{
+				RenderSettings.ResolveFrameLight(
+					new Vector4(
+						frameLightDirectionIntensity[0],
+						frameLightDirectionIntensity[1],
+						frameLightDirectionIntensity[2],
+						frameLightDirectionIntensity[3]),
+					new Vector4(frameLightColorRgb[0], frameLightColorRgb[1], frameLightColorRgb[2], 1.0f));
+
+				if (lastFrameLightHandle != mainLightHandle)
+				{
+					lastFrameLightHandle = mainLightHandle;
+					hasReportedNoFrameLight = false;
+					Debug.Log("RenderPipelineManager: the frame is lit by the scene's main directional light (handle "
+						+ mainLightHandle + ", direction " + FormatFloat(frameLightDirectionIntensity[0]) + ", "
+						+ FormatFloat(frameLightDirectionIntensity[1]) + ", " + FormatFloat(frameLightDirectionIntensity[2])
+						+ ", intensity " + FormatFloat(frameLightDirectionIntensity[3]) + ").");
+				}
+				return;
+			}
+
+			RenderSettings.ResolveFrameLight(Vector4.Zero, Vector4.Zero);
+
+			if (!hasReportedNoFrameLight)
+			{
+				hasReportedNoFrameLight = true;
+				lastFrameLightHandle = 0;
+				Debug.Log("RenderPipelineManager: the scene has no directional light, so the frame is drawn unlit "
+					+ "(a VspEngine.DirectionalLight component is what lights a scene).");
+			}
+		}
+
+		/// <summary>
+		/// A number for a log line with a point as the decimal separator whatever
+		/// locale the machine is set to: the acceptance run reads these lines.
+		/// </summary>
+		private static string FormatFloat(float value) =>
+			value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
 
 		/// <summary>
 		/// Builds the frame's draw list from the native scene: every renderable

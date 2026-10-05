@@ -39,12 +39,16 @@ namespace VspEngine
 			NativeHandle = nativeHandle;
 		}
 
-		/// <summary>Creates a camera on a game object.</summary>
+		/// <summary>
+		/// Creates a camera on a game object. Returns null - with the reason in the
+		/// engine log - when no game object was given or the object is gone.
+		/// </summary>
 		public static Camera? Create(GameObject gameObject)
 		{
 			if (gameObject == null)
 			{
-				throw new ArgumentNullException(nameof(gameObject));
+				Debug.LogError("Camera.Create: no game object was given.");
+				return null;
 			}
 
 			uint nativeHandle = CameraImpl.VspCamera_Create(gameObject.NativeHandle);
@@ -67,11 +71,53 @@ namespace VspEngine
 			return cameras.ToArray();
 		}
 
-		/// <summary>The first camera of the scene, or null when there is none.</summary>
+		/// <summary>
+		/// The scene's MAIN camera, or null while none was selected.
+		///
+		/// It is a SELECTION and not "the first camera the scene happens to hold": a
+		/// scene can have several cameras (a surveillance view, a mirror, a tool's own
+		/// view) and only one of them is what the scene is rendered through. A scene
+		/// with no main camera is a frame nobody looks at, which is a real state
+		/// rather than an error - the editor's Game view draws nothing in it.
+		/// </summary>
 		public static Camera? GetMainCamera()
 		{
-			Camera[] cameras = All();
-			return cameras.Length > 0 ? cameras[0] : null;
+			uint mainCameraHandle = CameraImpl.VspScene_GetMainCamera();
+			return mainCameraHandle != 0 ? new Camera(mainCameraHandle) : null;
+		}
+
+		/// <summary>
+		/// The scene's main camera. Setting null clears the selection (the scene then
+		/// renders nothing); setting a camera makes it the only main one, because one
+		/// frame is looked at through one camera.
+		/// </summary>
+		public static Camera? Main
+		{
+			get => GetMainCamera();
+			set
+			{
+				if (value == null)
+				{
+					CameraImpl.VspScene_SetMainCamera(0u);
+					return;
+				}
+
+				if (CameraImpl.VspScene_SetMainCamera(value.NativeHandle) == 0)
+				{
+					Debug.LogError("Camera.Main: the camera could not be made the scene's main camera.");
+				}
+			}
+		}
+
+		/// <summary>
+		/// Whether this camera is the scene's main camera. Setting it true makes this
+		/// camera the main one; setting it false clears the selection only when this
+		/// camera is the one that holds it.
+		/// </summary>
+		public bool IsMain
+		{
+			get => CameraImpl.VspCamera_IsMain(NativeHandle) != 0;
+			set => CameraImpl.VspCamera_SetIsMain(NativeHandle, value ? 1 : 0);
 		}
 
 		/// <summary>The game object the camera belongs to (its transform is the view).</summary>

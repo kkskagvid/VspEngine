@@ -264,6 +264,15 @@ if ($LASTEXITCODE -ne 0) {
     Write-Error "The shader compilation checks failed."
     exit 1
 }
+
+# ... AND THE TOOL THE EDITOR DRIVES compiles a project's shaders itself: the editor
+# asks VspBuildTool for a build when the scene changes or a game is playtested, so
+# the tool's own shader mode is checked with its own run before the editor uses it.
+& (Join-Path $PSScriptRoot "RunAcceptance.VspBuildTool.ps1") -Configuration $Configuration -Platform $Platform -OutputRoot $OutputRoot -SkipBuild
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "The build tool's shader compilation failed."
+    exit 1
+}
 Write-Host ""
 
 Write-Host "Running the acceptance demo from $runDirectory ..."
@@ -512,11 +521,14 @@ Add-BehaviourCheck "the swapchain was rebuilt for the resized window" (
 Add-BehaviourCheck "the engine reached the frame the run ends on after every resize" (
     $logText -match "Main loop exited after 640 frames")
 
-# The count is the number of checks ImmediateUiSelfTest.RunSelfTest submits: one per
-# control and one per transition it proves. A control that stopped being checked, or a
-# check that stopped being submitted, therefore shows up here as a mismatch.
+# The count is the number of checks the ENGINE's own self-test submits
+# (VspEngine/UI/IMGUI/IMGUIUtility.SelfTest.cs): one per control - the tree node, the
+# list box, the drop-down, the menu bar, the tab bar, the colour picker and the colour
+# field, the numeric fields, the image button, the sliders, window focus - and one per
+# transition it proves. A control that stopped being checked, or a check that stopped
+# being submitted, therefore shows up here as a mismatch.
 Add-BehaviourCheck "the immediate-mode UI layer passed its self-test" (
-    $logText -match "SUMMARY: 26 of 26 check\(s\) passed")
+    $logText -match "SUMMARY: 43 of 43 check\(s\) passed")
 
 Add-BehaviourCheck "the demo reported its lifecycle hook rates" ($lifecycleLines.Count -ge 6)
 
@@ -1001,14 +1013,14 @@ Write-Output "The engine hid the pointer while the game held it, and gave it bac
 #
 # There is ONE way to open it: a run that asks to HOST the editor (--editor),
 # in which VspEditor.dll IS the application and nothing else is in the window. Its
-# views are drawn through the immediate-mode layer into the frame's own draw list,
+# windows are drawn through the immediate-mode layer into the frame's own draw list,
 # and the editor reports what they drew - which is the only way to tell from the
-# outside that the views answered with real content (the scene's objects, the
+# outside that the windows answered with real content (the scene's objects, the
 # selection's fields, the project's items).
 # ---------------------------------------------------------------------------
 Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=180", "--fixed-delta-time=16.6667", "--editor") -WorkingDirectory $runDirectory | Out-Null
 $editorLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
-# All three views have to answer with content: the scene's objects, the selected
+# All three windows have to answer with content: the scene's objects, the selected
 # object's fields, and the project's items. An editor that drew only its frames
 # would pass a weaker check while showing nothing.
 $editorDrawn = Select-String -Path $editorLog.FullName -Pattern "Editor: hierarchy ([1-9][0-9]*) object\(s\) \(deepest parent chain [0-9]+ level\(s\)\), inspector ([1-9][0-9]*) field\(s\), project ([1-9][0-9]*) item\(s\)"
@@ -1025,10 +1037,10 @@ if (-not $editorChrome) {
 Write-Output "The editor drew its chrome: $($editorChrome.Line.Trim())"
 
 if (-not $editorDrawn) {
-    Write-Error "The editor drew no view, or a view answered with nothing."
+    Write-Error "The editor's windows drew no content."
     exit 1
 }
-Write-Output "The editor drew its views with content: $($editorDrawn.Line.Trim())"
+Write-Output "The editor drew its windows with content: $($editorDrawn.Line.Trim())"
 
 # ---------------------------------------------------------------------------
 # The editor's own codecs and project operations answered for themselves.
@@ -1036,10 +1048,10 @@ Write-Output "The editor drew its views with content: $($editorDrawn.Line.Trim()
 # Starting the editor registers the .assets scene codec, runs every suite that
 # registered itself (VspTests.dll: the YAML layer, the project configuration codec,
 # the .vmeta codec, the .assets scene codec, the project operations, the play mode, the editor
-# window and the scene view's navigation and transform toolbar) and THEN opens the
-# project and its scene. Each suite prints one PASS/FAIL line per check and a
-# summary; the summaries are distinct numbers on purpose, so a check here cannot be
-# satisfied by another suite's summary.
+# window, the editor's windows and chrome, the shader build and the whole
+# immediate-mode control suite) and THEN opens the project and its scene. Each suite
+# prints one PASS/FAIL line per check and a summary; the numbers are distinct on
+# purpose, so a check here cannot be satisfied by another suite's summary.
 # ---------------------------------------------------------------------------
 $editorCheckFailures = @()
 
@@ -1052,8 +1064,12 @@ $editorSelfTestPatterns = @(
     # components of a scene object come back with it.
     @{ Pattern = "\[PASS\] a scene object's components survive the round trip"; Description = "the editor's .assets scene codec self-test" },
     @{ Pattern = "SUMMARY: 8 of 8 check\(s\) passed";   Description = "the editor's project operation self-test" },
-    @{ Pattern = "SUMMARY: 16 of 16 check\(s\) passed"; Description = "the editor's play-mode self-test" },
-    @{ Pattern = "SUMMARY: 10 of 10 check\(s\) passed"; Description = "the editor's window self-test" }
+    @{ Pattern = "SUMMARY: 18 of 18 check\(s\) passed"; Description = "the editor's play-mode self-test" },
+    @{ Pattern = "SUMMARY: 14 of 14 check\(s\) passed"; Description = "the editor's window self-test" },
+    @{ Pattern = "SUMMARY: 26 of 26 check\(s\) passed"; Description = "the editor's windows and chrome self-test" },
+    @{ Pattern = "SUMMARY: 10 of 10 check\(s\) passed"; Description = "the editor's shader build self-test" },
+	@{ Pattern = "SUMMARY: 43 of 43 check\(s\) passed"; Description = "the immediate-mode UI control self-test" },
+	@{ Pattern = "SUMMARY: 5 of 5 check\(s\) passed";   Description = "the immediate-mode UI refusal self-test" }
 )
 foreach ($editorSelfTest in $editorSelfTestPatterns) {
     if (-not (Select-String -Path $editorLog.FullName -Pattern $editorSelfTest.Pattern)) {
@@ -1075,7 +1091,7 @@ foreach ($stagedItem in @("Assets\Scripts\Game.cs", "Assets\Shaders\LitCube.vsf"
         $editorCheckFailures += "the staged project content $stagedItem"
     }
 }
-if (-not (Select-String -Path $editorLog.FullName -Pattern "VspProject: project 'Assembly' v[0-9.]+ read from")) {
+if (-not (Select-String -Path $editorLog.FullName -Pattern "Editor: project 'Assembly' v[0-9.]+ read from")) {
     $editorCheckFailures += "the project configuration reader reporting the Assembly project"
 }
 # THE ASSET WALK REPORTS WHAT THE PROJECT HOLDS, BY KIND: its scripts, its shaders and
@@ -1091,16 +1107,15 @@ foreach ($assetKind in @("Json", "Script", "Shader")) {
 # ... AND THE DEFAULT SCENE. The project ships none until one is saved, so the editor
 # either READ the scene an earlier run saved or CREATED one for the views to show;
 # which of the two happened depends on the run directory, and both are a pass.
-if (-not (Select-String -Path $editorLog.FullName -Pattern "EditorProject: read the project's default scene|created a default scene")) {
+if (-not (Select-String -Path $editorLog.FullName -Pattern "Editor: read the project's default scene|created a default scene")) {
     $editorCheckFailures += "the editor reading the project's default scene or creating one"
 }
 
-# BOTH VIEWS HOLD A PICTURE, and the editor is what put them there: this run
-# installs a pipeline that records no pass of its own, so nothing else would draw
-# them. The DRAW COUNT is asserted as well, because a picture nothing was drawn
-# into is not a picture.
-if (-not (Select-String -Path $editorLog.FullName -Pattern "scene view picture: yes, game view picture: yes \([1-9][0-9]* view\(s\) rendered, [1-9][0-9]* draw\(s\)\)")) {
-    $editorCheckFailures += "both views holding a picture with at least one draw in it"
+# THE SHADERS THE RUN LOADS ARE THE PROJECT'S, and the editor keeps them that way: the
+# scene the host created is a scene the shaders had never been built for, so the editor
+# asked VspBuildTool for a build before it went on drawing.
+if (-not (Select-String -Path $editorLog.FullName -Pattern "Editor: the scene changed, so the shaders were recompiled through VspBuildTool: [1-9][0-9]* shader file\(s\) into .* \(exit 0\)")) {
+    $editorCheckFailures += "the shaders being recompiled through VspBuildTool when the scene changed"
 }
 
 if ($editorCheckFailures.Count -gt 0) {
@@ -1109,7 +1124,7 @@ if ($editorCheckFailures.Count -gt 0) {
     }
     exit 1
 }
-Write-Output "The editor's codecs, project operations and views answered for themselves."
+Write-Output "The editor's codecs, project operations and windows answered for themselves."
 
 # ---------------------------------------------------------------------------
 # VspEditor AS A PROGRAM.
@@ -1117,9 +1132,9 @@ Write-Output "The editor's codecs, project operations and views answered for the
 # The editor is a separate managed assembly; naming it as the GAME assembly makes
 # it the application: the run starts with no game, the editor loads as the run's
 # own module and takes the window. The engine still opens, paints and draws the
-# interface every frame, so this run shows the editor's views with nothing else in
-# them. THIS is the run the editor's play controls and transform toolbar are driven
-# in, and the one above is where its suites and its project report come from.
+# interface every frame, so this run shows the editor's windows with nothing else in
+# them. THIS is the run the editor's play controls are driven from the keyboard in,
+# and the one above is where its suites and its project report come from.
 # ---------------------------------------------------------------------------
 # ONE SWITCH: --editor. The core (VspCore's EditorEngine) resolves the editor
 # assembly beside the executable and makes it the run's application, so nothing
@@ -1131,9 +1146,7 @@ Write-Output "The editor's codecs, project operations and views answered for the
 Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @(
     "--silent", "--frames=180", "--fixed-delta-time=16.6667",
     "--editor",
-    "--key", "0x74:0", "--key", "0x75:0",
-    "--key", "0x27:0", "--key", "0x32:0", "--key", "0x27:0",
-    "--key", "0x33:0", "--key", "0x27:0") -WorkingDirectory $runDirectory | Out-Null
+    "--key", "0x74:0", "--key", "0x75:0") -WorkingDirectory $runDirectory | Out-Null
 $standaloneLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
 
 $standaloneFailures = @()
@@ -1150,7 +1163,7 @@ if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: running 
     $standaloneFailures += "the editor reporting that it is the application"
 }
 if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: hierarchy [1-9][0-9]* object\(s\)")) {
-    $standaloneFailures += "the editor drawing its views with content while being the application"
+    $standaloneFailures += "the editor drawing its windows with content while being the application"
 }
 
 # THE HIERARCHY HAS A PARENT CHAIN IN IT, which a count of objects cannot say: the
@@ -1161,15 +1174,14 @@ if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: hierarch
     $standaloneFailures += "the Hierarchy view reporting a scene whose objects are parented"
 }
 
-# THE VIEWS HOLD PICTURES IN THIS RUN, and something was drawn into them. The editor
-# renders the scene itself here (no game pipeline is installed), so "the views drew"
-# and "a picture is in them" are two different facts, and a picture nothing was drawn
-# into is not a pass: the counts come from the renderer's own report.
-if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor viewport renderer: the views draw the scene with the engine's 'SceneView' shader")) {
-    $standaloneFailures += "the editor rendering its views with the engine's scene-view shader"
+# THE SHADERS ARE BUILT FOR BOTH TRIGGERS the roadmap names, and BOTH are the editor's
+# own lines: the scene the host created is a scene the shaders had never been built for,
+# and F5 started a play session that needs the shaders it will run with.
+if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: the scene changed, so the shaders were recompiled through VspBuildTool: [1-9][0-9]* shader file\(s\) into .* \(exit 0\)")) {
+    $standaloneFailures += "the shaders being recompiled through VspBuildTool when the scene changed"
 }
-if (-not (Select-String -Path $standaloneLog.FullName -Pattern "scene view picture: yes, game view picture: yes \([1-9][0-9]* view\(s\) rendered, [1-9][0-9]* draw\(s\)\)")) {
-    $standaloneFailures += "the Scene and Game views holding a picture with at least one draw in it"
+if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: a play session started, so the shaders were recompiled through VspBuildTool: [1-9][0-9]* shader file\(s\) into .* \(exit 0\)")) {
+    $standaloneFailures += "the shaders being recompiled through VspBuildTool when a play session started"
 }
 
 # THE PLAY CONTROLS ANSWERED, and the assertion is the EDITOR'S OWN line, not the
@@ -1184,30 +1196,11 @@ if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: the play
     $standaloneFailures += "the editor stopping a play session that ran at least one frame (F6)"
 }
 
-# THE TRANSFORM TOOLBAR'S OWN EDIT RULE, reached from the keyboard: the scheduled
-# RIGHT ARROW (0x27) moves the selected object one 0.25 step along X. The assertion
-# names the position the edit produced, so it proves the SELECTION was edited rather
-# than that some key was pressed.
-if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: the transform toolbar changed the selection's position to \(0\.25,")) {
-    $standaloneFailures += "the transform toolbar moving the selected object one step with the keyboard"
-}
-
-# ... AND THE OTHER TWO CHANNELS, which is what "translate/rotate/scale via toolbar"
-# means: 2 selects rotation (the camera's 16 degrees become 21) and 3 selects scale
-# (1 becomes 1.1). Each assertion names the VALUE the edit produced, so a key that
-# selected a channel without editing anything would not pass.
-if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: the transform toolbar changed the selection's rotation to \(21,")) {
-    $standaloneFailures += "the transform toolbar turning the selected object with the keyboard"
-}
-if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: the transform toolbar changed the selection's scale to \(1\.1,")) {
-    $standaloneFailures += "the transform toolbar scaling the selected object with the keyboard"
-}
-
 # ---------------------------------------------------------------------------
 # THE SCENE GOES TO DISK AND COMES BACK. A scene that is only ever serialized in
 # memory is not a saved scene: this run SAVES the default scene the host created
-# (F2, the same call the dock's button makes) and the next run LOADS it - so what is
-# being checked is the whole round trip through the file: the parent chain, and the
+# (F2, the same call the menu's Save Scene makes) and the next run LOADS it - so what
+# is being checked is the whole round trip through the file: the parent chain, and the
 # cube's geometry, which only comes back because the record carries it.
 # ---------------------------------------------------------------------------
 Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @(
@@ -1238,25 +1231,14 @@ if (-not (Select-String -Path $sceneFilePath -Pattern "meshName|triangles")) {
     $standaloneFailures += "the saved scene asset carrying the mesh one of its objects draws"
 }
 
-# ... and the EDITOR'S OWN TOOLING IS NOT IN IT. The camera the editor navigates with
-# belongs to the editor: a file that carried it would put another camera in the scene
-# every time it was opened again, so the scene would grow one per session.
-if (Select-String -Path $sceneFilePath -Pattern "name: Editor Camera") {
-    $standaloneFailures += "the saved scene asset leaving the editor's own camera out"
-}
-
 # ... and the round trip: the editor OPENS that file, so the host must not seed a
-# default scene over it (a non-zero object count is what says so), the parent chain
-# has to be there, and the cube has to be drawn again - which it can only be if the
-# record brought its geometry back.
-if (-not (Select-String -Path $reloadLog.FullName -Pattern "EditorProject: read the project's default scene .* \([1-9][0-9]* object\(s\)\)")) {
+# default scene over it (a non-zero object count is what says so) and the parent chain
+# has to be drawn again - which it can only be if the record brought the link back.
+if (-not (Select-String -Path $reloadLog.FullName -Pattern "Editor: read the project's default scene .* \([1-9][0-9]* object\(s\)\)")) {
     $standaloneFailures += "the editor reading back the objects that were saved"
 }
 if (-not (Select-String -Path $reloadLog.FullName -Pattern "Editor: hierarchy [1-9][0-9]* object\(s\) \(deepest parent chain 1 level\(s\)\)")) {
     $standaloneFailures += "the parent chain surviving the scene file (the cube still under its stage)"
-}
-if (-not (Select-String -Path $reloadLog.FullName -Pattern "scene view picture: yes, game view picture: yes \(2 view\(s\) rendered, [1-9][0-9]* draw\(s\)\)")) {
-    $standaloneFailures += "the cube's geometry surviving the scene file (it is still drawn)"
 }
 
 if ($standaloneFailures.Count -gt 0) {

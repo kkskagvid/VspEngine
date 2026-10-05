@@ -69,48 +69,48 @@ namespace VspTests
 				// (1) A FRESH EDITOR DOES NOT PLAY. Even asked for a running clock, it
 				// starts stopped with the simulation frozen, which is the whole point
 				// of an edit mode.
-				PlayMode.Reset();
+				EditorApplication.PlayMode.Reset();
 				Time.TimeScale = 0.0f;
-				Check(PlayMode.IsStopped && PlayMode.State == PlayModeState.Stopped && Time.TimeScale == 0.0f,
+				Check(EditorApplication.PlayMode.IsStopped && EditorApplication.PlayMode.State == EditorApplication.PlayModeState.Stopped && Time.TimeScale == 0.0f,
 					"a fresh editor starts STOPPED with the simulation frozen at a time scale of 0");
 
 				// (2) PLAY IS A RUNNING CLOCK. The state and the engine's own time scale
 				// are read back, and both have to say the same thing.
-				PlayMode.Play();
-				Check(PlayMode.IsPlaying && PlayMode.State == PlayModeState.Playing &&
-					Time.TimeScale == PlayMode.PlayingTimeScale,
+				EditorApplication.PlayMode.Play();
+				Check(EditorApplication.PlayMode.IsPlaying && EditorApplication.PlayMode.State == EditorApplication.PlayModeState.Playing &&
+					Time.TimeScale == EditorApplication.PlayMode.PlayingTimeScale,
 					"Play() reports PLAYING and runs the clock at a time scale of 1");
 
 				// (3) THE STATE FLAGS AGREE, which is what a view draws its controls
 				// from: exactly one of the three is true, and the session is open.
-				Check(PlayMode.IsActive && PlayMode.IsPlaying && !PlayMode.IsPaused && !PlayMode.IsStopped,
+				Check(EditorApplication.PlayMode.IsActive && EditorApplication.PlayMode.IsPlaying && !EditorApplication.PlayMode.IsPaused && !EditorApplication.PlayMode.IsStopped,
 					"the state reads as one open session: playing, active, and neither paused nor stopped");
 
 				// (4) PAUSE IS A FROZEN CLOCK, and the session stays open.
-				PlayMode.Pause();
-				Check(PlayMode.IsPaused && PlayMode.State == PlayModeState.Paused &&
-					Time.TimeScale == PlayMode.FrozenTimeScale && PlayMode.IsActive,
+				EditorApplication.PlayMode.Pause();
+				Check(EditorApplication.PlayMode.IsPaused && EditorApplication.PlayMode.State == EditorApplication.PlayModeState.Paused &&
+					Time.TimeScale == EditorApplication.PlayMode.FrozenTimeScale && EditorApplication.PlayMode.IsActive,
 					"Pause() reports PAUSED and freezes the clock at a time scale of 0");
 
 				// (5) A PAUSE IS NOT A RESTART. The paused simulation is not advanced,
 				// so neither counter it reports may move under an accumulated frame.
-				float secondsAtPause = PlayMode.PlayedSeconds;
-				PlayMode.AccumulatePlayClock();
-				Check(PlayMode.PlayedSeconds == secondsAtPause,
+				float secondsAtPause = EditorApplication.PlayMode.PlayedSeconds;
+				EditorApplication.PlayMode.AccumulatePlayClock();
+				Check(EditorApplication.PlayMode.PlayedSeconds == secondsAtPause,
 					"a paused session adds no time to the session it reports");
 
 				// (6) RESUME IS A RUNNING CLOCK AGAIN, still the same session.
-				PlayMode.Resume();
-				Check(PlayMode.IsPlaying && Time.TimeScale == PlayMode.PlayingTimeScale,
+				EditorApplication.PlayMode.Resume();
+				Check(EditorApplication.PlayMode.IsPlaying && Time.TimeScale == EditorApplication.PlayMode.PlayingTimeScale,
 					"Resume() reports PLAYING again and runs the clock at a time scale of 1");
 
 				// (7) THE SESSION'S FRAMES ARE THE ENGINE'S FRAMES. The play clock is
 				// driven by the engine's frame counter, so every accumulated frame
 				// reports one more frame at most - and a session that has not been
 				// accumulated reports none at all.
-				long framesBeforeAccumulate = PlayMode.PlayedFrameCount;
-				PlayMode.AccumulatePlayClock();
-				long framesAfterAccumulate = PlayMode.PlayedFrameCount;
+				long framesBeforeAccumulate = EditorApplication.PlayMode.PlayedFrameCount;
+				EditorApplication.PlayMode.AccumulatePlayClock();
+				long framesAfterAccumulate = EditorApplication.PlayMode.PlayedFrameCount;
 				Check(framesAfterAccumulate >= framesBeforeAccumulate &&
 					framesAfterAccumulate <= framesBeforeAccumulate + 1,
 					"every accumulated frame adds at most one frame to the session's frame count");
@@ -119,28 +119,28 @@ namespace VspTests
 				// built from UnscaledDeltaTime precisely because DeltaTime is 0 in
 				// every frozen frame; the same accumulation therefore has to add the
 				// clock's own unscaled step and nothing else.
-				float secondsBeforeAccumulate = PlayMode.PlayedSeconds;
+				float secondsBeforeAccumulate = EditorApplication.PlayMode.PlayedSeconds;
 				float unscaledStep = Time.UnscaledDeltaTime;
-				PlayMode.AccumulatePlayClock();
-				Check(MathF.Abs((PlayMode.PlayedSeconds - secondsBeforeAccumulate) - unscaledStep) < 0.0001f,
+				EditorApplication.PlayMode.AccumulatePlayClock();
+				Check(MathF.Abs((EditorApplication.PlayMode.PlayedSeconds - secondsBeforeAccumulate) - unscaledStep) < 0.0001f,
 					"a running session's seconds advance by exactly the clock's unscaled step");
 
 				// (9) STOP RESTORES THE SNAPSHOT. The session was entered while the
 				// clock read 0, so that is the value stopping has to bring back - the
 				// editor's own running scale would be the wrong answer here.
-				PlayMode.Stop();
-				Check(PlayMode.IsStopped && PlayMode.State == PlayModeState.Stopped &&
-					!PlayMode.IsActive && Time.TimeScale == 0.0f,
+				EditorApplication.PlayMode.Stop();
+				Check(EditorApplication.PlayMode.IsStopped && EditorApplication.PlayMode.State == EditorApplication.PlayModeState.Stopped &&
+					!EditorApplication.PlayMode.IsActive && Time.TimeScale == 0.0f,
 					"Stop() reports STOPPED and puts back the time scale that was in force before Play");
 
 				// (10) AND THE RESTORED VALUE IS THE USER'S, NOT THE EDITOR'S: this
 				// session is entered at a half, so a stop that restored a default of 1
 				// would be caught here.
 				Time.TimeScale = 0.5f;
-				PlayMode.Play();
-				PlayMode.Pause();
-				PlayMode.Stop();
-				Check(PlayMode.IsStopped && Time.TimeScale == 0.5f,
+				EditorApplication.PlayMode.Play();
+				EditorApplication.PlayMode.Pause();
+				EditorApplication.PlayMode.Stop();
+				Check(EditorApplication.PlayMode.IsStopped && Time.TimeScale == 0.5f,
 					"Stop() restores a user's time scale of 0.5 rather than a default of 1");
 
 				// (11) A REFUSED OPERATION CHANGES NOTHING. A Pause with nothing
@@ -148,41 +148,41 @@ namespace VspTests
 				// (Debug.LogError, the rule this whole codebase follows) and leaves
 				// both the state and the clock exactly where they were - which is the
 				// half of the contract a return value could not carry.
-				PlayMode.Pause();
-				Check(PlayMode.IsStopped && Time.TimeScale == 0.5f,
+				EditorApplication.PlayMode.Pause();
+				Check(EditorApplication.PlayMode.IsStopped && Time.TimeScale == 0.5f,
 					"a Pause with nothing playing changes neither the state nor the time scale");
 
 				// (12) A SECOND STOP IS REFUSED TOO, and does not run a second
 				// restoration over the value the first one put back.
-				PlayMode.Stop();
-				Check(PlayMode.IsStopped && Time.TimeScale == 0.5f && PlayMode.SavedTimeScale == 0.5f,
+				EditorApplication.PlayMode.Stop();
+				Check(EditorApplication.PlayMode.IsStopped && Time.TimeScale == 0.5f && EditorApplication.PlayMode.SavedTimeScale == 0.5f,
 					"a Stop while already stopped changes neither the state nor the time scale");
 
 				// (13) TOGGLE WALKS THE WHOLE CYCLE, moving the clock with it: up from
 				// stopped, down from playing, up from paused.
-				PlayMode.Reset();
+				EditorApplication.PlayMode.Reset();
 				Time.TimeScale = 0.0f;
-				PlayMode.Toggle();
-				bool didToggleToPlaying = PlayMode.IsPlaying && Time.TimeScale == PlayMode.PlayingTimeScale;
-				PlayMode.Toggle();
-				bool didToggleToPaused = PlayMode.IsPaused && Time.TimeScale == PlayMode.FrozenTimeScale;
-				PlayMode.Toggle();
-				bool didToggleBackToPlaying = PlayMode.IsPlaying && Time.TimeScale == PlayMode.PlayingTimeScale;
+				EditorApplication.PlayMode.Toggle();
+				bool didToggleToPlaying = EditorApplication.PlayMode.IsPlaying && Time.TimeScale == EditorApplication.PlayMode.PlayingTimeScale;
+				EditorApplication.PlayMode.Toggle();
+				bool didToggleToPaused = EditorApplication.PlayMode.IsPaused && Time.TimeScale == EditorApplication.PlayMode.FrozenTimeScale;
+				EditorApplication.PlayMode.Toggle();
+				bool didToggleBackToPlaying = EditorApplication.PlayMode.IsPlaying && Time.TimeScale == EditorApplication.PlayMode.PlayingTimeScale;
 				Check(didToggleToPlaying && didToggleToPaused && didToggleBackToPlaying,
 					"Toggle() walks Stopped -> Playing -> Paused -> Playing and moves the clock with it");
 
 				// (14) STOPPING FROM THE PAUSED STATE STILL RESTORES, so the way out of
 				// a session never depends on which live state it was left in.
-				PlayMode.Stop();
-				PlayMode.Toggle();
-				PlayMode.Toggle();
-				PlayMode.Stop();
-				Check(PlayMode.IsStopped && PlayMode.SavedTimeScale == 0.0f,
+				EditorApplication.PlayMode.Stop();
+				EditorApplication.PlayMode.Toggle();
+				EditorApplication.PlayMode.Toggle();
+				EditorApplication.PlayMode.Stop();
+				Check(EditorApplication.PlayMode.IsStopped && EditorApplication.PlayMode.SavedTimeScale == 0.0f,
 					"Stop() restores the snapshot from a paused session too");
 
 				// (15) A STOP ENDS THE SESSION rather than keeping its counters, so the
 				// next Play starts a new one.
-				Check(PlayMode.PlayedFrameCount == 0 && PlayMode.PlayedSeconds == 0.0f,
+				Check(EditorApplication.PlayMode.PlayedFrameCount == 0 && EditorApplication.PlayMode.PlayedSeconds == 0.0f,
 					"stopping a session resets the frames and the seconds it reported");
 
 				// (16) A STEP LETS EXACTLY ONE FRAME THROUGH a paused session: the clock
@@ -190,22 +190,22 @@ namespace VspTests
 				// stays PENDING until a frame has passed, which is what the play clock's
 				// own accumulation turns off again. The session itself stays paused: a
 				// step advances a held simulation rather than leaving the hold.
-				PlayMode.Reset();
+				EditorApplication.PlayMode.Reset();
 				Time.TimeScale = 0.0f;
-				PlayMode.Play();
-				PlayMode.Pause();
-				PlayMode.Step();
-				Check(PlayMode.IsPaused && PlayMode.IsStepPending && Time.TimeScale == PlayMode.PlayingTimeScale,
+				EditorApplication.PlayMode.Play();
+				EditorApplication.PlayMode.Pause();
+				EditorApplication.PlayMode.Step();
+				Check(EditorApplication.PlayMode.IsPaused && EditorApplication.PlayMode.IsStepPending && Time.TimeScale == EditorApplication.PlayMode.PlayingTimeScale,
 					"Step() on a paused session runs the clock for one frame and stays pending until that frame is drawn");
 
 				// (17) A STEP THAT DOES NOT APPLY IS REFUSED. Only a paused session can be
 				// stepped one frame, so a step while stopped changes neither the state nor
 				// the clock - the same rule Pause and Stop follow, and the reason the
 				// toolbar's Step control can be pressed at any time.
-				PlayMode.Stop();
+				EditorApplication.PlayMode.Stop();
 				float scaleBeforeRefusedStep = Time.TimeScale;
-				PlayMode.Step();
-				Check(PlayMode.IsStopped && !PlayMode.IsStepPending && Time.TimeScale == scaleBeforeRefusedStep,
+				EditorApplication.PlayMode.Step();
+				Check(EditorApplication.PlayMode.IsStopped && !EditorApplication.PlayMode.IsStepPending && Time.TimeScale == scaleBeforeRefusedStep,
 					"a Step with nothing paused changes neither the state nor the time scale");
 
 				checksBeforeTheLastOne = checkCount;
@@ -229,7 +229,7 @@ namespace VspTests
 				// The run's own clock is put back whatever happened above, and the
 				// simulation is left stopped: a self-test that froze a game behind it
 				// would be worse than no self-test.
-				PlayMode.Reset();
+				EditorApplication.PlayMode.Reset();
 				Time.TimeScale = runTimeScale;
 			}
 

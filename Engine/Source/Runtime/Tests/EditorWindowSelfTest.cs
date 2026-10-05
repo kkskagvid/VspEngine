@@ -28,7 +28,7 @@ namespace VspTests
 	/// </summary>
 	public static class EditorWindowSelfTest
 	{
-		private const float TitleBarHeight = EditorWindowPanel.TitleBarHeight;
+		private const float TitleBarHeight = EditorDockWindow.TitleBarHeight;
 
 		public static int Run(out string reportText)
 		{
@@ -47,7 +47,7 @@ namespace VspTests
 			}
 
 			UiDrawList drawList = new UiDrawList();
-			ImmediateUi ui = new ImmediateUi();
+			IMGUIUtility ui = new IMGUIUtility();
 
 			// THE FRAME INPUT IS THE TEST'S: a pointer that is down at a position, having
 			// just gone down or just come up. Every gesture below is expressed with these
@@ -68,7 +68,7 @@ namespace VspTests
 
 			// 1 - the CONTENT rectangle is inside the border and below the title bar, and
 			//     it is derived from the rectangle rather than stored.
-			EditorWindowPanel window = new EditorWindowPanel("Test", startBounds);
+			EditorDockWindow window = new EditorDockWindow("Test", startBounds);
 			UiRect contentBounds = window.GetContentBounds(2.0f);
 			Check(contentBounds.Left == startBounds.Left + 2.0f &&
 				contentBounds.Top == startBounds.Top + TitleBarHeight + 2.0f &&
@@ -80,7 +80,7 @@ namespace VspTests
 			// 3 - a press on the TITLE BAR and a hold that MOVED is a drag: the rectangle
 			//     follows the pointer by the distance it travelled. It runs BEFORE the chrome
 			//     check so the window used from here on is the one that was dragged.
-			window = new EditorWindowPanel("Test", startBounds);
+			window = new EditorDockWindow("Test", startBounds);
 			drawList.Clear();
 			ui.BeginFrame(PressAt(grabPoint), drawList, Matrix4x4.Identity, 0);
 			window.Draw(ui, null, 200, 2.0f);
@@ -127,7 +127,7 @@ namespace VspTests
 
 			// 5 - a press on the CORNER GRIP and a hold that moved RESIZES it, and the
 			//     minimum size wins when the pointer is dragged inwards past it.
-			window = new EditorWindowPanel("Test", startBounds);
+			window = new EditorDockWindow("Test", startBounds);
 			Vector2 gripPoint = new Vector2(startBounds.Right - 4.0f, startBounds.Bottom - 4.0f);
 			drawList.Clear();
 			ui.BeginFrame(PressAt(gripPoint), drawList, Matrix4x4.Identity, 0);
@@ -145,7 +145,7 @@ namespace VspTests
 				"a drag on the corner grip resizes the window and leaves its top-left corner alone");
 
 			// 6 - the minimum size stops a resize that was dragged inwards past it.
-			EditorWindowPanel tiny = new EditorWindowPanel("Tiny", startBounds) { MinimumWidth = 120.0f, MinimumHeight = 90.0f };
+			EditorDockWindow tiny = new EditorDockWindow("Tiny", startBounds) { MinimumWidth = 120.0f, MinimumHeight = 90.0f };
 			Vector2 tinyGrip = new Vector2(startBounds.Right - 4.0f, startBounds.Bottom - 4.0f);
 			drawList.Clear();
 			ui.BeginFrame(PressAt(tinyGrip), drawList, Matrix4x4.Identity, 0);
@@ -160,7 +160,7 @@ namespace VspTests
 				"a resize cannot drag the window smaller than its minimum");
 
 			// 7 - the CLOSE BOX hides the window, and a hidden window hands back nothing.
-			window = new EditorWindowPanel("Test", startBounds);
+			window = new EditorDockWindow("Test", startBounds);
 			UiRect closeBox = new UiRect(startBounds.Right - TitleBarHeight, startBounds.Top, TitleBarHeight, TitleBarHeight);
 			Vector2 closePoint = closeBox.Center;
 			drawList.Clear();
@@ -178,14 +178,14 @@ namespace VspTests
 
 			// 8 - a window that would sit outside the target is brought back inside it,
 			//     which is what keeps it reachable after the target shrank.
-			window = new EditorWindowPanel("Test", new UiRect(5000.0f, 5000.0f, 200.0f, 100.0f));
+			window = new EditorDockWindow("Test", new UiRect(5000.0f, 5000.0f, 200.0f, 100.0f));
 			window.ClampToViewport(800, 600, 10.0f);
 			Check(window.Bounds.Left == 800.0f - 200.0f - 10.0f &&
 				window.Bounds.Top == 600.0f - TitleBarHeight - 10.0f,
 				"a window dragged past the edge is brought back on screen");
 
 			// 9 - a window with no room is skipped rather than drawn degenerately.
-			window = new EditorWindowPanel("Test", new UiRect(0.0f, 0.0f, 0.0f, 0.0f));
+			window = new EditorDockWindow("Test", new UiRect(0.0f, 0.0f, 0.0f, 0.0f));
 			drawList.Clear();
 			ui.BeginFrame(IdleAt(new Vector2(5.0f, 5.0f)), drawList, Matrix4x4.Identity, 0);
 			UiRect emptyContent = window.Draw(ui, null, 600, 2.0f);
@@ -199,7 +199,7 @@ namespace VspTests
 			//      rectangle - which is what keeps a window's contents inside it while it
 			//      moves. The frame is the one quad the size of the whole window, found here
 			//      by its SIZE rather than by its place in the list.
-			window = new EditorWindowPanel("Test", startBounds);
+			window = new EditorDockWindow("Test", startBounds);
 			drawList.Clear();
 			ui.BeginFrame(PressAt(grabPoint), drawList, Matrix4x4.Identity, 0);
 			window.Draw(ui, null, 700, 2.0f);
@@ -231,6 +231,84 @@ namespace VspTests
 				movedContent.Bottom == movedBounds.Bottom - 2.0f,
 				"the frame and the content it hands back come from ONE rectangle in the frame a drag moves it [bounds="
 					+ movedBounds + " frameDrawnAtMovedBounds=" + wasFrameDrawn + " content=" + movedContent + "]");
+
+			// 10 - OnGUI IS THE WINDOW'S BODY: the base calls it once per Draw, AFTER the
+			//      chrome, with the frame's resources and the content rectangle in hand - so
+			//      code written in OnGUI runs automatically and draws where the window is.
+			int onGuiCount = 0;
+			UiRect onGuiBounds = default;
+			IMGUIUtility? onGuiLayer = null;
+			EditorDockWindow contentWindow = new EditorDockWindow("Content", startBounds)
+			{
+				ContentDraw = (windowUi, windowFont, contentBounds) =>
+				{
+					++onGuiCount;
+					onGuiBounds = contentBounds;
+					onGuiLayer = windowUi;
+				}
+			};
+
+			drawList.Clear();
+			ui.BeginFrame(IdleAt(new Vector2(500.0f, 500.0f)), drawList, Matrix4x4.Identity, 0);
+			contentWindow.Draw(ui, null, 710, 2.0f);
+			ui.EndFrame();
+			Check(onGuiCount == 1 && ReferenceEquals(onGuiLayer, ui) &&
+				onGuiBounds.Left == startBounds.Left + 2.0f &&
+				onGuiBounds.Top == startBounds.Top + TitleBarHeight + 2.0f,
+				"a window's OnGUI runs once per Draw, with the frame's layer and its content rectangle");
+
+			// 11 - THE PRESS THAT RAISES A WINDOW: the frame's press inside it is reported, so
+			//      the workspace can put the window a person clicked in front of the others.
+			drawList.Clear();
+			ui.BeginFrame(PressAt(grabPoint), drawList, Matrix4x4.Identity, 0);
+			contentWindow.Draw(ui, null, 711, 2.0f);
+			ui.EndFrame();
+			bool wasPressedInside = contentWindow.WasPressedThisFrame;
+
+			// THE RELEASE BETWEEN THE TWO PRESSES is what a real pointer sends: two
+			// presses with the button still held is not a gesture, and leaving it out
+			// would test the drag the first press started rather than the second press.
+			drawList.Clear();
+			ui.BeginFrame(ReleaseAt(grabPoint), drawList, Matrix4x4.Identity, 0);
+			contentWindow.Draw(ui, null, 711, 2.0f);
+			ui.EndFrame();
+
+			drawList.Clear();
+			ui.BeginFrame(PressAt(new Vector2(900.0f, 900.0f)), drawList, Matrix4x4.Identity, 0);
+			contentWindow.Draw(ui, null, 711, 2.0f);
+			ui.EndFrame();
+			Check(wasPressedInside && !contentWindow.WasPressedThisFrame,
+				"a window reports the frame's press that landed inside it, and only that one [inside="
+					+ wasPressedInside + " outside=" + contentWindow.WasPressedThisFrame + "]");
+
+			// 12 - DOCKING: a docked window that is pulled away from where its dock put it
+			//      becomes a FLOATING one, which is the gesture every editor has.
+			EditorDockWindow dockedWindow = new EditorDockWindow("Docked", startBounds);
+			dockedWindow.DockTo(EditorDockSide.Left);
+			dockedWindow.DockedBounds = startBounds;
+
+			drawList.Clear();
+			ui.BeginFrame(PressAt(grabPoint), drawList, Matrix4x4.Identity, 0);
+			dockedWindow.Draw(ui, null, 720, 2.0f);
+			ui.EndFrame();
+
+			drawList.Clear();
+			ui.BeginFrame(HoldAt(grabPoint + new Vector2(120.0f, 60.0f)), drawList, Matrix4x4.Identity, 0);
+			dockedWindow.Draw(ui, null, 720, 2.0f);
+			ui.EndFrame();
+
+			drawList.Clear();
+			ui.BeginFrame(ReleaseAt(grabPoint + new Vector2(120.0f, 60.0f)), drawList, Matrix4x4.Identity, 0);
+			dockedWindow.Draw(ui, null, 720, 2.0f);
+			ui.EndFrame();
+			Check(!dockedWindow.IsDocked && dockedWindow.DockSide == EditorDockSide.Floating,
+				"a docked window pulled away from its dock becomes a floating window");
+
+			// 13 - and a window that is docked back says so again, which is what makes the
+			//      two states a real pair rather than a one-way trip.
+			dockedWindow.DockTo(EditorDockSide.Right);
+			Check(dockedWindow.IsDocked && dockedWindow.DockSide == EditorDockSide.Right,
+				"a floating window can be docked to an edge again");
 
 			report.Append("SUMMARY: ").Append(checkCount - failedCheckCount).Append(" of ").Append(checkCount).Append(" check(s) passed\n");
 			reportText = report.ToString();

@@ -69,6 +69,19 @@ public:
 	const std::vector<StageEntry>& GetStagedFiles() const { return m_StagedFiles; }
 	const std::vector<StageEntry>& GetStagedDirectories() const { return m_StagedDirectories; }
 
+	// Directories the SHADER SOURCES are read from, relative to the repository
+	// root, in the order they are probed. The shader step compiles every .vsf of
+	// the first one that exists.
+	const std::vector<std::wstring>& GetShaderSourceRelativePaths() const { return m_ShaderSourceRelativePaths; }
+
+	// Name of the HLSL cross compiler the shader step runs. It is looked up next
+	// to the tool (and the run directory stages it there), so a name is enough.
+	const std::wstring& GetShaderCompilerFileName() const { return m_sShaderCompilerFileName; }
+
+	// Name of the directory inside the run directory the compiled shaders are
+	// written to. The engine reads its shaders from exactly this name.
+	const std::wstring& GetShaderOutputDirectoryName() const { return m_sShaderOutputDirectoryName; }
+
 	// The configuration of this run. Created with the defaults.
 	static BuildToolPathConfiguration& Get();
 
@@ -91,4 +104,8 @@ private:
 	std::wstring m_sBinariesSubdirectory;
 	std::vector<StageEntry> m_StagedFiles;
 	std::vector<StageEntry> m_StagedDirectories;
+
+	std::vector<std::wstring> m_ShaderSourceRelativePaths;
+	std::wstring m_sShaderCompilerFileName;
+	std::wstring m_sShaderOutputDirectoryName;
 };

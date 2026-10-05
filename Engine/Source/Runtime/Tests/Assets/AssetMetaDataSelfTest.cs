@@ -34,7 +34,7 @@ namespace VspTests
 				report.Append(hasPassed ? "  [PASS] " : "  [FAIL] ").Append(description).Append('\n');
 			}
 
-			string? scratchDirectory = EditorTemporaryDirectory.Create("vmeta");
+			string? scratchDirectory = EditorApplication.TemporaryDirectory.Create("vmeta");
 			if (scratchDirectory == null)
 			{
 				report.Append("  [FAIL] a scratch directory could not be created, so nothing could be round-tripped\n");
@@ -115,7 +115,7 @@ namespace VspTests
 			}
 			finally
 			{
-				EditorTemporaryDirectory.Delete(scratchDirectory);
+				EditorApplication.TemporaryDirectory.Delete(scratchDirectory);
 			}
 
 			report.Append("SUMMARY: ").Append(checkCount - failedCheckCount).Append(" of ").Append(checkCount).Append(" check(s) passed\n");

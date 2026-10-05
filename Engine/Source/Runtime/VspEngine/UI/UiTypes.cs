@@ -277,6 +277,14 @@ namespace VspEngine.UI
 		/// <summary>True only on the frame enter went down - how a text field submits.</summary>
 		public readonly bool WasEnterPressed;
 
+		/// <summary>
+		/// How far the wheel turned this frame, in steps: positive is "away from the
+		/// user". It is what a list box scrolls with and what a viewport zooms with,
+		/// and it is CAPTURED here like the rest of the frame's input so two controls
+		/// cannot each read a different part of one gesture.
+		/// </summary>
+		public readonly Vector2 ScrollDelta;
+
 		public UiInputState(
 			Vector2 mousePosition,
 			bool isMouseButtonDown,
@@ -284,7 +292,8 @@ namespace VspEngine.UI
 			bool wasMouseButtonReleased,
 			string typedText,
 			bool wasBackspacePressed,
-			bool wasEnterPressed)
+			bool wasEnterPressed,
+			Vector2 scrollDelta = default)
 		{
 			MousePosition = mousePosition;
 			IsMouseButtonDown = isMouseButtonDown;
@@ -293,6 +302,7 @@ namespace VspEngine.UI
 			TypedText = typedText;
 			WasBackspacePressed = wasBackspacePressed;
 			WasEnterPressed = wasEnterPressed;
+			ScrollDelta = scrollDelta;
 		}
 
 		/// <summary>
@@ -310,7 +320,8 @@ namespace VspEngine.UI
 				Input.GetMouseButtonUp(0),
 				Input.ReadTypedText(),
 				Input.GetKeyDown(KeyCode.Backspace),
-				Input.GetKeyDown(KeyCode.Enter));
+				Input.GetKeyDown(KeyCode.Enter),
+				Input.MouseScroll);
 		}
 	}
 }

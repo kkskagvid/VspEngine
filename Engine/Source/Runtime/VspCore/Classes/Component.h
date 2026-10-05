@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Classes/DirectionalLight.h"
 #include "Classes/Object.h"
 #include "Core/Core.h"
 #include "Core/String/VspString.h"
@@ -12,9 +13,10 @@ namespace Vsp
 	enum class ComponentKind : uint32
 	{
 		None = 0,
-		Script = 1,        // Backs one managed VspEngine.ScriptBehaviour instance.
-		MeshFilter = 2,    // Holds the mesh the object's renderer draws (Classes/MeshFilter.h).
-		MeshRenderer = 3,  // Draws the mesh its MeshFilter names (Classes/MeshRenderer.h).
+		Script = 1,             // Backs one managed VspEngine.ScriptBehaviour instance.
+		MeshFilter = 2,         // Holds the mesh the object's renderer draws (Classes/MeshFilter.h).
+		MeshRenderer = 3,       // Draws the mesh its MeshFilter names (Classes/MeshRenderer.h).
+		DirectionalLight = 4,   // Lights the whole scene with parallel rays (Classes/DirectionalLight.h).
 	};
 
 	// -------------------------------------------------------------------------
@@ -75,6 +77,14 @@ namespace Vsp
 		NativeObjectHandle GetMeshFilterHandle() const { return m_uMeshFilterHandle; }
 		void SetMeshFilterHandle(NativeObjectHandle uMeshFilterHandle) { m_uMeshFilterHandle = uMeshFilterHandle; }
 
+		// -------- Directional-light payload --------
+		// The direction, the colour and the intensity of a light component. It is
+		// stored beside the mesh payload for the same reason the mesh is: the
+		// component is what a system reads, so one component table serves every
+		// kind and a light needs no table of its own.
+		const DirectionalLightState& GetDirectionalLightState() const { return m_DirectionalLightState; }
+		DirectionalLightState& GetMutableDirectionalLightState() { return m_DirectionalLightState; }
+
 		// Clears every reference the scene owns on this component's behalf.
 		void ResetSceneLinks();
 
@@ -88,6 +98,11 @@ namespace Vsp
 		// filter for a MeshRenderer (see the accessors above).
 		NativeObjectHandle m_uMeshHandle = k_nInvalidObjectHandle;
 		NativeObjectHandle m_uMeshFilterHandle = k_nInvalidObjectHandle;
+
+		// What a DirectionalLight component is: the payload of the light it lights
+		// the scene with (see Classes/DirectionalLight.h). It is empty for every
+		// other component kind.
+		DirectionalLightState m_DirectionalLightState;
 
 		bool m_bIsEnabled = true;
 	};

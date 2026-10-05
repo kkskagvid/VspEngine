@@ -14,10 +14,13 @@ namespace VspEngine.Rendering
 	{
 		private static Material? skyboxMaterial;
 
-		// Straight down, at full intensity: the light a frame is lit by when nothing
-		// has described one. It matches the engine's own default, so a frame that
-		// never touches this property is lit the way the engine lights it.
-		private static System.Numerics.Vector4 lightDirection = new System.Numerics.Vector4(0.0f, -1.0f, 0.0f, 1.0f);
+		// What the frame is BEING lit by, as the engine resolved it from the scene's
+		// main directional light: xyz the direction the light travels and w its
+		// intensity, plus the linear RGB colour it is lit with. Zero - no light at
+		// all - until a frame resolves one, which is the honest answer: a scene with
+		// no directional light is drawn unlit.
+		private static System.Numerics.Vector4 frameLight = System.Numerics.Vector4.Zero;
+		private static System.Numerics.Vector4 frameLightColor = System.Numerics.Vector4.Zero;
 
 		// The camera's far plane, until a pipeline says how far it wants shadows.
 		private static float shadowDistance = 0.0f;
@@ -47,22 +50,39 @@ namespace VspEngine.Rendering
 		public static bool SkyboxEnabled { get; set; } = true;
 
 		/// <summary>
-		/// The light every draw of the frame is lit by: xyz is the direction the
-		/// light TRAVELS and w its intensity.
+		/// The light every draw of the frame is being lit by: xyz is the direction
+		/// the light TRAVELS and w its intensity; <see cref="FrameLightColor"/> is the
+		/// colour it is lit with.
 		///
 		/// It is the FRAME's light, not a draw's: the engine writes it into the
 		/// shader's <c>CONSTANT_BUFFER(Lighting)</c> block, so two draws of one frame
 		/// cannot be lit differently and a pipeline never hands a light to a draw.
-		/// Straight down at full intensity until a game says otherwise.
+		///
+		/// IT IS A READOUT, NOT A SETTING. What a scene is lit by is the scene's own
+		/// <see cref="VspEngine.DirectionalLight"/> component - that is what "the
+		/// scene has a sun" means - and the engine resolves the scene's main light
+		/// into these two once per frame (see RenderPipelineManager). A scene with no
+		/// directional light reports a zero intensity here, and its frames are drawn
+		/// unlit rather than being handed a default light nobody asked for.
 		/// </summary>
-		public static System.Numerics.Vector4 LightDirection
+		public static System.Numerics.Vector4 FrameLight => frameLight;
+
+		/// <summary>The linear RGB colour the frame's light is (see <see cref="FrameLight"/>).</summary>
+		public static System.Numerics.Vector4 FrameLightColor => frameLightColor;
+
+		/// <summary>
+		/// Records what the frame is lit by and hands it to the backend, which is
+		/// what writes it into the block a shader reads. Called by the ENGINE once
+		/// per frame, from the scene's main directional light; a pipeline reads
+		/// <see cref="FrameLight"/> rather than writing it.
+		/// </summary>
+		internal static void ResolveFrameLight(System.Numerics.Vector4 directionIntensity, System.Numerics.Vector4 color)
 		{
-			get => lightDirection;
-			set
-			{
-				lightDirection = value;
-				RhiApi.VspRhi_SetFrameLight(value.X, value.Y, value.Z, value.W);
-			}
+			frameLight = directionIntensity;
+			frameLightColor = color;
+
+			RhiApi.VspRhi_SetFrameLight(directionIntensity.X, directionIntensity.Y, directionIntensity.Z, directionIntensity.W);
+			RhiApi.VspRhi_SetFrameLightColor(color.X, color.Y, color.Z);
 		}
 
 		/// <summary>

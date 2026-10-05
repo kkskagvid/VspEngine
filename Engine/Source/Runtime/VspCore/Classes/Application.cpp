@@ -27,6 +27,27 @@ namespace Vsp
 			return s_sWindowTitle;
 		}
 
+		int32& GetWindowPositionXStorage()
+		{
+			static int32 s_nWindowPositionX = 0;
+			return s_nWindowPositionX;
+		}
+
+		int32& GetWindowPositionYStorage()
+		{
+			static int32 s_nWindowPositionY = 0;
+			return s_nWindowPositionY;
+		}
+
+		// A window that has said nothing about focus is the one the user is looking
+		// at: a run reports itself focused rather than unfocused until the platform
+		// window says otherwise.
+		bool& GetWindowFocusStorage()
+		{
+			static bool s_bIsWindowFocused = true;
+			return s_bIsWindowFocused;
+		}
+
 		// A run starts running: the flag says "the engine has not been asked to
 		// stop", and an engine that was never started answers the same way.
 		bool& GetIsRunningStorage()
@@ -62,6 +83,21 @@ namespace Vsp
 		return GetWindowTitleStorage();
 	}
 
+	int32 Application::GetWindowPositionX()
+	{
+		return GetWindowPositionXStorage();
+	}
+
+	int32 Application::GetWindowPositionY()
+	{
+		return GetWindowPositionYStorage();
+	}
+
+	bool Application::IsWindowFocused()
+	{
+		return GetWindowFocusStorage();
+	}
+
 	bool Application::IsRunning()
 	{
 		return GetIsRunningStorage();
@@ -81,5 +117,16 @@ namespace Vsp
 	void Application::PublishWindowTitle(const VspString& sTitle)
 	{
 		GetWindowTitleStorage() = sTitle;
+	}
+
+	void Application::PublishWindowPosition(int32 nPositionX, int32 nPositionY)
+	{
+		GetWindowPositionXStorage() = nPositionX;
+		GetWindowPositionYStorage() = nPositionY;
+	}
+
+	void Application::PublishWindowFocus(bool bIsFocused)
+	{
+		GetWindowFocusStorage() = bIsFocused;
 	}
 }

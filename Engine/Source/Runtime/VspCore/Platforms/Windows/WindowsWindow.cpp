@@ -714,6 +714,28 @@ namespace Vsp
 
         // ── Activation ──────────────────────────────────────────────────
 
+        case WM_MOVE:
+        {
+            // Where the window's client area now sits, in screen pixels. A move is
+            // reported exactly like a resize: the host keeps the record and the
+            // game reads it through Classes/Application, so no platform value has
+            // to be reached for.
+            if (m_EventCallback)
+            {
+                WindowMoveEvent e(static_cast<int>(LOWORD(lParam)), static_cast<int>(HIWORD(lParam)));
+                m_EventCallback(e);
+            }
+            break;
+        }
+
+        case WM_SETFOCUS:
+            if (m_EventCallback) { WindowFocusEvent e(true); m_EventCallback(e); }
+            break;
+
+        case WM_KILLFOCUS:
+            if (m_EventCallback) { WindowFocusEvent e(false); m_EventCallback(e); }
+            break;
+
         case WM_ACTIVATE:
         {
             // When an exclusive-fullscreen window loses focus, minimize it
@@ -737,9 +759,11 @@ namespace Vsp
 
         case WM_DISPLAYCHANGE:
         {
-            // The display resolution changed externally. If we are in
-            // exclusive fullscreen we may need to react, but for now we
-            // simply forward the information via the resize event.
+            // The display resolution changed externally. It is forwarded as a
+            // RESIZE and nothing else is done here: the swapchain is rebuilt from
+            // the size the resize path records, which is the same path every other
+            // size change takes, so an exclusive-fullscreen window needs no second
+            // reaction of its own.
             int newWidth = static_cast<int>(LOWORD(lParam));
             int newHeight = static_cast<int>(HIWORD(lParam));
 

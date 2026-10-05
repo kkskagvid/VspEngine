@@ -63,7 +63,7 @@ namespace VspEngine.UI
 
 		// The immediate-mode layer's frame state, kept between frames so an overlay
 		// allocates nothing once it has drawn once.
-		private ImmediateUi? immediateOverlayUi;
+		private IMGUIUtility? immediateOverlayUi;
 		private UiVertex[] vertexScratch = new UiVertex[MaxVertexCount];
 		private uint[] indexScratch = new uint[MaxIndexCount];
 
@@ -248,7 +248,7 @@ namespace VspEngine.UI
 			//      they can be used in one frame.
 			if (drawImmediateOverlay != null)
 			{
-				immediateOverlayUi ??= new ImmediateUi();
+				immediateOverlayUi ??= new IMGUIUtility();
 				immediateOverlayUi.BeginFrame(input, drawList, NativeMath.BuildOrthographicPixelSpace(width, height), solidTexture!.BindlessSlot);
 				drawImmediateOverlay(immediateOverlayUi, input, width, height);
 				immediateOverlayUi.EndFrame();

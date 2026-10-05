@@ -1,8 +1,6 @@
 using System.Text;
 
 using VspEditor;
-using VspEditor.Project;
-using VspEditor.Viewports;
 
 using VspEngine;
 
@@ -42,8 +40,10 @@ namespace VspTests
 			RegisterRunner("the editor's project operations", EditorSelfTest.Run);
 			RegisterRunner("the play mode", PlayModeSelfTest.Run);
 			RegisterRunner("the editor window", EditorWindowSelfTest.Run);
-			RegisterRunner("the scene view's navigation and transform toolbar", SceneViewSelfTest.Run);
-			RegisterRunner("the editor's chrome and view state", EditorUiSelfTest.Run);
+			RegisterRunner("the editor's windows and chrome", EditorUiSelfTest.Run);
+			RegisterRunner("the shader build", ShaderBuildSelfTest.Run);
+			RegisterRunner("the immediate-mode UI controls", ImGuiUtilitySelfTest.Run);
+			RegisterRunner("the immediate-mode UI controls' refusals", ImGuiUtilitySelfTest.RunRefusals);
 		}
 
 		/// <summary>

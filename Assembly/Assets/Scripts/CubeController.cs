@@ -304,12 +304,12 @@ namespace Assembly
                 Debug.Log("CubeController: dropped again from height " + project.CubeDropHeight + " with no velocity");
 			}
 
-            if (Input.GetKeyDown(KeyCode.G))
+            if (Input.GetKeyDown(KeyCode.LeftAlt))
             {
                 Cursor.Mode = CursorMode.Visible;
                 Debug.Log("CubeController: cursor mode is " + Cursor.Mode + " - the pointer is visible and can leave the window");
             }
-            if (Input.GetKeyUp(KeyCode.G))
+            if (Input.GetKeyUp(KeyCode.LeftAlt))
             {
                 Cursor.Mode = CursorMode.Locked;
                 Debug.Log("CubeController: cursor mode is " + Cursor.Mode + " - the pointer is hidden and recentred so the mouse turns the camera without running out of screen");

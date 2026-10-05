@@ -210,9 +210,10 @@ namespace VspEngine.Rendering
 		/// Highest number of resources alive at one position of the execution
 		/// order, over the whole frame: a resource is live from the pass that first
 		/// uses it to the pass that uses it last, and every resource counts, the
-		/// two swapchain slices included. It is the number a backend with real
-		/// offscreen targets would need that many targets for - the figure the
-		/// current backend cannot yet spend on aliasing.
+		/// two swapchain slices included. It is the graph's own statistic - the
+		/// number of targets a backend that aliased transient resources would need -
+		/// and this backend allocates a target per resource instead, so no pass
+		/// depends on it.
 		/// </summary>
 		public int PeakLiveResourceCount => peakLiveResourceCount;
 

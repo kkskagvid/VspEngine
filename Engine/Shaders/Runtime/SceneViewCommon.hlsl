@@ -65,4 +65,26 @@ CONSTANT_BUFFER_END
 // comparable. A game lights its own scene through the lighting blocks.
 static const float3 k_vEditorViewLightDirection = float3(0.35f, 0.82f, 0.45f);
 
+// The FRAME'S LIGHT, declared by the two rows the engine writes into the
+// VspLighting block: xyz is the direction the light TRAVELS and w its intensity,
+// then the linear RGB colour it is lit with. It is the pass's Forward shade - the
+// one the engine's BUILT-IN pipeline draws a scene with when the project installed
+// no pipeline of its own - and the Unlit pass above deliberately reads none of it.
+CONSTANT_BUFFER(Lighting)
+    float4 LightDirection;   // offset 0   xyz = travel direction, w = intensity
+    float4 LightColor;       // offset 16  rgb = colour
+CONSTANT_BUFFER_END
+
+// The Forward shade: the frame's light on the surface, plus a floor of ambient so
+// a face turned away is dim rather than black. A light of no intensity leaves the
+// ambient, which is what an unlit scene looks like - the engine resolves the
+// scene's main directional light, and a scene that has none is lit by nothing.
+float3 SceneViewShadeLit(float3 vWorldNormal, float4 vBaseColor)
+{
+    const float3 vDirectionToLight = normalize(-LightDirection.xyz);
+    const float fDiffuse = saturate(dot(normalize(vWorldNormal), vDirectionToLight)) * LightDirection.w;
+    const float3 vAmbient = vBaseColor.rgb * 0.25f;
+    return vAmbient + (vBaseColor.rgb * LightColor.rgb * fDiffuse);
+}
+
 #endif // VSP_SCENE_VIEW_COMMON_INCLUDED

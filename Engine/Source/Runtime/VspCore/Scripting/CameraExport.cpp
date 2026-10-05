@@ -273,3 +273,42 @@ CSHARP_EXPORT uint32 VspScene_GetLiveCameraCount()
 {
 	return Vsp::Scene::Get().GetLiveCameraCount();
 }
+
+// -------------------------------------------------------------------------
+// The scene's MAIN camera: the one a render of the scene is drawn through.
+// A scene has at most one, and "none selected" is a real state - a frame
+// nobody looks at - which is why the two getters can answer 0.
+// -------------------------------------------------------------------------
+
+CSHARP_EXPORT int32 VspCamera_IsMain(uint32 uCameraHandle)
+{
+	const Vsp::Camera* pCamera = Vsp::Scene::Get().FindCamera(uCameraHandle);
+	return (pCamera != nullptr && pCamera->IsMainCamera()) ? 1 : 0;
+}
+
+CSHARP_EXPORT void VspCamera_SetIsMain(uint32 uCameraHandle, int32 bIsMain)
+{
+	if (bIsMain == 0)
+	{
+		// Only the camera that IS the main one may clear the selection; clearing it
+		// from any other camera would silently unselect somebody else's camera.
+		const Vsp::Camera* pCamera = Vsp::Scene::Get().FindCamera(uCameraHandle);
+		if (pCamera != nullptr && pCamera->IsMainCamera())
+		{
+			Vsp::Scene::Get().SetMainCamera(Vsp::k_nInvalidObjectHandle);
+		}
+		return;
+	}
+
+	Vsp::Scene::Get().SetMainCamera(uCameraHandle);
+}
+
+CSHARP_EXPORT uint32 VspScene_GetMainCamera()
+{
+	return Vsp::Scene::Get().GetMainCameraHandle();
+}
+
+CSHARP_EXPORT int32 VspScene_SetMainCamera(uint32 uCameraHandle)
+{
+	return Vsp::Scene::Get().SetMainCamera(uCameraHandle) ? 1 : 0;
+}

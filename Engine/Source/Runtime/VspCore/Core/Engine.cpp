@@ -1,5 +1,6 @@
 #include "RuntimePCH.h"
 
+#include "Classes/DirectionalLight.h"
 #include "Classes/Scene.h"
 #include "Classes/Time.h"
 #include "Common/PlatformMisc.h"
@@ -395,6 +396,24 @@ namespace Vsp
 				nBindingsFailedCheckCount, pBindingsReportText);
 		}
 
+		// The DIRECTIONAL LIGHT is arithmetic too, and it is answered here for the
+		// same reason: "one direction for every ray, no attenuation with distance,
+		// nothing about where the light stands" is a contract a scene's lighting
+		// rests on, so it is checked rather than assumed.
+		char sLightSelfTestReport[2048] = {};
+		const int32 nLightFailedCheckCount = RunDirectionalLightSelfTest(sLightSelfTestReport, sizeof(sLightSelfTestReport));
+
+		const char* pLightReportText = sLightSelfTestReport;
+		if (nLightFailedCheckCount == 0)
+		{
+			LOG_INFO(kLogTag, "{}", pLightReportText);
+		}
+		else
+		{
+			LOG_ERROR(kLogTag, "The directional-light self-test reported {} failed check(s): {}",
+				nLightFailedCheckCount, pLightReportText);
+		}
+
 		// The editor's launch policy is arithmetic over names and flags - no device,
 		// no window, no files - so it is answered the same way the shadow matrices
 		// are: once, here, and in the log.
@@ -413,6 +432,26 @@ namespace Vsp
 		{
 			LOG_ERROR(kLogTag, "The editor-engine self-test reported {} failed check(s): {}",
 				nEditorFailedCheckCount, pEditorReportText);
+		}
+
+		// THE WINDOW EVENTS are what the platform reported, and both their payloads
+		// and what the game-facing Application answers afterwards are arithmetic
+		// over those payloads - so they are answered here, once, like the
+		// matrices above. The run's own window does not exist yet, which is why
+		// the check publishes and restores rather than waiting for a real move.
+		char sWindowEventSelfTestReport[2048] = {};
+		const int32 nWindowEventFailedCheckCount = RunWindowEventSelfTest(
+			sWindowEventSelfTestReport, sizeof(sWindowEventSelfTestReport));
+
+		const char* pWindowEventReportText = sWindowEventSelfTestReport;
+		if (nWindowEventFailedCheckCount == 0)
+		{
+			LOG_INFO(kLogTag, "{}", pWindowEventReportText);
+		}
+		else
+		{
+			LOG_ERROR(kLogTag, "The window-event self-test reported {} failed check(s): {}",
+				nWindowEventFailedCheckCount, pWindowEventReportText);
 		}
 
 		LOG_INFO(kLogTag, "Physics world ready (gravity {} down, {} solver pass(es) per step, automatic step {}).",

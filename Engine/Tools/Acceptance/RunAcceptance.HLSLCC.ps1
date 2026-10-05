@@ -11,11 +11,11 @@
 
     WHAT IT DOES
       1. builds HLSLCC.exe (and HLSLCCLib, which it links),
-      2. compiles every .vsf the run ships - the game two and the engine five,
-         INCLUDING SceneView.vsf, which the editor views load, and
-         MultiviewProbe.vsf, which the multiview self-test draws with - through
-         the engine own shader verifier, which checks the container, the
-         reflection, the bindings and the SPIR-V modules the compiler wrote.
+      2. compiles every .vsf the run ships - the game two and the engine six,
+         INCLUDING SceneView.vsf, which the engine's built-in pipeline draws the
+         scene with, and MultiviewProbe.vsf, which the multiview self-test draws
+         with - through the engine own shader verifier, which checks the container,
+         the reflection, the bindings and the SPIR-V modules the compiler wrote.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.HLSLCC.ps1
