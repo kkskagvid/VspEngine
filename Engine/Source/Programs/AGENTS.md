@@ -4,9 +4,8 @@
 
 ## Structure
 ```
-|-- Programs            引擎工具程序文件夹
-|   |-- HLSLCC          HLSL Cross Compiler
-|   |-- VspBuildTool    Vsp 项目构建工具程序
+- HLSLCC          HLSL Cross Compiler
+- VspBuildTool    Vsp 项目构建工具程序
 ```
 
 ## Coding Preferences

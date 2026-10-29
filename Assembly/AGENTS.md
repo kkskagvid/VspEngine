@@ -1,6 +1,3 @@
 # AGENTS.md
 
-## Structure
-```
-|-- Assembly                脚本程序集
-```
+- Only prompt orders that are relevant to the current context should be included in this file.

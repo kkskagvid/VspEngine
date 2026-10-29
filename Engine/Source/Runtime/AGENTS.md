@@ -5,12 +5,11 @@
 
 ## Structure
 ```
-|-- Runtime             Vsp 引擎运行时程序文件夹
-|   |-- Editor          Vsp 引擎编辑器
-|   |-- Launch          
-|   |-- Tests
-|   |-- VspCore         Vsp 引擎 cpp 核心层
-|   |-- VspEngine       Vsp 引擎 C# 托管层
+- Editor          Vsp 引擎编辑器
+- Launch          
+- Tests
+- VspCore         Vsp 引擎 cpp 核心层
+- VspEngine       Vsp 引擎 C# 托管层
 ```
 
 ## Coding Preferences
