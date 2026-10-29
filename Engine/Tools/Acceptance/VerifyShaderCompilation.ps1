@@ -63,23 +63,23 @@ param(
     [string[]]$ShaderFiles = @(
         "Assembly\Assets\Shaders\LitCube.vsf",
         "Assembly\Assets\Shaders\UiQuad.vsf",
-        "Engine\Shaders\Runtime\Skybox.vsf",
-        "Engine\Shaders\Runtime\ShadowMap.vsf",
-        "Engine\Shaders\Runtime\DepthOnly.vsf",
-        "Engine\Shaders\Runtime\PostProcess.vsf",
-        # The editor's own pass: the Game and Scene views of VspEditor draw through
+        "Engine\Resources\Shaders\Runtime\Skybox.vsf",
+        "Engine\Resources\Shaders\Runtime\ShadowMap.vsf",
+        "Engine\Resources\Shaders\Runtime\DepthOnly.vsf",
+        "Engine\Resources\Shaders\Runtime\PostProcess.vsf",
+        # The editor's own pass: the Game and Scene views the Editor draws through
         # it, so a run of the editor LOADS this container. Leaving it out of the
         # compile is what made an editor run log "cannot read the shader container
         # 'SceneView.vsfo'" once per frame.
-        "Engine\Shaders\Runtime\SceneView.vsf",
+        "Engine\Resources\Shaders\Runtime\SceneView.vsf",
         # The engine's MULTIVIEW PROBE: the multiview self-test draws with it and
         # reads the view index back, so a run LOADS this container. It is the one
         # shader that declares SV_ViewID - the view index a multiview pass gives a
         # stage - which is why HLSLCC compiles at shader model 6.1.
-        "Engine\Shaders\Runtime\MultiviewProbe.vsf"),
+        "Engine\Resources\Shaders\Runtime\MultiviewProbe.vsf"),
 
     # The run tree the compiled shaders are written into and read back from.
-    # Empty means the standard "Engine\Intermediate".
+    # Empty means the standard build tree: Engine/Binaries/<Configuration>.
     [string]$OutputRoot = ""
 )
 
@@ -93,10 +93,10 @@ if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction Sile
 
 $repositoryRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
 if (-not $OutputRoot) {
-    $OutputRoot = Join-Path $repositoryRoot "Engine\Intermediate"
+    $OutputRoot = Join-Path $repositoryRoot "Engine"
 }
 $OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
-$runDirectory = Join-Path $OutputRoot "Binaries\$($Configuration)_$($Platform)"
+$runDirectory = Join-Path $OutputRoot ("Binaries\" + $Configuration)
 $hlslccPath = Join-Path $runDirectory "HLSLCC.exe"
 
 # Where the engine loads its shaders from: HLSLCC writes the .vsfo container, the
@@ -107,10 +107,11 @@ $outputDirectory = Join-Path $runDirectory "Shaders"
 # tests, so the engine's own compiled shaders are never disturbed.
 $variantOutputDirectory = Join-Path $OutputRoot "ShaderVariants"
 
-# The engine's path configuration: WHERE the compiler looks (the DXC headers,
+# The compiler's own configuration: WHERE it looks (the DXC headers,
 # dxcompiler.dll and the builtin library) is read from it, so the layout is data
-# rather than a literal inside the tool.
-$pathConfigurationFile = Join-Path $repositoryRoot "Config\VspPaths.json"
+# rather than a literal inside the tool. It travels next to the executable as
+# hlslcc.json, and the repository copy is the one this script checks.
+$pathConfigurationFile = Join-Path $repositoryRoot "Engine\Resources\hlslcc.json"
 
 # The two programmable stages a graphics pipeline has.
 $stageNames = @("vertex", "fragment")
@@ -122,19 +123,17 @@ function Add-Check([string]$name, [bool]$passed)
 }
 
 # ---------------------------------------------------------------------------
-# The path configuration
+# The compiler's configuration
 # ---------------------------------------------------------------------------
-# WHERE the compiler looks is data now (Config/VspPaths.json), which means a
-# wrong value is a typo away from silence: the compiler would fall back to the
-# built-in layout and report nothing. These checks resolve every configured path
-# the way the tools do - against the RUN DIRECTORY - and require the ones that
-# have to exist to be there.
-Add-Check "the path configuration exists" (Test-Path $pathConfigurationFile)
+# WHERE the compiler looks is data (hlslcc.json), which means a wrong value is a
+# typo away from silence: the compiler would fall back to the built-in layout and
+# report nothing. These checks resolve every configured path the way the compiler
+# does - against the RUN DIRECTORY - and require the ones that have to exist.
+Add-Check "the compiler configuration file exists" (Test-Path $pathConfigurationFile)
 
-$pathConfiguration = $null
+$compilerConfiguration = $null
 if (Test-Path $pathConfigurationFile) {
-    $pathConfiguration = Get-Content $pathConfigurationFile -Raw | ConvertFrom-Json
-    Add-Check "the path configuration has a 'paths' object" ($null -ne $pathConfiguration.paths)
+    $compilerConfiguration = Get-Content $pathConfigurationFile -Raw | ConvertFrom-Json
 }
 
 # Resolves one configured path against the run directory. A path is written with
@@ -144,55 +143,43 @@ function Resolve-ConfiguredPath([string]$relativePath) {
     return [System.IO.Path]::GetFullPath($combined)
 }
 
-if ($null -ne $pathConfiguration) {
-    $compilerPaths = $pathConfiguration.paths.hlslCompiler
-    Add-Check "the path configuration names the DXC include roots" (@($compilerPaths.dxcIncludeRoots).Count -ge 1)
+if ($null -ne $compilerConfiguration) {
+    $dxcIncludeRoots = @($compilerConfiguration.dxcIncludeRoots)
+    Add-Check "the compiler configuration names the DXC include roots" ($dxcIncludeRoots.Count -ge 1)
 
     $rootProblems = @()
-    foreach ($includeRoot in @($compilerPaths.dxcIncludeRoots)) {
+    foreach ($includeRoot in $dxcIncludeRoots) {
         $resolvedRoot = Resolve-ConfiguredPath $includeRoot
         if (-not (Test-Path (Join-Path $resolvedRoot "hlsl\vk\spirv.h"))) {
             $rootProblems += "$includeRoot -> $resolvedRoot"
         }
     }
-    Add-Check "a configured DXC include root carries hlsl\vk\spirv.h" ($rootProblems.Count -lt @($compilerPaths.dxcIncludeRoots).Count)
+    Add-Check "a configured DXC include root carries hlsl\vk\spirv.h" ($rootProblems.Count -lt $dxcIncludeRoots.Count)
     if ($rootProblems.Count -gt 0) { Write-Host "    probed: $($rootProblems -join '; ')" }
 
+    $builtinRoots = @($compilerConfiguration.builtinLibraryRelativePaths)
     $builtinProblems = @()
-    foreach ($builtinDirectory in @($compilerPaths.builtinLibraryRelativePaths)) {
+    foreach ($builtinDirectory in $builtinRoots) {
         $resolvedDirectory = Resolve-ConfiguredPath $builtinDirectory
         if (Test-Path (Join-Path $resolvedDirectory "Vsp\Common.hlsl")) { break }
         $builtinProblems += "$builtinDirectory -> $resolvedDirectory"
     }
-    Add-Check "a configured builtin library directory holds Vsp\Common.hlsl" ($builtinProblems.Count -lt @($compilerPaths.builtinLibraryRelativePaths).Count)
-    if ($builtinProblems.Count -eq @($compilerPaths.builtinLibraryRelativePaths).Count) {
+    Add-Check "a configured builtin library directory holds Vsp\Common.hlsl" ($builtinProblems.Count -lt $builtinRoots.Count)
+    if ($builtinProblems.Count -eq $builtinRoots.Count) {
         Write-Host "    probed: $($builtinProblems -join '; ')"
     }
-
-    # The run directory the engine loads its assets from: the shader containers
-    # are staged next to the executable, under the configured name.
-    $shaderDirectory = Join-Path $runDirectory $pathConfiguration.paths.shaderDirectoryName
-    Add-Check "the configured shader directory exists next to the executable" (Test-Path $shaderDirectory)
-
-    # The C# runtime the host bootstraps: one of the configured roots has to
-    # carry the host directory, or the run cannot start.
-    $engineRoot = Resolve-Path (Join-Path $repositoryRoot "..\..") -ErrorAction SilentlyContinue
-    $runtimeProblems = @()
-    $runtimeFound = $false
-    foreach ($dotNetRoot in @($pathConfiguration.paths.dotNetRootCandidates)) {
-        $resolvedRoot = Resolve-ConfiguredPath $dotNetRoot
-        if (Test-Path (Join-Path $resolvedRoot (Join-Path $pathConfiguration.paths.dotNetHostDirectoryName $pathConfiguration.paths.dotNetHostLibraryFileName))) {
-            $runtimeFound = $true
-            break
-        }
-        $runtimeProblems += "$dotNetRoot -> $resolvedRoot"
-    }
-    Add-Check "a configured .NET root carries the host library" $runtimeFound
-    if (-not $runtimeFound) { Write-Host "    probed: $($runtimeProblems -join '; ')" }
 }
 
+# The run directory the engine loads its assets from: the shader containers are
+# staged next to the executable under the engine's built-in "Shaders" name.
+Add-Check "the shader directory exists next to the executable" (Test-Path (Join-Path $runDirectory "Shaders"))
+
+# The C# runtime the host bootstraps: the host takes the runtimeconfig from the
+# run directory, so the file has to be there.
+Add-Check "the run directory carries Launch.runtimeconfig.json" (Test-Path (Join-Path $runDirectory "Launch.runtimeconfig.json"))
+
 if (-not (Test-Path $hlslccPath)) {
-    Write-Error "HLSLCC.exe was not found in $runDirectory. Build the solution first."
+    Write-Error "HLSLCC.exe was not found in $runDirectory. Build the run tree first (CMake)."
     exit 1
 }
 
@@ -1576,7 +1563,7 @@ else {
 # vertex entry point: PostVertex is defined in PostProcessCommon.hlsl, which every
 # Pass includes. The generic checks above already compile each pass on its own;
 # these prove the shape the engine's post-processing item relies on.
-$postProcessShaderPath = Join-Path $repositoryRoot "Engine\Shaders\Runtime\PostProcess.vsf"
+$postProcessShaderPath = Join-Path $repositoryRoot "Engine\Resources\Shaders\Runtime\PostProcess.vsf"
 
 if (Test-Path $postProcessShaderPath) {
     $postProcessText = Get-MaskedShaderText (Get-Content $postProcessShaderPath -Raw)
@@ -1788,7 +1775,7 @@ else {
 # go from the SOURCE (the semantic the file writes) to the REFLECTION the engine
 # reads to the MODULE the driver executes, because "the shader can tell the views
 # apart" is a claim about all three.
-$multiviewProbePath = Join-Path $repositoryRoot "Engine\Shaders\Runtime\MultiviewProbe.vsf"
+$multiviewProbePath = Join-Path $repositoryRoot "Engine\Resources\Shaders\Runtime\MultiviewProbe.vsf"
 $multiviewProbeSource = ""
 if (Test-Path $multiviewProbePath) { $multiviewProbeSource = Get-Content $multiviewProbePath -Raw }
 Add-Check "the engine's multiview probe shader exists" (Test-Path $multiviewProbePath)

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+    <!--
+      Every managed project under Engine/Source/Runtime/{Managed,Editor,Tests} is
+      one module and shares the same build contract. See Managed.Build.props.
+    -->
+    <Import Project="$(MSBuildThisFileDirectory)Managed.Build.props" />
+</Project>

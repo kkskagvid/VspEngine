@@ -37,7 +37,7 @@ Write-AcceptanceSection "Assembly"
 
 if (-not $SkipBuild)
 {
-    if (-not (Invoke-ProjectBuild -ProjectPath $assemblyProject -SolutionPath (Join-Path $repositoryRoot "VspEngine.slnx") -Configuration $Configuration -Platform $Platform -RunDirectory $runDirectory -OutputRoot $outputRoot))
+    if (-not (Invoke-ManagedProjectBuild -ProjectPath $assemblyProject -Configuration $Configuration -RunDirectory $runDirectory))
     {
         exit 1
     }
@@ -51,15 +51,22 @@ if (-not $SkipBuild)
     }
 }
 
-if (-not (Test-Path (Join-Path $runDirectory "Launch.exe")))
+if (-not (Test-Path (Join-Path $runDirectory "Launch_Game.exe")))
 {
-    Write-Host "Launch.exe was not found in $runDirectory. Build the solution first." -ForegroundColor Red
+    Write-Host "Launch_Game.exe was not found in $runDirectory. Build the run tree first (CMake + the managed projects)." -ForegroundColor Red
     exit 1
 }
 
 Enable-VulkanValidationWhenAvailable $repositoryRoot
 Get-ChildItem $runDirectory -Filter "shot*.bmp" -ErrorAction SilentlyContinue | Remove-Item -Force
 
+# THE SCHEDULE BELOW IS THE RUN'S AUTOMATION INTENT. The new Launch shell is
+# manifest-driven and exposes only the deterministic-run switches
+# (--silent/--frames/--fixed-delta-time/--width/--height); it does not parse the
+# scheduled-input/capture/resize switches, so a run started with them uses the
+# host's defaults. Keeping them here records the schedule the checks expect until
+# the host's automation hook (launch.json's startup steps) drives it again.
+#
 # 640 frames of 16.6667 ms end at 10667 ms, which covers every key, every mouse
 # move and the state lines after them. See the full runner (RunAcceptance.ps1) for
 # why each moment was chosen; the schedule is the same one, because it is the
@@ -84,10 +91,10 @@ $acceptanceArguments = @(
     "--resize", "1280x720:2300",
     "--resize", "800x600:3600")
 
-$launchExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments $acceptanceArguments -WorkingDirectory $runDirectory
+$launchExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Game.exe") -Arguments $acceptanceArguments -WorkingDirectory $runDirectory
 if ($launchExitCode -ne 0)
 {
-    Write-Host "Assembly: Launch.exe exited with code $launchExitCode." -ForegroundColor Red
+    Write-Host "Assembly: Launch_Game.exe exited with code $launchExitCode." -ForegroundColor Red
     exit 1
 }
 

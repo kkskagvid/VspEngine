@@ -1,0 +1,8 @@
+{
+  "assemblies": [
+    "Engine.Managed.dll",
+    "Engine.Managed.UI.dll",
+    "Engine.Managed.Profiler.dll",
+    "Editor.dll"
+  ]
+}

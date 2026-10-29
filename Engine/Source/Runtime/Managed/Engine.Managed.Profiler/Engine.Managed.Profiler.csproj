@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <RootNamespace>VspEngine.Profiler</RootNamespace>
+        <AssemblyName>Engine.Managed.Profiler</AssemblyName>
+    </PropertyGroup>
+
+    <!--
+      AN OPTIONAL EDITOR PLUGIN, not a part of the engine: it draws a Profiler
+      panel and the editor only loads it when the assembly sits next to the
+      executable. It therefore does not make the editor or the engine depend on
+      it - the direction is plugin -> host contract, which is why it references
+      the UI wrapper (which holds IEditorPanel) and no DllImport of its own.
+    -->
+    <ItemGroup>
+        <ProjectReference Include="..\Engine.Managed.UI\Engine.Managed.UI.csproj" />
+    </ItemGroup>
+
+</Project>

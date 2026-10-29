@@ -1,14 +1,19 @@
 {
   "_comment": [
-    "launch.json - HOW THIS RUN STARTS. The host (Launch) reads this file from",
-    "<run directory>/Resource/launch.json before it parses the command line, so",
-    "everything a deployment wants to pin - the window, the .NET runtime root, the",
-    "assemblies, the frame budget - is DATA, and the command line is the override.",
+    "launch.json - HOW A RUN STARTS. It describes ONE run: the window it opens,",
+    "the .NET runtime it bootstraps, the frame budget and the automation steps,",
+    "so everything a deployment wants to pin is DATA.",
     "",
-    "EVERY MEMBER IS OPTIONAL. A member that is missing, of the wrong type or an",
-    "empty string keeps the value the host would have used without this file: the",
-    "paths the engine's VspPaths configuration resolved, and the built-in window",
-    "defaults. A member whose name starts with '_' is a comment and is ignored.",
+    "THE MANIFEST DRIVES ASSEMBLY LOADING, not this file: Launch_Game.exe and",
+    "Launch_Editor.exe read game.manifest / editor.manifest from their own",
+    "directory and load the assemblies it names, in order. The obsolete",
+    "runtime.engineAssembly / runtime.gameAssembly members are gone with that",
+    "change - naming an assembly here would be a second place that decides what",
+    "the run loads.",
+    "",
+    "EVERY MEMBER IS OPTIONAL. A member that is missing or of the wrong type keeps",
+    "the built-in default. A member whose name starts with '_' is a comment and is",
+    "ignored.",
     "",
     "A relative runtime path is resolved the same way every other configured path",
     "is (against the executable directory, then the repository layout), so the",
@@ -16,8 +21,7 @@
     "",
     "startup.keySteps / mouseSteps / frameCaptures are the AUTOMATION hook the",
     "acceptance runs use: each entry is a scheduled input or a frame to capture,",
-    "and the command line spells the same three things as --key / --mouse /",
-    "--capture. The command line wins when both say something."
+    "so an automated run is described by data rather than by command-line flags."
   ],
 
   "window": {
@@ -30,8 +34,6 @@
 
   "runtime": {
     "dotNetRoot": "",
-    "engineAssembly": "",
-    "gameAssembly": "",
     "runtimeConfig": ""
   },
 

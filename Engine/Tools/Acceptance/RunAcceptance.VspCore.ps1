@@ -3,14 +3,17 @@
     The VspCore project acceptance test: the native engine answers for itself.
 
 .DESCRIPTION
-    WHY THIS PROJECT HAS ITS OWN RUN. VspCore is the native runtime: the object
-    model, the file service, the JSON reader and writer, the maths, the physics,
-    the collision code, the render core and the platform layer. Its answers are
+    WHY THIS PROJECT HAS ITS OWN RUN. The native runtime - the modules the
+    EngineHost.dll now aggregates: Core, RHI, Resource, World, Physics, Render and
+    Platforms - is the object model, the file service, the JSON reader and writer,
+    the maths, the physics, the collision code, the render core and the platform
+    layer. Its answers are
     the SELF-TESTS the engine carries - the resource round trip, the mesh
     generator, the collision code, the Verlet/XPBD solver and the offscreen
     rendering path - and every one of them is reported through the engine own log
-    while it starts. This script builds the native projects and then runs the demo
-    with a small frame budget, because starting the engine IS what runs them.
+    while it starts. The native projects are built by CMake into the run directory;
+    this script runs the demo with a small frame budget, because starting the
+    engine IS what runs them.
 
     Nothing about the GAME is checked here: the cube, the camera and the interface
     belong to the Assembly runner, and what the engine DRAWS belongs to the
@@ -32,34 +35,39 @@ $ErrorActionPreference = "Stop"
 $repositoryRoot = Get-RepositoryRoot
 $outputRoot = Resolve-OutputRoot $OutputRoot $repositoryRoot
 $runDirectory = Get-RunDirectory $outputRoot $Configuration $Platform
-$coreProject = Join-Path $repositoryRoot "Engine\Source\Runtime\VspCore\VspCore.vcxproj"
 
 Write-AcceptanceSection "VspCore"
 
 if (-not $SkipBuild)
 {
-    if (-not (Invoke-ProjectBuild -ProjectPath $coreProject -SolutionPath (Join-Path $repositoryRoot "VspEngine.slnx") -Configuration $Configuration -Platform $Platform -RunDirectory $runDirectory -OutputRoot $outputRoot))
-    {
-        exit 1
-    }
+    # The native runtime is a CMake build now (EngineHost.dll and its static
+    # modules); there is no per-project VCXPROJ/MSBuild step left to run here.
+    Write-Host "VspCore: using the native runtime the CMake build staged in $runDirectory."
 }
 
-if (-not (Test-Path (Join-Path $runDirectory "Launch.exe")))
+if (-not (Test-Path (Join-Path $runDirectory "Launch_Game.exe")))
 {
-    Write-Host "Launch.exe was not found in $runDirectory. Build the solution first." -ForegroundColor Red
+    Write-Host "Launch_Game.exe was not found in $runDirectory. Build the run tree first (CMake)." -ForegroundColor Red
     exit 1
 }
 
 Enable-VulkanValidationWhenAvailable $repositoryRoot
 
+# THE SCHEDULE BELOW IS THE RUN'S AUTOMATION INTENT. The new Launch shell is
+# manifest-driven and exposes only the deterministic-run switches
+# (--silent/--frames/--fixed-delta-time/--width/--height); it does not parse the
+# scheduled-input/capture/resize switches, so a run started with them uses the
+# host's defaults. Keeping them here records the schedule the checks expect until
+# the host's automation hook (launch.json's startup steps) drives it again.
+#
 # A SHORT run is enough: what is being checked is what the engine answers while it
 # starts, not what a frame shows. 90 frames of the fixed step is a second and a half
 # of engine time, which is past every self-test the engine runs.
 $coreRunArguments = @("--silent", "--frames=90", "--fixed-delta-time=16.6667", "--no-cursor-lock")
-$launchExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments $coreRunArguments -WorkingDirectory $runDirectory
+$launchExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Game.exe") -Arguments $coreRunArguments -WorkingDirectory $runDirectory
 if ($launchExitCode -ne 0)
 {
-    Write-Host "VspCore: Launch.exe exited with code $launchExitCode." -ForegroundColor Red
+    Write-Host "VspCore: Launch_Game.exe exited with code $launchExitCode." -ForegroundColor Red
     exit 1
 }
 

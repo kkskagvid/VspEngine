@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <RootNamespace>VspEngine</RootNamespace>
+        <AssemblyName>Engine.Managed</AssemblyName>
+    </PropertyGroup>
+
+    <!--
+      THE ONE P/INVOKE EXIT OF THE WHOLE RUNTIME.
+
+      Engine.Managed.dll is the managed base library and the ONLY assembly that
+      declares DllImport: every native export the engine's wrapper layer calls is
+      declared here, against the single dynamic library the engine builds,
+      "EngineHost". The UI wrapper (Engine.Managed.UI) reaches those declares
+      across the assembly boundary rather than declaring its own - that is what
+      makes "no DllImport outside Engine.Managed" a rule a build can check.
+    -->
+    <ItemGroup>
+        <!--
+          THE UI WRAPPER IS A SEPARATE MODULE that references this one (never the
+          other way round). The engine's frame still draws the interface, so the
+          few declarations that must cross the boundary - the UI P/Invoke wrapper
+          (UI/TextApi.cs) declares native text calls the UI wrapper uses - and the
+          frame/interface bridge seam are visible to it, and to nothing else.
+        -->
+        <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+            <_Parameter1>Engine.Managed.UI</_Parameter1>
+        </AssemblyAttribute>
+    </ItemGroup>
+
+    <!--
+      The engine owns runtime shaders too - the sky it paints into every frame and
+      the passes the engine itself records - and they are compiled into the same
+      place a game's are: the run directory's Shaders folder, which is the one
+      folder the runtime loads shaders from. HLSLCC turns them into the container
+      the engine reads.
+
+      The step is skipped (without failing the build) while HLSLCC.exe has not been
+      built yet, so the build works in any project order.
+    -->
+    <Target Name="CompileEngineShaders" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+        <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(EngineRoot)Tools\Build\CompileShaders.ps1&quot; -ShaderSourceDirectory &quot;$(EngineRoot)Resources\Shaders\Runtime&quot; -OutputDirectory &quot;$(EngineBinariesRoot)Shaders&quot;"
+              ContinueOnError="true" />
+    </Target>
+
+</Project>

@@ -4,7 +4,7 @@
     owns the sky and the interface, and answers for itself.
 
 .DESCRIPTION
-    WHY THIS PROJECT HAS ITS OWN RUN. VspEngine is the managed runtime: the frame
+    WHY THIS PROJECT HAS ITS OWN RUN. Engine.Managed is the managed runtime assembly: the frame
     driver, the render graph, the UI system, the shader loader and the interop
     bridge. What can break in it is what a FRAME shows and what the ENGINE owns -
     the sky, the interface, the clock, the draw list - so the checks below are
@@ -28,13 +28,13 @@ $ErrorActionPreference = "Stop"
 $repositoryRoot = Get-RepositoryRoot
 $outputRoot = Resolve-OutputRoot $OutputRoot $repositoryRoot
 $runDirectory = Get-RunDirectory $outputRoot $Configuration $Platform
-$engineProject = Join-Path $repositoryRoot "Engine\Source\Runtime\VspEngine\VspEngine.csproj"
+$engineProject = Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Engine.Managed\Engine.Managed.csproj"
 
 Write-AcceptanceSection "VspEngine"
 
 if (-not $SkipBuild)
 {
-    if (-not (Invoke-ProjectBuild -ProjectPath $engineProject -SolutionPath (Join-Path $repositoryRoot "VspEngine.slnx") -Configuration $Configuration -Platform $Platform -RunDirectory $runDirectory -OutputRoot $outputRoot))
+    if (-not (Invoke-ManagedProjectBuild -ProjectPath $engineProject -Configuration $Configuration -RunDirectory $runDirectory))
     {
         exit 1
     }
@@ -49,9 +49,9 @@ if (-not $SkipBuild)
     }
 }
 
-if (-not (Test-Path (Join-Path $runDirectory "Launch.exe")))
+if (-not (Test-Path (Join-Path $runDirectory "Launch_Game.exe")))
 {
-    Write-Host "Launch.exe was not found in $runDirectory. Build the solution first." -ForegroundColor Red
+    Write-Host "Launch_Game.exe was not found in $runDirectory. Build the run tree first (CMake + the managed projects)." -ForegroundColor Red
     exit 1
 }
 
@@ -63,15 +63,21 @@ Get-ChildItem $runDirectory -Filter "shot*.bmp" -ErrorAction SilentlyContinue | 
 # layout and a code canvas, and reports what the engine did with them. The
 # scheduled keys and captures are the demo OWN, so they are not scheduled here:
 # this run needs frames, not input.
+#
+# THE RUN IS THE MANIFEST'S NOW: Launch_Game.exe reads game.manifest from its own
+# directory (the old --assembly/--editor launch switches are gone). The
+# frame/capture schedule below is the run's automation intent; the new Launch
+# shell does not parse those switches, so the run uses the host's defaults until
+# the automation hook drives them again.
 $engineRunArguments = @(
     "--silent", "--frames=120", "--fixed-delta-time=16.6667", "--no-cursor-lock",
     "--capture", "40:shot0_initial.bmp",
     "--capture", "100:shot1_later.bmp")
 
-$launchExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments $engineRunArguments -WorkingDirectory $runDirectory
+$launchExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Game.exe") -Arguments $engineRunArguments -WorkingDirectory $runDirectory
 if ($launchExitCode -ne 0)
 {
-    Write-Host "VspEngine: Launch.exe exited with code $launchExitCode." -ForegroundColor Red
+    Write-Host "VspEngine: Launch_Game.exe exited with code $launchExitCode." -ForegroundColor Red
     exit 1
 }
 

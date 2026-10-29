@@ -37,8 +37,8 @@
     the cube centred and a moving object is therefore invisible in a still frame.
 #>
 param(
-    # Directory holding Launch.exe and the shots written by the acceptance run.
-    [string]$RunDirectory = "Engine\Intermediate\Binaries\Debug_x64",
+    # Directory holding the Launch executables and the shots written by the acceptance run.
+    [string]$RunDirectory = "Engine\Binaries\Debug",
 
     # Whether the run being analysed SCHEDULED the game's sky-material swap. The
     # swap happens partway through the DEMO schedule, so a shorter run - the engine's

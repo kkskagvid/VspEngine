@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+    <!--
+      THE MANAGED TREE'S BUILD CONTRACT.
+
+      Every managed project of this repository is one MODULE: a class library with
+      no runtimeconfig of its own (the C++ host supplies Launch.runtimeconfig.json
+      and starts CoreCLR through hostfxr), built for net10.0/x64 and staged next to
+      EngineHost.dll and the Launch executables in Engine/Binaries/<Configuration>/.
+
+      This file is imported by Engine/Source/Runtime/Managed/Directory.Build.props
+      (so every project under Managed/ inherits it) and by
+      Assembly/Directory.Build.props (the game project, which lives outside the
+      managed tree). No MSBuild solution file is needed or used: a project is built
+      with "dotnet build <project>.csproj -c Debug|Release".
+
+      NOTHING HERE IS WRITTEN INTO THE SOURCE TREE: obj/ and bin/ stay inside each
+      project's own directory, and the assemblies land in Engine/Binaries/<Config>.
+      The paths below are resolved from THIS file's directory
+      (Engine/Source/Runtime/Managed), which is why the game project can import it
+      too: "$(MSBuildThisFileDirectory)" always names the directory of the file the
+      property is written in.
+    -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <LangVersion>latest</LangVersion>
+
+        <!-- The C++ host supplies its own runtimeconfig.json (Launch.runtimeconfig.json). -->
+        <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+        <GenerateDependencyFile>false</GenerateDependencyFile>
+
+        <OutputType>Library</OutputType>
+        <Platforms>x64</Platforms>
+        <PlatformTarget>x64</PlatformTarget>
+
+        <!-- The host has already decided which assembly goes where: no TFM/RID/configuration folder under the output directory. -->
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+        <AppendConfigurationToOutputPath>false</AppendConfigurationToOutputPath>
+        <AppendPlatformToOutputPath>false</AppendPlatformToOutputPath>
+
+        <!-- Never compile anything from the working directories. -->
+        <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+
+        <!--
+          Engine/ is THREE levels above this file (Engine/Source/Runtime/Managed),
+          and every managed assembly of a run is staged in
+          Engine/Binaries/<Configuration>, next to EngineHost.dll and the Launch
+          executables that host them.
+        -->
+        <EngineRoot>$(MSBuildThisFileDirectory)..\..\..\</EngineRoot>
+        <EngineBinariesRoot>$(EngineRoot)Binaries\$(Configuration)\</EngineBinariesRoot>
+        <OutputPath>$(EngineBinariesRoot)</OutputPath>
+        <OutDir>$(OutputPath)</OutDir>
+        <PackageOutputPath>$(OutputPath)</PackageOutputPath>
+
+        <!-- A module is consumed as an assembly, never as a compile-time reference assembly of its own. -->
+        <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    </PropertyGroup>
+</Project>

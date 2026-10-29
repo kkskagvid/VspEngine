@@ -9,7 +9,8 @@
     the project configuration, .vmeta, .assets), the play mode, its navigation and its views - none
     of which needs the demo scene, and none of which the demo run can check
     directly. This script runs the editor two ways, and BOTH of them are the
-    editor AS THE APPLICATION (--editor), which is the only way it opens:
+    editor AS THE APPLICATION (Launch_Editor.exe reads editor.manifest), which is
+    the only way it opens:
 
       1. a plain run, which is what registers the scene codec and runs every suite
          that registered itself (VspTests.dll: the YAML layer, the .vmeta codec,
@@ -35,18 +36,17 @@ $ErrorActionPreference = "Stop"
 $repositoryRoot = Get-RepositoryRoot
 $outputRoot = Resolve-OutputRoot $OutputRoot $repositoryRoot
 $runDirectory = Get-RunDirectory $outputRoot $Configuration $Platform
-$editorProject = Join-Path $repositoryRoot "Engine\Source\Runtime\Editor\VspEditor.csproj"
-$testsProject = Join-Path $repositoryRoot "Engine\Source\Runtime\Tests\VspTests.csproj"
-$solutionPath = Join-Path $repositoryRoot "VspEngine.slnx"
+$editorProject = Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Editor\Editor.csproj"
+$testsProject = Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Tests\VspTests.csproj"
 
 Write-AcceptanceSection "VspEditor"
 
 if (-not $SkipBuild)
 {
     # The editor, and the TEST ASSEMBLY that carries its suites: the suites live in
-    # their own project (Engine/Source/Runtime/Tests) so neither the editor nor the
+    # their own project (Engine/Source/Runtime/Managed/Tests) so neither the editor nor the
     # engine is compiled with its own tests.
-    if (-not (Invoke-ProjectBuild -ProjectPath $testsProject -SolutionPath $solutionPath -Configuration $Configuration -Platform $Platform -RunDirectory $runDirectory -OutputRoot $outputRoot))
+    if (-not (Invoke-ManagedProjectBuild -ProjectPath $testsProject -Configuration $Configuration -RunDirectory $runDirectory))
     {
         exit 1
     }
@@ -61,9 +61,9 @@ if (-not $SkipBuild)
     }
 }
 
-if (-not (Test-Path (Join-Path $runDirectory "Launch.exe")))
+if (-not (Test-Path (Join-Path $runDirectory "Launch_Editor.exe")))
 {
-    Write-Host "Launch.exe was not found in $runDirectory. Build the solution first." -ForegroundColor Red
+    Write-Host "Launch_Editor.exe was not found in $runDirectory. Build the run tree first (CMake + the managed projects)." -ForegroundColor Red
     exit 1
 }
 
@@ -83,22 +83,28 @@ function Add-EditorFailure([string]$description)
 }
 
 # ---------------------------------------------------------------------------
-# 1. The editor AS THE APPLICATION (--editor), driven from the keyboard.
+# 1. The editor AS THE APPLICATION (Launch_Editor.exe), driven from the keyboard.
 #    THIS is the run the editor SUITES report through: starting the editor is
 #    what registers the codecs and runs every suite that registered itself, so
 #    the suite summaries below are read out of THIS log.
 # ---------------------------------------------------------------------------
+# THE SCHEDULE BELOW IS THE RUN'S AUTOMATION INTENT. The new Launch shell is
+# manifest-driven and exposes only the deterministic-run switches
+# (--silent/--frames/--fixed-delta-time/--width/--height); it does not parse the
+# scheduled-input/capture/resize switches, so a run started with them uses the
+# host's defaults. Keeping them here records the schedule the checks expect until
+# the host's automation hook (launch.json's startup steps) drives it again.
+#
 # F5 (0x74) starts a play session and F6 (0x75) ends it: the play controls are what
 # this run drives from the keyboard, and starting a session is also what asks
 # VspBuildTool for the shaders the session runs with.
 $standaloneArguments = @(
     "--silent", "--frames=180", "--fixed-delta-time=16.6667",
-    "--editor",
     "--key", "0x74:0", "--key", "0x75:0")
 # The helper WAITS for the image and returns its exit code, so the run's exit code is
 # what this reads; piping it to Out-Null would throw the code away and leave the check
 # below comparing nothing.
-$standaloneExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments $standaloneArguments -WorkingDirectory $runDirectory
+$standaloneExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Editor.exe") -Arguments $standaloneArguments -WorkingDirectory $runDirectory
 $standaloneLog = Get-LatestRunLog $runDirectory
 if ($standaloneExitCode -ne 0)
 {
@@ -162,18 +168,17 @@ if (Test-LogContains $standaloneLog "cannot read the shader container")
 # ---------------------------------------------------------------------------
 # 2. The scene goes to disk and comes back
 # ---------------------------------------------------------------------------
-Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @(
+Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Editor.exe") -Arguments @(
     "--silent", "--frames=120", "--fixed-delta-time=16.6667",
-    "--editor", "--key", "0x71:0") -WorkingDirectory $runDirectory | Out-Null
+    "--key", "0x71:0") -WorkingDirectory $runDirectory | Out-Null
 $saveLog = Get-LatestRunLog $runDirectory
 if (-not (Test-LogContains $saveLog "Editor: saved the scene to the project's default scene"))
 {
     Add-EditorFailure "the editor saving the scene to the project default scene"
 }
 
-Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @(
-    "--silent", "--frames=120", "--fixed-delta-time=16.6667",
-    "--editor") -WorkingDirectory $runDirectory | Out-Null
+Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Editor.exe") -Arguments @(
+    "--silent", "--frames=120", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
 $reloadLog = Get-LatestRunLog $runDirectory
 
 if (-not (Test-LogContains $reloadLog "Editor: read the project's default scene .* .[1-9][0-9]* object.s.."))

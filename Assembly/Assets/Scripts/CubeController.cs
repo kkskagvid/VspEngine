@@ -7,7 +7,7 @@ using VspEngine;
 namespace Assembly
 {
 	/// <summary>
-	/// Acceptance demo living in the game Assembly (Assembly.dll): it drives the
+	/// Acceptance demo living in the game Assembly (GameAssembly.dll): it drives the
 	/// grey cube the render pipeline draws.
 	///
 	///   W / A / S / D   push the cube over the ground, relative to the camera

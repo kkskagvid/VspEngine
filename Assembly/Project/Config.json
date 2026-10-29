@@ -2,7 +2,7 @@
   "project": {
     "name": "Assembly",
     "version": "1.0.0",
-    "gameAssembly": "Assembly.dll",
+    "gameAssembly": "GameAssembly.dll",
     "defaultScene": "Scenes/Demo.assets"
   },
 
@@ -33,9 +33,11 @@
       { "source": "Ui", "destination": "Ui" }
     ],
     "files": [
-      { "source": "Assembly.dll", "destination": "Assembly.dll" },
-      { "source": "VspEngine.dll", "destination": "VspEngine.dll" },
-      { "source": "VspEditor.dll", "destination": "VspEditor.dll" }
+      { "source": "GameAssembly.dll", "destination": "GameAssembly.dll" },
+      { "source": "Engine.Managed.dll", "destination": "Engine.Managed.dll" },
+      { "source": "Engine.Managed.UI.dll", "destination": "Engine.Managed.UI.dll" },
+      { "source": "Editor.dll", "destination": "Editor.dll" },
+      { "source": "Engine.Managed.Profiler.dll", "destination": "Engine.Managed.Profiler.dll" }
     ]
   }
 }

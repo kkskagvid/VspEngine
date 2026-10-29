@@ -14,12 +14,13 @@
         RunAcceptance.VspEditor.ps1 the editor: codecs, views, play, scene file
 
     THIS script is still the thing to run before a release: it is the same
-    comprehensive end-to-end run it always was - one solution build, every shader,
+    comprehensive end-to-end run it always was - one build tree, every shader,
     the whole demo and every check - because that is what "the whole project has no
     errors" means. Run a per-project script while you are working on that project;
     run this one when the whole project has to be answered for.
 
-    Builds the solution (unless -SkipBuild is given), runs the demo with a
+    Builds the managed projects on top of the native tree the CMake build staged
+    (unless -SkipBuild is given), runs the demo with a
     deterministic frame clock (-fixed-delta-time), captures the frames the
     checks analyse, and fails when the engine reported an error or wrote a
     warning into its log.
@@ -59,7 +60,7 @@ param(
     [switch]$SkipBuild,
 
     # The run tree the build fills and the demo is run from. Empty means the
-    # standard "Engine\Intermediate".
+    # standard build tree: Engine/Binaries/<Configuration>.
     [string]$OutputRoot = ""
 )
 
@@ -67,23 +68,24 @@ $ErrorActionPreference = "Stop"
 
 $repositoryRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
 
-# WHERE the run tree is. It is "Engine\Intermediate" by default, which is what a
-# plain solution build produces. A host that cannot overwrite a file an earlier
-# build left behind can point the whole run - and the build that fills it -
-# somewhere else with -OutputRoot, so the acceptance test stays runnable instead
-# of being blocked by one stale artifact.
+# WHERE the run tree is. It is Engine/Binaries/<Configuration> by default, which
+# is where BOTH halves of the build meet now: CMake stages EngineHost.dll and the
+# Launch executables there, and the managed projects stage their assemblies and
+# content beside them. A host that cannot overwrite a file an earlier build left
+# behind can point the whole run - and the build that fills it - somewhere else
+# with -OutputRoot, so the acceptance test stays runnable instead of being blocked
+# by one stale artifact.
 if (-not $OutputRoot) {
-    $OutputRoot = Join-Path $repositoryRoot "Engine\Intermediate"
+    $OutputRoot = Join-Path $repositoryRoot "Engine"
 }
 $OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
-$runDirectory = Join-Path $OutputRoot "Binaries\${Configuration}_${Platform}"
-$solutionPath = Join-Path $repositoryRoot "VspEngine.slnx"
+$runDirectory = Join-Path $OutputRoot ("Binaries\" + $Configuration)
 
 # ---------------------------------------------------------------------------
 # Starting an engine run
 # ---------------------------------------------------------------------------
-# Every run has to be WAITED for: Launch.exe is a GUI-subsystem image, and
-# PowerShell's call operator does not wait for one - it would return while the
+# Every run has to be WAITED for: the Launch executables are GUI-subsystem images,
+# and PowerShell's call operator does not wait for one - it would return while the
 # demo is still opening its window. ShellExecuteEx (what Start-Process uses) is
 # the first choice because it hands back the process object directly; a CONFINED
 # host - a sandbox, a restricted CI job - refuses it with ERROR_CANCELLED while
@@ -118,28 +120,36 @@ function Start-EngineRun {
 }
 
 if (-not $SkipBuild) {
-    # MSBuild is located through vswhere (the same lookup VspBuildTool uses);
-    # an msbuild on PATH is the fallback.
-    $msbuild = $null
-    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-    if (Test-Path $vswhere) {
-        $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
-    }
-    if (-not $msbuild) {
-        $msbuild = "msbuild"
+    # THERE IS NO SOLUTION BUILD ANY MORE. The managed modules are SDK-style
+    # projects built with the .NET SDK, and the native runtime - EngineHost.dll,
+    # the Launch executables, HLSLCC and VspBuildTool - is built by CMake into the
+    # same run directory. This runner builds the managed side and then checks the
+    # native side is staged, which is the whole of "the project is built".
+    $managedProjects = @(
+        (Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Engine.Managed\Engine.Managed.csproj"),
+        (Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Engine.Managed.UI\Engine.Managed.UI.csproj"),
+        (Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Engine.Managed.Profiler\Engine.Managed.Profiler.csproj"),
+        (Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Editor\Editor.csproj"),
+        (Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Tests\VspTests.csproj"),
+        (Join-Path $repositoryRoot "Assembly\Assembly.csproj"))
+
+    foreach ($managedProject in $managedProjects) {
+        Write-Host "Building $managedProject ($Configuration) ..."
+        & dotnet build $managedProject -c $Configuration ("-p:EngineBinariesRoot=" + $runDirectory + "\\") /v:m /nologo
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "The build failed with exit code $LASTEXITCODE."
+            exit 1
+        }
     }
 
-    Write-Host "Building $Configuration|$Platform ..."
-    & $msbuild $solutionPath /restore /p:Configuration=$Configuration /p:Platform=$Platform `
-        /p:EngineIntermediateRoot=$OutputRoot "/p:OutDir=$runDirectory\\" /v:m /nologo /nodeReuse:false /m:1
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "The build failed with exit code $LASTEXITCODE."
+    if (-not (Test-Path (Join-Path $runDirectory "EngineHost.dll"))) {
+        Write-Error "The native runtime (EngineHost.dll) is not staged in $runDirectory; build the native tree with CMake first."
         exit 1
     }
 }
 
-if (-not (Test-Path (Join-Path $runDirectory "Launch.exe"))) {
-    Write-Error "Launch.exe was not found in $runDirectory."
+if (-not (Test-Path (Join-Path $runDirectory "Launch_Game.exe"))) {
+    Write-Error "Launch_Game.exe was not found in $runDirectory."
     exit 1
 }
 
@@ -190,6 +200,13 @@ Get-ChildItem $runDirectory -Filter "shot*.bmp" -ErrorAction SilentlyContinue | 
 # the orbit covers (and of the ground pulling the camera in), and the LOG checks
 # are what assert on them, because a cube seen from straight below has no lit top
 # face to measure and one seen from straight above has nothing else in frame.
+#
+# THE SCHEDULE BELOW IS THE RUN'S AUTOMATION INTENT. The new Launch shell is
+# manifest-driven and exposes only the deterministic-run switches
+# (--silent/--frames/--fixed-delta-time/--width/--height); it does not parse the
+# scheduled-input/capture/resize switches, so a run started with them uses the
+# host's defaults. Keeping them here records the schedule the checks expect until
+# the host's automation hook (launch.json's startup steps) drives it again.
 #
 # 640 frames of 16.6667 ms end at 10667 ms, which covers every key, every mouse
 # move and the state lines after them.
@@ -282,10 +299,10 @@ Write-Host "Running the acceptance demo from $runDirectory ..."
 # ("the operation was canceled by the user", ERROR_CANCELLED) while CreateProcess
 # still works, so the call operator is the fallback: it runs the very same image
 # with the very same arguments and leaves the exit code in $LASTEXITCODE.
-$launchExecutablePath = Join-Path $runDirectory "Launch.exe"
+$launchExecutablePath = Join-Path $runDirectory "Launch_Game.exe"
 $launchExitCode = Start-EngineRun -ExecutablePath $launchExecutablePath -Arguments $acceptanceArguments -WorkingDirectory $runDirectory
 if ($launchExitCode -ne 0) {
-    Write-Error "Launch.exe exited with code $launchExitCode."
+    Write-Error "Launch_Game.exe exited with code $launchExitCode."
     exit 1
 }
 
@@ -805,7 +822,7 @@ $bindingBytes = [System.BitConverter]::GetBytes([uint32]5)
 Copy-Item $containerPath $backupPath -Force
 [System.IO.File]::WriteAllBytes($containerPath, $containerBytes)
 try {
-    Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=20", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
+    Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Game.exe") -Arguments @("--silent", "--frames=20", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
     $badLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
     $rejection = Select-String -Path $badLog.FullName -Pattern "declares the uniform block 'VspPerCamera' .* at binding 5"
 }
@@ -872,7 +889,7 @@ if ($sampledImageOffset -lt 0) {
 Copy-Item $containerPath $backupPath -Force
 [System.IO.File]::WriteAllBytes($containerPath, $staleBytes)
 try {
-    Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=20", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
+    Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Game.exe") -Arguments @("--silent", "--frames=20", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
     $staleLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
     $staleRejection = Select-String -Path $staleLog.FullName -Pattern "at set 0 binding 2, but the engine provides it at set 1 binding 0"
 }
@@ -927,7 +944,7 @@ try {
         # document it cannot parse, which would silently leave the capacity unforced.
         Set-Content -Path $engineConfigurationPath -Value $forcedConfiguration -Encoding ASCII
 
-        Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=30", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
+        Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Game.exe") -Arguments @("--silent", "--frames=30", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
         $forcedLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
 
         # The long run's own rule, applied to these short ones: an error or a
@@ -966,7 +983,7 @@ try {
 "@
     Set-Content -Path $engineConfigurationPath -Value $invalidConfiguration -Encoding ASCII
 
-    $invalidExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=5", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory
+    $invalidExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Game.exe") -Arguments @("--silent", "--frames=5", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory
     $invalidLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
     $invalidRefusal = Select-String -Path $invalidLog.FullName -Pattern "the bindless texture capacity 5000 is not one of the engine's capacities"
 }
@@ -993,7 +1010,7 @@ Write-Output "The engine refused a capacity it does not have: $($invalidRefusal.
 # and held it at the centre of the window, and that it gave the pointer back
 # when the window closed - a cursor left hidden would follow the user out.
 # ---------------------------------------------------------------------------
-Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=30", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
+Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Game.exe") -Arguments @("--silent", "--frames=30", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
 $cursorLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
 $pointerTaken = Select-String -Path $cursorLog.FullName -Pattern "Cursor locked: the pointer is hidden and held at the centre of the window"
 $pointerReturned = Select-String -Path $cursorLog.FullName -Pattern "Cursor released: the pointer is the user's again"
@@ -1011,14 +1028,14 @@ Write-Output "The engine hid the pointer while the game held it, and gave it bac
 # ---------------------------------------------------------------------------
 # The editor, which is what the ENGINE's immediate-mode interface is for.
 #
-# There is ONE way to open it: a run that asks to HOST the editor (--editor),
-# in which VspEditor.dll IS the application and nothing else is in the window. Its
+# There is ONE way to open it: the run uses Launch_Editor.exe, whose manifest names
+# Editor.dll as the application - the editor IS what the window shows. Its
 # windows are drawn through the immediate-mode layer into the frame's own draw list,
 # and the editor reports what they drew - which is the only way to tell from the
 # outside that the windows answered with real content (the scene's objects, the
 # selection's fields, the project's items).
 # ---------------------------------------------------------------------------
-Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @("--silent", "--frames=180", "--fixed-delta-time=16.6667", "--editor") -WorkingDirectory $runDirectory | Out-Null
+Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Editor.exe") -Arguments @("--silent", "--frames=180", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
 $editorLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
 # All three windows have to answer with content: the scene's objects, the selected
 # object's fields, and the project's items. An editor that drew only its frames
@@ -1127,31 +1144,29 @@ if ($editorCheckFailures.Count -gt 0) {
 Write-Output "The editor's codecs, project operations and windows answered for themselves."
 
 # ---------------------------------------------------------------------------
-# VspEditor AS A PROGRAM.
+# THE EDITOR AS A PROGRAM.
 #
-# The editor is a separate managed assembly; naming it as the GAME assembly makes
-# it the application: the run starts with no game, the editor loads as the run's
-# own module and takes the window. The engine still opens, paints and draws the
-# interface every frame, so this run shows the editor's windows with nothing else in
-# them. THIS is the run the editor's play controls are driven from the keyboard in,
+# The editor is a separate managed assembly; the editor manifest names it as the
+# application: the run starts with no game, Editor.dll loads as the run's own module
+# and takes the window. The engine still opens, paints and draws the interface every
+# frame, so this run shows the editor's windows with nothing else in them. THIS is the run the editor's play controls are driven from the keyboard in,
 # and the one above is where its suites and its project report come from.
 # ---------------------------------------------------------------------------
-# ONE SWITCH: --editor. The core (VspCore's EditorEngine) resolves the editor
-# assembly beside the executable and makes it the run's application, so nothing
-# here has to know the editor's file name or where it was staged.
+# NO SWITCH ANY MORE: the executable IS the choice. Launch_Editor.exe reads
+# editor.manifest from its own directory and loads the editor as the run's
+# application, so nothing here has to know the editor's file name.
 # TWO KEYS ARE SCHEDULED here, because the PLAY CONTROLS are what this run has to
 # prove: F5 (0x74) at 800 ms starts a session, and F6 (0x75) 300 ms later ends it -
 # the same path a person's click on the dock takes. 180 frames of 16.6667 ms is
 # three seconds of engine time, so both presses are due well inside the run.
-Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @(
+Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Editor.exe") -Arguments @(
     "--silent", "--frames=180", "--fixed-delta-time=16.6667",
-    "--editor",
     "--key", "0x74:0", "--key", "0x75:0") -WorkingDirectory $runDirectory | Out-Null
 $standaloneLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
 
 $standaloneFailures = @()
-if (-not (Select-String -Path $standaloneLog.FullName -Pattern "game assembly: .*VspEditor\.dll")) {
-    $standaloneFailures += "the run naming VspEditor.dll as its game assembly"
+if (-not (Select-String -Path $standaloneLog.FullName -Pattern "game assembly is Editor\.dll")) {
+    $standaloneFailures += "the run naming Editor.dll as its game assembly"
 }
 if (-not (Select-String -Path $standaloneLog.FullName -Pattern "\[EditorEngine\] This run hosts the editor")) {
     $standaloneFailures += "the editor engine reporting that this run hosts the editor"
@@ -1203,17 +1218,16 @@ if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: the play
 # is being checked is the whole round trip through the file: the parent chain, and the
 # cube's geometry, which only comes back because the record carries it.
 # ---------------------------------------------------------------------------
-Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @(
+Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Editor.exe") -Arguments @(
     "--silent", "--frames=120", "--fixed-delta-time=16.6667",
-    "--editor", "--key", "0x71:0") -WorkingDirectory $runDirectory | Out-Null
+    "--key", "0x71:0") -WorkingDirectory $runDirectory | Out-Null
 $saveLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
 if (-not (Select-String -Path $saveLog.FullName -Pattern "Editor: saved the scene to the project's default scene")) {
     $standaloneFailures += "the editor saving the scene it is editing to the project's default scene"
 }
 
-Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch.exe") -Arguments @(
-    "--silent", "--frames=120", "--fixed-delta-time=16.6667",
-    "--editor") -WorkingDirectory $runDirectory | Out-Null
+Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Editor.exe") -Arguments @(
+    "--silent", "--frames=120", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
 $reloadLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
 
 # THE FILE ITSELF: a scene asset names its kind, carries the PARENT LINK as a record
@@ -1247,7 +1261,7 @@ if ($standaloneFailures.Count -gt 0) {
     }
     exit 1
 }
-Write-Output "The editor runs as a program: VspEditor.dll is the run's own application assembly."
+Write-Output "The editor runs as a program: Editor.dll is the run's own application assembly."
 
 Write-Output ""
 Write-Output "Acceptance test passed."

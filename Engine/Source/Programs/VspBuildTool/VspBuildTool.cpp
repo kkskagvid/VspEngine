@@ -3,16 +3,17 @@
 // -------------------------------------------------------------------------
 // Lightweight build system / stager for the engine.
 //
-//   - (optional) invokes MSBuild on VspEngine.slnx,
-//   - copies the runtime executables (VspCore = the native runtime,
-//     VspEngine + Assembly = the managed assemblies, Launch = the host)
-//     together with the necessary companion files into the run directory,
+//   - (optional) invokes the build of the run's projects,
+//   - copies the runtime executables (EngineHost.dll = the native runtime,
+//     Engine.Managed + Engine.Managed.UI + Engine.Managed.Profiler + Editor +
+//     GameAssembly = the managed assemblies, Launch_Game/Launch_Editor = the
+//     hosts) together with the necessary companion files into the run directory,
 //   - ensures the C# runtime is reachable from the run directory through
 //     the same relative layout the engine resolves ("..\..\..\Binaries\dotnet").
 //
-// The staged run directory follows the structure of the current
-// Intermediate\Binaries\Debug_x64 directory: everything the host needs at
-// runtime sits flat next to Launch.exe.
+// The staged run directory is FLAT: everything the host needs at runtime sits in
+// one configuration directory, Engine\Binaries\<Configuration>, next to the
+// Launch executables.
 //
 // Windows-only file operations are kept behind #if VSP_PLATFORM_WINDOWS,
 // mirroring the engine's Common encapsulation pattern.
@@ -471,21 +472,33 @@ struct StageFileEntry
 	const wchar_t* pAlternateSourcePath;   // Used when the bin dir does not hold the file.
 };
 
-// Every file the host needs next to Launch.exe. The order mirrors the
-// Intermediate\Binaries\Debug_x64 layout (flat, next to the executable).
+// Every file a host needs next to the Launch executables. The list is FLAT -
+// Engine\Binaries\<Configuration> is the one run directory - and it names the
+// managed modules the manifests load: the engine and its UI wrapper, the
+// optional profiler plugin, the editor and the game. There are no .deps.json
+// files any more: the managed projects are staged without one and the host
+// supplies the runtimeconfig.
 static const StageFileEntry k_sStageFiles[] =
 {
-	{ L"Launch.exe",              nullptr },
-	{ L"Launch.pdb",              nullptr },
+	{ L"Launch_Game.exe",         nullptr },
+	{ L"Launch_Game.pdb",         nullptr },
+	{ L"Launch_Editor.exe",       nullptr },
+	{ L"Launch_Editor.pdb",       nullptr },
 	{ L"Launch.runtimeconfig.json", L"Engine\\Source\\Runtime\\Launch\\Config\\Launch.runtimeconfig.json" },
-	{ L"VspCore.dll",             nullptr },
-	{ L"VspCore.pdb",             nullptr },
-	{ L"VspEngine.dll",           nullptr },
-	{ L"VspEngine.pdb",           nullptr },
-	{ L"VspEngine.deps.json",     nullptr },
-	{ L"Assembly.dll",            nullptr },
-	{ L"Assembly.pdb",            nullptr },
-	{ L"Assembly.deps.json",      nullptr },
+	{ L"game.manifest",           nullptr },
+	{ L"editor.manifest",         nullptr },
+	{ L"EngineHost.dll",          nullptr },
+	{ L"EngineHost.pdb",          nullptr },
+	{ L"Engine.Managed.dll",      nullptr },
+	{ L"Engine.Managed.pdb",      nullptr },
+	{ L"Engine.Managed.UI.dll",   nullptr },
+	{ L"Engine.Managed.UI.pdb",   nullptr },
+	{ L"Engine.Managed.Profiler.dll", nullptr },
+	{ L"Engine.Managed.Profiler.pdb", nullptr },
+	{ L"Editor.dll",              nullptr },
+	{ L"Editor.pdb",              nullptr },
+	{ L"GameAssembly.dll",        nullptr },
+	{ L"GameAssembly.pdb",        nullptr },
 	{ L"vulkan-1.dll",            nullptr },
 	// The HLSL cross compiler travels with the run directory: the shader step
 	// below runs it, and it doubles as the offline tool.
@@ -1638,7 +1651,7 @@ static bool DetermineRepositoryRoot(BuildToolOptions& outOptions)
 		return false;
 	}
 
-	// Derive from the executable: <root>\Engine\Intermediate\Binaries\<cfg>_<platform>\VspBuildTool.exe
+	// Derive from the executable: <root>\Engine\Binaries\<Configuration>\VspBuildTool.exe
 	wchar_t sExecutablePath[k_nMaxPathLength] = {};
 #if VSP_PLATFORM_WINDOWS
 	::GetModuleFileNameW(nullptr, sExecutablePath, k_nMaxPathLength);

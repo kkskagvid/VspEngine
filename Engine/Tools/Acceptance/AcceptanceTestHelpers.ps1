@@ -8,11 +8,11 @@
     so a change to one project paid for every other project test. Each project
     now has its own runner next to this file:
 
-        VspCore   -> RunAcceptance.VspCore.ps1
-        HLSLCC    -> RunAcceptance.HLSLCC.ps1
-        VspEngine -> RunAcceptance.VspEngine.ps1
-        Assembly  -> RunAcceptance.Assembly.ps1
-        VspEditor -> RunAcceptance.VspEditor.ps1
+        HLSLCC         -> RunAcceptance.HLSLCC.ps1
+        VspCore        -> RunAcceptance.VspCore.ps1
+        Engine.Managed -> RunAcceptance.VspEngine.ps1
+        GameAssembly   -> RunAcceptance.Assembly.ps1
+        Editor         -> RunAcceptance.VspEditor.ps1
 
     and RunAcceptance.ps1 runs them all, which is the full-project run.
 
@@ -39,66 +39,51 @@ function Get-RepositoryRoot
     return (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
 }
 
-# The tree a build fills. Empty means the standard Engine/Intermediate.
+# The tree a build fills. Empty means the standard build tree: CMake stages the
+# native runtime (EngineHost.dll, the Launch executables) and the managed build
+# stages its assemblies and content in Engine/Binaries/<Configuration>.
 function Resolve-OutputRoot([string]$outputRoot, [string]$repositoryRoot)
 {
     if (-not $outputRoot)
     {
-        $outputRoot = Join-Path $repositoryRoot "Engine\Intermediate"
+        $outputRoot = Join-Path $repositoryRoot "Engine"
     }
     return [System.IO.Path]::GetFullPath($outputRoot)
 }
 
-# The directory the run executable and assets live in.
+# The directory the run executables, the content and the managed assemblies live
+# in. The build tree is FLAT now - one directory per configuration, no platform
+# suffix: Engine/Binaries/<Configuration>. -Platform is kept in the parameter list
+# because every caller still passes it; it no longer names a directory.
 function Get-RunDirectory([string]$outputRoot, [string]$configuration, [string]$platform)
 {
-    return Join-Path $outputRoot ("Binaries\" + $configuration + "_" + $platform)
+    return Join-Path $outputRoot ("Binaries\" + $configuration)
 }
 
 # ---------------------------------------------------------------------------
 # Building
 # ---------------------------------------------------------------------------
+# There is no MSBuild solution any more. The managed modules are SDK-style
+# projects under Engine/Source/Runtime/Managed (and Assembly/ for the game) and
+# are built with the .NET SDK; the native runtime (EngineHost.dll, the Launch
+# executables, HLSLCC and VspBuildTool) is built by CMake into the same run
+# directory. An acceptance script therefore BUILDS THE MANAGED PROJECTS and
+# CHECKS WHAT THE BUILD TREE ALREADY HOLDS for the native side.
 
-# MSBuild, located through vswhere (the same lookup VspBuildTool uses); an
-# msbuild on PATH is the fallback.
-function Get-MSBuildPath
-{
-    $programFilesX86 = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
-    $vswhere = Join-Path $programFilesX86 "Microsoft Visual Studio\Installer\vswhere.exe"
-    if (Test-Path $vswhere)
-    {
-        $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
-        if ($msbuild) { return $msbuild }
-    }
-    return "msbuild"
-}
-
-# Builds one project (or the whole solution when ProjectPath is empty) into the
-# run directory. Returns true when the build succeeded.
-function Invoke-ProjectBuild
+# Builds one MANAGED project into the run directory. The project's own
+# Managed.Build.props stages its assembly (and the assemblies it references) into
+# Engine/Binaries/<Configuration>; -EngineBinariesRoot points that staging at the
+# run directory the caller resolved, which is what makes -OutputRoot work.
+function Invoke-ManagedProjectBuild
 {
     param(
         [string]$ProjectPath,
-        [string]$SolutionPath,
         [string]$Configuration,
-        [string]$Platform,
-        [string]$RunDirectory,
-        [string]$OutputRoot
+        [string]$RunDirectory
     )
 
-    $target = if ($ProjectPath) { $ProjectPath } else { $SolutionPath }
-    $msbuild = Get-MSBuildPath
-    $outDirArgument = "/p:OutDir=" + $RunDirectory + "\"
-
-    # SolutionDir is passed EXPLICITLY: a project invoked on its own does not have
-    # one (MSBuild only sets it when a .sln/.slnx is the target), and every project
-    # in this tree resolves its output tree and its post-build staging against it.
-    # Without it a per-project script would build into the wrong directory and the
-    # staging step would fail.
-    $solutionDirectory = Split-Path -Parent $SolutionPath
-
-    Write-Host "Building $target ($Configuration|$Platform) ..."
-    & $msbuild $target /restore /p:Configuration=$Configuration /p:Platform=$Platform "/p:SolutionDir=$solutionDirectory\" /p:EngineIntermediateRoot=$OutputRoot $outDirArgument /v:m /nologo /nodeReuse:false /m:1
+    Write-Host "Building $ProjectPath ($Configuration) ..."
+    & dotnet build $ProjectPath -c $Configuration ("-p:EngineBinariesRoot=" + $RunDirectory + "\") /v:m /nologo
     if ($LASTEXITCODE -ne 0)
     {
         Write-Host "The build failed with exit code $LASTEXITCODE." -ForegroundColor Red
@@ -110,8 +95,8 @@ function Invoke-ProjectBuild
 # ---------------------------------------------------------------------------
 # Running the engine
 # ---------------------------------------------------------------------------
-# Every run has to be WAITED for: Launch.exe is a GUI-subsystem image, and
-# the PowerShell call operator does not wait for one - it would return while the
+# Every run has to be WAITED for: the Launch executables are GUI-subsystem images,
+# and the PowerShell call operator does not wait for one - it would return while the
 # demo is still opening its window. ShellExecuteEx (what Start-Process uses) is
 # the first choice because it hands back the process object directly; a CONFINED
 # host - a sandbox, a restricted CI job - refuses it with ERROR_CANCELLED while

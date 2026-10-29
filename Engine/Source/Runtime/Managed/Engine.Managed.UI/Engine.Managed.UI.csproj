@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <RootNamespace>VspEngine.UI</RootNamespace>
+        <AssemblyName>Engine.Managed.UI</AssemblyName>
+    </PropertyGroup>
+
+    <!--
+      THE UI WRAPPER: the retained-mode and immediate-mode interface layers on top
+      of the engine. It is a module of its own so a run that shows no interface
+      does not pay for it, and it depends one way only - it references the engine
+      (Engine.Managed.dll); the engine never references it.
+
+      IT DECLARES NO DllImport. The three native text calls it needs are declared
+      in Engine.Managed (UI/TextApi.cs, the one P/Invoke exit) and reached across
+      the assembly boundary.
+    -->
+    <ItemGroup>
+        <ProjectReference Include="..\Engine.Managed\Engine.Managed.csproj" />
+    </ItemGroup>
+
+</Project>

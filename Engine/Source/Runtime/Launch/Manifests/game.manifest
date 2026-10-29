@@ -1,0 +1,7 @@
+{
+  "assemblies": [
+    "Engine.Managed.dll",
+    "Engine.Managed.UI.dll",
+    "GameAssembly.dll"
+  ]
+}

@@ -370,3 +370,16 @@ Intermediate*/
 
 # VspEngine - generated shader header (CompileShaders.ps1)
 Engine/Source/Runtime/VspCore/Graphics/Vulkan/Shaders/ShaderBinary.h
+# CMake build trees (generated)
+Build/
+Build-*/
+.cmake-build/
+# CMake-staged run directories (the third-party Engine/Binaries/dotnet, ICU,
+# freetype and Vulkan import libraries above stay tracked).
+Engine/Binaries/Debug/
+Engine/Binaries/Release/
+
+# Managed (C#) intermediate/output directories. The assemblies themselves are
+# staged into Engine/Binaries/<Configuration> by the build contract.
+**/obj/
+**/bin/
