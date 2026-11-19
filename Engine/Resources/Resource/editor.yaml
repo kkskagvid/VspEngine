@@ -1,0 +1,184 @@
+# VspEngine configuration (YAML). JSON is deprecated; see docs/Yaml-Configuration.md.
+
+# editor.yaml - THE EDITOR'S OWN BUSINESS VALUES.
+# 
+# This is Editor.dll's document. It is read through Engine.Managed's
+# configuration facade (VspEngine.EngineConfiguration, backed by the native
+# Core/Config loader): dotted keys, no built-in fallback in code, a missing key
+# reported once.
+# 
+# UNITS: colours are linear RGBA in [0,1] (or the 8-bit value the editor has
+# always used, converted on read); sizes are pixels; times are milliseconds.
+# window/paths are DEFAULTS a project or deployment may repoint.
+colors:
+  windowBackground:
+    - 0.1569
+    - 0.1569
+    - 0.1569
+    - 1
+  panelBackground:
+    - 0.2196
+    - 0.2196
+    - 0.2196
+    - 1
+  titleBackground:
+    - 0.1765
+    - 0.1765
+    - 0.1765
+    - 1
+  headerBackground:
+    - 0.2353
+    - 0.2353
+    - 0.2353
+    - 1
+  inputBackground:
+    - 0.1647
+    - 0.1647
+    - 0.1647
+    - 1
+  border:
+    - 0.098
+    - 0.098
+    - 0.098
+    - 1
+  text:
+    - 0.8235
+    - 0.8235
+    - 0.8235
+    - 1
+  textDim:
+    - 0.5882
+    - 0.5882
+    - 0.5882
+    - 1
+  textBright:
+    - 1
+    - 1
+    - 1
+    - 1
+  textFaint:
+    - 0.4784
+    - 0.4784
+    - 0.4784
+    - 1
+  selection:
+    - 0.1725
+    - 0.3647
+    - 0.5294
+    - 1
+  hover:
+    - 0.2824
+    - 0.2824
+    - 0.2824
+    - 1
+iconColors:
+  fallback:
+    - 0.6039
+    - 0.6039
+    - 0.6039
+    - 1
+  hierarchy:
+    - 0.7216
+    - 0.7216
+    - 0.7216
+    - 1
+  inspector:
+    - 0.6078
+    - 0.6824
+    - 0.7686
+    - 1
+  project:
+    - 0.8314
+    - 0.6902
+    - 0.3843
+    - 1
+  play:
+    - 0.498
+    - 0.7686
+    - 0.4196
+    - 1
+  pause:
+    - 1
+    - 0.8471
+    - 0.4196
+    - 1
+  stop:
+    - 0.8784
+    - 0.4157
+    - 0.4157
+    - 1
+  save:
+    - 0.5608
+    - 0.6471
+    - 0.7529
+    - 1
+  create:
+    - 0.4784
+    - 0.7647
+    - 0.4196
+    - 1
+metrics:
+  menuBarHeight: 24
+  toolbarHeight: 30
+  statusBarHeight: 20
+  rowHeight: 20
+  panelGap: 3
+  fieldNameWidth: 110
+  titleBarHeight: 22
+  resizeGripSize: 14
+  undockDistance: 24
+  windowPadding: 2
+  minimumLeftColumnWidth: 180
+  minimumRightColumnWidth: 200
+  defaultLeftColumnWidth: 288
+  defaultRightColumnWidth: 330
+  fontPixelSize: 11
+  hierarchyExpandMarkerSize: 11
+  hierarchyScrollbarWidth: 10
+  hierarchyIndentPerDepth: 14
+  hierarchyScrollRowsPerWheelStep: 3
+  projectScrollbarWidth: 10
+  projectFolderColumnWidth: 150
+  inspectorAxisLetterWidth: 12
+strings:
+  hierarchyWindowTitle: Hierarchy
+  inspectorWindowTitle: Inspector
+  projectWindowTitle: Project
+catalog:
+  addableComponents:
+    - Mesh Filter
+    - Mesh Renderer
+    - Camera
+    - Directional Light
+    - Box Collider
+    - Sphere Collider
+    - Rigidbody
+  builtinMeshNames:
+    - Cube
+    - Sphere
+    - Plane
+  assetTypes:
+    - Scene
+    - Material
+    - Texture
+    - Audio
+    - Unknown
+project:
+  directoryName: Project
+  configFileName: Config.yaml
+  defaultProjectName: Project
+  defaultVersion: 1.0.0
+  defaultSceneAssetPath: Scenes/Demo.assets
+  defaultTargetPlatform: x64
+  defaultTargetConfiguration: Debug
+  compileShadersAtBuild: true
+  saveFormat: Yaml
+  shaderSourceDirectory: Shaders
+  assetDirectory: Assets
+  sourceDirectory: .
+  outputDirectory: .
+  packageOutputDirectory: Package
+tools:
+  buildToolFileName: VspBuildTool.exe
+  compilerFileName: HLSLCC.exe
+  timeoutMilliseconds: 120000

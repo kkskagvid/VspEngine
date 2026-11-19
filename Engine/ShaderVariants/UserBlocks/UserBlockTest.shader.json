@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "name": "Vsp/UserBlockTest",
+  "source": "C:\\Users\\Yulin\\Desktop\\Project\\VspEngine\\Engine\\Tools\\Acceptance\\Assets\\UserBlockTest.vsf",
+  "baseName": "UserBlockTest",
+  "renderQueue": 2000,
+  "properties": [
+    { "name": "_Tint", "displayName": "Tint", "type": "Color", "defaults": [1, 1, 1, 1] }
+  ],
+  "keywordGroups": [
+  ],
+  "passCount": 1,
+  "variantCount": 1,
+  "passes": [
+    { "index": 0, "name": "Pass0", "lightMode": "Forward" }
+  ],
+  "variants": [
+    {
+      "index": 0,
+      "key": "",
+      "keywordStateIndices": [],
+      "passes": [
+        {
+          "index": 0,
+          "name": "Pass0",
+          "lightMode": "Forward",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "PassVertex",
+              "file": "UserBlockTest.vert.spv",
+              "byteCount": 1032,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 16,
+              "resources": [
+                { "name": "VspOwnFirstBlock", "kind": "uniformBuffer", "set": 0, "binding": 8, "descriptorCount": 1 },
+                { "name": "VspOwnSecondBlock", "kind": "uniformBuffer", "set": 0, "binding": 9, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "PassFragment",
+              "file": "UserBlockTest.frag.spv",
+              "byteCount": 824,
+              "inputCount": 0,
+              "outputCount": 1,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 16,
+              "resources": [
+                { "name": "VspOwnFirstBlock", "kind": "uniformBuffer", "set": 0, "binding": 8, "descriptorCount": 1 },
+                { "name": "VspOwnSecondBlock", "kind": "uniformBuffer", "set": 0, "binding": 9, "descriptorCount": 1 }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

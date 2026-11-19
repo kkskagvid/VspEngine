@@ -217,10 +217,14 @@ namespace Vsp
 		// lifetime, so it has to be able to construct it.
 		friend class EngineServices;
 
-		RenderCore() = default;
+		// Reads its policy once, on first use: the frame CLEAR COLOUR and the
+		// default SHADOW DISTANCE come from Core/EngineSettings (engine.yaml
+		// render section), and the command / draw-block limits come from
+		// Resource/render.yaml. No value is spelled in this class.
+		RenderCore();
 
 		// Appends one command, dropping it (with a single warning) once the
-		// frame reached k_nMaxRecordedCommandCount.
+		// frame reached its configured command limit.
 		RhiCommand& AddCommand(RhiCommandType eType);
 
 		bool m_bFrameBegun = false;
@@ -268,9 +272,15 @@ namespace Vsp
 
 		ArrayList<RhiCommand> m_Commands;
 
-		// Receives commands recorded past k_nMaxRecordedCommandCount so an
+		// Receives commands recorded past the configured command limit so an
 		// over-long frame degrades instead of corrupting the list.
 		RhiCommand m_DiscardedCommand;
+
+		// Render policy read from render.yaml: the command ceiling a frame may
+		// record, and the per-draw/material block slots a frame may set (the
+		// engine's documented capacities are the upper bounds).
+		uint32 m_uMaxRecordedCommandCount = 0;
+		uint32 m_uMaxDrawConstantBufferCount = 0;
 	};
 #pragma warning(pop)
 }

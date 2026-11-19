@@ -1,0 +1,79 @@
+{
+  "source": "C:\\Users\\Yulin\\Desktop\\Project\\VspEngine\\Engine\\Resources\\Shaders\\Runtime\\MultiviewProbe.vsf",
+  "shader": "Vsp/MultiviewProbe",
+  "stageCount": 2,
+  "stages": [
+  {
+    "stage": "vertex",
+    "entryPoint": "ProbeVertex",
+    "pass": "Probe",
+    "lightMode": "Forward",
+    "inputs": [
+      {
+        "name": "",
+        "location": 0,
+        "builtIn": true,
+        "class": "scalar",
+        "components": 1,
+        "byteSize": 4
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "location": 0,
+        "builtIn": true,
+        "class": "vector",
+        "components": 4,
+        "byteSize": 16
+      }
+    ],
+    "resources": [],
+    "constantBuffers": [],
+    "inputCount": 1,
+    "outputCount": 1,
+    "resourceCount": 0,
+    "constantBufferCount": 0,
+    "constantBufferMemberCount": 0,
+    "largestConstantBufferByteSize": 0
+  },
+  {
+    "stage": "fragment",
+    "entryPoint": "ProbeFragment",
+    "pass": "Probe",
+    "lightMode": "Forward",
+    "inputs": [
+      {
+        "name": "",
+        "location": 0,
+        "builtIn": true,
+        "class": "scalar",
+        "components": 1,
+        "byteSize": 4
+      }
+    ],
+    "outputs": [
+      {
+        "name": "out.var.SV_Target0",
+        "location": 0,
+        "builtIn": false,
+        "class": "vector",
+        "components": 4,
+        "byteSize": 16
+      }
+    ],
+    "resources": [
+      { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1, "elementByteSize": 16 }
+    ],
+    "constantBuffers": [
+      { "name": "VspPreDraw", "set": 0, "binding": 1, "byteSize": 16, "members": [{ "name": "ViewStep", "offset": 0, "byteSize": 16 }] }
+    ],
+    "inputCount": 1,
+    "outputCount": 1,
+    "resourceCount": 1,
+    "constantBufferCount": 1,
+    "constantBufferMemberCount": 1,
+    "largestConstantBufferByteSize": 16
+  }
+  ]
+}

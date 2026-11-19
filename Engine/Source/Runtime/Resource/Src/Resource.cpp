@@ -6,7 +6,8 @@
 #include "Core/FileSystem.h"
 #include "Core/PlatformMisc.h"
 #include "Core/VspPathBuilder.h"
-#include "Core/Json/JsonWriter.h"
+#include "Core/Yaml/YamlReader.h"
+#include "Core/Yaml/YamlWriter.h"
 #include "Core/Logging/Log.h"
 
 namespace Vsp
@@ -16,8 +17,8 @@ namespace Vsp
 	// The self-test writes two documents next to whatever the process is working
 	// in and removes them again; the names are here so the two calls that use them
 	// cannot drift apart.
-	static constexpr const char* k_pSelfTestDocumentName = "ResourceSelfTest.json";
-	static constexpr const char* k_pSelfTestCreatedDocumentName = "ResourceSelfTestCreated.json";
+	static constexpr const char* k_pSelfTestDocumentName = "ResourceSelfTest.yaml";
+	static constexpr const char* k_pSelfTestCreatedDocumentName = "ResourceSelfTestCreated.yaml";
 
 	namespace
 	{
@@ -60,7 +61,7 @@ namespace Vsp
 		const VspString& sRoot = GetRootStorage();
 
 		// A name that is already ABSOLUTE, or a root nobody set, is used as given:
-		// turning "C:\assets\x.json" into "<root>\C:\assets\x.json" is never what
+		// turning "C:\assets\x.yaml" into "<root>\C:\assets\x.yaml" is never what
 		// a caller meant.
 		const bool bIsAbsolute = !sResourceName.IsEmpty() &&
 			(sResourceName.GetData()[0] == '\\' || sResourceName.GetData()[0] == '/' ||
@@ -124,33 +125,27 @@ namespace Vsp
 		return FileSystem::WriteFileBytes(ResolvePath(sResourceName), pBytes, nByteCount);
 	}
 
-	bool Resource::LoadJson(const VspString& sResourceName, JsonValue& outValue)
+	bool Resource::LoadYaml(const VspString& sResourceName, YamlValue& outValue)
 	{
-		outValue = JsonValue();
+		outValue = YamlValue();
 
 		const VspString sPath = ResolvePath(sResourceName);
-		std::string sText;
-		if (!FileSystem::ReadFileText(sPath, sText))
-		{
-			return false;
-		}
-
 		VspString sErrorText;
-		if (!JsonReader::Parse(sText.c_str(), outValue, sErrorText))
+		if (!YamlReader::ParseFile(sPath, outValue, sErrorText))
 		{
 			LOG_ERROR(kLogTag, "The document '{}' could not be parsed: {}", sPath.GetData(), sErrorText.GetData());
-			outValue = JsonValue();
+			outValue = YamlValue();
 			return false;
 		}
 		return true;
 	}
 
-	bool Resource::SaveJson(const VspString& sResourceName, const JsonValue& Value, bool bPrettyPrint)
+	bool Resource::SaveYaml(const VspString& sResourceName, const YamlValue& Value)
 	{
-		return JsonWriter::WriteFile(ResolvePath(sResourceName), Value, bPrettyPrint);
+		return YamlWriter::WriteFile(ResolvePath(sResourceName), Value);
 	}
 
-	bool Resource::CreateJsonDocument(const VspString& sResourceName)
+	bool Resource::CreateYamlDocument(const VspString& sResourceName)
 	{
 		const VspString sPath = ResolvePath(sResourceName);
 		if (PlatformMisc::DoesFileExist(sPath))
@@ -161,9 +156,9 @@ namespace Vsp
 			return false;
 		}
 
-		JsonValue emptyDocument;
+		YamlValue emptyDocument;
 		emptyDocument.SetObject();
-		return JsonWriter::WriteFile(sPath, emptyDocument, true);
+		return YamlWriter::WriteFile(sPath, emptyDocument);
 	}
 
 	int32 Resource::RunSelfTest(char* pOutUtf8, int32 nCapacityBytes)
@@ -183,53 +178,61 @@ namespace Vsp
 		// array and a nested object.
 		const VspString sGreeting("hi \"there\"\nbye");
 
-		JsonValue document;
+		YamlValue document;
 		document.SetObject();
 		document.AddMember("greeting").SetString(sGreeting);
 		document.AddMember("n").SetNumber(2.0);
 		document.AddMember("ratio").SetNumber(0.5);
 		document.AddMember("flag").SetBoolean(true);
 
-		JsonValue& tags = document.AddMember("tags");
+		YamlValue& tags = document.AddMember("tags");
 		tags.SetArray();
 		tags.AddElement().SetString(VspString("a"));
 		tags.AddElement().SetString(VspString("b"));
 
-		JsonValue& child = document.AddMember("child");
+		YamlValue& child = document.AddMember("child");
 		child.SetObject();
 		child.AddMember("id").SetNumber(7.0);
 
 		// 1..6 - the text, and what reading it back gives.
-		VspString sCompactText;
-		JsonWriter::Write(document, sCompactText, false);
-		AppendCheck(sReport, !sCompactText.IsEmpty(), "the writer produced text", nCheckCount, nFailedCheckCount);
+		VspString sDocumentText;
+		YamlWriter::Write(document, sDocumentText);
+		AppendCheck(sReport, !sDocumentText.IsEmpty(), "the writer produced text", nCheckCount, nFailedCheckCount);
 
-		JsonValue reparsed;
+		YamlValue reparsed;
 		VspString sParseErrorText;
-		const bool bParsed = JsonReader::Parse(sCompactText.GetData(), reparsed, sParseErrorText);
+		const bool bParsed = YamlReader::Parse(sDocumentText.GetData(), reparsed, sParseErrorText);
 		AppendCheck(sReport, bParsed, "the text it wrote parses back", nCheckCount, nFailedCheckCount);
 
 		VspString sReparsedText;
-		JsonWriter::Write(reparsed, sReparsedText, false);
+		YamlWriter::Write(reparsed, sReparsedText);
 		AppendCheck(sReport,
-			bParsed && sReparsedText.Equals(sCompactText),
+			bParsed && sReparsedText.Equals(sDocumentText),
 			"writing the parsed document again is the same text",
 			nCheckCount, nFailedCheckCount);
 
+		VspString sGreetingReadBack;
 		AppendCheck(sReport,
-			bParsed && std::strcmp(reparsed["greeting"].GetString().GetData(), sGreeting.GetData()) == 0,
+			bParsed && reparsed["greeting"].TryGetString(sGreetingReadBack) && sGreetingReadBack.Equals(sGreeting),
 			"a string with a quote and a newline survives the round trip",
 			nCheckCount, nFailedCheckCount);
 
+		double dNumberReadBack = 0.0;
+		double dRatioReadBack = 0.0;
+		bool bFlagReadBack = false;
+		int32 nChildId = 0;
 		AppendCheck(sReport,
-			bParsed && reparsed["n"].GetNumber() == 2.0 && reparsed["ratio"].GetNumber() == 0.5 &&
-				reparsed["flag"].GetBoolean() && reparsed["tags"].GetElementCount() == 2u &&
-				reparsed["child"]["id"].GetNumber() == 7.0,
+			bParsed &&
+				reparsed["n"].TryGetNumber(dNumberReadBack) && dNumberReadBack == 2.0 &&
+				reparsed["ratio"].TryGetNumber(dRatioReadBack) && dRatioReadBack == 0.5 &&
+				reparsed["flag"].TryGetBoolean(bFlagReadBack) && bFlagReadBack &&
+				reparsed["tags"].GetElementCount() == 2u &&
+				reparsed["child"]["id"].TryGetInt(nChildId) && nChildId == 7,
 			"the numbers, the boolean, the array and the nested object come back",
 			nCheckCount, nFailedCheckCount);
 
 		AppendCheck(sReport,
-			bParsed && std::strcmp(sReparsedText.GetData(), sCompactText.GetData()) == 0,
+			bParsed && sReparsedText.Equals(sDocumentText),
 			"the round trip is stable (a second write matches the first)",
 			nCheckCount, nFailedCheckCount);
 
@@ -237,15 +240,16 @@ namespace Vsp
 		const VspString sDocumentName(k_pSelfTestDocumentName);
 		Delete(sDocumentName);
 
-		AppendCheck(sReport, SaveJson(sDocumentName, document), "the document was saved", nCheckCount, nFailedCheckCount);
+		AppendCheck(sReport, SaveYaml(sDocumentName, document), "the document was saved", nCheckCount, nFailedCheckCount);
 		AppendCheck(sReport, Exists(sDocumentName), "the saved document exists", nCheckCount, nFailedCheckCount);
 		AppendCheck(sReport, GetByteSize(sDocumentName) > 0u, "the saved document is not empty", nCheckCount, nFailedCheckCount);
 
-		JsonValue loaded;
-		const bool bLoaded = LoadJson(sDocumentName, loaded);
+		YamlValue loaded;
+		const bool bLoaded = LoadYaml(sDocumentName, loaded);
 		AppendCheck(sReport, bLoaded, "the document was loaded back", nCheckCount, nFailedCheckCount);
+		VspString sLoadedGreeting;
 		AppendCheck(sReport,
-			bLoaded && std::strcmp(loaded["greeting"].GetString().GetData(), sGreeting.GetData()) == 0,
+			bLoaded && loaded["greeting"].TryGetString(sLoadedGreeting) && sLoadedGreeting.Equals(sGreeting),
 			"the loaded document holds what was saved",
 			nCheckCount, nFailedCheckCount);
 
@@ -255,11 +259,11 @@ namespace Vsp
 		Delete(sCreatedDocumentName);
 
 		AppendCheck(sReport,
-			CreateJsonDocument(sCreatedDocumentName) && Exists(sCreatedDocumentName),
+			CreateYamlDocument(sCreatedDocumentName) && Exists(sCreatedDocumentName),
 			"creating a document makes the file",
 			nCheckCount, nFailedCheckCount);
 		AppendCheck(sReport,
-			!CreateJsonDocument(sDocumentName),
+			!CreateYamlDocument(sDocumentName),
 			"creating a document that exists writes nothing and says so",
 			nCheckCount, nFailedCheckCount);
 

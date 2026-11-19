@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  VspEngine.props - THE VISUAL STUDIO BUILD CONTRACT.
+
+  Every native project of the repository (the .vcxproj files under
+  Engine/Source) imports this one property sheet, so a module compiles and lands
+  where it does under the CMake build. Keeping the contract in ONE file is what
+  makes "a module is one .vcxproj with its sources and its dependencies" true:
+  a project file names what is UNIQUE to it, and everything that all native
+  projects share is decided here.
+
+  The three things decided here:
+
+   1. WHERE things are. The repository root (VspRoot), the run directory
+      (Engine/Binaries/<Configuration>) and the intermediate directory
+      (Engine/Intermediate/Object/<Configuration>_<Platform>) are the same
+      layout CMake/EngineModule.cmake and CMakeLists.txt define for CMake, so
+      both build systems fill the same run directory - one build can replace a
+      binary another build produced.
+
+   2. WHAT the compiler is told. C++20, C11, /utf-8 (the sources contain
+      non-ASCII text and string literals), /permissive- and /W3 - the same
+      switches CMake/EngineModule.cmake applies. /EHsc is kept because the CMake
+      build uses it; nothing in the runtime relies on exception support being
+      off, and HLSLCC - the one consumer that sets _HAS_EXCEPTIONS=0 - overrides
+      what it needs in its own project.
+
+   3. WHERE the third-party libraries are. They are PREBUILT static libraries
+      and headers under Engine/Source/Thirdparty and Engine/Binaries (see
+      README "Building"); nothing here builds them. FreeType and ICU ship a
+      release and a debug flavour because the linker refuses to mix a release
+      CRT static library into an /MDd image (LNK2038), so the configuration
+      picks the matching pair.
+
+  The toolset is named in the project files (v145, Visual Studio 2026) and not
+  here: a project opened on its own must still say which toolset it wants.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+
+  <!-- ======================================================================
+       The repository layout.
+
+       This file lives in <repository>/MSBuild, so one level up is the root.
+       Every path below is derived from VspRoot and therefore works for a
+       project at any depth, for a build started from the solution and for a
+       project built on its own (Visual Studio builds a single project with
+       "$(SolutionDir)" undefined, which is why the solution directory is never
+       used here).
+       ====================================================================== -->
+  <PropertyGroup Label="VspEngineLayout">
+    <VspRoot>$(MSBuildThisFileDirectory)..\</VspRoot>
+    <VspEngineRoot>$(VspRoot)Engine\</VspEngineRoot>
+    <VspSourceRoot>$(VspEngineRoot)Source\</VspSourceRoot>
+    <VspRuntimeRoot>$(VspSourceRoot)Runtime\</VspRuntimeRoot>
+    <VspThirdPartyRoot>$(VspSourceRoot)Thirdparty\</VspThirdPartyRoot>
+    <VspBinariesRoot>$(VspEngineRoot)Binaries\</VspBinariesRoot>
+    <VspIntermediateRoot>$(VspEngineRoot)Intermediate\</VspIntermediateRoot>
+
+    <!-- The run directory: everything a run reads sits flat next to the
+         executables, which is the layout Launch and the managed host expect. -->
+    <VspRunDir>$(VspBinariesRoot)$(Configuration)\</VspRunDir>
+
+    <!--
+      Paths WITHOUT a trailing separator, for COMMAND LINES ONLY.
+
+      Windows parses "C:\path\to\dir\" as an escaped quote, so a path that
+      ends in a separator cannot be passed to a program as "...\dir\" - the
+      argument is swallowed and the program sees a truncated command line. The
+      properties above keep their separator because they are concatenated into
+      other paths; these two are the same directories in a form that is safe to
+      quote as an argument (they also have no trailing separator, which is what
+      xcopy wants when the destination is an existing directory).
+    -->
+    <VspRootPath>$(MSBuildThisFileDirectory)..</VspRootPath>
+    <VspRunPath>$(VspBinariesRoot)$(Configuration)</VspRunPath>
+
+    <!-- Object files, build logs and the static libraries themselves. -->
+    <VspIntermediateDir>$(VspIntermediateRoot)Object\$(Configuration)_$(Platform)\</VspIntermediateDir>
+    <VspLibDir>$(VspIntermediateDir)lib\</VspLibDir>
+  </PropertyGroup>
+
+  <!-- ======================================================================
+       The third-party libraries, per configuration.
+
+       These mirror CMake/EngineThirdParty.cmake exactly: the same imported
+       targets, the same libraries. The "Release" branch is the default so an
+       unknown configuration still links something consistent instead of
+       nothing.
+       ====================================================================== -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'" Label="VspEngineThirdPartyDebug">
+    <VspFreeTypeLib>$(VspBinariesRoot)freetype\freetyped.lib</VspFreeTypeLib>
+    <VspICULib>$(VspBinariesRoot)ICU\icud.lib</VspICULib>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' != 'Debug'" Label="VspEngineThirdPartyRelease">
+    <VspFreeTypeLib>$(VspBinariesRoot)freetype\freetype.lib</VspFreeTypeLib>
+    <VspICULib>$(VspBinariesRoot)ICU\icu.lib</VspICULib>
+  </PropertyGroup>
+  <PropertyGroup Label="VspEngineThirdParty">
+    <VspVulkanLib>$(VspBinariesRoot)Vulkun\vulkan-1.lib</VspVulkanLib>
+  </PropertyGroup>
+
+  <!-- ======================================================================
+       Output directories.
+
+       A library is an intermediate artifact and lands in the intermediate tree;
+       everything a run needs (the EngineHost.dll, the Launch executables and the
+       tools) lands in the run directory next to the managed assemblies and the
+       staged content. That split is what keeps the run directory to what a run
+       actually reads.
+       ====================================================================== -->
+  <PropertyGroup Label="VspEngineOutput">
+    <OutDir Condition="'$(ConfigurationType)' == 'StaticLibrary'">$(VspLibDir)</OutDir>
+    <OutDir Condition="'$(ConfigurationType)' != 'StaticLibrary'">$(VspRunDir)</OutDir>
+    <IntDir>$(VspIntermediateDir)$(ProjectName)\</IntDir>
+  </PropertyGroup>
+
+  <!-- An executable is started from the run directory: the engine resolves its
+       paths against the executable's own directory, so the debugger must start
+       the process there too. -->
+  <PropertyGroup Condition="'$(ConfigurationType)' == 'Application'" Label="VspEngineDebugger">
+    <LocalDebuggerWorkingDirectory>$(VspRunDir)</LocalDebuggerWorkingDirectory>
+    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+  </PropertyGroup>
+
+  <!-- ======================================================================
+       The compiler contract - identical for every native project and every
+       configuration. A project overrides only what makes it different.
+       ====================================================================== -->
+  <ItemDefinitionGroup Label="VspEngineCompiler">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <LanguageStandard_C>stdc11</LanguageStandard_C>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <PreprocessorDefinitions>UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <TreatWarningAsError>false</TreatWarningAsError>
+      <ExternalWarningLevel>Level3</ExternalWarningLevel>
+      <SuppressStartupBanner>true</SuppressStartupBanner>
+    </ClCompile>
+    <Link>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalLibraryDirectories>$(VspLibDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <SubSystem>NotSet</SubSystem>
+      <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
+      <SuppressStartupBanner>true</SuppressStartupBanner>
+    </Link>
+    <Lib>
+      <SuppressStartupBanner>true</SuppressStartupBanner>
+    </Lib>
+    <ResourceCompile>
+      <PreprocessorDefinitions>UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+
+  <!-- ======================================================================
+       Debug: no optimization, the debug CRT (/MDd, which also defines _DEBUG
+       for Platform.h) and a PDB next to the binary.
+       ====================================================================== -->
+  <ItemDefinitionGroup Condition="'$(Configuration)' == 'Debug'" Label="VspEngineDebug">
+    <ClCompile>
+      <Optimization>Disabled</Optimization>
+      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <LinkIncremental>true</LinkIncremental>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <!-- ======================================================================
+       Release: optimize, but do NOT turn on whole-program optimization: the
+       CMake build of this repository never enables LTCG, and a static library
+       built with /GL cannot be linked into an image that was not.
+       ====================================================================== -->
+  <ItemDefinitionGroup Condition="'$(Configuration)' != 'Debug'" Label="VspEngineRelease">
+    <ClCompile>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <LinkIncremental>false</LinkIncremental>
+    </Link>
+  </ItemDefinitionGroup>
+
+</Project>

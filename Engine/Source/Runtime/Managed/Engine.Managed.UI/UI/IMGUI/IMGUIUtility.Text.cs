@@ -49,11 +49,11 @@ namespace VspEngine.UI.IMGUI
 				return text;
 			}
 
-			const string Ellipsis = "...";
-			float ellipsisWidth = MeasureTextWidth(font, Ellipsis);
+			string ellipsis = ConfiguredEllipsis;
+			float ellipsisWidth = MeasureTextWidth(font, ellipsis);
 			if (ellipsisWidth >= maximumWidth)
 			{
-				return Ellipsis;
+				return ellipsis;
 			}
 
 			int lowIndex = 0;
@@ -71,7 +71,7 @@ namespace VspEngine.UI.IMGUI
 				}
 			}
 
-			return text.Substring(0, lowIndex) + Ellipsis;
+			return text.Substring(0, lowIndex) + ellipsis;
 		}
 	}
 }

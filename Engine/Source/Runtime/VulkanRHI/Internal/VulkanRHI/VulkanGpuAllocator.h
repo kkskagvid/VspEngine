@@ -42,14 +42,6 @@ namespace Vsp
 	class VulkanGpuAllocator final : public IGpuAllocator
 	{
 	public:
-		// Blocks are grown to this size unless a single request is larger. A
-		// game engine allocates buffers in bursts (a frame's UI geometry, a
-		// mesh's vertices); 16 MiB keeps the number of vkAllocateMemory calls
-		// small without wasting video memory per memory type.
-		static constexpr VkDeviceSize k_nDefaultBlockByteSize = 16u * 1024u * 1024u;
-		static constexpr VkDeviceSize k_nMinimumBlockByteSize = 64u * 1024u;
-		static constexpr VkDeviceSize k_nMaximumAutoBlockByteSize = 256u * 1024u * 1024u;
-
 		VulkanGpuAllocator() = default;
 		~VulkanGpuAllocator() override;
 
@@ -69,6 +61,16 @@ namespace Vsp
 		void GetStats(GpuAllocatorStats& outStats) const override;
 		void SetBlockByteSize(uint64 uBlockByteSize) override;
 		uint64 GetBlockByteSize() const override;
+
+		// The block-size POLICY (render.yaml rhi.gpuAllocator section): the size a
+		// new block is requested with, the smallest a tuned block may be and the
+		// largest one this allocator grows automatically. There is no built-in
+		// number: a zero member leaves the allocator unable to grow blocks, which it
+		// reports. Must be called before the first allocation.
+		void SetBlockSizeLimits(
+			VkDeviceSize nDefaultBlockByteSize,
+			VkDeviceSize nMinimumBlockByteSize,
+			VkDeviceSize nMaximumAutoBlockByteSize);
 
 		// -------- Vulkan-side helpers (used by VulkanBuffer) --------
 		// Allocates a range that satisfies a VkMemoryRequirements, which is what
@@ -151,7 +153,10 @@ namespace Vsp
 
 		mutable std::mutex m_Mutex;
 
-		VkDeviceSize m_nBlockByteSize = k_nDefaultBlockByteSize;
+		// Block policy from the configuration; 0 until SetBlockSizeLimits ran.
+		VkDeviceSize m_nBlockByteSize = 0;
+		VkDeviceSize m_nMinimumBlockByteSize = 0;
+		VkDeviceSize m_nMaximumAutoBlockByteSize = 0;
 
 		// Where the next free slot of m_Allocations is looked for; slots below it
 		// may still be recycled, so it is only a hint.

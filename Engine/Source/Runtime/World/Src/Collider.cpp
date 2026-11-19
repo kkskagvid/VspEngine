@@ -6,10 +6,41 @@
 #include "World/Collider.h"
 #include "World/Scene.h"
 #include "World/Transform.h"
+#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 
 namespace Vsp
 {
+	Collider::Collider()
+	{
+		// The collider's defaults are configuration (engine.yaml
+		// "physics.collider"): shape, box half extents, sphere radius, surface.
+		const PhysicsSettings& settings = EngineSettings::Get().Physics;
+		const VspString& sShape = settings.sColliderDefaultShape;
+
+		if (sShape.Equals("Sphere"))
+		{
+			m_eShape = ColliderShape::Sphere;
+		}
+		else if (sShape.Equals("Mesh"))
+		{
+			m_eShape = ColliderShape::Mesh;
+		}
+		else if (sShape.Equals("Box"))
+		{
+			m_eShape = ColliderShape::Box;
+		}
+		else
+		{
+			LOG_ERROR("Collider", "Unknown default collider shape '{}'; Box is used.", sShape.GetData());
+		}
+
+		m_BoxHalfExtents = Vector3(settings.fColliderHalfExtentX, settings.fColliderHalfExtentY, settings.fColliderHalfExtentZ);
+		m_fSphereRadius = settings.fColliderSphereRadius;
+		m_fRestitution = settings.fColliderRestitution;
+		m_fFriction = settings.fColliderFriction;
+	}
+
 	static constexpr const char* kLogTag = "Collider";
 
 	namespace

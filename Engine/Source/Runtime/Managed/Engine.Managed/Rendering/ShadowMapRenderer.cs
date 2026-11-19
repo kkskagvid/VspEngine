@@ -23,11 +23,21 @@ namespace VspEngine.Rendering
 	/// </summary>
 	public sealed class ShadowMapRenderer : IDisposable
 	{
-		/// <summary>The light mode a shader's shadow-casting Pass declares.</summary>
-		public const string ShadowCasterLightMode = "ShadowCaster";
+		/// <summary>The light mode a shader's shadow-casting Pass declares (render.managed.yaml).</summary>
+		public static string ShadowCasterLightMode =>
+			EngineConfiguration.GetString(EngineConfiguration.ManagedRenderFileName, "shadows.lightMode");
 
-		/// <summary>Edge of the map a renderer uses when the caller does not say.</summary>
-		public const int DefaultResolution = 1024;
+		// The colours a shadow pass clears to: the MAP is cleared white (far depth)
+		// and the frame is handed back to the back buffer cleared to the configured
+		// black. Both are configuration (render.managed.yaml, "shadows").
+		private static readonly Color ShadowMapClearColor = EngineConfiguration.GetColor(
+			EngineConfiguration.ManagedRenderFileName, "shadows.clearColor");
+		private static readonly Color BackBufferClearColor = EngineConfiguration.GetColor(
+			EngineConfiguration.ManagedRenderFileName, "shadows.backBufferClearColor");
+
+		/// <summary>Edge of the map a renderer uses when the caller does not say (render.managed.yaml).</summary>
+		public static int DefaultResolution =>
+			EngineConfiguration.GetInt(EngineConfiguration.ManagedRenderFileName, "shadows.defaultResolution");
 
 		// The pipeline the caster pass of every shader uses, keyed by shader handle:
 		// two draws of one shader share one pipeline.
@@ -47,8 +57,17 @@ namespace VspEngine.Rendering
 		/// Creates a renderer with a shadow map of the given edge, in pixels.
 		/// Returns null when the map could not be created - the reason is in the log.
 		/// </summary>
-		public static ShadowMapRenderer? Create(int mapResolution = DefaultResolution)
+		/// <param name="mapResolution">
+		/// Edge of the map in pixels; 0 (the default) means the configured default
+		/// (render.managed.yaml "shadows.defaultResolution"), so a caller that has no
+		/// opinion gets the project's number.
+		/// </param>
+		public static ShadowMapRenderer? Create(int mapResolution = 0)
 		{
+			if (mapResolution <= 0)
+			{
+				mapResolution = DefaultResolution;
+			}
 			if (mapResolution <= 0)
 			{
 				Debug.LogError("Rendering.ShadowMapRenderer: a shadow map needs a size; "
@@ -95,7 +114,7 @@ namespace VspEngine.Rendering
 
 			// The depth is cleared to the far plane; the colour attachment the engine
 			// always pairs with a depth one is cleared to black and never read.
-			Color clearColor = new Color(1.0f, 1.0f, 1.0f, 1.0f);
+			Color clearColor = ShadowMapClearColor;
 			commandBuffer.SetRenderTarget(target, clearColor);
 			commandBuffer.BeginRenderPass(clearColor);
 			return true;
@@ -116,7 +135,7 @@ namespace VspEngine.Rendering
 			commandBuffer.EndRenderPass();
 
 			// The frame continues in the window, and it reads the map just written.
-			commandBuffer.SetRenderTarget(null, new Color(0.0f, 0.0f, 0.0f, 1.0f));
+			commandBuffer.SetRenderTarget(null, BackBufferClearColor);
 			commandBuffer.SetShadowMap(target);
 		}
 

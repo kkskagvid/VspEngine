@@ -8,6 +8,8 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "Core/Config.h"
+#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 #include "RHI/ShaderBindings.h"
 #include "VulkanRHI/VulkanRenderer.h"
@@ -36,9 +38,11 @@ namespace Vsp
 		float fUnscaledDeltaTime = 0.0f;
 	};
 
-	static constexpr VkDeviceSize k_nDrawConstantBufferByteSize =
-		static_cast<VkDeviceSize>(ShaderBindings::k_nMaxDrawConstantBufferCount) *
-		static_cast<VkDeviceSize>(ShaderBindings::k_nDrawConstantBufferByteSize);
+	// The per-draw constant buffer's size is RUNTIME policy: one slot per block
+	// the frame may set (render.yaml rhi.maxDrawConstantBufferCount), each slot as
+	// large as the range the binding covers (the 256-byte ShaderBindings
+	// contract). It is computed in Initialize() and kept in
+	// m_nDrawConstantBufferByteSize.
 
 	// Range one slot of the frame's user block pool covers: the same range every
 	// uniform block is bound with, so a block that fits a draw block fits a pool
@@ -125,32 +129,118 @@ namespace Vsp
 
 	bool VulkanRenderer::Initialize(void* pNativeWindowHandle)
 	{
+		// THE RUN'S POLICY, not literals: engine.yaml owns the window and graphics
+		// settings, render.yaml the renderer's own limits. A renderer that cannot
+		// read them reports the failure and refuses to start.
+		EngineSettings& settings = EngineSettings::Get();
+		if (!settings.IsLoaded())
+		{
+			LOG_ERROR(kLogTag, "EngineSettings is not loaded; the renderer cannot be configured.");
+			return false;
+		}
+
 		// 1. Context facade (instance + surface + device), then the swapchain
 		//    and the per-frame resources.
-		if (!m_Context.Initialize("Vsp Engine", pNativeWindowHandle))
+		if (!m_Context.Initialize(settings.Window.sTitle, pNativeWindowHandle))
 		{
 			// Device below Vulkan 1.3 lands here: the context has already
 			// logged the "Unsupported device" details through the Log module.
 			return false;
 		}
 
-		if (!m_SwapChain.Initialize(m_Context, 1280, 720)) return false;
+		// FRAMES IN FLIGHT: a graphics setting (engine.yaml), clamped to the
+		// documented capacity of the fixed per-frame arrays.
+		m_nFramesInFlight = settings.Graphics.uFramesInFlight;
+		if (m_nFramesInFlight == 0)
+		{
+			LOG_ERROR(kLogTag, "graphics.framesInFlight is 0; the renderer needs at least one frame in flight.");
+			return false;
+		}
+		if (m_nFramesInFlight > k_nMaxFramesInFlight)
+		{
+			LOG_WARNING(kLogTag, "graphics.framesInFlight is {}; the renderer is built for at most {}, which is used.",
+				m_nFramesInFlight, k_nMaxFramesInFlight);
+			m_nFramesInFlight = k_nMaxFramesInFlight;
+		}
+
+		// RENDER POLICY: the per-frame constant-block slots and therefore the size
+		// of the buffers that hold them (render.yaml).
+		Config& config = Config::Get();
+		static constexpr const char* k_pRenderConfigFileName = "render.yaml";
+		if (!config.IsFileLoaded(k_pRenderConfigFileName))
+		{
+			VspString sConfigError;
+			if (!config.LoadFile(k_pRenderConfigFileName, sConfigError))
+			{
+				LOG_ERROR(kLogTag, "The render policy '{}' could not be loaded: {}.",
+					k_pRenderConfigFileName, sConfigError.GetData());
+				return false;
+			}
+		}
+
+		m_uMaxDrawConstantBufferCount = config.GetUInt32(k_pRenderConfigFileName, "rhi.maxDrawConstantBufferCount");
+		if (m_uMaxDrawConstantBufferCount == 0)
+		{
+			LOG_ERROR(kLogTag, "rhi.maxDrawConstantBufferCount is 0; the renderer cannot bind any draw constants.");
+			return false;
+		}
+		if (m_uMaxDrawConstantBufferCount > ShaderBindings::k_nMaxDrawConstantBufferCount)
+		{
+			LOG_WARNING(kLogTag, "rhi.maxDrawConstantBufferCount is {}; the engine's documented ceiling is {}, which is used.",
+				m_uMaxDrawConstantBufferCount, ShaderBindings::k_nMaxDrawConstantBufferCount);
+			m_uMaxDrawConstantBufferCount = ShaderBindings::k_nMaxDrawConstantBufferCount;
+		}
+		m_nDrawConstantBufferByteSize =
+			static_cast<VkDeviceSize>(m_uMaxDrawConstantBufferCount) *
+			static_cast<VkDeviceSize>(ShaderBindings::k_nDrawConstantBufferByteSize);
+
+		if (!m_SwapChain.Initialize(m_Context, settings.Window.uWidth, settings.Window.uHeight)) return false;
 		if (!CreateFrameResources()) return false;
 
 		// 2. Bindless descriptors: layout + pool + one set per frame. The
 		//    texture slots stay empty until the managed render pipeline creates
 		//    its textures through CreateTexture.
 		//
-		//    THE CAPACITY IS MEASURED, NOT ASSUMED. The layout declares the
-		//    engine's ceiling (65535) for its one variable-count binding, and the
-		//    number of slots every SET is actually allocated with is the largest of
-		//    the engine's three capacities (4096 / 8192 / 65535) the device's own
-		//    limits can hold. A device that cannot hold even 4096 cannot run this
-		//    bindless engine, and it is refused here by name.
+		//    THE CAPACITY LADDER IS CONFIGURED (engine.yaml
+		//    graphics.bindlessCapacities) and the CHOSEN capacity is the largest
+		//    ladder value the device's own two limits can hold. A device that
+		//    cannot hold even the smallest configured capacity cannot run this
+		//    bindless engine and is refused here by name.
+		const GraphicsSettings& graphics = settings.Graphics;
+		const uint32 uBindlessCapacities[3] =
+		{
+			graphics.uBindlessCapacitySmall,
+			graphics.uBindlessCapacityMedium,
+			graphics.uBindlessCapacityLarge,
+		};
+		if (uBindlessCapacities[0] == 0 ||
+			uBindlessCapacities[1] <= uBindlessCapacities[0] ||
+			uBindlessCapacities[2] <= uBindlessCapacities[1] ||
+			uBindlessCapacities[2] > ShaderBindings::k_nMaxBindlessTextureCount)
+		{
+			LOG_ERROR(kLogTag,
+				"graphics.bindlessCapacities must be three increasing counts ending at or below the {} slot layout ceiling; "
+				"the configuration names [{}, {}, {}].",
+				ShaderBindings::k_nMaxBindlessTextureCount,
+				uBindlessCapacities[0], uBindlessCapacities[1], uBindlessCapacities[2]);
+			return false;
+		}
+
 		const VulkanDeviceProperties& deviceProperties = m_Context.GetDeviceProperties();
-		m_nBindlessTextureCapacity = VulkanDescriptors::ChooseTextureCapacity(
-			deviceProperties.uMaxPerStageSampledImages,
-			deviceProperties.uMaxDescriptorSetSampledImages);
+		const uint32 uDeviceSampledImageLimit =
+			(deviceProperties.uMaxPerStageSampledImages < deviceProperties.uMaxDescriptorSetSampledImages)
+				? deviceProperties.uMaxPerStageSampledImages
+				: deviceProperties.uMaxDescriptorSetSampledImages;
+
+		m_nBindlessTextureCapacity = 0;
+		for (int32 nCapacityIndex = 2; nCapacityIndex >= 0; --nCapacityIndex)
+		{
+			if (uDeviceSampledImageLimit >= uBindlessCapacities[nCapacityIndex])
+			{
+				m_nBindlessTextureCapacity = uBindlessCapacities[nCapacityIndex];
+				break;
+			}
+		}
 		if (m_nBindlessTextureCapacity == 0u)
 		{
 			LOG_ERROR(kLogTag,
@@ -159,15 +249,34 @@ namespace Vsp
 				deviceProperties.sDeviceName,
 				deviceProperties.uMaxPerStageSampledImages,
 				deviceProperties.uMaxDescriptorSetSampledImages,
-				VulkanDescriptors::k_nBindlessTextureCapacitySmall);
+				uBindlessCapacities[0]);
 			return false;
 		}
 
-		// A capacity a RUN forced caps what the device would have chosen. The cap
-		// is applied HERE, before any set exists, so the layout, the allocation and
-		// every slot the frame hands out agree about the size of the array.
+		// A capacity a configuration or a run forced caps what the device would
+		// have chosen. It must be one of the CONFIGURED ladder values: a number
+		// outside the ladder would allocate a set the layout was not described
+		// for. The run's own override (the Launch command line / launch.yaml)
+		// wins over the engine.yaml one.
+		if (m_nBindlessTextureCapacityOverride == 0u)
+		{
+			m_nBindlessTextureCapacityOverride = graphics.uBindlessCapacityOverride;
+		}
 		if (m_nBindlessTextureCapacityOverride != 0u)
 		{
+			const bool bIsConfiguredCapacity =
+				m_nBindlessTextureCapacityOverride == uBindlessCapacities[0] ||
+				m_nBindlessTextureCapacityOverride == uBindlessCapacities[1] ||
+				m_nBindlessTextureCapacityOverride == uBindlessCapacities[2];
+			if (!bIsConfiguredCapacity)
+			{
+				LOG_ERROR(kLogTag,
+					"The bindless texture capacity override {} is not one of the configured capacities [{}, {}, {}].",
+					m_nBindlessTextureCapacityOverride,
+					uBindlessCapacities[0], uBindlessCapacities[1], uBindlessCapacities[2]);
+				return false;
+			}
+
 			if (m_nBindlessTextureCapacityOverride < m_nBindlessTextureCapacity)
 			{
 				LOG_INFO(kLogTag,
@@ -182,33 +291,22 @@ namespace Vsp
 					m_nBindlessTextureCapacityOverride, m_nBindlessTextureCapacity);
 			}
 		}
-		const VulkanBuffer* ppFrameCameraBuffers[k_nMaxFramesInFlight] =
+
+		const VulkanBuffer* ppFrameCameraBuffers[k_nMaxFramesInFlight] = {};
+		const VulkanBuffer* ppFrameDrawConstantBuffers[k_nMaxFramesInFlight] = {};
+		const VulkanBuffer* ppFrameGlobalBuffers[k_nMaxFramesInFlight] = {};
+		const VulkanBuffer* ppFrameMaterialBuffers[k_nMaxFramesInFlight] = {};
+		const VulkanBuffer* ppFrameUserBlockBuffers[k_nMaxFramesInFlight] = {};
+		for (uint32 uFrameIndex = 0; uFrameIndex < m_nFramesInFlight; ++uFrameIndex)
 		{
-			&m_Frames[0].CameraUniformBuffer,
-			&m_Frames[1].CameraUniformBuffer,
-		};
-		const VulkanBuffer* ppFrameDrawConstantBuffers[k_nMaxFramesInFlight] =
-		{
-			&m_Frames[0].DrawConstantBuffer,
-			&m_Frames[1].DrawConstantBuffer,
-		};
-		const VulkanBuffer* ppFrameGlobalBuffers[k_nMaxFramesInFlight] =
-		{
-			&m_Frames[0].FrameGlobalsUniformBuffer,
-			&m_Frames[1].FrameGlobalsUniformBuffer,
-		};
-		const VulkanBuffer* ppFrameMaterialBuffers[k_nMaxFramesInFlight] =
-		{
-			&m_Frames[0].MaterialUniformBuffer,
-			&m_Frames[1].MaterialUniformBuffer,
-		};
-		const VulkanBuffer* ppFrameUserBlockBuffers[k_nMaxFramesInFlight] =
-		{
-			&m_Frames[0].UserBlockUniformBuffer,
-			&m_Frames[1].UserBlockUniformBuffer,
-		};
+			ppFrameCameraBuffers[uFrameIndex] = &m_Frames[uFrameIndex].CameraUniformBuffer;
+			ppFrameDrawConstantBuffers[uFrameIndex] = &m_Frames[uFrameIndex].DrawConstantBuffer;
+			ppFrameGlobalBuffers[uFrameIndex] = &m_Frames[uFrameIndex].FrameGlobalsUniformBuffer;
+			ppFrameMaterialBuffers[uFrameIndex] = &m_Frames[uFrameIndex].MaterialUniformBuffer;
+			ppFrameUserBlockBuffers[uFrameIndex] = &m_Frames[uFrameIndex].UserBlockUniformBuffer;
+		}
 		if (!m_BindlessDescriptors.Create(
-			m_Context, k_nMaxFramesInFlight, m_nBindlessTextureCapacity,
+			m_Context, m_nFramesInFlight, m_nBindlessTextureCapacity,
 			ppFrameCameraBuffers, ppFrameDrawConstantBuffers,
 			ppFrameGlobalBuffers, ppFrameMaterialBuffers, ppFrameUserBlockBuffers))
 		{
@@ -220,9 +318,9 @@ namespace Vsp
 		// wrapped graphics API.
 		m_bIsInitialized = true;
 		LOG_INFO(kLogTag,
-			"Renderer ready (feature path: Vulkan 1.3 bindless, {} bindless texture slot(s), multiview {}); "
-			"waiting for the managed render pipeline.",
-			m_nBindlessTextureCapacity,
+			"Renderer ready (feature path: Vulkan 1.3 bindless, {} bindless texture slot(s), {} frame(s) in flight, "
+			"{} draw constant slot(s) per frame, multiview {}).",
+			m_nBindlessTextureCapacity, m_nFramesInFlight, m_uMaxDrawConstantBufferCount,
 			deviceProperties.bSupportsMultiview ? "available" : "unavailable");
 		return true;
 	}
@@ -744,7 +842,7 @@ namespace Vsp
 		commandBufferAllocateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
 		commandBufferAllocateInfo.commandPool = m_Context.GetCommandPool();
 		commandBufferAllocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-		commandBufferAllocateInfo.commandBufferCount = k_nMaxFramesInFlight;
+		commandBufferAllocateInfo.commandBufferCount = m_nFramesInFlight;
 
 		VkCommandBuffer commandBuffers[k_nMaxFramesInFlight] = {};
 		if (vkAllocateCommandBuffers(device, &commandBufferAllocateInfo, commandBuffers) != VK_SUCCESS)
@@ -779,7 +877,7 @@ namespace Vsp
 			}
 		}
 
-		for (uint32 uFrameIndex = 0; uFrameIndex < k_nMaxFramesInFlight; ++uFrameIndex)
+		for (uint32 uFrameIndex = 0; uFrameIndex < m_nFramesInFlight; ++uFrameIndex)
 		{
 			FrameResources& frame = m_Frames[uFrameIndex];
 			frame.commandBuffer = commandBuffers[uFrameIndex];
@@ -805,7 +903,7 @@ namespace Vsp
 			// two draws of one frame never share a block.
 			if (!frame.DrawConstantBuffer.Allocate(
 				m_Context,
-				k_nDrawConstantBufferByteSize,
+				m_nDrawConstantBufferByteSize,
 				VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
 				VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
 			{
@@ -818,7 +916,7 @@ namespace Vsp
 			// block with ONE range whatever block it is.
 			if (!frame.FrameGlobalsUniformBuffer.Allocate(
 				m_Context,
-				k_nDrawConstantBufferByteSize * k_nFrameGlobalBlockCount,
+				m_nDrawConstantBufferByteSize * k_nFrameGlobalBlockCount,
 				VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
 				VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
 			{
@@ -831,7 +929,7 @@ namespace Vsp
 			// the next draw that shares it.
 			if (!frame.MaterialUniformBuffer.Allocate(
 				m_Context,
-				k_nDrawConstantBufferByteSize,
+				m_nDrawConstantBufferByteSize,
 				VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
 				VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
 			{
@@ -863,7 +961,7 @@ namespace Vsp
 
 		const VkDevice device = m_Context.GetDevice();
 
-		for (uint32 uFrameIndex = 0; uFrameIndex < k_nMaxFramesInFlight; ++uFrameIndex)
+		for (uint32 uFrameIndex = 0; uFrameIndex < m_nFramesInFlight; ++uFrameIndex)
 		{
 			FrameResources& frame = m_Frames[uFrameIndex];
 
@@ -886,11 +984,11 @@ namespace Vsp
 		}
 
 		VkCommandBuffer commandBuffers[k_nMaxFramesInFlight] = {};
-		for (uint32 uFrameIndex = 0; uFrameIndex < k_nMaxFramesInFlight; ++uFrameIndex)
+		for (uint32 uFrameIndex = 0; uFrameIndex < m_nFramesInFlight; ++uFrameIndex)
 		{
 			commandBuffers[uFrameIndex] = m_Frames[uFrameIndex].commandBuffer;
 		}
-		vkFreeCommandBuffers(device, m_Context.GetCommandPool(), k_nMaxFramesInFlight, commandBuffers);
+		vkFreeCommandBuffers(device, m_Context.GetCommandPool(), m_nFramesInFlight, commandBuffers);
 	}
 
 	// -------------------------------------------------------------------------
@@ -1450,10 +1548,10 @@ namespace Vsp
 				continue;
 			}
 
-			if (nCommandIndex >= ShaderBindings::k_nMaxDrawConstantBufferCount)
+			if (nCommandIndex >= m_uMaxDrawConstantBufferCount)
 			{
 				LOG_ERROR(kLogTag, "The frame sets more than {} constant block(s); the rest is not uploaded.",
-					ShaderBindings::k_nMaxDrawConstantBufferCount);
+					m_uMaxDrawConstantBufferCount);
 				return false;
 			}
 
@@ -1707,7 +1805,7 @@ namespace Vsp
 			m_bSwapChainImagePresented[uImageIndex] = true;
 		}
 
-		m_nCurrentFrameIndex = (m_nCurrentFrameIndex + 1) % k_nMaxFramesInFlight;
+		m_nCurrentFrameIndex = (m_nCurrentFrameIndex + 1) % m_nFramesInFlight;
 		return true;
 	}
 

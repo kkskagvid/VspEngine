@@ -5,6 +5,7 @@
 #include "Core/PlatformMisc.h"
 #include "Core/VspPathBuilder.h"
 #include "Core/Diagnostics/ErrorHandling.h"
+#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 #include "Core/Output/OutputDevice.h"
 
@@ -47,6 +48,8 @@ namespace Vsp
 		// The name says a crash produced the file, and the timestamp keeps the next
 		// one from overwriting it. The clock is READ and CHECKED for the same reason
 		// Launch checks it: a machine whose clock is out of range still gets the log.
+		const LoggingSettings& settings = EngineSettings::Get().Logging;
+
 		VspString sTimeStampText("unknown-time");
 		const time_t nNowTime = time(nullptr);
 		if (nNowTime != static_cast<time_t>(-1))
@@ -54,7 +57,7 @@ namespace Vsp
 			const tm* pLocalTime = localtime(&nNowTime);
 			if (pLocalTime != nullptr)
 			{
-				sTimeStampText = VspFormat::Format("{:04}-{:02}-{:02}-{:02}-{:02}-{:02}",
+				sTimeStampText = VspFormat::Format(settings.sTimeStampFormat.GetData(),
 					pLocalTime->tm_year + 1900, pLocalTime->tm_mon + 1, pLocalTime->tm_mday,
 					pLocalTime->tm_hour, pLocalTime->tm_min, pLocalTime->tm_sec);
 			}
@@ -66,8 +69,9 @@ namespace Vsp
 			sLogDirectory = PlatformMisc::GetExecutableDirectoryPath();
 		}
 
+		// The crash file's SUFFIX is configuration too (logging.crashFileSuffix).
 		const VspString sLogFilePath = VspPathBuilder(sLogDirectory)
-			.ToPathWith(sTimeStampText + "-crash.log");
+			.ToPathWith(sTimeStampText + settings.sCrashFileSuffix);
 		pDeferredDevice->SaveToFile(sLogFilePath);
 	}
 

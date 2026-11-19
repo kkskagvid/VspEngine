@@ -50,10 +50,16 @@ namespace VspEngine.UI.IMGUI
 			int id,
 			UiRect bounds,
 			ref float value,
-			float thumbFraction = 0.25f,
+			float thumbFraction = -1.0f,
 			UiScrollbarAxis axis = UiScrollbarAxis.Vertical,
 			bool isEnabled = true)
 		{
+			if (thumbFraction < 0.0f)
+			{
+				thumbFraction = ConfiguredScrollbarThumbFraction;
+			}
+			thumbFraction = Math.Clamp(thumbFraction, 0.0f, 1.0f);
+
 			bool isVertical = axis == UiScrollbarAxis.Vertical;
 			float trackLength = MathF.Max(1.0f, isVertical ? bounds.Height : bounds.Width);
 

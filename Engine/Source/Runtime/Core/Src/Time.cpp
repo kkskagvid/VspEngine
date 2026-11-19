@@ -2,6 +2,7 @@
 
 #include "Core/Time.h"
 #include "Core/EngineServices.h"
+#include "Core/EngineSettings.h"
 
 namespace Vsp
 {
@@ -11,6 +12,14 @@ namespace Vsp
 		// reports a lookup from any thread but the one that created it, and is
 		// destroyed explicitly by EngineServices::ShutdownAll().
 		return EngineServices::GetService<Time>("Time");
+	}
+
+	Time::Time()
+	{
+		// The clock's policy is configuration (engine.yaml "time").
+		const TimeSettings& settings = EngineSettings::Get().Time;
+		m_fMaximumDeltaSeconds = settings.fMaximumDeltaSeconds;
+		m_fFrameRateSmoothingWeight = settings.fFrameRateSmoothingWeight;
 	}
 
 	void Time::AdvanceFrame(float fUnscaledDeltaSeconds)
@@ -94,7 +103,7 @@ namespace Vsp
 		// useful answer to "no value".
 		m_fMaximumDeltaSeconds = (fMaximumDeltaSeconds > 0.0f)
 			? fMaximumDeltaSeconds
-			: k_fDefaultMaximumDeltaSeconds;
+			: EngineSettings::Get().Time.fMaximumDeltaSeconds;
 	}
 
 	void Time::UpdateFramesPerSecond(float fFrameSeconds)
@@ -111,6 +120,6 @@ namespace Vsp
 		m_fFramesPerSecond = (m_nFrameCount <= 1)
 			? fInstantaneousFramesPerSecond
 			: (m_fFramesPerSecond +
-				((fInstantaneousFramesPerSecond - m_fFramesPerSecond) * k_fFrameRateSmoothingWeight));
+				((fInstantaneousFramesPerSecond - m_fFramesPerSecond) * m_fFrameRateSmoothingWeight));
 	}
 }

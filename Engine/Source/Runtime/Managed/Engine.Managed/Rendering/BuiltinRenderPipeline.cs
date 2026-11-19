@@ -31,21 +31,29 @@ namespace VspEngine.Rendering
 	/// </summary>
 	public sealed class BuiltinRenderPipeline : RenderPipeline
 	{
-		/// <summary>The container the engine ships for this and for the editor's views.</summary>
-		private const string ShaderName = "SceneView";
+		// THE SHADER/PASS NAMES ARE CONFIGURATION (Resource/render.managed.yaml): the
+		// container the fallback pipeline loads and the LightMode passes a lit and an
+		// unlit draw are recorded with. A project that ships its own pipeline names
+		// its own shaders in its own project parameters instead.
+		private static readonly string ShaderName = EngineConfiguration.GetString(
+			EngineConfiguration.ManagedRenderFileName, "builtinPipeline.sceneShader");
 
 		/// <summary>The pass a LIT draw is recorded with; the Unlit pass is a fallback.</summary>
-		private const string ForwardLightMode = "Forward";
+		private static readonly string ForwardLightMode = EngineConfiguration.GetString(
+			EngineConfiguration.ManagedRenderFileName, "builtinPipeline.forwardLightMode");
 
 		/// <summary>The pass the engine's editor views use, and the fallback here.</summary>
-		private const string UnlitLightMode = "Unlit";
+		private static readonly string UnlitLightMode = EngineConfiguration.GetString(
+			EngineConfiguration.ManagedRenderFileName, "builtinPipeline.unlitLightMode");
 
 		// The vertex layout the engine's SceneView shader declares: POSITION at
-		// location 0 and NORMAL at location 1, both float3, interleaved.
+		// location 0 and NORMAL at location 1, both float3, interleaved. This is a
+		// CONTRACT with the compiled shader (a byte layout), not a business value.
 		private const int VertexStride = 24;
 
-		/// <summary>The colour a mesh is drawn in when nothing says what it is made of.</summary>
-		private static readonly Vector4 DefaultMeshColor = new Vector4(0.72f, 0.74f, 0.78f, 1.0f);
+		/// <summary>The colour a mesh is drawn in when nothing says what it is made of (render.managed.yaml).</summary>
+		private static readonly Vector4 DefaultMeshColor = EngineConfiguration.GetVector4(
+			EngineConfiguration.ManagedRenderFileName, "builtinPipeline.defaultMeshColor");
 
 		/// <summary>One mesh's geometry on the device, and the shape it was built from.</summary>
 		[StructLayout(LayoutKind.Sequential, Pack = 4)]

@@ -8,7 +8,7 @@
 // The managed module VspEngine/Impl/PlatformImpl.cs P/Invokes these exact names
 // from EngineHost.dll.
 //
-// The engine reads WHERE IT LOOKS from a JSON configuration
+// The engine reads WHERE IT LOOKS from a YAML configuration
 // (Common/VspPaths.h); the managed half of the engine asks the same
 // configuration through here instead of building a path out of its own
 // literals, so one file describes the layout of both halves.

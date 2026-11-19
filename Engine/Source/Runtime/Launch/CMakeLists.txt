@@ -16,7 +16,7 @@ foreach(_launch_target IN ITEMS Launch_Game Launch_Editor)
         "${CMAKE_CURRENT_SOURCE_DIR}/Internal"
         # The Launch shell may include ONLY the POD C ABI header of EngineHost:
         # that is its single build-time dependency on the runtime.
-        "${ENGINE_RUNTIME_DIR}/EngineHost/Public")
+        "${ENGINE_RUNTIME_DIR}/Host/Engine/Public")
     target_compile_features(${_launch_target} PRIVATE cxx_std_20)
     target_compile_options(${_launch_target} PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/utf-8>

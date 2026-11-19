@@ -21,6 +21,12 @@ namespace VspEngine.Rendering
 		// recording a frame does not allocate.
 		private readonly byte[] drawConstantScratch = new byte[MaxDrawConstantByteCount];
 
+		// The colour a target is cleared to when the caller does not name one: the
+		// configured default (render.managed.yaml, "rendering.defaultClearColor"),
+		// not a second copy of black.
+		private static readonly Color DefaultClearColor = EngineConfiguration.GetColor(
+			EngineConfiguration.ManagedRenderFileName, "rendering.defaultClearColor");
+
 		internal CommandBuffer() { }
 
 		/// <summary>
@@ -65,9 +71,9 @@ namespace VspEngine.Rendering
 			RhiApi.VspRhi_CmdSetRenderTarget(handle, clearColor.R, clearColor.G, clearColor.B, clearColor.A);
 		}
 
-		/// <summary>Chooses the back buffer as the next pass's target, clearing to black.</summary>
+		/// <summary>Chooses the given target as the next pass's, clearing to the configured default colour.</summary>
 		public void SetRenderTarget(RenderTarget? renderTarget) =>
-			SetRenderTarget(renderTarget, new Color(0.0f, 0.0f, 0.0f, 1.0f));
+			SetRenderTarget(renderTarget, DefaultClearColor);
 
 		/// <summary>
 		/// Hands the frame a shadow map: the render target a shadow-casting pass

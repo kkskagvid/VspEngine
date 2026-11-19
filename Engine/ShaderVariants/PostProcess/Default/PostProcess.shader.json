@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "name": "Vsp/PostProcess",
+  "source": "C:\\Users\\Yulin\\Desktop\\Project\\VspEngine\\Engine\\Resources\\Shaders\\Runtime\\PostProcess.vsf",
+  "baseName": "PostProcess",
+  "renderQueue": 4000,
+  "properties": [
+    { "name": "_Intensity", "displayName": "Bloom Intensity", "type": "Float", "defaults": [1, 0, 0, 0] }
+  ],
+  "keywordGroups": [
+  ],
+  "passCount": 3,
+  "variantCount": 1,
+  "passes": [
+    { "index": 0, "name": "BloomPrefilter", "lightMode": "Unlit" },
+    { "index": 1, "name": "BloomBlur", "lightMode": "Unlit" },
+    { "index": 2, "name": "BloomComposite", "lightMode": "Unlit" }
+  ],
+  "variants": [
+    {
+      "index": 0,
+      "key": "",
+      "keywordStateIndices": [],
+      "passes": [
+        {
+          "index": 0,
+          "name": "BloomPrefilter",
+          "lightMode": "Unlit",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "PostVertex",
+              "file": "PostProcess.BloomPrefilter.vert.spv",
+              "byteCount": 856,
+              "inputCount": 1,
+              "outputCount": 2,
+              "resourceCount": 0,
+              "constantBufferCount": 0,
+              "largestConstantBufferByteSize": 0,
+              "resources": []
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "BloomPrefilterFragment",
+              "file": "PostProcess.BloomPrefilter.frag.spv",
+              "byteCount": 2132,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 3,
+              "constantBufferCount": 1,
+              "largestConstantBufferByteSize": 48,
+              "resources": [
+                { "name": "BindlessTextures", "kind": "sampledImage", "set": 1, "binding": 0, "descriptorCount": 0 },
+                { "name": "BindlessSampler", "kind": "sampler", "set": 0, "binding": 3, "descriptorCount": 1 },
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "name": "BloomBlur",
+          "lightMode": "Unlit",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "PostVertex",
+              "file": "PostProcess.BloomBlur.vert.spv",
+              "byteCount": 856,
+              "inputCount": 1,
+              "outputCount": 2,
+              "resourceCount": 0,
+              "constantBufferCount": 0,
+              "largestConstantBufferByteSize": 0,
+              "resources": []
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "BloomBlurFragment",
+              "file": "PostProcess.BloomBlur.frag.spv",
+              "byteCount": 2300,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 3,
+              "constantBufferCount": 1,
+              "largestConstantBufferByteSize": 48,
+              "resources": [
+                { "name": "BindlessTextures", "kind": "sampledImage", "set": 1, "binding": 0, "descriptorCount": 0 },
+                { "name": "BindlessSampler", "kind": "sampler", "set": 0, "binding": 3, "descriptorCount": 1 },
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "name": "BloomComposite",
+          "lightMode": "Unlit",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "PostVertex",
+              "file": "PostProcess.BloomComposite.vert.spv",
+              "byteCount": 856,
+              "inputCount": 1,
+              "outputCount": 2,
+              "resourceCount": 0,
+              "constantBufferCount": 0,
+              "largestConstantBufferByteSize": 0,
+              "resources": []
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "BloomCompositeFragment",
+              "file": "PostProcess.BloomComposite.frag.spv",
+              "byteCount": 1908,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 3,
+              "constantBufferCount": 1,
+              "largestConstantBufferByteSize": 48,
+              "resources": [
+                { "name": "BindlessTextures", "kind": "sampledImage", "set": 1, "binding": 0, "descriptorCount": 0 },
+                { "name": "BindlessSampler", "kind": "sampler", "set": 0, "binding": 3, "descriptorCount": 1 },
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -6,8 +6,14 @@ using VspEngine.Serialization;
 namespace VspEngine.Assets
 {
 	/// <summary>
-	/// READS AND WRITES the .vmeta file: a small YAML document that carries one
+	/// READS AND WRITES the .meta file: a small YAML document that carries one
 	/// asset's <see cref="AssetMetaData"/>.
+	///
+	/// THE .meta SIDECAR IS THE ENGINE-INTERNAL METADATA FORMAT and this class is
+	/// its one codec. An older build wrote the same document as &lt;file&gt;.vmeta;
+	/// that name is still READ - a project that predates the rename keeps its
+	/// identities - but the canonical name is what is written, so the two
+	/// extensions never drift into two formats.
 	///
 	/// The shape is
 	///
@@ -40,14 +46,54 @@ namespace VspEngine.Assets
 	/// </summary>
 	public static class AssetMetaDataFile
 	{
-		/// <summary>Extension every asset metadata file carries.</summary>
-		public const string FileExtension = ".vmeta";
+		/// <summary>Extension every asset metadata file carries (the engine-internal name).</summary>
+		public const string FileExtension = ".meta";
+
+		/// <summary>
+		/// The extension an OLDER build wrote. It is still READ - an asset that has
+		/// one keeps its identity - but never written, so an asset has one sidecar.
+		/// </summary>
+		public const string LegacyFileExtension = ".vmeta";
 
 		/// <summary>Top-level member that states the shape of the document.</summary>
 		public const string FileFormatVersionMember = "fileFormatVersion";
 
 		/// <summary>Top-level member that holds the importer and its settings.</summary>
 		public const string ImporterMember = "Importer";
+
+		/// <summary>
+		/// The sidecar that belongs to an asset: its canonical &lt;file&gt;.meta when
+		/// that exists, otherwise the legacy &lt;file&gt;.vmeta. When neither exists
+		/// the CANONICAL path is returned, so a caller about to WRITE a sidecar
+		/// writes the canonical name and a caller about to READ one has the path it
+		/// should look at.
+		/// </summary>
+		public static string GetSidecarPath(string assetFilePath)
+		{
+			if (string.IsNullOrEmpty(assetFilePath))
+			{
+				return string.Empty;
+			}
+
+			string canonicalPath = assetFilePath + FileExtension;
+			if (File.Exists(canonicalPath))
+			{
+				return canonicalPath;
+			}
+
+			string legacyPath = assetFilePath + LegacyFileExtension;
+			return File.Exists(legacyPath) ? legacyPath : canonicalPath;
+		}
+
+		/// <summary>
+		/// Whether an asset has a readable sidecar, and where it is: the canonical
+		/// name wins, the legacy name is the fallback.
+		/// </summary>
+		public static bool TryFindSidecar(string assetFilePath, out string metadataFilePath)
+		{
+			metadataFilePath = GetSidecarPath(assetFilePath);
+			return metadataFilePath.Length > 0 && File.Exists(metadataFilePath);
+		}
 
 		public static bool TryLoad(string filePath, out AssetMetaData meta, out string errorText)
 		{
@@ -82,7 +128,7 @@ namespace VspEngine.Assets
 			return TryParse(yaml, filePath, out meta, out errorText);
 		}
 
-		/// <summary>Parses a .vmeta document that is already in hand.</summary>
+		/// <summary>Parses a .meta document that is already in hand.</summary>
 		public static bool TryParse(string yaml, out AssetMetaData meta, out string errorText) =>
 			TryParse(yaml, string.Empty, out meta, out errorText);
 

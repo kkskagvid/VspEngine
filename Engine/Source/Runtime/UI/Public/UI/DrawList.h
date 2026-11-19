@@ -159,9 +159,11 @@ namespace Vsp
 	// consumed by Render/UIRenderer, which turns it into vertices and RHI draw
 	// commands.
 	//
-	// The list is bounded (k_nMaxDrawCommandCount / k_nMaxDrawTextPoolByteSize):
-	// exceeding a bound is reported once and the command that did not fit is
-	// dropped, so a runaway interface degrades instead of exhausting memory.
+	// The list is bounded by the CONFIGURED limits (ui-native.yaml drawList
+	// section, read in the constructor: maxCommands / textPoolBytes): exceeding a
+	// bound is reported once and the command that did not fit is dropped, so a
+	// runaway interface degrades instead of exhausting memory. The bounds are
+	// runtime values because the amount of UI a project draws is its own policy.
 	//
 	// Single-threaded: one frame is built on the frame thread.
 	// -------------------------------------------------------------------------
@@ -170,9 +172,7 @@ namespace Vsp
 	class RUNTIME_API DrawList
 	{
 	public:
-		static constexpr uint32 k_nMaxDrawCommandCount = 16384;
-		static constexpr uint32 k_nMaxDrawTextPoolByteSize = 256u * 1024u;
-
+		// Reads the draw list's bounds from Resource/ui-native.yaml.
 		DrawList();
 
 		// Empties the command list and the text pool (capacity is kept).
@@ -220,14 +220,19 @@ namespace Vsp
 		const ArrayList<char>& GetTextPool() const { return m_TextPool; }
 
 	private:
-		// Appends one command; nullptr once k_nMaxDrawCommandCount is reached
-		// (reported once through the log), so the caller drops that command.
+		// Appends one command; nullptr once the configured command limit is
+		// reached (reported once through the log), so the caller drops that
+		// command.
 		UiDrawCommand* AddCommand(UiDrawCommandType eType);
 
 		void ReportDroppedCommand();
 
 		ArrayList<UiDrawCommand> m_Commands;
 		ArrayList<char> m_TextPool;
+
+		// Bounds read from ui-native.yaml in the constructor.
+		uint32 m_uMaxDrawCommandCount = 0;
+		uint32 m_uMaxDrawTextPoolByteSize = 0;
 
 		uint32 m_uClipDepth = 0;
 		uint32 m_uDroppedCommandCount = 0;

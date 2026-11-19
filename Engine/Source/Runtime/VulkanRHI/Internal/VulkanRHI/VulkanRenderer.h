@@ -54,7 +54,11 @@ namespace Vsp
 	class RUNTIME_API VulkanRenderer : public IGraphics
 	{
 	public:
-		static constexpr uint32 k_nMaxFramesInFlight = 2;
+		// CAPACITY, not policy: the frame resources and descriptor sets are fixed
+		// arrays, so this is the most frames in flight the renderer can run. The
+		// configured count (engine.yaml graphics.framesInFlight) is clamped to it
+		// at Initialize; every per-frame loop below uses the configured count.
+		static constexpr uint32 k_nMaxFramesInFlight = 4;
 
 		// The presentation engine keeps a reference to the semaphore a submit
 		// signaled until the image is presented again, so there has to be one
@@ -416,6 +420,15 @@ namespace Vsp
 		VulkanSwapChain m_SwapChain;
 		FrameResources m_Frames[k_nMaxFramesInFlight];
 		uint32 m_nCurrentFrameIndex = 0;
+
+		// Frames in flight this run uses (engine.yaml graphics.framesInFlight,
+		// clamped to k_nMaxFramesInFlight) and the per-draw constant-block count
+		// (render.yaml rhi.maxDrawConstantBufferCount, clamped to
+		// ShaderBindings::k_nMaxDrawConstantBufferCount). Both are read once in
+		// Initialize so the arrays above can stay fixed.
+		uint32 m_nFramesInFlight = 0;
+		uint32 m_uMaxDrawConstantBufferCount = 0;
+		VkDeviceSize m_nDrawConstantBufferByteSize = 0;
 
 		// One render-finished semaphore per swapchain image (see
 		// k_nMaxSwapChainImageCount); indexed by the acquired image.

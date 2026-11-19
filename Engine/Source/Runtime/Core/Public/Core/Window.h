@@ -48,10 +48,12 @@ namespace Vsp
         };
         WindowDisplayMode DisplayMode;
 
+        // Title and size are REQUIRED: the engine's defaults are configuration
+        // (engine.yaml window.*), never a literal in this type.
         WindowProperties(
-            VspString title = "Vesper Engine",
-            uint32 width = 1280,
-            uint32 height = 720,
+            const VspString& title,
+            uint32 width,
+            uint32 height,
             WindowState state = WindowState::Normal,
             WindowDisplayMode mode = WindowDisplayMode::Windowed
         ) : Title(title), Width(width), Height(height), State(state), DisplayMode(mode)
@@ -107,6 +109,6 @@ namespace Vsp
 
         static void RegisterFactory(WindowFactory factory);
 
-        static std::unique_ptr<Window> Create(const WindowProperties& properties = WindowProperties());
+        static std::unique_ptr<Window> Create(const WindowProperties& properties);
     };
 }

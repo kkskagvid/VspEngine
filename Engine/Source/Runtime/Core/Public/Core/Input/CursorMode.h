@@ -14,7 +14,7 @@ namespace Vsp
 	// never runs out of screen.
 	//
 	// It sits beside KeyCode.h because it is VOCABULARY, not state: the input
-	// manager acts on it, Classes/Cursor answers with it, and the scripting
+	// manager acts on it, Classes/Cursor answers with it, and the script backend
 	// exports marshal it as an integer - so managed VspEngine.CursorMode mirrors
 	// these values and changing one changes both.
 	// -------------------------------------------------------------------------

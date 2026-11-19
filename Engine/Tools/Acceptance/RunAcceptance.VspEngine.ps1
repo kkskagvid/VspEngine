@@ -99,8 +99,10 @@ Add-EngineCheck "the engine clock ran on the requested fixed step" (Test-LogCont
 Add-EngineCheck "the engine loaded the shader the sky is painted with" (Test-LogContains $runLog "Loaded shader .Vsp/Skybox.")
 Add-EngineCheck "the engine sky was ready to paint" (Test-LogContains $runLog "SkyboxRenderer: the engine.s sky is ready")
 Add-EngineCheck "the interface shader the engine draws with was loaded" (Test-LogContains $runLog "UiRenderer: shader .Assembly/UiQuad. ready")
-Add-EngineCheck "the engine parsed the JSON UI layout itself" (Test-LogContains $runLog "UiSystem: the layout .[^.]*DemoHud[.]json. is loaded")
-Add-EngineCheck "the layout went through the engine JSON reader" (Test-LogContains $runLog "JsonExports. JSON document .[^.]*DemoHud[.]json. parsed")
+Add-EngineCheck "the engine loaded the demo's YAML UI layout itself" (Test-LogContains $runLog "UiSystem: the layout .[^']*DemoHud[.]yaml. is loaded")
+Add-EngineCheck "the layout was read from the project's YAML document, not the old JSON one" (
+    (Test-LogContains $runLog "UiSystem: the layout .[^']*DemoHud[.]yaml. is loaded") -and
+    -not (Test-LogContains $runLog "UiSystem: the layout .[^']*DemoHud[.]json. is loaded"))
 Add-EngineCheck "the frame was assembled by the render graph" (Test-LogContains $runLog "RenderGraph")
 Add-EngineCheck "the localisation catalog was read by the engine" (Test-LogContains $runLog "locale .[^.]+. with [1-9][0-9]* translation")
 Add-EngineCheck "the resource self-test passed every check" (Test-LogContains $runLog "SUMMARY: 6 of 6 check.s. passed")

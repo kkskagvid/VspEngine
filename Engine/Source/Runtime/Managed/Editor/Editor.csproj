@@ -9,7 +9,7 @@
     <!--
       THE EDITOR IS A SEPARATE MANAGED MODULE next to the engine: the run that
       asks to host the editor names this assembly as its application, and it is
-      what knows about Project/Config.json - the project descriptor, how its
+      what knows about Project/Config.yaml - the project descriptor, how its
       content is built and what a build ships. The dependency direction is one
       way - the editor references the engine and the UI wrapper, never the other
       way round.

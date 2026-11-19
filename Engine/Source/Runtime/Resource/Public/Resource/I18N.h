@@ -37,17 +37,16 @@ namespace Vsp
 	// even that has no entry, returns the key itself - a missing translation must
 	// never blank a UI, it must show something a developer can act on.
 	//
-	// Catalogs are JSON files, one per locale, in a locale directory:
+	// Catalogs are YAML files of the engine's configuration subset, one per
+	// locale, in a locale directory:
 	//
-	//     <directory>/zh-CN.json
-	//     {
-	//         "locale": "zh-CN",
-	//         "entries":
-	//         {
-	//             "ui.button.start": "开始",
-	//             "ui.hud.fps": "帧率 {0}"
-	//         }
-	//     }
+	//     <directory>/zh-CN.yaml
+	//     locale: zh-CN
+	//     entries:
+	//       ui.button.start: "开始"
+	//       ui.hud.fps: "帧率 {0}"
+	//
+	// The extension is configuration (VspPaths paths.localeFileExtension).
 	//
 	// TranslateFormat() looks the key up and then runs the text through
 	// VspFormat, so a catalog can carry "{0}" placeholders that the caller fills

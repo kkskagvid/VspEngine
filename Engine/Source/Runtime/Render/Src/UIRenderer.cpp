@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "Core/Config.h"
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "Core/Logging/Log.h"
 #include "Core/String/VspString.h"
@@ -18,7 +19,32 @@ namespace Vsp
 	static constexpr const char* k_nUiVertexEntryPoint = "PassVertex";
 	static constexpr const char* k_nUiFragmentEntryPoint = "PassFragment";
 
-	UIRenderer::UIRenderer() = default;
+	UIRenderer::UIRenderer()
+	{
+		// The UI's geometry ceilings are render policy, not engine truth: they
+		// live in Resource/render.yaml with the rest of the renderer's limits.
+		Config& config = Config::Get();
+		static constexpr const char* k_pRenderConfigFileName = "render.yaml";
+		if (!config.IsFileLoaded(k_pRenderConfigFileName))
+		{
+			VspString sConfigError;
+			if (!config.LoadFile(k_pRenderConfigFileName, sConfigError))
+			{
+				LOG_ERROR(kLogTag, "The render policy '{}' could not be loaded: {}; the UI geometry is disabled.",
+					k_pRenderConfigFileName, sConfigError.GetData());
+				return;
+			}
+		}
+
+		m_uMaxVertexCount = config.GetUInt32(k_pRenderConfigFileName, "uiRenderer.maxVertexCount");
+		m_uMaxIndexCount = config.GetUInt32(k_pRenderConfigFileName, "uiRenderer.maxIndexCount");
+		if (m_uMaxVertexCount == 0 || m_uMaxIndexCount == 0)
+		{
+			LOG_ERROR(kLogTag,
+				"The render policy declares no UI geometry limit (uiRenderer.maxVertexCount / uiRenderer.maxIndexCount); "
+				"the UI cannot be drawn.");
+		}
+	}
 
 	UIRenderer::~UIRenderer()
 	{
@@ -173,7 +199,7 @@ namespace Vsp
 
 	bool UIRenderer::IsVertexLimitReached() const
 	{
-		return m_Vertices.GetSize() >= k_nMaxVertexCount || m_Indices.GetSize() >= k_nMaxIndexCount;
+		return m_Vertices.GetSize() >= m_uMaxVertexCount || m_Indices.GetSize() >= m_uMaxIndexCount;
 	}
 
 	void UIRenderer::AppendQuad(
@@ -191,14 +217,14 @@ namespace Vsp
 		{
 			return;
 		}
-		if (m_Vertices.GetSize() + 4u > k_nMaxVertexCount || m_Indices.GetSize() + 6u > k_nMaxIndexCount)
+		if (m_Vertices.GetSize() + 4u > m_uMaxVertexCount || m_Indices.GetSize() + 6u > m_uMaxIndexCount)
 		{
 			if (!m_bHasReportedGeometryLimit)
 			{
 				m_bHasReportedGeometryLimit = true;
 				LOG_WARNING(kLogTag,
 					"The UI geometry reached its limit ({} vertex / {} index); further geometry is dropped this frame.",
-					k_nMaxVertexCount, k_nMaxIndexCount);
+					m_uMaxVertexCount, m_uMaxIndexCount);
 			}
 			return;
 		}

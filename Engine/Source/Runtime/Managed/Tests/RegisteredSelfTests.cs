@@ -35,7 +35,7 @@ namespace VspTests
 			// the engine logs with the engine's own PASS/FAIL style.
 			RegisterRunner("the YAML layer", YamlSelfTest.Run);
 			RegisterRunner("the project configuration codec", VspProjectSelfTest.Run);
-			RegisterRunner("the .vmeta codec", AssetMetaDataSelfTest.Run);
+			RegisterRunner("the .meta codec", AssetMetaDataSelfTest.Run);
 			RegisterRunner("the .assets scene codec", SceneAssetSelfTest.Run);
 			RegisterRunner("the editor's project operations", EditorSelfTest.Run);
 			RegisterRunner("the play mode", PlayModeSelfTest.Run);

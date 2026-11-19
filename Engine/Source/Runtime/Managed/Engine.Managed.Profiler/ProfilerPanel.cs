@@ -14,6 +14,14 @@ namespace VspEngine.Profiler
 	/// statistics - frame time, its peak, the frame rate, the frame count and the
 	/// clock's fixed step - into the editor's frame.
 	///
+	/// EVERY VALUE AND EVERY LABEL IS CONFIGURATION. The panel's rectangle and
+	/// its strings live in <c>Resource/profiler.yaml</c> and are read through the
+	/// engine's configuration facade (Engine.Managed), exactly like the editor's and
+	/// the UI wrapper's documents: a deployment tunes the plug-in by editing the
+	/// document, and the plug-in carries no compiled-in labels, sizes or smoothing
+	/// constants. The editor also reads "panel.width"/"panel.height" from the same
+	/// file, so where the panel sits and how big it is are one source of truth.
+	///
 	/// WHY IT IS A PLUGIN AND NOT ENGINE CODE. Profiling is a tool, not a feature
 	/// every run needs: the editor discovers this assembly when it sits next to the
 	/// executable and draws its panel when it does, and a run that carries no
@@ -21,10 +29,8 @@ namespace VspEngine.Profiler
 	/// IEditorPanel contract describes - the plugin uses the UI wrapper the editor
 	/// uses, and neither the editor nor the engine references the plugin.
 	///
-	/// IT DECLARES NO NATIVE BINDING. Everything it reads (Time, the UI controls)
-	/// is managed API; the engine's own P/Invoke stays in its single exit
-	/// (Engine.Managed.dll), which is why a plugin can be dropped in beside the
-	/// executable without adding a second window into engine internals.
+	/// IT DECLARES NO NATIVE BINDING. Everything it reads is managed API; the
+	/// engine's own P/Invoke stays in its single exit (Engine.Managed.dll).
 	///
 	/// Nothing here throws: a frame with no draw list draws no panel, and a control
 	/// that cannot be drawn draws nothing.
@@ -32,12 +38,33 @@ namespace VspEngine.Profiler
 	public sealed class ProfilerPanel : IEditorPanel
 	{
 		// The immediate-mode layer remembers a control by its id; this panel's reset
-		// button owns one id of its own so it cannot collide with the editor's.
+		// button owns one id of its own so it cannot collide with the editor's. An id
+		// is widget identity, not a business value, so it stays code.
 		private const int ResetButtonId = 9401;
 
-		private const float RowHeight = 15.0f;
-		private const float RowInset = 8.0f;
-		private const float SmoothingFactor = 0.1f;
+		// -------- The document: Resource/profiler.yaml --------
+		private static readonly string PanelTitle =
+			ReadString("panel.title");
+
+		private static readonly float RowHeight = ReadFloat("metrics.rowHeight");
+		private static readonly float RowInset = ReadFloat("metrics.rowInset");
+		private static readonly float SmoothingFactor = ReadFloat("metrics.smoothingFactor");
+		private static readonly float BudgetMilliseconds = ReadFloat("metrics.budgetMilliseconds");
+		private static readonly float BarHeight = ReadFloat("metrics.barHeight");
+		private static readonly float BarRowGap = ReadFloat("metrics.barRowGap");
+		private static readonly float ResetButtonWidth = ReadFloat("metrics.resetButtonWidth");
+		private static readonly float ResetButtonHeight = ReadFloat("metrics.resetButtonHeight");
+		private static readonly float ResetButtonBottomInset = ReadFloat("metrics.resetButtonBottomInset");
+
+		private static readonly string FrameLabel = ReadString("labels.frame");
+		private static readonly string PeakLabel = ReadString("labels.peak");
+		private static readonly string FrameRateLabel = ReadString("labels.fps");
+		private static readonly string FrameCountLabel = ReadString("labels.frames");
+		private static readonly string FixedStepLabel = ReadString("labels.fixedStep");
+		private static readonly string ResetLabel = ReadString("labels.reset");
+		private static readonly string Placeholder = ReadString("labels.placeholder");
+		private static readonly string FixedStepOff = ReadString("labels.fixedStepOff");
+		private static readonly string MillisecondsSuffix = ReadString("labels.millisecondsSuffix");
 
 		// One sample of the frame clock, smoothed so a single hitch does not make the
 		// readout unreadable, plus the peak since the last reset.
@@ -46,8 +73,8 @@ namespace VspEngine.Profiler
 		private bool hasSample;
 		private int sampledFrameCount;
 
-		/// <summary>What the panel's title bar shows.</summary>
-		public string Title => "Profiler";
+		/// <summary>What the panel's title bar shows (Resource/profiler.yaml, "panel.title").</summary>
+		public string Title => PanelTitle;
 
 		/// <summary>
 		/// Draws the panel into the rectangle the editor handed over, already inside
@@ -75,60 +102,33 @@ namespace VspEngine.Profiler
 			Color textColor = ui.Theme.TextColor;
 			Color mutedColor = ui.Theme.TextMutedColor;
 
-			DrawRow(ui, font, rowLeft, rowTop, rowWidth, "Frame", FormatMilliseconds(smoothedFrameMilliseconds), textColor, mutedColor);
+			DrawRow(ui, font, rowLeft, rowTop, rowWidth, FrameLabel, FormatMilliseconds(smoothedFrameMilliseconds), textColor, mutedColor);
 			rowTop += RowHeight;
-			DrawRow(ui, font, rowLeft, rowTop, rowWidth, "Peak", FormatMilliseconds(peakFrameMilliseconds), textColor, mutedColor);
+			DrawRow(ui, font, rowLeft, rowTop, rowWidth, PeakLabel, FormatMilliseconds(peakFrameMilliseconds), textColor, mutedColor);
 			rowTop += RowHeight;
-			DrawRow(ui, font, rowLeft, rowTop, rowWidth, "FPS", FormatFrameRate(), textColor, mutedColor);
+			DrawRow(ui, font, rowLeft, rowTop, rowWidth, FrameRateLabel, FormatFrameRate(), textColor, mutedColor);
 			rowTop += RowHeight;
-			DrawRow(ui, font, rowLeft, rowTop, rowWidth, "Frames", sampledFrameCount.ToString(CultureInfo.InvariantCulture), textColor, mutedColor);
+			DrawRow(ui, font, rowLeft, rowTop, rowWidth, FrameCountLabel, sampledFrameCount.ToString(CultureInfo.InvariantCulture), textColor, mutedColor);
 			rowTop += RowHeight;
-			DrawRow(ui, font, rowLeft, rowTop, rowWidth, "Fixed step", FormatFixedStep(), textColor, mutedColor);
+			DrawRow(ui, font, rowLeft, rowTop, rowWidth, FixedStepLabel, FormatFixedStep(), textColor, mutedColor);
 
-			// NATIVE PROFILER DATA: the frame cost and its hottest zones are read
-			// through Engine.Managed's single P/Invoke exit (ProfilerNative), so
-			// this plugin still declares no native binding of its own.
-			if (ProfilerNative.TryCaptureFrame(
-				out double nativeFrameMilliseconds,
-				out double nativeTotalProfiledMilliseconds,
-				out ulong nativeFrameIndex,
-				out int nativeZoneCount))
-			{
-				rowTop += RowHeight;
-				DrawRow(ui, font, rowLeft, rowTop, rowWidth, "CPU frame",
-					FormatMilliseconds((float)nativeFrameMilliseconds), textColor, mutedColor);
-
-				int displayedZoneCount = Math.Min(nativeZoneCount, 3);
-				for (int zoneIndex = 0; zoneIndex < displayedZoneCount; ++zoneIndex)
-				{
-					ProfilerNative.ZoneStat zone = ProfilerNative.GetZone(zoneIndex);
-					if (string.IsNullOrEmpty(zone.Name))
-					{
-						continue;
-					}
-					rowTop += RowHeight;
-					DrawRow(ui, font, rowLeft, rowTop, rowWidth, zone.Name,
-						FormatMilliseconds((float)zone.AverageMilliseconds), textColor, mutedColor);
-				}
-			}
-			else
-			{
-				rowTop += RowHeight;
-				DrawRow(ui, font, rowLeft, rowTop, rowWidth, "CPU profiler", "off", textColor, mutedColor);
-			}
-
-			// THE BUDGET BAR: the share of one 60 Hz frame this frame's clock used, so
-			// "16.7 ms of 16.67 ms" is read as a bar rather than as arithmetic.
-			rowTop += RowHeight + 2.0f;
+			// THE BUDGET BAR: the share of one configured frame budget this frame's
+			// clock used, so "16.7 ms of 16.67 ms" is read as a bar rather than as
+			// arithmetic. The budget itself is profiler.yaml ("metrics.budgetMilliseconds").
+			rowTop += RowHeight + BarRowGap;
 			float barWidth = MathF.Max(0.0f, rowWidth);
-			float usedShare = Math.Clamp(smoothedFrameMilliseconds / 16.6667f, 0.0f, 1.0f);
-			ui.Rectangle(new UiRect(rowLeft, rowTop, barWidth, 4.0f), ui.Theme.SurfaceColor);
-			ui.Rectangle(new UiRect(rowLeft, rowTop, barWidth * usedShare, 4.0f), ui.Theme.AccentColor);
+			float usedShare = Math.Clamp(smoothedFrameMilliseconds / BudgetMilliseconds, 0.0f, 1.0f);
+			ui.Rectangle(new UiRect(rowLeft, rowTop, barWidth, BarHeight), ui.Theme.SurfaceColor);
+			ui.Rectangle(new UiRect(rowLeft, rowTop, barWidth * usedShare, BarHeight), ui.Theme.AccentColor);
 
 			// THE RESET: the peak is a property of a session, so the one thing a person
 			// wants to do with it is start it again.
-			UiRect resetBounds = new UiRect(rowLeft, content.Top + content.Height - 20.0f, 60.0f, 16.0f);
-			if (resetBounds.Top > rowTop + 8.0f && ui.ButtonControl(ResetButtonId, resetBounds, "Reset", font))
+			UiRect resetBounds = new UiRect(
+				rowLeft,
+				content.Top + content.Height - ResetButtonBottomInset,
+				ResetButtonWidth,
+				ResetButtonHeight);
+			if (resetBounds.Top > rowTop + 8.0f && ui.ButtonControl(ResetButtonId, resetBounds, ResetLabel, font))
 			{
 				peakFrameMilliseconds = smoothedFrameMilliseconds;
 			}
@@ -193,14 +193,14 @@ namespace VspEngine.Profiler
 
 		private static string FormatMilliseconds(float milliseconds)
 		{
-			return milliseconds.ToString("F2", CultureInfo.InvariantCulture) + " ms";
+			return milliseconds.ToString("F2", CultureInfo.InvariantCulture) + MillisecondsSuffix;
 		}
 
 		private string FormatFrameRate()
 		{
 			if (!hasSample || smoothedFrameMilliseconds <= 0.0001f)
 			{
-				return "--";
+				return Placeholder;
 			}
 
 			return (1000.0f / smoothedFrameMilliseconds).ToString("F1", CultureInfo.InvariantCulture);
@@ -210,10 +210,16 @@ namespace VspEngine.Profiler
 		{
 			if (!Time.IsFixedTimeStep)
 			{
-				return "off";
+				return FixedStepOff;
 			}
 
-			return (Time.FixedDeltaTime * 1000.0f).ToString("F2", CultureInfo.InvariantCulture) + " ms";
+			return (Time.FixedDeltaTime * 1000.0f).ToString("F2", CultureInfo.InvariantCulture) + MillisecondsSuffix;
 		}
+
+		private static string ReadString(string key) =>
+			EngineConfiguration.GetString(EngineConfiguration.ProfilerFileName, key);
+
+		private static float ReadFloat(string key) =>
+			EngineConfiguration.GetFloat(EngineConfiguration.ProfilerFileName, key);
 	}
 }

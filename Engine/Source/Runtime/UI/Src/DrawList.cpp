@@ -5,12 +5,18 @@
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "Core/Logging/Log.h"
 #include "UI/DrawList.h"
+#include "UI/NativeUiSettings.h"
 
 namespace Vsp
 {
 	static constexpr const char* kLogTag = "DrawList";
 
-	DrawList::DrawList() = default;
+	DrawList::DrawList()
+	{
+		const NativeUiSettings& settings = GetNativeUiSettings();
+		m_uMaxDrawCommandCount = settings.uDrawListMaxCommandCount;
+		m_uMaxDrawTextPoolByteSize = settings.uDrawListTextPoolByteCount;
+	}
 
 	void DrawList::Clear()
 	{
@@ -22,7 +28,7 @@ namespace Vsp
 
 	UiDrawCommand* DrawList::AddCommand(UiDrawCommandType eType)
 	{
-		if (m_Commands.GetSize() >= k_nMaxDrawCommandCount)
+		if (m_Commands.GetSize() >= m_uMaxDrawCommandCount)
 		{
 			ReportDroppedCommand();
 			return nullptr;
@@ -41,7 +47,7 @@ namespace Vsp
 			m_bHasReportedCommandOverflow = true;
 			LOG_WARNING(kLogTag,
 				"The draw list reached its {} command limit; further commands are dropped for this frame.",
-				k_nMaxDrawCommandCount);
+				m_uMaxDrawCommandCount);
 		}
 		++m_uDroppedCommandCount;
 	}
@@ -57,14 +63,14 @@ namespace Vsp
 		// as a C string by the font shaper without copying again.
 		const size_t nRequiredByteCount = static_cast<size_t>(uTextByteCount) + 1u;
 		const size_t nPoolByteCount = static_cast<size_t>(m_TextPool.GetSize());
-		if (nPoolByteCount + nRequiredByteCount > k_nMaxDrawTextPoolByteSize)
+		if (nPoolByteCount + nRequiredByteCount > m_uMaxDrawTextPoolByteSize)
 		{
 			if (!m_bHasReportedTextPoolOverflow)
 			{
 				m_bHasReportedTextPoolOverflow = true;
 				LOG_WARNING(kLogTag,
 					"The draw list text pool reached its {} byte limit; further text is dropped for this frame.",
-					k_nMaxDrawTextPoolByteSize);
+					m_uMaxDrawTextPoolByteSize);
 			}
 			return k_nInvalidUiTextOffset;
 		}

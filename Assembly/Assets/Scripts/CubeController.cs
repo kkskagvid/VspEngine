@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 
 using Assembly.Rendering;
@@ -37,7 +38,7 @@ namespace Assembly
 	public sealed class CubeController : ScriptBehaviour
 	{
 		/// <summary>
-		/// The demo's project parameters, read from Config/DemoProject.json. Every
+		/// The demo's project parameters, read from Config/DemoProject.yaml. Every
 		/// value below - the speed, the spin, the drop height, the size and the
 		/// mass of the cube - is a member of that file; the script only reads it.
 		/// </summary>
@@ -252,6 +253,16 @@ namespace Assembly
 		/// own it. Releasing the keys leaves the velocity to friction, so the cube
 		/// slides to a stop instead of stopping dead.
 		/// </summary>
+		/// <summary>
+		/// Parses one KeyCode the project names (Config/DemoProject.yaml, "input");
+		/// an unknown name keeps the fallback and the binding still works, so a typo
+		/// is a reported default rather than a cube that cannot move.
+		/// </summary>
+		private static KeyCode InputKey(string configuredName, KeyCode fallback)
+		{
+			return Enum.TryParse(configuredName, ignoreCase: true, out KeyCode parsed) ? parsed : fallback;
+		}
+
 		private void UpdateMovement()
 		{
 			ThirdPersonCameraRig? rig = ThirdPersonCameraRig.Active;
@@ -259,19 +270,19 @@ namespace Assembly
 			Vector3 right = rig?.GetGroundRightDirection() ?? new Vector3(1.0f, 0.0f, 0.0f);
 
 			Vector3 movement = Vector3.Zero;
-			if (Input.GetKey(KeyCode.W))
+			if (Input.GetKey(InputKey(project.InputForwardKey, KeyCode.W)))
 			{
 				movement += forward;
 			}
-			if (Input.GetKey(KeyCode.S))
+			if (Input.GetKey(InputKey(project.InputBackKey, KeyCode.S)))
 			{
 				movement -= forward;
 			}
-			if (Input.GetKey(KeyCode.D))
+			if (Input.GetKey(InputKey(project.InputRightKey, KeyCode.D)))
 			{
 				movement += right;
 			}
-			if (Input.GetKey(KeyCode.A))
+			if (Input.GetKey(InputKey(project.InputLeftKey, KeyCode.A)))
 			{
 				movement -= right;
 			}
@@ -291,25 +302,25 @@ namespace Assembly
 
 		private void UpdateKeys()
 		{
-			if (Input.GetKeyDown(KeyCode.T))
+			if (Input.GetKeyDown(InputKey(project.InputSpinKey, KeyCode.T)))
 			{
 				ToggleSpinDirection();
 				Debug.Log("CubeController: spin -> " + (spinsCounterClockwise ? "counter-clockwise" : "clockwise") + " about Y");
 			}
 
-			if (Input.GetKeyDown(KeyCode.R) || resetRequested)
+			if (Input.GetKeyDown(InputKey(project.InputResetKey, KeyCode.R)) || resetRequested)
 			{
 				resetRequested = false;
 				DropCube();
                 Debug.Log("CubeController: dropped again from height " + project.CubeDropHeight + " with no velocity");
 			}
 
-            if (Input.GetKeyDown(KeyCode.LeftAlt))
+            if (Input.GetKeyDown(InputKey(project.InputCursorToggleKey, KeyCode.LeftAlt)))
             {
                 Cursor.Mode = CursorMode.Visible;
                 Debug.Log("CubeController: cursor mode is " + Cursor.Mode + " - the pointer is visible and can leave the window");
             }
-            if (Input.GetKeyUp(KeyCode.LeftAlt))
+            if (Input.GetKeyUp(InputKey(project.InputCursorToggleKey, KeyCode.LeftAlt)))
             {
                 Cursor.Mode = CursorMode.Locked;
                 Debug.Log("CubeController: cursor mode is " + Cursor.Mode + " - the pointer is hidden and recentred so the mouse turns the camera without running out of screen");

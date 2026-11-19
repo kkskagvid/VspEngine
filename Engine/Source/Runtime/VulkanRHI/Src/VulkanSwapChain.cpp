@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "Core/Config.h"
 #include "Core/Logging/Log.h"
 #include "VulkanRHI/VulkanSwapChain.h"
 
@@ -108,9 +109,31 @@ namespace Vsp
 		VkPresentModeKHR presentMode = ChoosePresentMode(physicalDevice, surface);
 		VkExtent2D extent = ChooseExtent(capabilities, m_Extent.width, m_Extent.height);
 
-		uint32 nImageCount = capabilities.minImageCount + 1;
+		// How many images the swapchain keeps is buffering POLICY (render.yaml
+		// rhi.swapChain.preferredImageCount); the surface's own minimum and maximum
+		// still bound it, because a driver that cannot hold the configured count
+		// must not be asked for it.
+		Config& config = Config::Get();
+		static constexpr const char* k_pRenderConfigFileName = "render.yaml";
+		if (!config.IsFileLoaded(k_pRenderConfigFileName))
+		{
+			VspString sConfigError;
+			if (!config.LoadFile(k_pRenderConfigFileName, sConfigError))
+			{
+				LOG_ERROR(kLogTag, "The render policy '{}' could not be loaded: {}.",
+					k_pRenderConfigFileName, sConfigError.GetData());
+			}
+		}
+		const uint32 uPreferredImageCount =
+			config.GetUInt32(k_pRenderConfigFileName, "rhi.swapChain.preferredImageCount");
+
+		uint32 nImageCount = (uPreferredImageCount > capabilities.minImageCount)
+			? uPreferredImageCount
+			: capabilities.minImageCount;
 		if (capabilities.maxImageCount > 0 && nImageCount > capabilities.maxImageCount)
 		{
+			LOG_INFO(kLogTag, "The configured {} swapchain image(s) exceed the surface's {}; the surface's maximum is used.",
+				uPreferredImageCount, capabilities.maxImageCount);
 			nImageCount = capabilities.maxImageCount;
 		}
 

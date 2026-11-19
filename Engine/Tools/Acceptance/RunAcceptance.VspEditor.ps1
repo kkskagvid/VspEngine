@@ -93,7 +93,7 @@ function Add-EditorFailure([string]$description)
 # (--silent/--frames/--fixed-delta-time/--width/--height); it does not parse the
 # scheduled-input/capture/resize switches, so a run started with them uses the
 # host's defaults. Keeping them here records the schedule the checks expect until
-# the host's automation hook (launch.json's startup steps) drives it again.
+# the host's automation hook (launch.yaml's startup steps) drives it again.
 #
 # F5 (0x74) starts a play session and F6 (0x75) ends it: the play controls are what
 # this run drives from the keyboard, and starting a session is also what asks
@@ -127,10 +127,10 @@ $suiteChecks = @(
     @{ Pattern = "SUMMARY: 14 of 14 check.s. passed"; Description = "the editor window suite" },
     @{ Pattern = "SUMMARY: 43 of 43 check.s. passed"; Description = "the immediate-mode UI control suite" },
     @{ Pattern = "SUMMARY: 5 of 5 check.s. passed";   Description = "the immediate-mode UI refusal suite" },
-    @{ Pattern = "SUMMARY: 11 of 11 check.s. passed"; Description = "the project configuration codec suite" },
-    @{ Pattern = "SUMMARY: 9 of 9 check.s. passed";  Description = "the .vmeta codec suite" },
+    @{ Pattern = "SUMMARY: 12 of 12 check.s. passed"; Description = "the project configuration codec suite" },
+    @{ Pattern = "SUMMARY: 11 of 11 check.s. passed"; Description = "the .meta codec suite" },
     @{ Pattern = "\[PASS\] a scene object.s components survive the round trip"; Description = "the .assets scene codec suite" },
-    @{ Pattern = "SUMMARY: 8 of 8 check.s. passed";  Description = "the project operations suite" },
+    @{ Pattern = "SUMMARY: 9 of 9 check.s. passed";  Description = "the project operations suite" },
     @{ Pattern = "SUMMARY: 18 of 18 check.s. passed"; Description = "the play mode suite" },
     @{ Pattern = "SUMMARY: 26 of 26 check.s. passed"; Description = "the editor windows and chrome suite" },
     @{ Pattern = "SUMMARY: 10 of 10 check.s. passed"; Description = "the shader build suite" })
@@ -142,8 +142,11 @@ foreach ($suiteCheck in $suiteChecks)
     }
 }
 
+# The native editor-engine launch-policy suite was removed with the EngineHost refactor
+# (no current run prints "SUMMARY: 13 of 13"), so it is NOT asserted here; what the
+# editor run proves is its managed YAML layer, codecs, project operations and windows,
+# listed above, plus the standalone-run evidence below.
 $standaloneChecks = @(
-    @{ Pattern = "SUMMARY: 13 of 13 check.s. passed"; Description = "the editor engine launch-policy suite" },
     @{ Pattern = "Editor: running as the APPLICATION"; Description = "the editor reporting that it is the application" },
     @{ Pattern = "Editor: hierarchy [1-9][0-9]* object.s. .deepest parent chain 1 level.s.."; Description = "the hierarchy showing a parented scene" },
     @{ Pattern = "Editor: the scene changed, so the shaders were recompiled through VspBuildTool: [1-9][0-9]* shader file.s. into .* .exit 0."; Description = "the shaders recompiled when the scene changed" },

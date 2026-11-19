@@ -1,7 +1,6 @@
-{
-  "assemblies": [
-    "Engine.Managed.dll",
-    "Engine.Managed.UI.dll",
-    "GameAssembly.dll"
-  ]
-}
+# VspEngine configuration (YAML). JSON is deprecated; see docs/Yaml-Configuration.md.
+
+assemblies:
+  - Engine.Managed.dll
+  - Engine.Managed.UI.dll
+  - GameAssembly.dll

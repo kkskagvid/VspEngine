@@ -36,14 +36,11 @@ namespace Assembly.Rendering
 	/// </summary>
 	public sealed class ThirdPersonCameraRig
 	{
-		/// <summary>
-		/// How far the camera may look up or down. The last degree at each end is
-		/// left out on purpose: at exactly straight up or straight down the view
-		/// direction is vertical, the ground-plane "forward" a character walks
-		/// along vanishes and the yaw stops meaning anything.
-		/// </summary>
-		public const float MinimumPitchDegrees = -89.0f;
-		public const float MaximumPitchDegrees = 89.0f;
+		// How far the camera may look up or down. The project says (Config/
+		// DemoProject.yaml, "cameraRig.minimumPitchDegrees"/"maximumPitchDegrees");
+		// a rig with no project parameters yet keeps the full vertical range.
+		private float minimumPitchDegrees = -89.0f;
+		private float maximumPitchDegrees = 89.0f;
 
 		/// <summary>The rig the game's script drives; set by the render pipeline.</summary>
 		public static ThirdPersonCameraRig? Active { get; internal set; }
@@ -89,9 +86,11 @@ namespace Assembly.Rendering
 			MaximumDistance = project.CameraRigMaximumDistance;
 			CollisionPadding = project.CameraRigCollisionPadding;
 			MinimumCollisionDistance = project.CameraRigMinimumCollisionDistance;
+			minimumPitchDegrees = project.CameraRigMinimumPitchDegrees;
+			maximumPitchDegrees = project.CameraRigMaximumPitchDegrees;
 
 			Distance = Clamp(startDistance, MinimumDistance, MaximumDistance);
-			PitchDegrees = Clamp(startPitchDegrees, MinimumPitchDegrees, MaximumPitchDegrees);
+			PitchDegrees = Clamp(startPitchDegrees, minimumPitchDegrees, maximumPitchDegrees);
 			Update(0.0f);
 		}
 
@@ -208,7 +207,7 @@ namespace Assembly.Rendering
 			// Keep the angles in a readable range; the maths does not care, but a
 			// log or a saved setting does.
 			YawDegrees = WrapDegrees(YawDegrees);
-			PitchDegrees = Clamp(PitchDegrees, MinimumPitchDegrees, MaximumPitchDegrees);
+			PitchDegrees = Clamp(PitchDegrees, minimumPitchDegrees, maximumPitchDegrees);
 		}
 
 		/// <summary>

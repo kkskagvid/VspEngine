@@ -5,6 +5,20 @@
 
 namespace Vsp
 {
+	Rigidbody::Rigidbody()
+	{
+		// Body defaults are configuration (engine.yaml "physics" section); this
+		// constructor has no literal of its own.
+		const PhysicsSettings& settings = EngineSettings::Get().Physics;
+		m_fMass = settings.fDefaultMass;
+		m_bIsKinematic = settings.bDefaultKinematic;
+		m_bUseGravity = settings.bDefaultUseGravity;
+		m_fGravityScale = settings.fDefaultGravityScale;
+		m_fLinearDrag = settings.fDefaultLinearDrag;
+		m_fAngularDrag = settings.fDefaultAngularDrag;
+		m_bFreezeRotation = settings.bDefaultFreezeRotation;
+	}
+
 	void Rigidbody::SetOwnerGameObjectHandle(NativeObjectHandle uGameObjectHandle)
 	{
 		m_uOwnerGameObjectHandle = uGameObjectHandle;
@@ -20,7 +34,7 @@ namespace Vsp
 		// A mass is a positive amount of matter. Zero and below mean "cannot be
 		// moved", which is what a static body is, and the inverse mass reports
 		// that as 0 rather than as an infinity.
-		m_fMass = (fMass > k_fMinimumMass) ? fMass : 0.0f;
+		m_fMass = (fMass > EngineSettings::Get().Physics.fMinimumMass) ? fMass : 0.0f;
 		if (m_fMass <= 0.0f)
 		{
 			// A body without mass cannot be pushed: it is static by definition.
@@ -106,7 +120,7 @@ namespace Vsp
 	void Rigidbody::Sleep()
 	{
 		m_bIsSleeping = true;
-		m_fRestingSeconds = k_fSleepDelaySeconds;
+		m_fRestingSeconds = EngineSettings::Get().Physics.fSleepDelaySeconds;
 		m_Velocity = Vector3::Zero;
 		m_AngularVelocity = Vector3::Zero;
 	}

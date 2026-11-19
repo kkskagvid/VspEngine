@@ -5,6 +5,7 @@
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "Core/EngineServices.h"
 #include "Core/Logging/Log.h"
+#include "UI/NativeUiSettings.h"
 #include "UI/UiFrame.h"
 
 namespace Vsp
@@ -34,6 +35,10 @@ namespace Vsp
 
 		bool bHasReportedPointerQueueFull = false;
 		bool bHasReportedEventQueueFull = false;
+
+		// Queue bounds read from ui-native.yaml (frame section).
+		uint32 uMaxQueuedPointerEventCount = 0;
+		uint32 uMaxQueuedEventCount = 0;
 	};
 
 	// -------------------------------------------------------------------------
@@ -46,7 +51,12 @@ namespace Vsp
 		if (m_pImpl == nullptr)
 		{
 			LOG_ERROR(kLogTag, "The UI frame state could not be allocated; the UI frame is unusable.");
+			return;
 		}
+
+		const NativeUiSettings& settings = GetNativeUiSettings();
+		m_pImpl->uMaxQueuedPointerEventCount = settings.uMaxQueuedPointerEventCount;
+		m_pImpl->uMaxQueuedEventCount = settings.uMaxQueuedEventCount;
 	}
 
 	UiFrame::~UiFrame()
@@ -202,13 +212,13 @@ namespace Vsp
 		}
 
 		Impl& impl = *m_pImpl;
-		if (impl.PointerEvents.GetSize() >= k_nMaxQueuedPointerEventCount)
+		if (impl.PointerEvents.GetSize() >= impl.uMaxQueuedPointerEventCount)
 		{
 			if (!impl.bHasReportedPointerQueueFull)
 			{
 				impl.bHasReportedPointerQueueFull = true;
 				LOG_WARNING(kLogTag, "The pointer event queue is full ({} event(s)); further input is dropped.",
-					k_nMaxQueuedPointerEventCount);
+					impl.uMaxQueuedPointerEventCount);
 			}
 			return false;
 		}
@@ -289,7 +299,7 @@ namespace Vsp
 	void UiFrame::EmitEvent(const UiEvent& uiEvent)
 	{
 		Impl& impl = *m_pImpl;
-		if (impl.Events.GetSize() >= k_nMaxQueuedEventCount)
+		if (impl.Events.GetSize() >= impl.uMaxQueuedEventCount)
 		{
 			// Keep the newest: an event the caller did not pop in time is stale
 			// input, and the one just routed is what the user is doing.
@@ -298,7 +308,7 @@ namespace Vsp
 			{
 				impl.bHasReportedEventQueueFull = true;
 				LOG_WARNING(kLogTag, "The routed event queue is full ({} event(s)); the oldest event was dropped.",
-					k_nMaxQueuedEventCount);
+					impl.uMaxQueuedEventCount);
 			}
 		}
 		impl.Events.Add(uiEvent);

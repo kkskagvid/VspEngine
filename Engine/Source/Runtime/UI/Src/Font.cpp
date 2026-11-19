@@ -11,6 +11,7 @@
 #include "Core/PlatformMisc.h"
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "UI/Font.h"
+#include "UI/NativeUiSettings.h"
 
 // -------------------------------------------------------------------------
 // Font
@@ -76,16 +77,18 @@ namespace Vsp
 
 		// -------- Small helpers --------
 
-		// Keeps a requested pixel size inside the range the atlas can serve.
+		// Keeps a requested pixel size inside the configured range the atlas can
+		// serve (ui-native.yaml font.minimumPixelSize / font.maximumPixelSize).
 		float ClampPixelSize(float fPixelSize)
 		{
-			if (fPixelSize < Font::k_fMinimumPixelSize)
+			const NativeUiSettings& settings = GetNativeUiSettings();
+			if (fPixelSize < settings.fFontMinimumPixelSize)
 			{
-				return Font::k_fMinimumPixelSize;
+				return settings.fFontMinimumPixelSize;
 			}
-			if (fPixelSize > Font::k_fMaximumPixelSize)
+			if (fPixelSize > settings.fFontMaximumPixelSize)
 			{
-				return Font::k_fMaximumPixelSize;
+				return settings.fFontMaximumPixelSize;
 			}
 			return fPixelSize;
 		}
@@ -764,8 +767,11 @@ namespace Vsp
 
 	void Font::ResetAtlas()
 	{
-		m_nAtlasWidth = k_nDefaultAtlasSize;
-		m_nAtlasHeight = k_nDefaultAtlasSize;
+		// The atlas is a configured square (ui-native.yaml font.atlasSize): a run
+		// that needs more glyphs raises it there instead of recompiling.
+		const uint32 uAtlasSize = GetNativeUiSettings().uFontAtlasSize;
+		m_nAtlasWidth = uAtlasSize;
+		m_nAtlasHeight = uAtlasSize;
 
 		const size_t nAtlasByteCount = static_cast<size_t>(m_nAtlasWidth) * static_cast<size_t>(m_nAtlasHeight) * 4u;
 
@@ -780,7 +786,7 @@ namespace Vsp
 		{
 			m_nAtlasWidth = 0;
 			m_nAtlasHeight = 0;
-			VSP_RETURN_VOID(kLogTag, "The {}x{} glyph atlas could not be allocated.", k_nDefaultAtlasSize, k_nDefaultAtlasSize);
+			VSP_RETURN_VOID(kLogTag, "The {}x{} glyph atlas could not be allocated.", uAtlasSize, uAtlasSize);
 		}
 		memset(m_AtlasPixels.GetData(), 0, nAtlasByteCount);
 

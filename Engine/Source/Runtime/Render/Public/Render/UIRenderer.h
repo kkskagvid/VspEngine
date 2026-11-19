@@ -61,11 +61,14 @@ namespace Vsp
 		static constexpr uint32 k_nTexCoordAttributeLocation = 1;
 		static constexpr uint32 k_nColorAttributeLocation = 2;
 
-		// A single frame's UI geometry is bounded; an interface that exceeds it
-		// is clipped with a warning rather than growing without limit.
-		static constexpr uint32 k_nMaxVertexCount = 131072;
-		static constexpr uint32 k_nMaxIndexCount = 196608;
+		// A single frame's UI geometry is bounded by render.yaml
+		// ("uiRenderer.maxVertexCount" / "uiRenderer.maxIndexCount", read in the
+		// constructor); an interface that exceeds the configured bound is clipped
+		// with a warning rather than growing without limit. The strides and
+		// shader attribute locations below are CONTRACTS with the UI pipeline's
+		// shader and stay in code.
 
+		// Reads its geometry bounds from Resource/render.yaml once.
 		UIRenderer();
 		~UIRenderer();
 
@@ -183,6 +186,11 @@ namespace Vsp
 		bool m_bHasReportedMissingPipeline = false;
 		bool m_bHasReportedGeometryLimit = false;
 		uint32 m_uDrawCallCount = 0;
+
+		// Geometry bounds read from render.yaml; 0 means the file named none and
+		// BuildGeometry refuses to produce a stream (the read error is in the log).
+		uint32 m_uMaxVertexCount = 0;
+		uint32 m_uMaxIndexCount = 0;
 	};
 #pragma warning(pop)
 }

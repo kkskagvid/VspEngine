@@ -26,7 +26,7 @@ namespace VspEngine.UI
 
 		public Canvas(UiTheme? theme = null)
 		{
-			Theme = theme ?? UiTheme.CreateDefault();
+			Theme = theme ?? UiTheme.CreateFromConfiguration();
 			Name = "Canvas";
 			IsEnabled = true;
 		}
@@ -41,7 +41,7 @@ namespace VspEngine.UI
 		public int SolidTextureBindlessSlot { get; internal set; } = -1;
 
 		/// <summary>The pixel size text elements use when they name none.</summary>
-		public float DefaultTextPixelSize { get; set; } = 18.0f;
+		public float DefaultTextPixelSize { get; set; } = EngineConfiguration.GetFloat(EngineConfiguration.UiFileName, "text.canvasDefaultPixelSize");
 
 		/// <summary>Size of the canvas in pixels (the render target's size).</summary>
 		public float Width { get; private set; }

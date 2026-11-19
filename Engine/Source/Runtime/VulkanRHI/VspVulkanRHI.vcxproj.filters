@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- The folders Visual Studio shows for VspVulkanRHI files: a mirror of the source tree. -->
+  <ItemGroup>
+    <Filter Include="Internal">
+      <UniqueIdentifier>{F8B39F3A-A1D9-E405-F188-4DD9D8221340}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Internal\VulkanRHI">
+      <UniqueIdentifier>{E5FB2690-A7ED-1D74-1655-2C86007D1A30}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public">
+      <UniqueIdentifier>{086855DF-7939-21AC-BAD8-7B908F9283F6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\VulkanRHI">
+      <UniqueIdentifier>{A4DA79B0-2A9C-EE5B-4A26-02891365A6D0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src">
+      <UniqueIdentifier>{E0FFBF2E-BD48-CA4A-07CF-9B064106E52B}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Src\VulkanBuffer.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VulkanDescriptors.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VulkanDevice.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VulkanGpuAllocator.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VulkanImage.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VulkanInstance.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VulkanPipeline.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VulkanRenderer.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VulkanRenderTarget.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VulkanRHI.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VulkanRHIFactory.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VulkanSwapChain.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Internal\VulkanRHI\VulkanBuffer.h">
+      <Filter>Internal\VulkanRHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\VulkanRHI\VulkanDescriptors.h">
+      <Filter>Internal\VulkanRHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\VulkanRHI\VulkanDevice.h">
+      <Filter>Internal\VulkanRHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\VulkanRHI\VulkanGpuAllocator.h">
+      <Filter>Internal\VulkanRHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\VulkanRHI\VulkanImage.h">
+      <Filter>Internal\VulkanRHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\VulkanRHI\VulkanInstance.h">
+      <Filter>Internal\VulkanRHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\VulkanRHI\VulkanPipeline.h">
+      <Filter>Internal\VulkanRHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\VulkanRHI\VulkanRenderer.h">
+      <Filter>Internal\VulkanRHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\VulkanRHI\VulkanRenderTarget.h">
+      <Filter>Internal\VulkanRHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\VulkanRHI\VulkanRHI.h">
+      <Filter>Internal\VulkanRHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\VulkanRHI\VulkanSwapChain.h">
+      <Filter>Internal\VulkanRHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\VulkanRHI\VulkanBackend.h">
+      <Filter>Public\VulkanRHI</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

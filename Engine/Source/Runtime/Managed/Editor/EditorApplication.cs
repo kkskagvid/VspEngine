@@ -58,11 +58,29 @@ namespace VspEditor
 		private const int WindowIdStride = 16;
 		private const int MenuIdBase = 7000;
 		private const int ToolbarButtonIdBase = 7600;
-		private const float WindowPadding = 2.0f;
-		private const float MinimumLeftColumnWidth = 180.0f;
-		private const float MinimumRightColumnWidth = 200.0f;
-		private const float DefaultLeftColumnWidth = 288.0f;
-		private const float DefaultRightColumnWidth = 330.0f;
+		// THE LAYOUT IS CONFIGURATION (Resource/editor.yaml, "metrics"): how wide the
+		// columns open, how narrow they may get and how much air a window keeps
+		// around it. A deployment retunes the editor's arrangement by editing the
+		// document; the ids below stay code because they are the widget identity of
+		// THIS frame's controls, not a look.
+		private static readonly float WindowPadding =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.windowPadding");
+		private static readonly float MinimumLeftColumnWidth =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.minimumLeftColumnWidth");
+		private static readonly float MinimumRightColumnWidth =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.minimumRightColumnWidth");
+		private static readonly float DefaultLeftColumnWidth =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.defaultLeftColumnWidth");
+		private static readonly float DefaultRightColumnWidth =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.defaultRightColumnWidth");
+
+		// The rectangle the editor gives a panel PLUGIN. Its size belongs to the
+		// plugin's own document (Resource/profiler.yaml, "panel"), because the plugin
+		// knows what it has to show; the editor only places it.
+		private static readonly float PluginPanelWidth =
+			EngineConfiguration.GetFloat(EngineConfiguration.ProfilerFileName, "panel.width");
+		private static readonly float PluginPanelHeight =
+			EngineConfiguration.GetFloat(EngineConfiguration.ProfilerFileName, "panel.height");
 
 		// How many frames the editor draws before it reports what its views drew: the
 		// first frames lay the windows out, and a report taken then would describe an
@@ -173,9 +191,12 @@ namespace VspEditor
 			// that asks the editor what it hosts ("three windows", "five menus") has to
 			// be able to see them, and a suite that draws a window of its own already
 			// knows how.
-			hierarchyWindow = new HierarchyWindow("Hierarchy", default);
-			inspectorWindow = new InspectorWindow("Inspector", default);
-			projectWindow = new ProjectWindow("Project", default);
+			hierarchyWindow = new HierarchyWindow(EngineConfiguration.GetString(
+				EngineConfiguration.EditorFileName, "strings.hierarchyWindowTitle"), default);
+			inspectorWindow = new InspectorWindow(EngineConfiguration.GetString(
+				EngineConfiguration.EditorFileName, "strings.inspectorWindowTitle"), default);
+			projectWindow = new ProjectWindow(EngineConfiguration.GetString(
+				EngineConfiguration.EditorFileName, "strings.projectWindowTitle"), default);
 			BuildChrome();
 
 			// THE OPTIONAL PANELS COME FROM PLUGINS, not from this assembly: a run
@@ -211,9 +232,10 @@ namespace VspEditor
 				}
 			}
 
-			// A COMPACT FACE: the editor's rows are twenty pixels and its chrome is the
-			// design's, which is drawn for a twelve-pixel interface.
-			editorFont = Font.LoadDefault(11.0f);
+			// A COMPACT FACE: the type size is the editor's own configuration
+			// (Resource/editor.yaml, "metrics.fontPixelSize").
+			editorFont = Font.LoadDefault(
+				EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.fontPixelSize"));
 
 			hasReportedViews = false;
 			drawnFrameCount = 0;
@@ -629,17 +651,14 @@ namespace VspEditor
 				return;
 			}
 
-			const float PanelWidth = 260.0f;
-			const float PanelHeight = 120.0f;
-
-			float left = width - PanelWidth - EditorColors.PanelGap;
-			float top = height - EditorColors.StatusBarHeight - PanelHeight - EditorColors.PanelGap;
+			float left = width - PluginPanelWidth - EditorColors.PanelGap;
+			float top = height - EditorColors.StatusBarHeight - PluginPanelHeight - EditorColors.PanelGap;
 			if (left <= 0.0f || top <= 0.0f)
 			{
 				return;
 			}
 
-			profilerPanel.Draw(ui, new UiRect(left, top, PanelWidth, PanelHeight), editorFont);
+			profilerPanel.Draw(ui, new UiRect(left, top, PluginPanelWidth, PluginPanelHeight), editorFont);
 		}
 
 		// -----------------------------------------------------------------
@@ -1069,14 +1088,17 @@ namespace VspEditor
 		/// </summary>
 		public static class ShaderBuild
 		{
-			/// <summary>The build tool's file name; it sits next to the run's executable.</summary>
-			public const string ToolFileName = "VspBuildTool.exe";
+			/// <summary>The build tool's file name; it sits next to the run's executable (editor.yaml).</summary>
+			public static readonly string ToolFileName =
+				EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "tools.buildToolFileName");
 
-			/// <summary>The cross compiler's file name; it sits next to the executable too.</summary>
-			public const string CompilerFileName = "HLSLCC.exe";
+			/// <summary>The cross compiler's file name; it sits next to the executable too (editor.yaml).</summary>
+			public static readonly string CompilerFileName =
+				EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "tools.compilerFileName");
 
-			/// <summary>How long a shader build may take before it is given up on.</summary>
-			public const int TimeoutMilliseconds = 120000;
+			/// <summary>How long a shader build may take before it is given up on (editor.yaml).</summary>
+			public static readonly int TimeoutMilliseconds =
+				EngineConfiguration.GetInt(EngineConfiguration.EditorFileName, "tools.timeoutMilliseconds");
 
 			/// <summary>True when the project asked for its shaders to be compiled as part of a build.</summary>
 			public static bool IsEnabled => Project.Current.Build.CompileShadersAtBuild;

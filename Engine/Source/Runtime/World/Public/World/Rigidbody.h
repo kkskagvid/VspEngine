@@ -2,6 +2,7 @@
 
 #include "World/Object.h"
 #include "Core/Core.h"
+#include "Core/EngineSettings.h"
 #include "Core/Math/Vector3.h"
 
 namespace Vsp
@@ -34,23 +35,10 @@ namespace Vsp
 	class RUNTIME_API Rigidbody : public NativeObject
 	{
 	public:
-		// Mass at or below which an object is treated as infinitely heavy: it is
-		// the same answer as "static", and it keeps an inverse mass finite.
-		static constexpr float k_fMinimumMass = 0.0001f;
+		// Mass / sleep / bounce policy comes from engine.yaml's "physics"
+		// section (Core/EngineSettings.h); this class has no built-in value.
 
-		// Approach speed below which a contact does not bounce, whatever the
-		// restitution says. Without it a body resting on the ground would keep
-		// hopping on the speed gravity gives it every frame.
-		static constexpr float k_fBounceSpeedThreshold = 0.5f;
-
-		// Seconds a body has to stay slow before the simulation puts it to sleep.
-		static constexpr float k_fSleepDelaySeconds = 0.25f;
-
-		// Speed below which a body counts as slow (world units per second).
-		static constexpr float k_fSleepSpeedThreshold = 0.08f;
-
-		// Turn rate below which a body counts as slow (degrees per second).
-		static constexpr float k_fSleepAngularSpeedThreshold = 2.0f;
+		Rigidbody();
 
 		// -------- Owner --------
 		// The game object whose transform the body drives.
@@ -65,7 +53,7 @@ namespace Vsp
 		void SetMass(float fMass);
 
 		// 1 / mass, and 0 for a body the simulation may not move.
-		float GetInverseMass() const { return (m_fMass > k_fMinimumMass) ? (1.0f / m_fMass) : 0.0f; }
+		float GetInverseMass() const { return (m_fMass > EngineSettings::Get().Physics.fMinimumMass) ? (1.0f / m_fMass) : 0.0f; }
 
 		// -------- What drives the body --------
 		// A kinematic body is placed by its transform instead of by the
@@ -136,10 +124,10 @@ namespace Vsp
 	private:
 		NativeObjectHandle m_uOwnerGameObjectHandle = k_nInvalidObjectHandle;
 
-		float m_fMass = 1.0f;
+		float m_fMass = 0.0f;
 		bool m_bIsKinematic = false;
-		bool m_bUseGravity = true;
-		float m_fGravityScale = 1.0f;
+		bool m_bUseGravity = false;
+		float m_fGravityScale = 0.0f;
 
 		Vector3 m_Velocity = Vector3::Zero;
 		Vector3 m_AngularVelocity = Vector3::Zero;
@@ -147,7 +135,7 @@ namespace Vsp
 
 		bool m_bFreezeRotation = false;
 		float m_fLinearDrag = 0.0f;
-		float m_fAngularDrag = 0.05f;
+		float m_fAngularDrag = 0.0f;
 
 		bool m_bIsSleeping = false;
 		bool m_bIsGrounded = false;

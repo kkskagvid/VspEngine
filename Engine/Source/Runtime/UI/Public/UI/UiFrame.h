@@ -80,8 +80,8 @@ namespace Vsp
 	class RUNTIME_API UiFrame
 	{
 	public:
-		static constexpr uint32 k_nMaxQueuedPointerEventCount = 256;
-		static constexpr uint32 k_nMaxQueuedEventCount = 256;
+		// The event-queue sizes are configuration (ui-native.yaml frame section,
+		// read in the constructor: maxQueuedPointerEvents / maxQueuedEvents).
 
 		// The process-wide UI frame (owned by Core/EngineServices.h).
 		static UiFrame& Get();

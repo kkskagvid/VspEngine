@@ -25,27 +25,22 @@ namespace Assembly.Rendering
 		public int TriangleCount => Indices.Length / 3;
 
 		/// <summary>
-		/// Grey the whole cube is made of: one NEUTRAL colour, so no face carries
-		/// a hue of its own.
-		/// </summary>
-		public static readonly Vector4 CubeColor = new Vector4(0.62f, 0.62f, 0.62f, 1.0f);
-
-		/// <summary>
-		/// The demo's unit cube: centred on the origin and uniformly GREY, so the
-		/// shape reads as a plain solid.
+		/// The demo's unit cube: centred on the origin and uniformly the project's
+		/// colour, so the shape reads as a plain solid.
 		///
-		/// Every face is the same neutral grey, which is what makes the LIGHTING
-		/// visible rather than a per-face palette: the one overhead light leaves
-		/// the top face bright and the four sides on the ambient fill alone, so
-		/// the cube shows its shape and its spin through shading only.
+		/// THE COLOUR IS THE PROJECT'S (Config/DemoProject.yaml, "shading.cubeColor"):
+		/// every face shares it, which is what makes the LIGHTING visible rather than
+		/// a per-face palette - the one overhead light leaves the top face bright and
+		/// the four sides on the ambient fill alone, so the cube shows its shape and
+		/// its spin through shading only.
 		///
 		/// Each face keeps its own four corners and its own normal, so flat
 		/// shading gives every side a single tone instead of smearing one corner
 		/// colour into the next.
 		/// </summary>
-		public static DemoMesh CreateUnitCube()
+		public static DemoMesh CreateUnitCube(Vector4 color)
 		{
-			Vector4 gray = CubeColor;
+			Vector4 gray = color;
 			DemoVertex[] vertices =
 			{
 				// +Z (front)                                          -Z (back)
@@ -107,12 +102,12 @@ namespace Assembly.Rendering
 		/// movement and the camera orbit legible: without a fixed reference the
 		/// cube would look stationary while the world slid past.
 		///
-		/// The plate is deliberately COOLER and darker than the cube: the cube is
-		/// neutral grey, so the plate is what tells the two apart on screen.
+		/// The plate's colour is the project's too (Config/DemoProject.yaml,
+		/// "shading.groundColor"); a project picks it so the plate and the cube read
+		/// apart on screen.
 		/// </summary>
-		public static DemoMesh CreateGroundPlane(float halfExtent)
+		public static DemoMesh CreateGroundPlane(float halfExtent, Vector4 groundColor)
 		{
-			Vector4 groundColor = new Vector4(0.30f, 0.33f, 0.38f, 1.0f);
 			DemoVertex[] vertices =
 			{
 				new DemoVertex(new Vector3(-halfExtent, 0.0f, -halfExtent), new Vector3(0, 1, 0), groundColor),

@@ -9,10 +9,16 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 	// JsonValue / JsonReader
 	// -------------------------------------------------------------------------
-	// A small read-only JSON reader. The engine needs it for the metadata the
-	// tools write next to the assets they build - the shader manifest HLSLCC
-	// emits, for example - and it deliberately stays small: it parses one
-	// document into a tree of values and reports failure through return values.
+	// A small read-only JSON reader.
+	//
+	// JSON IS KEPT FOR EXACTLY ONE JOB: the generated shader documents HLSLCC
+	// writes while compiling (<name>.shader.json / <name>.reflection.json). Those
+	// are build artifacts, not authored configuration - every authored
+	// configuration document is YAML and is read by Core/Yaml/YamlReader
+	// (docs/Yaml-Configuration.md). Nothing else in the engine parses JSON.
+	//
+	// It deliberately stays small: it parses one document into a tree of values
+	// and reports failure through return values.
 	//
 	// Member lookup is by name and never fails: asking for a member that is not
 	// there returns a null value, and every accessor takes the fallback it should

@@ -78,19 +78,10 @@ namespace Vsp
 	class RUNTIME_API PhysicsWorld
 	{
 	public:
-		// Gravity of the default world: Earth's, in world units per second
-		// squared, pointing down the engine's -Y.
-		static constexpr float k_fEarthGravity = -9.81f;
-
-		// Solver passes over the contacts per step. More passes make a stack of
-		// bodies settle more firmly and cost proportionally more.
-		static constexpr uint32 k_nDefaultSolverIterationCount = 4;
-
-		// Longest step the world simulates. A frame that took longer than this
-		// (a breakpoint, a stalled device, a window being dragged) advances the
-		// simulation by this much instead: a body can then never be teleported
-		// through a wall by one enormous step.
-		static constexpr float k_fMaximumStepSeconds = 0.05f;
+		// ALL of the world's policy values (gravity, solver passes, fixed step,
+		// stall guard, sleep/contact thresholds, body and collider defaults) come
+		// from engine.yaml's "physics" section (Core/EngineSettings.h). There is
+		// no built-in value in this class.
 
 		static PhysicsWorld& Get();
 
@@ -127,14 +118,7 @@ namespace Vsp
 		// The accumulator below is that debt, and the host collects it one step at a
 		// time so a per-step callback (a script's OnPhysicsUpdate) runs at exactly
 		// the fixed rate.
-		static constexpr float k_fDefaultFixedTimeStepSeconds = 1.0f / 60.0f;
-
-		// Steps one frame may run. A frame that took far longer than the fixed step
-		// (a breakpoint, a stalled device) stops here and DROPS the rest of the
-		// accumulated time - reported, and counted - instead of spiralling into
-		// ever more catch-up steps.
-		static constexpr uint32 k_nMaximumFixedStepsPerFrame = 8;
-
+		// Steps one frame may run (physics.maxSubstepsPerFrame).
 		float GetFixedTimeStepSeconds() const { return m_fFixedTimeStepSeconds; }
 
 		// 0 turns the fixed step off: the world then runs ONE step per frame, of the
@@ -190,7 +174,7 @@ namespace Vsp
 		// lifetime, so it has to be able to construct it.
 		friend class EngineServices;
 
-		PhysicsWorld() = default;
+		PhysicsWorld();
 
 		// One body, as the step works on it. The values are read from the
 		// Rigidbody at the start of the step and written back at its end, so the
@@ -241,7 +225,7 @@ namespace Vsp
 			Vector3 BoundsMaximum = Vector3::Zero;
 
 			float fRestitution = 0.0f;
-			float fFriction = 0.5f;
+			float fFriction = 0.0f;
 
 			bool bHasBody = false;
 		};
@@ -282,17 +266,17 @@ namespace Vsp
 		// Index of the body that drives a game object, or 0 with bHasBody false.
 		uint32 FindBodyIndex(NativeObjectHandle uGameObjectHandle, bool& bHasBody) const;
 
-		Vector3 m_Gravity = Vector3(0.0f, k_fEarthGravity, 0.0f);
-		uint32 m_uSolverIterationCount = k_nDefaultSolverIterationCount;
-		float m_fMaximumStepSeconds = k_fMaximumStepSeconds;
+		Vector3 m_Gravity = Vector3::Zero;
+		uint32 m_uSolverIterationCount = 0;
+		float m_fMaximumStepSeconds = 0.0f;
 
 		// Fixed-step state: the step, the debt the frame built up, and the counters a
-		// test reads back.
-		float m_fFixedTimeStepSeconds = k_fDefaultFixedTimeStepSeconds;
+		// test reads back. The step is configured (physics.fixedStepSeconds).
+		float m_fFixedTimeStepSeconds = 0.0f;
 		float m_fAccumulatedSeconds = 0.0f;
 		uint32 m_uLastFrameStepCount = 0;
 		uint32 m_uDroppedStepCount = 0;
-		bool m_bAutoSimulationEnabled = true;
+		bool m_bAutoSimulationEnabled = false;
 
 		ArrayList<BodyState> m_BodyStates;
 		ArrayList<ColliderState> m_ColliderStates;

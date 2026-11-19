@@ -11,7 +11,7 @@ namespace VspEngine
 	/// hundreds of entries long. A caller names the MODULE - <c>ShaderImpl.Vsp...</c> -
 	/// rather than the one class every feature of the engine used to declare into.
 	/// Each declaration mirrors ONE native export
-	/// (<c>Scripting/&lt;Feature&gt;Export.cpp</c>) with the same name and the same
+	/// (<c>Interop/&lt;Feature&gt;Export.cpp</c>, part of the script backend's C ABI) with the same name and the same
 	/// argument order; nothing is computed here and nothing is cached.
 	/// </summary>
 	internal static class ShaderImpl

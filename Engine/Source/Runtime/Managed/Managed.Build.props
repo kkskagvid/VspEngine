@@ -11,8 +11,10 @@
       This file is imported by Engine/Source/Runtime/Managed/Directory.Build.props
       (so every project under Managed/ inherits it) and by
       Assembly/Directory.Build.props (the game project, which lives outside the
-      managed tree). No MSBuild solution file is needed or used: a project is built
-      with "dotnet build <project>.csproj -c Debug|Release".
+      managed tree). A project is still built on its own with
+      "dotnet build <project>.csproj -c Debug|Release"; it is ALSO part of the
+      mixed C++/C# solution VspEngine.slnx at the repository root, which builds the
+      whole run directory (native projects + these assemblies) in one go.
 
       NOTHING HERE IS WRITTEN INTO THE SOURCE TREE: obj/ and bin/ stay inside each
       project's own directory, and the assemblies land in Engine/Binaries/<Config>.

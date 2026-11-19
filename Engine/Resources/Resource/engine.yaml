@@ -1,0 +1,112 @@
+# VspEngine configuration (YAML). JSON is deprecated; see docs/Yaml-Configuration.md.
+
+# engine.yaml - THE ENGINE'S CONFIGURATION. EVERY business value the native
+# runtime uses lives here; engine code has NO built-in defaults. A missing
+# required key is reported at startup and the run is refused.
+# 
+# Files: this file is Resource/engine.yaml next to the executable. VspPaths
+# reads VspPaths.yaml from the executable directory, managed modules read
+# ui.yaml / editor.yaml through the same loader. A member whose name starts
+# with '_' is a comment and is ignored.
+# 
+# Overrides: launch.yaml / the Launch command line describe ONE run and win
+# over the standing values here (window size, frame budget, automation).
+# 
+# UNITS: seconds for time, degrees for angles, world units for lengths,
+# millimetres for a physical camera's lens, linear RGBA in [0,1] for colour.
+window:
+  title: Vsp Engine
+  classNameSuffix: " Window Class"
+  width: 1280
+  height: 720
+graphics:
+  backend: vulkan
+  engineName: VspEngine
+  bindlessCapacities:
+    - 4096
+    - 8192
+    - 65535
+  bindlessTextureCapacity: 0
+  framesInFlight: 2
+  enableValidation: true
+physics:
+  gravity:
+    - 0
+    - -9.81
+    - 0
+  fixedStepSeconds: 0.0166666667
+  solverIterationCount: 4
+  maxSubstepsPerFrame: 8
+  maximumStepSeconds: 0.05
+  minimumMass: 0.0001
+  defaultFriction: 0.5
+  defaultRestitution: 0
+  sleepDelaySeconds: 0.25
+  sleepSpeedThreshold: 0.08
+  sleepAngularSpeedThreshold: 2
+  bounceSpeedThreshold: 0.5
+  groundedNormalThreshold: 0.5
+  wakeSpeedThreshold: 0.05
+  minimumDirectionLength: 0.000001
+  minimumTangentialSpeed: 0.0001
+  autoSimulation: true
+  defaultMass: 1
+  defaultUseGravity: true
+  defaultGravityScale: 1
+  defaultLinearDrag: 0
+  defaultAngularDrag: 0.05
+  defaultFreezeRotation: false
+  defaultKinematic: false
+  collider:
+    defaultShape: Box
+    defaultHalfExtents:
+      - 0.5
+      - 0.5
+      - 0.5
+    defaultSphereRadius: 0.5
+    defaultFriction: 0.5
+    defaultRestitution: 0
+camera:
+  fieldOfViewDegrees: 60
+  orthographicSize: 1
+  nearClipPlane: 0.1
+  farClipPlane: 100
+  focalLengthMillimetres: 50
+  sensorWidthMillimetres: 36
+  sensorHeightMillimetres: 24
+  aperture: 2.8
+  focusDistance: 10
+  minimumFieldOfViewDegrees: 0.1
+  minimumClipPlaneDistance: 0.0001
+time:
+  maximumDeltaSeconds: 0.1
+  frameRateSmoothingWeight: 0.1
+jobs:
+  workerCount: 0
+logging:
+  enableFile: true
+  enableConsole: true
+  enableDebug: true
+  fileExtension: .log
+  crashFileSuffix: -crash.log
+  timeStampFormat: "{:04}-{:02}-{:02}-{:02}-{:02}-{:02}"
+scripting:
+  hostDirectoryName: host
+  netHostLibraryFileName: nethost.dll
+  bootstrapTypeName: "VspEngine.NativeBridge, Engine.Managed"
+  bootstrapMethodName: GetBridgeFunctionTable
+  bridgeFunctionCount: 12
+render:
+  clearColor:
+    - 0.06
+    - 0.06
+    - 0.1
+    - 1
+  shadowDistance: 0
+automation:
+  keyCursorMilliseconds: 800
+  mouseCursorMilliseconds: 800
+  resizeCursorMilliseconds: 1500
+  keyCursorGapMilliseconds: 300
+  mouseCursorGapMilliseconds: 100
+  resizeCursorGapMilliseconds: 500

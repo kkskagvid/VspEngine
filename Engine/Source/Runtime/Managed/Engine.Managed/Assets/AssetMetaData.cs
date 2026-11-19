@@ -4,12 +4,12 @@ using System.Collections.Generic;
 namespace VspEngine.Assets
 {
 	/// <summary>
-	/// ONE ASSET'S METADATA, as the .vmeta file describes it.
+	/// ONE ASSET'S METADATA, as the .meta file describes it.
 	///
 	/// An asset is a FILE; its metadata is what makes the file an ASSET. The
 	/// document has four parts, and each answers a different question:
 	///
-	///   FILE FORMAT VERSION  which shape of .vmeta document this is, so a reader
+	///   FILE FORMAT VERSION  which shape of .meta document this is, so a reader
 	///                        can tell a file written by an older engine from one
 	///                        it understands completely;
 	///   GUID                 the asset's IDENTITY, which survives a rename or a
@@ -47,7 +47,7 @@ namespace VspEngine.Assets
 		public const int MaximumSettingNameLength = 128;
 		public const int MaximumSettingValueLength = 1024;
 
-		/// <summary>Shape of the .vmeta document: <c>fileFormatVersion</c>.</summary>
+		/// <summary>Shape of the .meta document: <c>fileFormatVersion</c>.</summary>
 		public int FileFormatVersion { get; set; } = CurrentFileFormatVersion;
 
 		/// <summary>Stable unique identity of the asset (<c>guid</c>).</summary>

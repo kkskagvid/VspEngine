@@ -1,4 +1,5 @@
 using System.Numerics;
+
 using VspEngine.Rendering;
 
 namespace VspEngine.UI
@@ -7,85 +8,129 @@ namespace VspEngine.UI
 	/// The look of the interface: one place that names every colour and every
 	/// measurement a widget draws itself with.
 	///
+	/// THE VALUES ARE CONFIGURATION, NOT CODE. Every colour and measurement below
+	/// is read from <c>Resource/ui.yaml</c> (its "theme" block) through the engine's
+	/// configuration facade, so a deployment changes its interface look by editing
+	/// a document - exactly like every other business value of the engine. The
+	/// document is shipped with the runtime and staged next to the executable; a
+	/// key that is missing is reported once by the native loader and reads as zero,
+	/// which is why the shipped file is what makes a run well-defined.
+	///
 	/// The style is FLAT and MINIMAL - solid fills, no gradients, no shadows, no
 	/// rounded corners, one restrained accent colour, a single hairline border
 	/// and generous spacing. Widgets read the theme instead of carrying literals,
 	/// so a different look is a different <see cref="UiTheme"/>, not a rewrite.
-	///
-	/// The defaults are a dark, low-contrast interface: a panel that sits behind
-	/// the content rather than competing with it, a surface that lifts a control
-	/// off the panel, and one blue accent for the thing the pointer is on.
 	/// </summary>
 	public sealed class UiTheme
 	{
 		// -------- Surfaces --------
 		/// <summary>Backdrop of a full-screen canvas.</summary>
-		public Color CanvasColor = new Color(0.05f, 0.06f, 0.08f, 0.0f);
+		public Color CanvasColor;
 
 		/// <summary>A panel or card: the container a control sits on.</summary>
-		public Color PanelColor = new Color(0.11f, 0.12f, 0.15f, 0.92f);
+		public Color PanelColor;
 
 		/// <summary>A control at rest.</summary>
-		public Color SurfaceColor = new Color(0.16f, 0.17f, 0.21f, 1.0f);
+		public Color SurfaceColor;
 
 		/// <summary>A control the pointer is over.</summary>
-		public Color SurfaceHoverColor = new Color(0.21f, 0.23f, 0.28f, 1.0f);
+		public Color SurfaceHoverColor;
 
 		/// <summary>A control being pressed.</summary>
-		public Color SurfacePressedColor = new Color(0.10f, 0.11f, 0.14f, 1.0f);
+		public Color SurfacePressedColor;
 
 		/// <summary>A control that cannot be used.</summary>
-		public Color SurfaceDisabledColor = new Color(0.13f, 0.13f, 0.15f, 1.0f);
+		public Color SurfaceDisabledColor;
 
 		// -------- Accent --------
 		/// <summary>The one accent colour: what the interface wants the eye on.</summary>
-		public Color AccentColor = new Color(0.26f, 0.56f, 0.98f, 1.0f);
+		public Color AccentColor;
 
 		/// <summary>A 1-pixel accent line under a pressed control.</summary>
-		public Color AccentMutedColor = new Color(0.26f, 0.56f, 0.98f, 0.45f);
+		public Color AccentMutedColor;
 
 		// -------- Lines --------
 		/// <summary>Hairline border of a panel or a control.</summary>
-		public Color BorderColor = new Color(1.0f, 1.0f, 1.0f, 0.10f);
+		public Color BorderColor;
 
 		/// <summary>Divider between two rows.</summary>
-		public Color DividerColor = new Color(1.0f, 1.0f, 1.0f, 0.06f);
+		public Color DividerColor;
 
 		// -------- Text --------
-		public Color TextColor = new Color(0.92f, 0.94f, 0.97f, 1.0f);
-		public Color TextMutedColor = new Color(0.62f, 0.66f, 0.72f, 1.0f);
-		public Color TextOnAccentColor = new Color(1.0f, 1.0f, 1.0f, 1.0f);
-		public Color TextDisabledColor = new Color(0.45f, 0.47f, 0.52f, 1.0f);
+		public Color TextColor;
+		public Color TextMutedColor;
+		public Color TextOnAccentColor;
+		public Color TextDisabledColor;
 
 		// -------- Measurements (pixels) --------
 		/// <summary>Height of a standard control.</summary>
-		public float ControlHeight = 34.0f;
+		public float ControlHeight;
 
 		/// <summary>Inner horizontal padding of a control - the flat style's air.</summary>
-		public float ControlPaddingX = 14.0f;
+		public float ControlPaddingX;
 
 		/// <summary>Inner vertical padding of a control.</summary>
-		public float ControlPaddingY = 8.0f;
+		public float ControlPaddingY;
 
 		/// <summary>Gap between two stacked elements.</summary>
-		public float Spacing = 8.0f;
+		public float Spacing;
 
 		/// <summary>Padding between a panel's edge and its content.</summary>
-		public float PanelPadding = 14.0f;
+		public float PanelPadding;
 
 		/// <summary>Thickness of a border or a divider, in pixels.</summary>
-		public float LineThickness = 1.0f;
+		public float LineThickness;
 
 		/// <summary>
 		/// How much the pointer must move before a press turns into a drag
 		/// instead of a click.
 		/// </summary>
-		public float ClickDragThreshold = 6.0f;
+		public float ClickDragThreshold;
 
-		/// <summary>The flat default: dark, quiet, one accent.</summary>
-		public static UiTheme CreateDefault() => new UiTheme();
+		/// <summary>
+		/// The theme the configuration describes (Resource/ui.yaml, "theme").
+		/// The engine's one way to get a theme; there is no compiled-in look.
+		/// </summary>
+		public static UiTheme CreateFromConfiguration()
+		{
+			UiTheme theme = new UiTheme();
+
+			theme.CanvasColor = ReadColor("theme.canvasColor");
+			theme.PanelColor = ReadColor("theme.panelColor");
+			theme.SurfaceColor = ReadColor("theme.surfaceColor");
+			theme.SurfaceHoverColor = ReadColor("theme.surfaceHoverColor");
+			theme.SurfacePressedColor = ReadColor("theme.surfacePressedColor");
+			theme.SurfaceDisabledColor = ReadColor("theme.surfaceDisabledColor");
+
+			theme.AccentColor = ReadColor("theme.accentColor");
+			theme.AccentMutedColor = ReadColor("theme.accentMutedColor");
+
+			theme.BorderColor = ReadColor("theme.borderColor");
+			theme.DividerColor = ReadColor("theme.dividerColor");
+
+			theme.TextColor = ReadColor("theme.textColor");
+			theme.TextMutedColor = ReadColor("theme.textMutedColor");
+			theme.TextOnAccentColor = ReadColor("theme.textOnAccentColor");
+			theme.TextDisabledColor = ReadColor("theme.textDisabledColor");
+
+			theme.ControlHeight = ReadFloat("theme.controlHeight");
+			theme.ControlPaddingX = ReadFloat("theme.controlPaddingX");
+			theme.ControlPaddingY = ReadFloat("theme.controlPaddingY");
+			theme.Spacing = ReadFloat("theme.spacing");
+			theme.PanelPadding = ReadFloat("theme.panelPadding");
+			theme.LineThickness = ReadFloat("theme.lineThickness");
+			theme.ClickDragThreshold = ReadFloat("theme.clickDragThreshold");
+
+			return theme;
+		}
 
 		/// <summary>Converts a theme colour into the vector a vertex carries.</summary>
 		public static Vector4 ToVector(Color color) => new Vector4(color.R, color.G, color.B, color.A);
+
+		private static Color ReadColor(string key) =>
+			EngineConfiguration.GetColor(EngineConfiguration.UiFileName, key);
+
+		private static float ReadFloat(string key) =>
+			EngineConfiguration.GetFloat(EngineConfiguration.UiFileName, key);
 	}
 }

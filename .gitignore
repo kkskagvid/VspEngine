@@ -374,6 +374,11 @@ Engine/Source/Runtime/VspCore/Graphics/Vulkan/Shaders/ShaderBinary.h
 Build/
 Build-*/
 .cmake-build/
+# Engine/Tools/Build is BUILD SCRIPTS, not a build tree: the tools that stage a run
+# and verify the Visual Studio build live there and are part of the repository.
+# Unignoring the directory itself is required; a file negation does not work while
+# its parent directory is ignored.
+!Engine/Tools/Build/
 # CMake-staged run directories (the third-party Engine/Binaries/dotnet, ICU,
 # freetype and Vulkan import libraries above stay tracked).
 Engine/Binaries/Debug/
@@ -383,3 +388,12 @@ Engine/Binaries/Release/
 # staged into Engine/Binaries/<Configuration> by the build contract.
 **/obj/
 **/bin/
+
+# Visual Studio / MSBuild - the VspEngine.slnx solution.
+# The solution, the .vcxproj/.vcxproj.filters files and MSBuild/VspEngine.props
+# are source and stay tracked. What the build writes (Engine/Intermediate/Object
+# and Engine/Binaries/<Configuration>) is covered by Intermediate*/ and the
+# Debug/Release run-directory rules above; per-user state (.vs/, *.user,
+# *.VC.db) by the standard Visual Studio section. Only the .slnx spelling of the
+# legacy solution-state file needs a rule of its own.
+*.slnx.docstates

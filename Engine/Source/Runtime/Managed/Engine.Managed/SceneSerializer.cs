@@ -501,9 +501,11 @@ namespace VspEngine
 
 			try
 			{
-				// Fully qualified on purpose: VspEngine has a JsonDocument of its own
-				// (the engine's native reader, see JsonDocument.cs), and this file
-				// reads a scene document out of a string it was handed.
+				// Fully qualified on purpose: this is the BCL's JSON reader for a
+				// scene document handed in as text. It is a DATA path, not
+				// configuration - configuration documents are YAML (see
+				// docs/Yaml-Configuration.md) - and the .assets codec below is what the
+				// editor saves scenes through.
 				using System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(json);
 				JsonElement root = document.RootElement;
 
@@ -637,7 +639,7 @@ namespace VspEngine
 				// THE DESTINATION MAY NOT EXIST YET. A project that ships no scene saves its
 				// first one into a folder nothing has created, and a save that failed because
 				// of that would lose a person's work for a reason that is not theirs. The
-				// directory is created here exactly as the .vmeta and .assets writers beside
+				// directory is created here exactly as the .meta and .assets writers beside
 				// this one create theirs.
 				string? directory = System.IO.Path.GetDirectoryName(filePath);
 				if (!string.IsNullOrEmpty(directory) && !System.IO.Directory.Exists(directory))

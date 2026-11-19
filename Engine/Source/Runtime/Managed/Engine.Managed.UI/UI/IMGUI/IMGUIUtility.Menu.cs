@@ -228,7 +228,7 @@ namespace VspEngine.UI.IMGUI
 		/// <summary>The width an open menu needs: its widest row, or a readable minimum.</summary>
 		private static float MeasureWidestMenuItem(Font? font, Menu menu)
 		{
-			float widest = 60.0f;
+			float widest = ConfiguredMenuMinimumWidth;
 			for (int itemIndex = 0; itemIndex < menu.Items.Count; ++itemIndex)
 			{
 				widest = MathF.Max(widest, MeasureTextWidth(font, menu.Items[itemIndex].Label));

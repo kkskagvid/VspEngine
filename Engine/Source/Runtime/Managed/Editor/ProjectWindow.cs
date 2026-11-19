@@ -5,6 +5,7 @@ using System.Numerics;
 
 using VspEngine;
 using VspEngine.Assets;
+using VspEngine.Serialization;
 using VspEngine.UI;
 using VspEngine.UI.IMGUI;
 
@@ -14,20 +15,23 @@ namespace VspEditor
 	/// HOW THE PROJECT IS BUILT: which platform and configuration its content is
 	/// built for, and whether the shaders are compiled as part of a build.
 	///
-	/// These are members of <c>Project/Config.json</c> - the file that replaced the
+	/// These are members of <c>Project/Config.yaml</c> - the file that replaced the
 	/// .vproject - and this class only CARRIES them: nothing here decides what a
 	/// build does.
 	/// </summary>
 	public sealed class ProjectBuildSettings
 	{
 		/// <summary>Platform the content is built for ("x64").</summary>
-		public string TargetPlatform { get; set; } = "x64";
+		public string TargetPlatform { get; set; } =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.defaultTargetPlatform");
 
 		/// <summary>Configuration the content is built for ("Debug").</summary>
-		public string TargetConfiguration { get; set; } = "Debug";
+		public string TargetConfiguration { get; set; } =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.defaultTargetConfiguration");
 
 		/// <summary>Whether the shader compiler runs as part of a build.</summary>
-		public bool CompileShadersAtBuild { get; set; } = true;
+		public bool CompileShadersAtBuild { get; set; } =
+			EngineConfiguration.GetBool(EngineConfiguration.EditorFileName, "project.compileShadersAtBuild");
 
 		/// <summary>A copy, so a caller can compare against the built-in defaults.</summary>
 		public ProjectBuildSettings Clone() => new ProjectBuildSettings
@@ -42,7 +46,8 @@ namespace VspEditor
 	public sealed class ProjectResources
 	{
 		/// <summary>Format resource documents are saved in ("Json" or "Yaml").</summary>
-		public string SaveFormat { get; set; } = "Json";
+		public string SaveFormat { get; set; } =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.saveFormat");
 
 		/// <summary>A copy, so a caller can compare against the built-in defaults.</summary>
 		public ProjectResources Clone() => new ProjectResources
@@ -74,7 +79,8 @@ namespace VspEditor
 	public sealed class ProjectPackaging
 	{
 		/// <summary>Directory the packaged project is written to.</summary>
-		public string OutputDirectory { get; set; } = "Package";
+		public string OutputDirectory { get; set; } =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.packageOutputDirectory");
 
 		/// <summary>Directories copied whole, each into its destination.</summary>
 		public List<PackagingEntry> Directories { get; } = new List<PackagingEntry>();
@@ -98,7 +104,7 @@ namespace VspEditor
 	}
 
 	/// <summary>
-	/// THE CURRENT PROJECT, as <c>Project/Config.json</c> describes it.
+	/// THE CURRENT PROJECT, as <c>Project/Config.yaml</c> describes it.
 	///
 	/// A project is IDENTITY (what it is), PATHS (where its parts live), BUILD
 	/// settings, RESOURCE settings (which format its documents are saved in) and
@@ -115,11 +121,17 @@ namespace VspEditor
 	/// </summary>
 	public sealed class Project
 	{
-		/// <summary>The DIRECTORY the project's configuration is staged in, relative to the run directory.</summary>
-		public const string ProjectDirectoryName = "Project";
+		/// <summary>
+		/// The DIRECTORY the project's configuration is staged in, relative to the run
+		/// directory. It is a business default of the editor, so it lives in
+		/// Resource/editor.yaml ("project.directoryName").
+		/// </summary>
+		public static readonly string ProjectDirectoryName =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.directoryName");
 
-		/// <summary>The FILE NAME of that configuration.</summary>
-		public const string ConfigFileName = "Config.json";
+		/// <summary>The FILE NAME of that configuration (Resource/editor.yaml).</summary>
+		public static readonly string ConfigFileName =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.configFileName");
 
 		/// <summary>What every member falls back to.</summary>
 		public static readonly Project Defaults = new Project();
@@ -127,29 +139,40 @@ namespace VspEditor
 		/// <summary>The project of this editor session; the defaults until one is loaded.</summary>
 		public static Project Current { get; private set; } = Defaults;
 
+		// THE DEFAULTS ARE CONFIGURATION (Resource/editor.yaml, "project"): what a
+		// project calls itself and where its parts live WHEN its own descriptor does
+		// not say. The project's file is still the authority; these are the fallbacks
+		// the editor ships with.
 		/// <summary>Name of the project.</summary>
-		public string ProjectName { get; set; } = "Project";
+		public string ProjectName { get; set; } =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.defaultProjectName");
 
 		/// <summary>Version the project calls itself.</summary>
-		public string ProjectVersion { get; set; } = "1.0.0";
+		public string ProjectVersion { get; set; } =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.defaultVersion");
 
 		/// <summary>File name of the game assembly the launcher hosts (empty = whatever the run loads).</summary>
 		public string GameAssemblyFileName { get; set; } = string.Empty;
 
 		/// <summary>Asset path of the scene the editor opens, relative to the asset directory.</summary>
-		public string DefaultSceneAssetPath { get; set; } = "Scenes/Demo.assets";
+		public string DefaultSceneAssetPath { get; set; } =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.defaultSceneAssetPath");
 
 		/// <summary>Directory the shader sources are read from, relative to the asset directory.</summary>
-		public string ShaderSourceDirectory { get; set; } = "Shaders";
+		public string ShaderSourceDirectory { get; set; } =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.shaderSourceDirectory");
 
 		/// <summary>Directory the project's assets live in.</summary>
-		public string AssetDirectory { get; set; } = "Assets";
+		public string AssetDirectory { get; set; } =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.assetDirectory");
 
 		/// <summary>Directory the project's managed source lives in.</summary>
-		public string SourceDirectory { get; set; } = ".";
+		public string SourceDirectory { get; set; } =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.sourceDirectory");
 
 		/// <summary>Directory a built run of the project is written to.</summary>
-		public string OutputDirectory { get; set; } = ".";
+		public string OutputDirectory { get; set; } =
+			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.outputDirectory");
 
 		/// <summary>Which platform and configuration the content is built for.</summary>
 		public ProjectBuildSettings Build { get; set; } = new ProjectBuildSettings();
@@ -194,7 +217,7 @@ namespace VspEditor
 
 			// Paths in the project are relative to the RUN directory, exactly like the
 			// engine's own path configuration - the project's file sits under it
-			// (Project\Config.json), so resolving against the file's directory would
+			// (Project\Config.yaml), so resolving against the file's directory would
 			// put "Assets" under "Project".
 			string baseDirectory = VspEngine.Application.ExecutableDirectory;
 			if (string.IsNullOrEmpty(baseDirectory) && !string.IsNullOrEmpty(FilePath))
@@ -248,7 +271,7 @@ namespace VspEditor
 	}
 
 	/// <summary>
-	/// FINDS AND READS <c>Project/Config.json</c>: the file that describes a project.
+	/// FINDS AND READS <c>Project/Config.yaml</c>: the file that describes a project.
 	///
 	/// THE EDITOR DOES NOT CREATE IT AND DOES NOT WRITE IT: it belongs to the
 	/// project, is staged by the project's build next to its assets, and is edited
@@ -262,7 +285,7 @@ namespace VspEditor
 	public static class ProjectFile
 	{
 		/// <summary>
-		/// FINDS the project a run staged: <c>&lt;executable&gt;/Project/Config.json</c>
+		/// FINDS the project a run staged: <c>&lt;executable&gt;/Project/Config.yaml</c>
 		/// - a directory AND a file name, never an extension to search for.
 		/// </summary>
 		public static bool TryFindStagedProject(out string filePath, out string errorText)
@@ -323,43 +346,60 @@ namespace VspEditor
 				return false;
 			}
 
-			using VspEngine.JsonDocument document = VspEngine.JsonDocument.Load(filePath);
-			if (!document.IsValid)
+			// THE DESCRIPTOR IS THE REPOSITORY'S YAML SUBSET (docs/Yaml-Configuration.md),
+			// read through the engine's own managed reader: the editor and the build
+			// tool read the same document with the same codec.
+			string documentText;
+			try
 			{
-				errorText = "the project file '" + filePath + "' could not be read";
+				if (!File.Exists(filePath))
+				{
+					errorText = "the project file '" + filePath + "' does not exist";
+					return false;
+				}
+				documentText = File.ReadAllText(filePath);
+			}
+			catch (Exception exception)
+			{
+				errorText = "the project file '" + filePath + "' could not be read: " + exception.Message;
 				return false;
 			}
 
-			JsonNode root = document.Root;
-			if (!root.IsObject)
+			if (!YamlReader.TryParse(documentText, out YamlValue root, out string yamlError))
 			{
-				errorText = "the project file '" + filePath + "' is not a JSON object";
+				errorText = "the project file '" + filePath + "' is not valid YAML: " + yamlError;
+				return false;
+			}
+
+			if (!root.IsMapping)
+			{
+				errorText = "the project file '" + filePath + "' is not a YAML mapping";
 				return false;
 			}
 
 			int mismatchedMemberCount = 0;
 
-			JsonNode identity = root.GetMember("project");
+			YamlValue? identity = root.GetMember("project");
 			project.ProjectName = ReadString(identity, "name", project.ProjectName, ref mismatchedMemberCount);
 			project.ProjectVersion = ReadString(identity, "version", project.ProjectVersion, ref mismatchedMemberCount);
 			project.GameAssemblyFileName = ReadString(identity, "gameAssembly", project.GameAssemblyFileName, ref mismatchedMemberCount);
 			project.DefaultSceneAssetPath = ReadString(identity, "defaultScene", project.DefaultSceneAssetPath, ref mismatchedMemberCount);
 
-			JsonNode paths = root.GetMember("paths");
+			YamlValue? paths = root.GetMember("paths");
 			project.ShaderSourceDirectory = ReadString(paths, "shaderSourceDirectory", project.ShaderSourceDirectory, ref mismatchedMemberCount);
 			project.AssetDirectory = ReadString(paths, "assetDirectory", project.AssetDirectory, ref mismatchedMemberCount);
 			project.SourceDirectory = ReadString(paths, "sourceDirectory", project.SourceDirectory, ref mismatchedMemberCount);
 			project.OutputDirectory = ReadString(paths, "outputDirectory", project.OutputDirectory, ref mismatchedMemberCount);
 
-			JsonNode build = root.GetMember("build");
+			YamlValue? build = root.GetMember("build");
 			project.Build.TargetPlatform = ReadString(build, "targetPlatform", project.Build.TargetPlatform, ref mismatchedMemberCount);
 			project.Build.TargetConfiguration = ReadString(build, "targetConfiguration", project.Build.TargetConfiguration, ref mismatchedMemberCount);
 			project.Build.CompileShadersAtBuild = ReadBoolean(build, "compileShadersAtBuild", project.Build.CompileShadersAtBuild, ref mismatchedMemberCount);
 
-			JsonNode resources = root.GetMember("resources");
+			YamlValue? resources = root.GetMember("resources");
 			project.Resources.SaveFormat = ReadString(resources, "saveFormat", project.Resources.SaveFormat, ref mismatchedMemberCount);
 
-			JsonNode packaging = root.GetMember("packaging");
+			YamlValue? packaging = root.GetMember("packaging");
 			project.Packaging.OutputDirectory = ReadString(packaging, "outputDirectory", project.Packaging.OutputDirectory, ref mismatchedMemberCount);
 			ReadPackagingEntries(packaging, "directories", project.Packaging.Directories, ref mismatchedMemberCount);
 			ReadPackagingEntries(packaging, "files", project.Packaging.Files, ref mismatchedMemberCount);
@@ -394,26 +434,30 @@ namespace VspEditor
 			return false;
 		}
 
-		private static void ReadPackagingEntries(JsonNode parent, string memberName, List<PackagingEntry> target, ref int mismatchedMemberCount)
+		private static void ReadPackagingEntries(YamlValue? parent, string memberName, List<PackagingEntry> target, ref int mismatchedMemberCount)
 		{
-			JsonNode array = parent.GetMember(memberName);
-			if (!parent.IsObject || !array.IsArray)
+			YamlValue? array = parent != null && parent.IsMapping ? parent.GetMember(memberName) : null;
+			if (array == null || !array.IsSequence)
 			{
 				++mismatchedMemberCount;
 				return;
 			}
 
-			for (int elementIndex = 0; elementIndex < array.ElementCount; ++elementIndex)
+			for (int elementIndex = 0; elementIndex < array.ItemCount; ++elementIndex)
 			{
-				JsonNode element = array.GetElement(elementIndex);
-				if (!element.IsObject)
+				YamlValue? element = array.GetItem(elementIndex);
+				if (element == null || !element.IsMapping)
 				{
 					++mismatchedMemberCount;
 					continue;
 				}
 
-				string source = element.GetMemberString("source", string.Empty);
-				string destination = element.GetMemberString("destination", string.Empty);
+				string source = element.GetMember("source") is YamlValue sourceMember && sourceMember.IsScalar
+					? sourceMember.GetString()
+					: string.Empty;
+				string destination = element.GetMember("destination") is YamlValue destinationMember && destinationMember.IsScalar
+					? destinationMember.GetString()
+					: string.Empty;
 				if (source.Length == 0)
 				{
 					++mismatchedMemberCount;
@@ -424,24 +468,26 @@ namespace VspEditor
 			}
 		}
 
-		private static string ReadString(JsonNode parent, string memberName, string fallback, ref int mismatchedMemberCount)
+		private static string ReadString(YamlValue? parent, string memberName, string fallback, ref int mismatchedMemberCount)
 		{
-			if (!parent.IsObject || parent.GetMember(memberName).Type != JsonValueType.String)
+			YamlValue? member = parent != null && parent.IsMapping ? parent.GetMember(memberName) : null;
+			if (member == null || !member.IsScalar)
 			{
 				++mismatchedMemberCount;
 				return fallback;
 			}
-			return parent.GetMemberString(memberName, fallback);
+			return member.GetString(fallback);
 		}
 
-		private static bool ReadBoolean(JsonNode parent, string memberName, bool fallback, ref int mismatchedMemberCount)
+		private static bool ReadBoolean(YamlValue? parent, string memberName, bool fallback, ref int mismatchedMemberCount)
 		{
-			if (!parent.IsObject || parent.GetMember(memberName).Type != JsonValueType.Boolean)
+			YamlValue? member = parent != null && parent.IsMapping ? parent.GetMember(memberName) : null;
+			if (member == null || !member.TryGetBoolean(out bool value))
 			{
 				++mismatchedMemberCount;
 				return fallback;
 			}
-			return parent.GetMemberBool(memberName, fallback);
+			return value;
 		}
 	}
 
@@ -466,7 +512,7 @@ namespace VspEditor
 
 		/// <summary>
 		/// Creates a new asset: an .assets document of the given type plus the
-		/// .vmeta that gives it an identity.
+		/// .meta that gives it an identity.
 		/// </summary>
 		public static bool Create(string assetType, string fileName, out string errorText)
 		{
@@ -537,10 +583,20 @@ namespace VspEditor
 					didDelete = true;
 				}
 
+				// The canonical sidecar and, if the project predates the .meta
+				// rename, the legacy one: an asset's identity never outlives it.
 				string metadataPath = assetFilePath + AssetMetaDataFile.FileExtension;
 				if (File.Exists(metadataPath))
 				{
 					File.Delete(metadataPath);
+					didDelete = true;
+				}
+
+				string legacyMetadataPath = assetFilePath + AssetMetaDataFile.LegacyFileExtension;
+				if (!string.Equals(legacyMetadataPath, metadataPath, StringComparison.OrdinalIgnoreCase) &&
+					File.Exists(legacyMetadataPath))
+				{
+					File.Delete(legacyMetadataPath);
 					didDelete = true;
 				}
 
@@ -583,10 +639,16 @@ namespace VspEditor
 		private const int AssetRowIdBase = 3100;
 		private const int ActionButtonIdBase = 3000;
 		private const int ScrollbarId = 3950;
-		private const float ScrollbarWidth = 10.0f;
-		private const float FolderColumnWidth = 150.0f;
 
-		private static readonly string[] AssetTypes = { "Scene", "Material", "Texture", "Audio", "Unknown" };
+		// Layout metrics and the asset-type catalog are the editor's configuration
+		// (Resource/editor.yaml); the ids stay code.
+		private static readonly float ScrollbarWidth =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.projectScrollbarWidth");
+		private static readonly float FolderColumnWidth =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.projectFolderColumnWidth");
+
+		private static readonly string[] AssetTypes =
+			EngineConfiguration.GetStringArray(EngineConfiguration.EditorFileName, "catalog.assetTypes");
 
 		private readonly List<AssetEntry> assets = new List<AssetEntry>();
 		private readonly List<string> folders = new List<string>();

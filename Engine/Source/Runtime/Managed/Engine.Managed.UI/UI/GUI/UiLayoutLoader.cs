@@ -1,43 +1,49 @@
 using System;
 using System.Globalization;
 using System.Numerics;
+
 using VspEngine.Rendering;
+using VspEngine.Serialization;
 
 namespace VspEngine.UI
 {
 	/// <summary>
-	/// Builds a <see cref="Canvas"/> from a JSON DOCUMENT - the declarative half
-	/// of the engine's UI layout, next to the code half.
+	/// Builds a <see cref="Canvas"/> from a YAML DOCUMENT - the declarative half of
+	/// the engine's UI layout, next to the code half.
 	///
-	/// The two halves have one job each, and this is what keeps them from
-	/// drifting into each other:
+	/// The two halves have one job each, and this is what keeps them from drifting
+	/// into each other:
 	///
-	///   * the JSON layout says WHAT THE INTERFACE IS: which elements exist, where
-	///     they sit, how they look and which localisation key a static label
-	///     shows. It is data, it is read once, and changing the interface is
-	///     editing the file rather than recompiling the game;
+	///   * the YAML layout says WHAT THE INTERFACE IS: which elements exist, where
+	///     they sit, how they look and which localisation key a static label shows.
+	///     It is data, it is read once, and changing the interface is editing the
+	///     file rather than recompiling the game;
 	///   * code (<see cref="Canvas"/> and the widgets, built and updated per frame)
 	///     says WHAT THE INTERFACE SHOWS NOW: a live readout, an element that
 	///     appears only in some state, what a click does. It is behaviour, and it
 	///     stays in the game.
 	///
-	/// The document shape:
+	/// THE DOCUMENT IS THE REPOSITORY'S YAML SUBSET (docs/Yaml-Configuration.md):
 	///
-	///     {
-	///       "canvas": { "defaultTextPixelSize": 18.0 },
-	///       "theme":  { "PanelColor": "#1C1F26EB" },          // optional overrides
-	///       "elements": [
-	///         { "type": "Image", "name": "HudPanel", "rect": [18, 18, 330, 214],
-	///           "color": "PanelColor", "borderColor": "BorderColor",
-	///           "children": [
-	///             { "type": "Text", "name": "Title", "rect": [16, 16, 298, 26],
-	///               "key": "demo.title", "pixelSize": 22, "color": "TextColor",
-	///               "verticalAlignment": "Middle" },
-	///             { "type": "Button", "name": "SpinButton", "rect": [16, 84, 294, 34],
-	///               "key": "demo.button.spin", "labelColor": "TextColor" }
-	///           ] }
-	///       ]
-	///     }
+	///     canvas:
+	///       defaultTextPixelSize: 18
+	///     theme:                      # optional overrides
+	///       PanelColor: "#1C1F26EB"
+	///     elements:
+	///       - type: Image
+	///         name: HudPanel
+	///         rect:                   # a sequence of four numbers
+	///           - 18
+	///           - 18
+	///           - 330
+	///           - 214
+	///         color: PanelColor
+	///         children:
+	///           - type: Text
+	///             name: Title
+	///             key: demo.title
+	///
+	/// (flow form is accepted ONLY for the empty containers [] and {}.)
 	///
 	/// A colour is either a THEME ROLE by name ("PanelColor", "AccentColor", ...)
 	/// or a literal "#RRGGBB" / "#RRGGBBAA". A text is either a localisation "key"
@@ -50,43 +56,36 @@ namespace VspEngine.UI
 	/// </summary>
 	public static class UiLayoutLoader
 	{
-		/// <summary>Builds the canvas a layout document describes.</summary>
-		public static Canvas? BuildCanvas(JsonDocument document)
+		/// <summary>Builds the canvas a layout document describes. The document is already parsed YAML.</summary>
+		public static Canvas? BuildCanvas(YamlValue? root)
 		{
-			if (document == null || !document.IsValid)
+			if (root == null || !root.IsMapping)
 			{
-				Debug.LogError("UiLayoutLoader: no valid layout document was given.");
+				Debug.LogError("UiLayoutLoader: the layout document's root is not a mapping.");
 				return null;
 			}
 
-			JsonNode root = document.Root;
-			if (!root.IsObject)
+			Canvas canvas = new Canvas(UiTheme.CreateFromConfiguration())
 			{
-				Debug.LogError("UiLayoutLoader: the layout document's root is not an object.");
-				return null;
-			}
-
-			Canvas canvas = new Canvas(UiTheme.CreateDefault())
-			{
-				Name = root.GetMemberString("name", "Canvas"),
+				Name = GetString(root, "name", "Canvas"),
 			};
 
-			JsonNode canvasNode = root.GetMember("canvas");
-			canvas.DefaultTextPixelSize = canvasNode.GetMemberFloat("defaultTextPixelSize", canvas.DefaultTextPixelSize);
+			YamlValue? canvasNode = root.GetMember("canvas");
+			canvas.DefaultTextPixelSize = GetFloat(canvasNode, "defaultTextPixelSize", canvas.DefaultTextPixelSize);
 
 			ApplyThemeOverrides(canvas.Theme, root.GetMember("theme"));
 
-			JsonNode elements = root.GetMember("elements");
-			if (!elements.IsArray)
+			YamlValue? elements = root.GetMember("elements");
+			if (elements == null || !elements.IsSequence)
 			{
-				Debug.LogError("UiLayoutLoader: the layout document has no 'elements' array.");
+				Debug.LogError("UiLayoutLoader: the layout document has no 'elements' sequence.");
 				return canvas;
 			}
 
 			int elementCount = 0;
-			for (int elementIndex = 0; elementIndex < elements.ElementCount; ++elementIndex)
+			for (int elementIndex = 0; elementIndex < elements.ItemCount; ++elementIndex)
 			{
-				UiElement? element = BuildElement(canvas, elements.GetElement(elementIndex));
+				UiElement? element = BuildElement(canvas, elements.GetItem(elementIndex));
 				if (element == null)
 				{
 					continue;
@@ -98,22 +97,22 @@ namespace VspEngine.UI
 
 			if (elementCount == 0)
 			{
-				Debug.LogError("UiLayoutLoader: none of the " + elements.ElementCount + " element(s) could be built.");
+				Debug.LogError("UiLayoutLoader: none of the " + elements.ItemCount + " element(s) could be built.");
 			}
 			return canvas;
 		}
 
 		/// <summary>Builds one element and, recursively, everything it holds.</summary>
-		private static UiElement? BuildElement(Canvas canvas, JsonNode elementNode)
+		private static UiElement? BuildElement(Canvas canvas, YamlValue? elementNode)
 		{
-			if (!elementNode.IsObject)
+			if (elementNode == null || !elementNode.IsMapping)
 			{
-				Debug.LogError("UiLayoutLoader: an element is not a JSON object; it is skipped.");
+				Debug.LogError("UiLayoutLoader: an element is not a mapping; it is skipped.");
 				return null;
 			}
 
-			string elementType = elementNode.GetMemberString("type", "Image");
-			string elementName = elementNode.GetMemberString("name", elementType);
+			string elementType = GetString(elementNode, "type", "Image");
+			string elementName = GetString(elementNode, "name", elementType);
 
 			UiElement? element;
 			if (elementType.Equals("Text", StringComparison.OrdinalIgnoreCase))
@@ -146,91 +145,93 @@ namespace VspEngine.UI
 
 			element.Name = elementName;
 			element.Bounds = ReadRect(elementNode, elementName);
-			element.IsVisible = elementNode.GetMemberBool("visible", true);
-			element.IsEnabled = elementNode.GetMemberBool("enabled", true);
+			element.IsVisible = GetBool(elementNode, "visible", true);
+			element.IsEnabled = GetBool(elementNode, "enabled", true);
 
-			JsonNode children = elementNode.GetMember("children");
-			for (int childIndex = 0; childIndex < children.ElementCount; ++childIndex)
+			YamlValue? children = elementNode.GetMember("children");
+			if (children != null && children.IsSequence)
 			{
-				UiElement? child = BuildElement(canvas, children.GetElement(childIndex));
-				if (child != null)
+				for (int childIndex = 0; childIndex < children.ItemCount; ++childIndex)
 				{
-					element.AddChild(child);
+					UiElement? child = BuildElement(canvas, children.GetItem(childIndex));
+					if (child != null)
+					{
+						element.AddChild(child);
+					}
 				}
 			}
 
 			return element;
 		}
 
-		private static Image BuildImage(Canvas canvas, JsonNode elementNode)
+		private static Image BuildImage(Canvas canvas, YamlValue elementNode)
 		{
 			return new Image
 			{
 				Color = ReadColor(canvas.Theme, elementNode, "color", canvas.Theme.TextColor),
-				BorderColor = ReadColor(canvas.Theme, elementNode, "borderColor", new Color(0.0f, 0.0f, 0.0f, 0.0f)),
-				BorderThickness = elementNode.GetMemberFloat("borderThickness", 1.0f),
+				BorderColor = ReadColor(canvas.Theme, elementNode, "borderColor", Image.DefaultBorderColor),
+				BorderThickness = GetFloat(elementNode, "borderThickness", 1.0f),
 			};
 		}
 
-		private static Text BuildText(Canvas canvas, JsonNode elementNode)
+		private static Text BuildText(Canvas canvas, YamlValue elementNode)
 		{
-			Text text = new Text
+			return new Text
 			{
-				TranslationKey = elementNode.GetMemberString("key", string.Empty),
-				Literal = elementNode.GetMemberString("text", string.Empty),
-				PixelSize = elementNode.GetMemberFloat("pixelSize", 0.0f),
+				TranslationKey = GetString(elementNode, "key", string.Empty),
+				Literal = GetString(elementNode, "text", string.Empty),
+				PixelSize = GetFloat(elementNode, "pixelSize", 0.0f),
 				Color = ReadColor(canvas.Theme, elementNode, "color", canvas.Theme.TextColor),
-				Alignment = ReadAlignment(elementNode.GetMemberString("alignment", "Left")),
-				VerticalAlignment = ReadVerticalAlignment(elementNode.GetMemberString("verticalAlignment", "Top")),
+				Alignment = ReadAlignment(GetString(elementNode, "alignment", "Left")),
+				VerticalAlignment = ReadVerticalAlignment(GetString(elementNode, "verticalAlignment", "Top")),
 			};
-			return text;
 		}
 
-		private static Panel BuildPanel(Canvas canvas, JsonNode elementNode)
+		private static Panel BuildPanel(Canvas canvas, YamlValue elementNode)
 		{
 			// A panel is a container: its title and its chrome come from the layout,
 			// and whatever the layout puts in "children" is laid out inside it.
-			Panel panel = new Panel(elementNode.GetMemberString("title", string.Empty))
+			Panel panel = new Panel(GetString(elementNode, "title", string.Empty))
 			{
-				ShowTitleBar = elementNode.GetMemberBool("showTitleBar", true),
-				ShowBorder = elementNode.GetMemberBool("showBorder", true),
-				ShowCloseButton = elementNode.GetMemberBool("showCloseButton", true),
-				CanMove = elementNode.GetMemberBool("canMove", true),
-				CanResize = elementNode.GetMemberBool("canResize", true),
-				TitleHeight = elementNode.GetMemberFloat("titleHeight", 24.0f),
-				Padding = elementNode.GetMemberFloat("padding", 6.0f),
-				ChildSpacing = elementNode.GetMemberFloat("childSpacing", 4.0f),
+				ShowTitleBar = GetBool(elementNode, "showTitleBar", true),
+				ShowBorder = GetBool(elementNode, "showBorder", true),
+				ShowCloseButton = GetBool(elementNode, "showCloseButton", true),
+				CanMove = GetBool(elementNode, "canMove", true),
+				CanResize = GetBool(elementNode, "canResize", true),
+				TitleHeight = GetFloat(elementNode, "titleHeight", 24.0f),
+				Padding = GetFloat(elementNode, "padding", 6.0f),
+				ChildSpacing = GetFloat(elementNode, "childSpacing", 4.0f),
 				TitleLabel =
 				{
 					Color = ReadColor(canvas.Theme, elementNode, "titleColor", canvas.Theme.TextColor),
-					PixelSize = elementNode.GetMemberFloat("titlePixelSize", 0.0f),
+					PixelSize = GetFloat(elementNode, "titlePixelSize", 0.0f),
 				},
 			};
 
-			JsonNode background = elementNode.GetMember("background");
-			if (background.Type == JsonValueType.String)
+			YamlValue? background = elementNode.GetMember("background");
+			if (background != null && background.IsScalar && background.GetString().Length > 0)
 			{
 				panel.BackgroundOverride = ReadColor(canvas.Theme, elementNode, "background", canvas.Theme.PanelColor);
 			}
 			return panel;
 		}
 
-		private static Button BuildButton(Canvas canvas, JsonNode elementNode)
+		private static Button BuildButton(Canvas canvas, YamlValue elementNode)
 		{
-			Button button = new Button(elementNode.GetMemberString("key", string.Empty))
+			Button button = new Button(GetString(elementNode, "key", string.Empty))
 			{
-				Literal = elementNode.GetMemberString("text", string.Empty),
-				ShowBorder = elementNode.GetMemberBool("showBorder", true),
-				ShowPressAccent = elementNode.GetMemberBool("showPressAccent", true),
+				Literal = GetString(elementNode, "text", string.Empty),
+				ShowBorder = GetBool(elementNode, "showBorder", true),
+				ShowPressAccent = GetBool(elementNode, "showPressAccent", true),
 				Label =
 				{
 					Color = ReadColor(canvas.Theme, elementNode, "labelColor", canvas.Theme.TextColor),
-					PixelSize = elementNode.GetMemberFloat("labelPixelSize", 0.0f),
+					PixelSize = GetFloat(elementNode, "labelPixelSize", 0.0f),
 				},
 			};
 
-			JsonNode background = elementNode.GetMember("background");
-			if (background.Type == JsonValueType.String)
+			YamlValue? background = elementNode.GetMember("background");
+			if (background != null && background.IsScalar && background.GetString().Length > 0)
 			{
 				button.BackgroundOverride = ReadColor(canvas.Theme, elementNode, "background", canvas.Theme.SurfaceColor);
 			}
@@ -240,17 +241,17 @@ namespace VspEngine.UI
 
 		/// <summary>
 		/// "rect": [x, y, width, height] in pixels, relative to the element's
-		/// parent. A layout that names three or four numbers gets them; anything
-		/// else falls back to an empty rectangle at the origin.
+		/// parent. A layout that names four numbers gets them; anything else falls
+		/// back to an empty rectangle at the origin.
 		/// </summary>
-		private static UiRect ReadRect(JsonNode elementNode, string elementName)
+		private static UiRect ReadRect(YamlValue elementNode, string elementName)
 		{
 			float[] values = new float[4];
-			if (!elementNode.TryGetMemberNumberArray("rect", values))
+			if (!TryGetNumberArray(elementNode, "rect", values))
 			{
-				if (elementNode.GetMember("rect").IsValid)
+				if (elementNode.GetMember("rect") != null)
 				{
-					Debug.LogError("UiLayoutLoader: the element '" + elementName + "' has a 'rect' that is not an array of numbers.");
+					Debug.LogError("UiLayoutLoader: the element '" + elementName + "' has a 'rect' that is not a sequence of numbers.");
 				}
 				return new UiRect(0.0f, 0.0f, 0.0f, 0.0f);
 			}
@@ -263,15 +264,9 @@ namespace VspEngine.UI
 		/// "#RRGGBB" / "#RRGGBBAA"; anything else keeps the fallback and is
 		/// reported, because a silent black rectangle is worse than a log line.
 		/// </summary>
-		private static Color ReadColor(UiTheme theme, JsonNode elementNode, string memberName, Color fallback)
+		private static Color ReadColor(UiTheme theme, YamlValue elementNode, string memberName, Color fallback)
 		{
-			JsonNode colorNode = elementNode.GetMember(memberName);
-			if (!colorNode.IsValid)
-			{
-				return fallback;
-			}
-
-			string colorText = colorNode.GetString(string.Empty);
+			string colorText = GetString(elementNode, memberName, string.Empty);
 			if (colorText.Length == 0)
 			{
 				return fallback;
@@ -357,17 +352,16 @@ namespace VspEngine.UI
 		/// be replaced by name, so a layout carries its own look without a theme
 		/// class of its own.
 		/// </summary>
-		private static void ApplyThemeOverrides(UiTheme theme, JsonNode themeNode)
+		private static void ApplyThemeOverrides(UiTheme theme, YamlValue? themeNode)
 		{
-			if (!themeNode.IsObject)
+			if (themeNode == null || !themeNode.IsMapping)
 			{
 				return;
 			}
 
-			for (int memberIndex = 0; memberIndex < themeNode.MemberCount; ++memberIndex)
+			foreach (System.Collections.Generic.KeyValuePair<string, YamlValue> member in themeNode.Members)
 			{
-				string memberName = themeNode.GetMemberName(memberIndex);
-				string memberText = themeNode.GetMember(memberIndex).GetString(string.Empty);
+				string memberText = member.Value != null && member.Value.IsScalar ? member.Value.GetString() : string.Empty;
 				if (memberText.Length == 0)
 				{
 					continue;
@@ -377,13 +371,13 @@ namespace VspEngine.UI
 				// colour here would be a rename, not an override.
 				if (!TryParseHexColor(memberText, out Color color))
 				{
-					Debug.LogError("UiLayoutLoader: the theme override '" + memberName + "' is not a #RRGGBB(A) colour.");
+					Debug.LogError("UiLayoutLoader: the theme override '" + member.Key + "' is not a #RRGGBB(A) colour.");
 					continue;
 				}
 
-				if (!TryApplyThemeColor(theme, memberName, color))
+				if (!TryApplyThemeColor(theme, member.Key, color))
 				{
-					Debug.LogError("UiLayoutLoader: '" + memberName + "' is not a theme colour; the override is ignored.");
+					Debug.LogError("UiLayoutLoader: '" + member.Key + "' is not a theme colour; the override is ignored.");
 				}
 			}
 		}
@@ -408,6 +402,44 @@ namespace VspEngine.UI
 				case "TextDisabledColor": theme.TextDisabledColor = color; return true;
 				default: return false;
 			}
+		}
+
+		private static string GetString(YamlValue? parent, string memberName, string fallback)
+		{
+			YamlValue? member = parent != null && parent.IsMapping ? parent.GetMember(memberName) : null;
+			return member != null && member.IsScalar ? member.GetString(fallback) : fallback;
+		}
+
+		private static float GetFloat(YamlValue? parent, string memberName, float fallback)
+		{
+			YamlValue? member = parent != null && parent.IsMapping ? parent.GetMember(memberName) : null;
+			return member != null && member.TryGetNumber(out float value) ? value : fallback;
+		}
+
+		private static bool GetBool(YamlValue? parent, string memberName, bool fallback)
+		{
+			YamlValue? member = parent != null && parent.IsMapping ? parent.GetMember(memberName) : null;
+			return member != null && member.TryGetBoolean(out bool value) ? value : fallback;
+		}
+
+		private static bool TryGetNumberArray(YamlValue? parent, string memberName, float[] values)
+		{
+			YamlValue? member = parent != null && parent.IsMapping ? parent.GetMember(memberName) : null;
+			if (member == null || !member.IsSequence || member.ItemCount != values.Length)
+			{
+				return false;
+			}
+
+			for (int valueIndex = 0; valueIndex < values.Length; ++valueIndex)
+			{
+				YamlValue? item = member.GetItem(valueIndex);
+				if (item == null || !item.TryGetNumber(out float value))
+				{
+					return false;
+				}
+				values[valueIndex] = value;
+			}
+			return true;
 		}
 
 		private static UiTextAlignment ReadAlignment(string alignmentText) => alignmentText.ToLowerInvariant() switch

@@ -56,13 +56,11 @@ namespace Vsp
 	class RUNTIME_API Font
 	{
 	public:
-		// The atlas is a square coverage texture. 1024 x 1024 holds thousands of
-		// glyphs at UI sizes, which is far more than one interface uses.
-		static constexpr uint32 k_nDefaultAtlasSize = 1024;
-
-		// Sizes below this are unreadable, so the value is clamped up.
-		static constexpr float k_fMinimumPixelSize = 4.0f;
-		static constexpr float k_fMaximumPixelSize = 256.0f;
+		// The coverage atlas is a square RGBA8 texture whose size, and the range
+		// of pixel sizes a face may be prepared at, are CONFIGURATION: see
+		// Resource/ui-native.yaml (font.atlasSize / font.minimumPixelSize /
+		// font.maximumPixelSize), read through UI/NativeUiSettings.h. This class
+		// therefore names no built-in size of its own.
 
 		Font();
 		~Font();

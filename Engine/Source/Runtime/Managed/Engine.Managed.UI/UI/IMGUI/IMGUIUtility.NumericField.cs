@@ -94,7 +94,7 @@ namespace VspEngine.UI.IMGUI
 			ref float value,
 			float minimum = float.MinValue,
 			float maximum = float.MaxValue,
-			int decimals = 3,
+			int decimals = -1,
 			Font? font = null,
 			bool isEnabled = true)
 		{
@@ -102,7 +102,7 @@ namespace VspEngine.UI.IMGUI
 			{
 				(maximum, minimum) = (minimum, maximum);
 			}
-			int usedDecimals = Math.Clamp(decimals, 0, 6);
+			int usedDecimals = Math.Clamp(decimals < 0 ? ConfiguredNumericFieldDecimals : decimals, 0, 6);
 
 			bool wasEditing = numericFieldId == id;
 			string shownValue = FormatFloat(value, usedDecimals);

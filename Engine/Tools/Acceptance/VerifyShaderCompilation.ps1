@@ -23,7 +23,7 @@
       * the reflection document, the shader manifest and the .vsfo container the
         engine loads agree with each other and with the modules,
       * every resource a shader declares sits on the ENGINE's binding (read out of
-        VspCore/Graphics/ShaderBindings.h, not written down here),
+        RHI/Public/RHI/ShaderBindings.h, not written down here),
       * every uniform block's byte size is not a magic number: it is a positive
         multiple of 16 that reports at least one member and fits the range the
         engine binds a block with, and the container repeats exactly what the
@@ -110,8 +110,8 @@ $variantOutputDirectory = Join-Path $OutputRoot "ShaderVariants"
 # The compiler's own configuration: WHERE it looks (the DXC headers,
 # dxcompiler.dll and the builtin library) is read from it, so the layout is data
 # rather than a literal inside the tool. It travels next to the executable as
-# hlslcc.json, and the repository copy is the one this script checks.
-$pathConfigurationFile = Join-Path $repositoryRoot "Engine\Resources\hlslcc.json"
+# hlslcc.yaml, and the repository copy is the one this script checks.
+$pathConfigurationFile = Join-Path $repositoryRoot "Engine\Resources\hlslcc.yaml"
 
 # The two programmable stages a graphics pipeline has.
 $stageNames = @("vertex", "fragment")
@@ -125,15 +125,224 @@ function Add-Check([string]$name, [bool]$passed)
 # ---------------------------------------------------------------------------
 # The compiler's configuration
 # ---------------------------------------------------------------------------
-# WHERE the compiler looks is data (hlslcc.json), which means a wrong value is a
+# WHERE the compiler looks is data (hlslcc.yaml), which means a wrong value is a
 # typo away from silence: the compiler would fall back to the built-in layout and
 # report nothing. These checks resolve every configured path the way the compiler
 # does - against the RUN DIRECTORY - and require the ones that have to exist.
 Add-Check "the compiler configuration file exists" (Test-Path $pathConfigurationFile)
 
+# ---------------------------------------------------------------------------
+# Reading the compiler's configuration
+# ---------------------------------------------------------------------------
+# The configuration document is YAML (docs/Yaml-Configuration.md) and this script
+# must run on a stock Windows PowerShell, which has no YAML reader. The checks
+# below only resolve SEQUENCE members, so this is the smallest reader that reads
+# the repository's subset honestly: a top-level 'key: value' map, a top-level
+# 'key:' whose children are '- item' lines, '#' comments, blank lines, an
+# accepted-and-ignored '---' marker, and plain or quoted scalars. Anything
+# outside that shape - a tab, a deeper indent, a sequence below a scalar, a
+# duplicate member, an unterminated quote - is REPORTED WITH ITS LINE NUMBER and
+# stops the script, which is the rule a malformed document gets from the engine
+# as well: the reader never guesses what a line was meant to be.
+function ConvertFrom-YamlScalarText([string]$text, [int]$lineNumber)
+{
+    if ($text.StartsWith('"'))
+    {
+        if (-not $text.EndsWith('"') -or $text.Length -lt 2)
+        {
+            throw "line ${lineNumber}: the double-quoted scalar is not terminated"
+        }
+        $body = $text.Substring(1, $text.Length - 2)
+        $result = New-Object System.Text.StringBuilder
+        $index = 0
+        while ($index -lt $body.Length)
+        {
+            $character = $body[$index]
+            if ($character -ne '\')
+            {
+                [void]$result.Append($character)
+                $index++
+                continue
+            }
+            $index++
+            if ($index -ge $body.Length)
+            {
+                throw "line ${lineNumber}: a trailing backslash escapes nothing"
+            }
+            $escaped = [string]$body[$index]
+            switch -CaseSensitive ($escaped)
+            {
+                '"'  { [void]$result.Append('"') }
+                '\'  { [void]$result.Append('\') }
+                'n'  { [void]$result.Append("`n") }
+                't'  { [void]$result.Append("`t") }
+                'r'  { [void]$result.Append("`r") }
+                'u'  {
+                    if (($index + 4) -ge $body.Length)
+                    {
+                        throw "line ${lineNumber}: a \u escape needs four hexadecimal digits"
+                    }
+                    $digits = $body.Substring($index + 1, 4)
+                    if ($digits -notmatch '^[0-9a-fA-F]{4}$')
+                    {
+                        throw "line ${lineNumber}: a \u escape needs four hexadecimal digits"
+                    }
+                    [void]$result.Append([char][Convert]::ToInt32($digits, 16))
+                    $index += 4
+                }
+                default { throw "line ${lineNumber}: the escape '\$escaped' is not part of the format" }
+            }
+            $index++
+        }
+        return $result.ToString()
+    }
+
+    if ($text.StartsWith("'"))
+    {
+        if (-not $text.EndsWith("'") -or $text.Length -lt 2)
+        {
+            throw "line ${lineNumber}: the single-quoted scalar is not terminated"
+        }
+        return $text.Substring(1, $text.Length - 2).Replace("''", "'")
+    }
+
+    return $text
+}
+
+# The '#' that starts a comment: only one preceded by whitespace and outside a
+# quoted scalar, so a '#' inside a value stays part of the value.
+function Remove-YamlLineComment([string]$line, [int]$lineNumber)
+{
+    $inDouble = $false
+    $inSingle = $false
+    for ($index = 0; $index -lt $line.Length; $index++)
+    {
+        $character = $line[$index]
+        if ($inDouble)
+        {
+            if ($character -eq '\') { $index++; continue }
+            if ($character -eq '"') { $inDouble = $false }
+            continue
+        }
+        if ($inSingle)
+        {
+            if ($character -eq "'")
+            {
+                if ((($index + 1) -lt $line.Length) -and ($line[$index + 1] -eq "'")) { $index++; continue }
+                $inSingle = $false
+            }
+            continue
+        }
+        if ($character -eq '"') { $inDouble = $true; continue }
+        if ($character -eq "'") { $inSingle = $true; continue }
+        if (($character -eq '#') -and (($index -eq 0) -or [char]::IsWhiteSpace($line[$index - 1])))
+        {
+            return $line.Substring(0, $index)
+        }
+    }
+    if ($inDouble -or $inSingle)
+    {
+        throw "line ${lineNumber}: the quoted scalar is not terminated"
+    }
+    return $line
+}
+
+function Get-YamlConfiguration([string]$path)
+{
+    $configuration = @{}
+    $currentKey = $null
+    $currentIsSequence = $false
+    $lineNumber = 0
+
+    foreach ($rawLine in [System.IO.File]::ReadAllLines($path))
+    {
+        $lineNumber++
+        if ($rawLine.Contains("`t"))
+        {
+            throw "line ${lineNumber}: a tab character is not part of the format"
+        }
+
+        $withoutComment = (Remove-YamlLineComment $rawLine $lineNumber).TrimEnd()
+        if ([string]::IsNullOrWhiteSpace($withoutComment)) { continue }
+
+        $indent = $withoutComment.Length - $withoutComment.TrimStart(' ').Length
+        $text = $withoutComment.TrimStart(' ')
+
+        if ($text -eq '---') { continue }
+
+        if ($indent -eq 0)
+        {
+            $separatorIndex = $text.IndexOf(': ')
+            if ($separatorIndex -lt 0)
+            {
+                if (-not $text.EndsWith(':'))
+                {
+                    throw "line ${lineNumber}: a mapping entry is 'key: value' or 'key:'"
+                }
+                $separatorIndex = $text.Length - 1
+            }
+
+            $key = $text.Substring(0, $separatorIndex).Trim()
+            if ($key.Length -eq 0)
+            {
+                throw "line ${lineNumber}: a configuration member needs a name"
+            }
+            if ($configuration.ContainsKey($key))
+            {
+                throw "line ${lineNumber}: the member '$key' appears twice"
+            }
+
+            $valueText = $text.Substring($separatorIndex + 1).Trim()
+            if ($valueText.Length -eq 0)
+            {
+                # A block: the '- item' lines indented below it fill it.
+                $configuration[$key] = @()
+                $currentIsSequence = $true
+            }
+            elseif ($valueText -eq '[]')
+            {
+                $configuration[$key] = @()
+                $currentIsSequence = $false
+            }
+            elseif ($valueText -eq '{}')
+            {
+                $configuration[$key] = @{}
+                $currentIsSequence = $false
+            }
+            else
+            {
+                $configuration[$key] = ConvertFrom-YamlScalarText $valueText $lineNumber
+                $currentIsSequence = $false
+            }
+            $currentKey = $key
+            continue
+        }
+
+        if ($indent -ne 2)
+        {
+            throw "line ${lineNumber}: only 2-space indentation is part of the format"
+        }
+        if ($null -eq $currentKey)
+        {
+            throw "line ${lineNumber}: an indented line needs a member above it"
+        }
+        if (-not $currentIsSequence)
+        {
+            throw "line ${lineNumber}: the member '$currentKey' is a scalar, not a sequence"
+        }
+        if (-not $text.StartsWith('- '))
+        {
+            throw "line ${lineNumber}: an indented line is a '- item' sequence element"
+        }
+        $configuration[$currentKey] += , (ConvertFrom-YamlScalarText $text.Substring(2).Trim() $lineNumber)
+    }
+
+    return $configuration
+}
+
 $compilerConfiguration = $null
 if (Test-Path $pathConfigurationFile) {
-    $compilerConfiguration = Get-Content $pathConfigurationFile -Raw | ConvertFrom-Json
+    $compilerConfiguration = Get-YamlConfiguration $pathConfigurationFile
 }
 
 # Resolves one configured path against the run directory. A path is written with
@@ -144,7 +353,13 @@ function Resolve-ConfiguredPath([string]$relativePath) {
 }
 
 if ($null -ne $compilerConfiguration) {
-    $dxcIncludeRoots = @($compilerConfiguration.dxcIncludeRoots)
+    # The reader answers a hashtable, so a member is read by name - and a member
+    # that is NOT there stays an empty list instead of becoming a null that a
+    # foreach would visit once.
+    $dxcIncludeRoots = @()
+    if ($compilerConfiguration.ContainsKey("dxcIncludeRoots")) {
+        $dxcIncludeRoots = @($compilerConfiguration["dxcIncludeRoots"])
+    }
     Add-Check "the compiler configuration names the DXC include roots" ($dxcIncludeRoots.Count -ge 1)
 
     $rootProblems = @()
@@ -157,7 +372,10 @@ if ($null -ne $compilerConfiguration) {
     Add-Check "a configured DXC include root carries hlsl\vk\spirv.h" ($rootProblems.Count -lt $dxcIncludeRoots.Count)
     if ($rootProblems.Count -gt 0) { Write-Host "    probed: $($rootProblems -join '; ')" }
 
-    $builtinRoots = @($compilerConfiguration.builtinLibraryRelativePaths)
+    $builtinRoots = @()
+    if ($compilerConfiguration.ContainsKey("builtinLibraryRelativePaths")) {
+        $builtinRoots = @($compilerConfiguration["builtinLibraryRelativePaths"])
+    }
     $builtinProblems = @()
     foreach ($builtinDirectory in $builtinRoots) {
         $resolvedDirectory = Resolve-ConfiguredPath $builtinDirectory
@@ -359,11 +577,17 @@ function New-KeywordGroup([string]$kind, [string[]]$names)
 # Every keyword group a .vsf declares: the settings of its Shader block first, then
 # the "#pragma variant*" lines of its Pass blocks. A later declaration replaces an
 # earlier group of the same name, exactly like the compiler does.
+#
+# THE \r? BEFORE EVERY $ IS LOAD BEARING: the .vsf files are checked out with CRLF
+# line endings, and .NET's $ matches BEFORE the \n but does NOT accept the \r - so
+# "[^\r\n]*$" matches nothing on a CRLF line and a reader built from it silently
+# finds no declarations at all. Allowing one optional \r keeps the patterns correct
+# for BOTH CRLF and LF checkouts.
 function Get-KeywordGroups([string]$settingsText, $passBlocks)
 {
     $groups = @()
 
-    $declarationPattern = '(?im)^[ \t]*(?<kind>variant|variant_local|multi_variant|multi_variant_local)\b(?<rest>[^\r\n]*)$'
+    $declarationPattern = '(?im)^[ \t]*(?<kind>variant|variant_local|multi_variant|multi_variant_local)\b(?<rest>[^\r\n]*)\r?$'
     foreach ($match in [regex]::Matches($settingsText, $declarationPattern)) {
         $names = @(Get-KeywordNames $match.Groups['rest'].Value)
         if ($names.Count -eq 0) { continue }
@@ -374,7 +598,7 @@ function Get-KeywordGroups([string]$settingsText, $passBlocks)
 
     foreach ($passBlock in $passBlocks) {
         foreach ($kind in @("variant", "variant_local", "multi_variant", "multi_variant_local")) {
-            $pragmaPattern = "(?im)^[ \t]*#pragma\s+$kind\b(?<rest>[^\r\n]*)$"
+            $pragmaPattern = "(?im)^[ \t]*#pragma\s+$kind\b(?<rest>[^\r\n]*)\r?$"
             foreach ($match in [regex]::Matches($passBlock.Body, $pragmaPattern)) {
                 $names = @(Get-KeywordNames $match.Groups['rest'].Value)
                 if ($names.Count -eq 0) { continue }
@@ -452,9 +676,11 @@ function Test-VariantUsesState([string]$variantKey, $group, [string]$state)
 # ---------------------------------------------------------------------------
 
 # The numbers the ENGINE decides: a shader never writes a binding, HLSLCC applies
-# the engine's (see VspCore/Graphics/ShaderBindings.h) and the engine checks them
-# while loading. Reading them here means a change on either side fails this run.
-$bindingsHeaderPath = Join-Path $repositoryRoot "Engine\Source\Runtime\VspCore\Graphics\ShaderBindings.h"
+# the engine's (see Engine/Source/Runtime/RHI/Public/RHI/ShaderBindings.h) and the
+# engine checks them while loading. Reading them here means a change on either side
+# fails this run. The module moved in the runtime refactor (it was VspCore/Graphics),
+# so this names the header's CURRENT home.
+$bindingsHeaderPath = Join-Path $repositoryRoot "Engine\Source\Runtime\RHI\Public\RHI\ShaderBindings.h"
 $engineBindings = @{}
 if (Test-Path $bindingsHeaderPath) {
     $bindingsHeader = Get-Content $bindingsHeaderPath -Raw
@@ -471,7 +697,7 @@ if (Test-Path $bindingsHeaderPath) {
 Add-Check "the engine's binding table was read" ($engineBindings.Count -eq 12)
 
 # Every binding a uniform BLOCK may sit at: the engine binds six of them (see
-# Graphics/ShaderBindings.h - the fixed-name blocks a shader declares).
+# RHI/ShaderBindings.h - the fixed-name blocks a shader declares).
 $engineBlockBindings = @(
     $engineBindings["k_nCameraUniformBuffer"],
     $engineBindings["k_nDrawConstantBuffer"],
@@ -508,7 +734,9 @@ $engineBindingForKind = @{
 # The resource kinds by the number the container stores, read out of the engine's
 # reflection header.
 $resourceKindNamesByNumber = @{}
-$reflectionHeaderPath = Join-Path $repositoryRoot "Engine\Source\Runtime\VspCore\Graphics\ShaderReflection.h"
+# The reflection header moved in the same refactor (it was VspCore/Graphics); this
+# is its current home.
+$reflectionHeaderPath = Join-Path $repositoryRoot "Engine\Source\Runtime\World\Public\World\ShaderReflection.h"
 if (Test-Path $reflectionHeaderPath) {
     $reflectionHeaderText = Get-Content $reflectionHeaderPath -Raw
     $enumMatch = [regex]::Match($reflectionHeaderText, 'enum\s+class\s+ShaderResourceKind[^{]*\{(?<body>[^}]*)\}')

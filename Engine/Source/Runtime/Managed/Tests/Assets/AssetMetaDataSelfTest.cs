@@ -11,7 +11,7 @@ using VspEngine.Serialization;
 namespace VspTests
 {
 	/// <summary>
-	/// ASKS THE .vmeta CODEC TO ANSWER FOR ITSELF: it writes metadata with a
+	/// ASKS THE .meta CODEC TO ANSWER FOR ITSELF: it writes metadata with a
 	/// distinctive value in every member, reads it back and compares - including
 	/// the cases that must be REFUSED (malformed YAML, a missing file) and the one
 	/// that must DEGRADE (a member of the wrong shape keeps its default).
@@ -45,7 +45,7 @@ namespace VspTests
 
 			try
 			{
-				string metaPath = Path.Combine(scratchDirectory, "Cube.vmeta");
+				string metaPath = Path.Combine(scratchDirectory, "Cube" + AssetMetaDataFile.FileExtension);
 
 				AssetMetaData meta = new AssetMetaData
 				{
@@ -61,10 +61,10 @@ namespace VspTests
 				meta.References.Add("9c8b7a65-4321-4fed-8cba-0123456789ab");
 
 				Check(AssetMetaDataFile.Save(metaPath, meta, out string _) && File.Exists(metaPath),
-					"metadata is written to a .vmeta file");
+					"metadata is written to a .meta file");
 
 				bool didLoad = AssetMetaDataFile.TryLoad(metaPath, out AssetMetaData reloaded, out string _);
-				Check(didLoad, "the written .vmeta file is read back");
+				Check(didLoad, "the written .meta file is read back");
 				Check(reloaded.FileFormatVersion == meta.FileFormatVersion &&
 					reloaded.AssetGuid == meta.AssetGuid && reloaded.AssetType == meta.AssetType &&
 					reloaded.ImporterType == meta.ImporterType &&
@@ -80,7 +80,7 @@ namespace VspTests
 					"the references survive the round trip");
 				Check(AssetMetaDataFile.TryParse(AssetMetaDataFile.ToYaml(meta), out AssetMetaData parsed, out string _) &&
 					parsed.AssetGuid == meta.AssetGuid,
-					"a .vmeta document can be parsed without touching a file");
+					"a .meta document can be parsed without touching a file");
 
 				// A member of the wrong shape keeps its default instead of taking the
 				// whole document down. The Importer block is a MAPPING here, so its own
@@ -97,7 +97,7 @@ namespace VspTests
 					"a member of the wrong shape keeps its default");
 
 				// WHAT FOLLOWS PRINTS ENGINE ERRORS ON PURPOSE. The checks below feed
-				// a malformed .vmeta and a missing one
+				// a malformed .meta and a missing one
 				// input it must REFUSE, and the engine prints an error where it detects one
 				// (the rule this whole codebase follows), so a run of these self-tests logs
 				// errors that are deliberate and pass. The line below is what tells a
@@ -106,12 +106,24 @@ namespace VspTests
 					+ "the self-test is proving that bad input is refused.");
 				// A malformed document is refused, and the refusal names the line.
 				bool malformedRefused = !AssetMetaDataFile.TryParse("fileFormatVersion: 2\n  guid: g\n", out AssetMetaData _, out string malformedError);
-				Check(malformedRefused, "a malformed .vmeta document is refused");
+				Check(malformedRefused, "a malformed .meta document is refused");
 
 				// A missing file is refused with a reason, never an exception.
-				Check(!AssetMetaDataFile.TryLoad(Path.Combine(scratchDirectory, "Absent.vmeta"), out AssetMetaData _, out string missingError) &&
+				Check(!AssetMetaDataFile.TryLoad(Path.Combine(scratchDirectory, "Absent" + AssetMetaDataFile.FileExtension), out AssetMetaData _, out string missingError) &&
 					missingError.Length > 0,
-					"a missing .vmeta file is refused with a reason");
+					"a missing .meta file is refused with a reason");
+
+				// THE CANONICAL EXTENSION, and the legacy one that is still read: an
+				// asset whose sidecar a pre-rename build wrote keeps its identity.
+				Check(AssetMetaDataFile.FileExtension == ".meta",
+					"the canonical sidecar extension is .meta");
+				string legacySidecarPath = Path.Combine(scratchDirectory, "Legacy.vmeta");
+				File.WriteAllText(legacySidecarPath, AssetMetaDataFile.ToYaml(meta));
+				Check(AssetMetaDataFile.TryFindSidecar(Path.Combine(scratchDirectory, "Legacy"), out string foundSidecarPath) &&
+					string.Equals(foundSidecarPath, legacySidecarPath, StringComparison.OrdinalIgnoreCase) &&
+					AssetMetaDataFile.TryLoad(foundSidecarPath, out AssetMetaData legacyMetadata, out string _) &&
+					legacyMetadata.AssetGuid == meta.AssetGuid,
+					"a legacy .vmeta sidecar is found and read when there is no canonical .meta");
 			}
 			finally
 			{

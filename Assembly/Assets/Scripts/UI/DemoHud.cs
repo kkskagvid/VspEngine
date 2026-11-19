@@ -13,9 +13,9 @@ namespace Assembly.UI
 	/// is what the demo is for, so both are used for what they are good at:
 	///
 	///   * the PANEL, its accent bar, its divider, its title and its three buttons
-	///     are described by a JSON document (<c>Assembly/Assets/Resource/Ui/DemoHud.json</c>,
-	///     staged next to the executable as <c>Ui/DemoHud.json</c>) and laid out by
-	///     the engine (<see cref="UiSystem.LoadLayoutFromJson"/>). Structure and
+	///     are described by a YAML document (<c>Assembly/Assets/Resource/Ui/DemoHud.yaml</c>,
+	///     staged next to the executable as <c>Ui/DemoHud.yaml</c>) and laid out by
+	///     the engine (<see cref="UiSystem.LoadLayout"/>). Structure and
 	///     style are data: the layout names its elements, their rectangles, the
 	///     theme colour each one draws with and the localisation KEY a static label
 	///     shows;
@@ -30,8 +30,8 @@ namespace Assembly.UI
 	/// </summary>
 	public sealed class DemoHud : IDisposable
 	{
-		/// <summary>The layout document the demo ships, next to the executable's Ui folder.</summary>
-		public const string LayoutFileName = "DemoHud.json";
+		/// <summary>The layout document the demo ships (Config/DemoProject.yaml, "hud.layoutFileName").</summary>
+		public static string LayoutFileName => DemoProjectConfig.Current.HudLayoutFileName;
 
 		public const string TitleKey = "demo.title";
 		public const string StatusKey = "demo.status";
@@ -47,9 +47,6 @@ namespace Assembly.UI
 		private const string SpinButtonName = "SpinButton";
 		private const string ResetButtonName = "ResetButton";
 		private const string CameraButtonName = "CameraButton";
-
-		private const float PanelWidth = 330.0f;
-		private const float PanelMargin = 18.0f;
 
 		private readonly Canvas liveCanvas;
 		private readonly Text statusText;
@@ -69,31 +66,41 @@ namespace Assembly.UI
 
 		public DemoHud()
 		{
-			liveCanvas = new Canvas(UiTheme.CreateDefault())
+			// THE SIZES ARE THE PROJECT'S (Config/DemoProject.yaml, "hud"): the panel
+			// the layout draws, the type sizes and the live widgets' rectangles are the
+			// project's interface, not literals in this file.
+			DemoProjectConfig project = DemoProjectConfig.Current;
+
+			liveCanvas = new Canvas(UiTheme.CreateFromConfiguration())
 			{
 				Name = "DemoHudLive",
 			};
-			liveCanvas.DefaultTextPixelSize = 18.0f;
+			liveCanvas.DefaultTextPixelSize = project.HudDefaultTextPixelSize;
 
 			// The status line sits inside the panel the LAYOUT draws, so its
 			// rectangle is stated in canvas pixels: panel margin + inner padding.
 			statusText = new Text
 			{
 				Name = "Status",
-				Bounds = new UiRect(PanelMargin + 16.0f, PanelMargin + 46.0f, PanelWidth - 32.0f, 22.0f),
-				PixelSize = 16.0f,
+				Bounds = new UiRect(
+					project.HudPanelMargin + project.HudStatusInset,
+					project.HudPanelMargin + project.HudStatusTopOffset,
+					project.HudPanelWidth - (project.HudStatusInset * 2.0f),
+					project.HudStatusHeight),
+				PixelSize = project.HudStatusPixelSize,
 				Color = liveCanvas.Theme.TextMutedColor,
 				VerticalAlignment = UiTextVerticalAlignment.Middle,
 			};
 			liveCanvas.AddChild(statusText);
 
 			// The footer is pinned to the bottom-left of the canvas: it is not part
-			// of the panel's content, so it belongs to the live canvas.
+			// of the panel's content, so it belongs to the live canvas. Its width is
+			// the window's, set every frame.
 			hintText = new Text
 			{
 				Name = "Hint",
-				Bounds = new UiRect(20.0f, 0.0f, 900.0f, 30.0f),
-				PixelSize = 15.0f,
+				Bounds = new UiRect(project.HudHintInset, 0.0f, 0.0f, project.HudHintHeight),
+				PixelSize = project.HudHintPixelSize,
 				Color = liveCanvas.Theme.TextMutedColor,
 				VerticalAlignment = UiTextVerticalAlignment.Bottom,
 			};
@@ -105,7 +112,7 @@ namespace Assembly.UI
 			pointerMarker = new Image
 			{
 				Name = "PointerMarker",
-				Bounds = new UiRect(0.0f, 0.0f, 12.0f, 12.0f),
+				Bounds = new UiRect(0.0f, 0.0f, project.HudPointerMarkerSize, project.HudPointerMarkerSize),
 				Color = liveCanvas.Theme.AccentColor,
 			};
 			liveCanvas.AddChild(pointerMarker);
@@ -113,18 +120,18 @@ namespace Assembly.UI
 
 		/// <summary>
 		/// The canvas the demo builds in CODE: it holds what changes every frame,
-		/// and the engine draws it on top of the JSON layout.
+		/// and the engine draws it on top of the YAML layout.
 		/// </summary>
 		public Canvas LiveCanvas => liveCanvas;
 
 		/// <summary>
-		/// Asks the engine for the JSON layout and binds this HUD to it: the three
+		/// Asks the engine for the YAML layout and binds this HUD to it: the three
 		/// buttons of the panel are found by name, so their clicks reach the demo
 		/// without the demo having built them.
 		/// </summary>
 		public bool LoadLayout()
 		{
-			if (!UiSystem.LoadLayoutFromJson(LayoutFileName))
+			if (!UiSystem.LoadLayout(LayoutFileName))
 			{
 				return false;
 			}
@@ -152,8 +159,14 @@ namespace Assembly.UI
 		/// </summary>
 		public void UpdateFrame(int width, int height)
 		{
+			DemoProjectConfig project = DemoProjectConfig.Current;
+
 			// The footer follows the bottom edge of whatever the window is.
-			hintText.Bounds = new UiRect(20.0f, height - 40.0f, width - 40.0f, 24.0f);
+			hintText.Bounds = new UiRect(
+				project.HudHintInset,
+				height - project.HudHintBottomOffset,
+				width - (project.HudHintInset * 2.0f),
+				project.HudHintHeight);
 
 			// Placed right before the canvases are drawn, so it reports where the
 			// pointer is THIS frame. While the cursor is locked the pointer is
@@ -167,8 +180,12 @@ namespace Assembly.UI
 			pointerMarker.IsVisible = !Cursor.IsPointerTaken;
 
 			Vector2 pointerPosition = Input.MousePosition;
+			float markerSize = project.HudPointerMarkerSize;
 			pointerMarker.Bounds = new UiRect(
-				pointerPosition.X - 6.0f, pointerPosition.Y - 6.0f, 12.0f, 12.0f);
+				pointerPosition.X - (markerSize * 0.5f),
+				pointerPosition.Y - (markerSize * 0.5f),
+				markerSize,
+				markerSize);
 		}
 
 		/// <summary>

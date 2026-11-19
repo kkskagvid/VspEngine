@@ -3,7 +3,6 @@
 #include "Core/Core.h"
 #include "Core/String/VspString.h"
 #include "Core/Templates/ArrayList.h"
-#include "DotnetHost/DotnetHost.h"
 #include "World/Object.h"
 
 namespace Vsp
@@ -20,11 +19,11 @@ namespace Vsp
 	// asks the managed side to create the instance, and drives the lifecycle
 	// (OnInit / OnStart / OnUpdate / OnLateUpdate / OnPhysicsUpdate / OnDestroy).
 	//
-	// This class lives in Interop - not in DotnetHost - because it knows the
-	// scene and the engine's component model. DotnetHost only knows how to
-	// start the runtime and load assemblies; the business of "a script is a
-	// GameObject plus a Transform plus a Component" belongs to the layer that is
-	// allowed to depend on every system.
+	// This class lives in Interop - not in the script backend - because it knows
+	// the scene and the engine's component model. The script backend only knows
+	// how to start the managed runtime and how to drive one opaque instance; the
+	// business of "a script is a GameObject plus a Transform plus a Component"
+	// belongs to the layer that is allowed to depend on every system.
 	// -------------------------------------------------------------------------
 #pragma warning(push)
 #pragma warning(disable : 4251)

@@ -10,7 +10,7 @@ namespace VspEngine
 	/// SURFACE of the feature, read in one place instead of looked up in a list
 	/// hundreds of entries long. A caller names the MODULE -
 	/// <c>DirectionalLightImpl.Vsp...</c> - and each declaration mirrors ONE native
-	/// export (<c>Scripting/DirectionalLightExport.cpp</c>) with the same name and
+	/// export (<c>Interop/DirectionalLightExport.cpp</c>, part of the script backend's C ABI) with the same name and
 	/// the same argument order; nothing is computed here and nothing is cached.
 	/// </summary>
 	internal static class DirectionalLightImpl

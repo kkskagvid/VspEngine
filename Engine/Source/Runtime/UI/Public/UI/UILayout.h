@@ -111,7 +111,10 @@ namespace Vsp
 	class RUNTIME_API UILayout
 	{
 	public:
-		static constexpr uint32 k_nMaxTextPoolByteSize = 256u * 1024u;
+		// The character pool's capacity and the default widget metrics/limits are
+		// read from Resource/ui-native.yaml in the constructor (layout section):
+		// padding/spacing/size defaults, maxWidgetCount and textPoolBytes are a
+		// project's own UI policy, not engine truth.
 		static constexpr uint32 k_nInvalidTextOffset = 0xFFFFFFFFu;
 
 		// The process-wide layout (owned by Core/EngineServices.h).

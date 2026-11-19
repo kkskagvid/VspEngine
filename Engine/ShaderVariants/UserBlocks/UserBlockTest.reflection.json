@@ -1,0 +1,78 @@
+{
+  "source": "C:\\Users\\Yulin\\Desktop\\Project\\VspEngine\\Engine\\Tools\\Acceptance\\Assets\\UserBlockTest.vsf",
+  "shader": "Vsp/UserBlockTest",
+  "stageCount": 2,
+  "stages": [
+  {
+    "stage": "vertex",
+    "entryPoint": "PassVertex",
+    "pass": "Pass0",
+    "lightMode": "Forward",
+    "inputs": [
+      {
+        "name": "in.var.POSITION",
+        "location": 0,
+        "builtIn": false,
+        "class": "vector",
+        "components": 2,
+        "byteSize": 8
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "location": 0,
+        "builtIn": true,
+        "class": "vector",
+        "components": 4,
+        "byteSize": 16
+      }
+    ],
+    "resources": [
+      { "name": "VspOwnFirstBlock", "kind": "uniformBuffer", "set": 0, "binding": 8, "descriptorCount": 1, "elementByteSize": 16 },
+      { "name": "VspOwnSecondBlock", "kind": "uniformBuffer", "set": 0, "binding": 9, "descriptorCount": 1, "elementByteSize": 16 }
+    ],
+    "constantBuffers": [
+      { "name": "VspOwnFirstBlock", "set": 0, "binding": 8, "byteSize": 16, "members": [{ "name": "FirstValue", "offset": 0, "byteSize": 16 }] },
+      { "name": "VspOwnSecondBlock", "set": 0, "binding": 9, "byteSize": 16, "members": [{ "name": "SecondValue", "offset": 0, "byteSize": 16 }] }
+    ],
+    "inputCount": 1,
+    "outputCount": 1,
+    "resourceCount": 2,
+    "constantBufferCount": 2,
+    "constantBufferMemberCount": 2,
+    "largestConstantBufferByteSize": 16
+  },
+  {
+    "stage": "fragment",
+    "entryPoint": "PassFragment",
+    "pass": "Pass0",
+    "lightMode": "Forward",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "out.var.SV_Target0",
+        "location": 0,
+        "builtIn": false,
+        "class": "vector",
+        "components": 4,
+        "byteSize": 16
+      }
+    ],
+    "resources": [
+      { "name": "VspOwnFirstBlock", "kind": "uniformBuffer", "set": 0, "binding": 8, "descriptorCount": 1, "elementByteSize": 16 },
+      { "name": "VspOwnSecondBlock", "kind": "uniformBuffer", "set": 0, "binding": 9, "descriptorCount": 1, "elementByteSize": 16 }
+    ],
+    "constantBuffers": [
+      { "name": "VspOwnFirstBlock", "set": 0, "binding": 8, "byteSize": 16, "members": [{ "name": "FirstValue", "offset": 0, "byteSize": 16 }] },
+      { "name": "VspOwnSecondBlock", "set": 0, "binding": 9, "byteSize": 16, "members": [{ "name": "SecondValue", "offset": 0, "byteSize": 16 }] }
+    ],
+    "inputCount": 0,
+    "outputCount": 1,
+    "resourceCount": 2,
+    "constantBufferCount": 2,
+    "constantBufferMemberCount": 2,
+    "largestConstantBufferByteSize": 16
+  }
+  ]
+}

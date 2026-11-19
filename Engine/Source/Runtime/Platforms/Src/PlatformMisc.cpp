@@ -764,12 +764,30 @@ namespace Vsp
 		}
 		return fDeltaSeconds;
 #else
-		// Portable fallback: steady_clock with the same clamp semantics.
+		// Portable fallback with the SAME contract as the Windows path: the first
+		// tick only seeds the clock and reports 0.0, and a jump beyond the clamp is
+		// reported AS the clamp. The state lives in this INSTANCE (the members
+		// above) rather than in a function-local static, so two timers in the same
+		// process each measure their own interval instead of sharing one.
 		using namespace std::chrono;
-		static steady_clock::time_point s_nLastTick = steady_clock::now();
 		const steady_clock::time_point nCurrentTick = steady_clock::now();
-		const float fDeltaSeconds = duration_cast<duration<float>>(nCurrentTick - s_nLastTick).count();
-		s_nLastTick = nCurrentTick;
+		const int64 nCurrentTickCounter = static_cast<int64>(
+			duration_cast<nanoseconds>(nCurrentTick.time_since_epoch()).count());
+
+		if (!m_bHasLastTick)
+		{
+			m_nTimerFrequency = 1000000000;   // One tick per nanosecond, as above.
+			m_nLastTickCounter = nCurrentTickCounter;
+			m_bHasLastTick = true;
+			return 0.0f;
+		}
+
+		const double dDeltaSeconds =
+			static_cast<double>(nCurrentTickCounter - m_nLastTickCounter) /
+			static_cast<double>(m_nTimerFrequency);
+		m_nLastTickCounter = nCurrentTickCounter;
+
+		const float fDeltaSeconds = static_cast<float>(dDeltaSeconds);
 		return fDeltaSeconds > k_fMaximumDeltaSeconds ? k_fMaximumDeltaSeconds : fDeltaSeconds;
 #endif
 	}

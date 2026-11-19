@@ -33,10 +33,17 @@ namespace VspEditor
 	{
 		private const int SearchFieldId = 5900;
 		private const int ScrollbarId = 5950;
-		private const float ExpandMarkerSize = 11.0f;
-		private const float ScrollbarWidth = 10.0f;
-		private const float IndentPerDepth = 14.0f;
-		private const float ScrollRowsPerWheelStep = 3.0f;
+
+		// The view's layout metrics are the editor's configuration (Resource/editor.yaml,
+		// "metrics"). The ids stay code: they are widget identity, not a look.
+		private static readonly float ExpandMarkerSize =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.hierarchyExpandMarkerSize");
+		private static readonly float ScrollbarWidth =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.hierarchyScrollbarWidth");
+		private static readonly float IndentPerDepth =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.hierarchyIndentPerDepth");
+		private static readonly float ScrollRowsPerWheelStep =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.hierarchyScrollRowsPerWheelStep");
 
 		private readonly List<uint> sceneOrder = new List<uint>(32);
 		private readonly Dictionary<uint, SceneObjectRecord> recordsByHandle = new Dictionary<uint, SceneObjectRecord>();

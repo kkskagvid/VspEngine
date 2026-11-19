@@ -1,0 +1,134 @@
+# VspEngine configuration (YAML). JSON is deprecated; see docs/Yaml-Configuration.md.
+
+# VspPaths.yaml - WHERE THE ENGINE LOOKS. This file is the ONE place that
+# names a directory, a file name, an extension or a probe list: the runtime
+# has NO built-in path defaults. A missing member is reported at startup and
+# the run is refused (EngineHost fails when VspPaths::Initialize does).
+# 
+# Location: Engine/Resources/Config/VspPaths.yaml in the repository; the build
+# stages it next to the executable, and a run started out of the build tree
+# finds the repository's copy through the Config/ ancestor search. The name
+# VspPaths.yaml itself is the ONE bootstrap string kept in code, because it is
+# the file that has to be found before any configuration is available.
+# 
+# A relative path is resolved against the EXECUTABLE DIRECTORY first (the
+# staged run) and then against the ENGINE ROOT (the repository layout), so the
+# same value describes both. Comments start with '#'.
+# 
+# The hlslCompiler section uses the SAME vocabulary as the compiler's own
+# hlslcc.yaml (see Programs/HLSLCC/PathConfiguration.cpp), so one file can be
+# passed to both.
+paths:
+  dotNetRootCandidates:
+    - Binaries\\dotnet\\runtime10.0.10
+    - Engine\\Binaries\\dotnet\\runtime\\10.0.10
+    - ..\\..\\..\\Engine\\Binaries\\dotnet\\runtime\\10.0.10
+  dotNetHostDirectoryName: host
+  dotNetHostLibraryFileName: nethost.dll
+  engineAssemblyFileName: Engine.Managed.dll
+  gameAssemblyFileName: GameAssembly.dll
+  runtimeConfigFileName: Launch.runtimeconfig.json
+  assemblyDirectoryCandidates:
+    - .
+  shaderDirectoryName: Shaders
+  shaderContainerFileExtension: .vsfo
+  uiLayoutDirectoryName: Ui
+  localeDirectoryName: Locales
+  localeFileExtension: .yaml
+  fontDirectoryName: Fonts
+  fontDirectoryCandidates:
+    - ..\..\..\..\Engine\Resources\Fonts
+    - .\Engine\Resources\Fonts
+  fontFileExtensions:
+    - .ttf
+    - .otf
+  systemFontFileNames:
+    - msyh.ttc
+    - msyh.ttf
+    - simhei.ttf
+    - simsun.ttc
+    - meiryo.ttc
+    - malgun.ttf
+    - segoeui.ttf
+    - arial.ttf
+    - seguisym.ttf
+  logDirectoryName: .
+  resourceDirectoryName: Resource
+  launchConfigurationFileName: launch.yaml
+  engineConfigurationFileName: engine.yaml
+  vulkanLoaderRelativePaths:
+    - ..\..\..\..\Engine\Source\Thirdparty\Vulkan\Bin\vulkan-1.dll
+    - vulkan-1.dll
+  hlslCompiler:
+    dxcIncludeRoots:
+      - ..\..\..\..\Engine\Source\Thirdparty\dxc\inc
+      - .\Engine\Source\Thirdparty\dxc\inc
+    compilerBinaryRelativePaths:
+      - ..\..\..\..\Engine\Source\Thirdparty\dxc\bin\dxcompiler.dll
+      - .\Engine\Source\Thirdparty\dxc\bin\dxcompiler.dll
+      - dxcompiler.dll
+    builtinLibraryRelativePaths:
+      - ..\..\..\..\Engine\Shaders\Builtin
+      - Builtin
+    builtinLibraryDirectoryName: Builtin
+    dxcRootEnvironmentVariables:
+      - VSP_DXC_ROOT
+      - DXC_ROOT
+    vulkanSdkEnvironmentVariables:
+      - VULKAN_SDK
+    dxcIncludeSubdirectories:
+      - inc
+    vulkanSdkIncludeSubdirectories:
+      - Include\dxc
+      - Include
+    vulkanSdkBinarySubdirectories:
+      - Bin
+buildTool:
+  solutionFileName: VspEngine.slnx
+  runtimeSourceRelativePaths:
+    - Engine\\Binaries\\dotnet\\runtime\\10.0.10
+    - Binaries\\dotnet\\runtime10.0.10
+  runtimeStagedRelativePath: ..\\..\\Binaries\\dotnet\\runtime10.0.10
+  vswhereRelativePath: Microsoft Visual Studio\\Installer\\vswhere.exe
+  msbuildRelativePaths:
+    - Microsoft Visual Studio\\18\\Community\\MSBuild\\Current\\Bin\\MSBuild.exe
+    - Microsoft Visual Studio\\18\\Professional\\MSBuild\\Current\\Bin\\MSBuild.exe
+    - Microsoft Visual Studio\\18\\Enterprise\\MSBuild\\Current\\Bin\\MSBuild.exe
+    - Microsoft Visual Studio\\2022\\Community\\MSBuild\\Current\\Bin\\MSBuild.exe
+    - Microsoft Visual Studio\\2022\\Professional\\MSBuild\\Current\\Bin\\MSBuild.exe
+    - Microsoft Visual Studio\\2022\\Enterprise\\MSBuild\\Current\\Bin\\MSBuild.exe
+  binariesRelativePath: Engine\\Binaries
+  stagedFiles: []
+  stagedDirectories: []
+  shaderSourceRelativePaths:
+    - Assembly\\Assets\\Shaders
+  shaderCompilerFileName: HLSLCC.exe
+  shaderOutputDirectoryName: Shaders
+  stageFiles:
+    - name: Launch_Game.exe
+    - name: Launch_Game.pdb
+    - name: Launch_Editor.exe
+    - name: Launch_Editor.pdb
+    - name: Launch.runtimeconfig.json
+      sourceRelativePath: Engine\\Source\\Runtime\\Launch\\Config\\Launch.runtimeconfig.json
+    - name: game.manifest
+    - name: editor.manifest
+    - name: EngineHost.dll
+    - name: EngineHost.pdb
+    - name: Engine.Managed.dll
+    - name: Engine.Managed.pdb
+    - name: Engine.Managed.UI.dll
+    - name: Engine.Managed.UI.pdb
+    - name: Engine.Managed.Profiler.dll
+    - name: Engine.Managed.Profiler.pdb
+    - name: Editor.dll
+    - name: Editor.pdb
+    - name: GameAssembly.dll
+    - name: GameAssembly.pdb
+    - name: vulkan-1.dll
+    - name: HLSLCC.exe
+    - name: HLSLCC.pdb
+    - name: VspBuildTool.exe
+    - name: VspBuildTool.dll
+    - name: VspBuildTool.runtimeconfig.json
+    - name: Engine.BuildTool.dll

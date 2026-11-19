@@ -23,7 +23,8 @@ namespace Vsp
 	// Common/PlatformMisc, so no caller here names a platform API.
 	//
 	// WHOLE FILES, NOT STREAMS. Everything the engine reads from disk is small and
-	// read in one go: a JSON document, a .vsfo container, a typeface. A stream API
+	// read in one go: a YAML configuration document, a .vsfo container, a
+	// typeface. A stream API
 	// would be machinery nobody uses, so it is not here.
 	//
 	// Nothing throws: every failure is logged where it happens and reported as

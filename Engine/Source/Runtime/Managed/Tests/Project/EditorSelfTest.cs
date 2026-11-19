@@ -13,8 +13,8 @@ namespace VspTests
 	/// <summary>
 	/// ASKS THE EDITOR'S PROJECT OPERATIONS TO ANSWER FOR THEMSELVES, headlessly.
 	///
-	/// It builds a throwaway project in a scratch directory - the Project/Config.json
-	/// the editor reads, two assets each with a .vmeta and an .assets - then
+	/// It builds a throwaway project in a scratch directory - the Project/Config.yaml
+	/// the editor reads, two assets each with a .meta and an .assets - then
 	/// RE-READS them and LISTS them exactly the way the asset browser does, and
 	/// finally deletes one. That is the whole edit loop a person drives from the UI,
 	/// minus the UI, which is what makes it a check of the operations rather than of
@@ -55,28 +55,35 @@ namespace VspTests
 				// (a) and (b): the project configuration the editor READS, with the paths
 				// the assets use. The editor has no writer for it - the file belongs to
 				// the project - so it is written here the way a person would.
-				string projectPath = Path.Combine(scratchDirectory, "Config.json");
+				string projectPath = Path.Combine(scratchDirectory, "Config.yaml");
 				File.WriteAllText(projectPath,
-					"{ \"project\": { \"name\": \"SelfTestProject\", \"defaultScene\": \"Scenes/Demo.assets\" },\n" +
-					"  \"paths\": { \"assetDirectory\": \"Assets\" },\n" +
-					"  \"build\": { \"targetPlatform\": \"x64\", \"targetConfiguration\": \"Debug\", \"compileShadersAtBuild\": true },\n" +
-					"  \"resources\": { \"saveFormat\": \"Json\" } }");
+					"project:\n" +
+					"  name: SelfTestProject\n" +
+					"  defaultScene: Scenes/Demo.assets\n" +
+					"paths:\n" +
+					"  assetDirectory: Assets\n" +
+					"build:\n" +
+					"  targetPlatform: x64\n" +
+					"  targetConfiguration: Debug\n" +
+					"  compileShadersAtBuild: true\n" +
+					"resources:\n" +
+					"  saveFormat: Yaml\n");
 				Check(ProjectFile.TryLoad(projectPath, out Project reloadedProject, out string _) &&
 					reloadedProject.ProjectName == "SelfTestProject" &&
-					reloadedProject.Resources.SaveFormat == "Json",
+					reloadedProject.Resources.SaveFormat == "Yaml",
 					"a project configuration is read back by the editor's own operation");
 
-				// (c): two assets, each an .assets document and a .vmeta.
+				// (c): two assets, each an .assets document and a .meta.
 				Check(CreateAsset(assetDirectory, "Cube.assets", "Mesh", "11111111-1111-1111-1111-111111111111") &&
 					CreateAsset(Path.Combine(assetDirectory, "Scenes"), "Demo.assets", "Scene", "22222222-2222-2222-2222-222222222222"),
-					"two assets are created, each with an .assets document and a .vmeta");
+					"two assets are created, each with an .assets document and a .meta");
 
 				// (d): re-read the metadata and the document.
-				string cubeMetadataPath = Path.Combine(assetDirectory, "Cube.assets.vmeta");
+				string cubeMetadataPath = Path.Combine(assetDirectory, "Cube.assets.meta");
 				Check(AssetMetaDataFile.TryLoad(cubeMetadataPath, out AssetMetaData cubeMetadata, out string _) &&
 					cubeMetadata.AssetType == "Mesh" &&
 					cubeMetadata.AssetGuid == "11111111-1111-1111-1111-111111111111",
-					"an asset's .vmeta is read back with its type and GUID");
+					"an asset's .meta is read back with its type and GUID");
 
 				Check(AssetDocumentFile.TryLoad(Path.Combine(assetDirectory, "Cube.assets"), out AssetDocument cubeDocument, out string _) &&
 					cubeDocument.Kind == "Mesh" && cubeDocument.Version == AssetDocument.CurrentVersion,
@@ -96,10 +103,32 @@ namespace VspTests
 				Check(cubeEntry != null && cubeEntry.HasMetadata && cubeEntry.AssetType == "Mesh" &&
 					cubeEntry.AssetGuid == "11111111-1111-1111-1111-111111111111" &&
 					cubeEntry.MetadataProblem.Length == 0,
-					"the browser reports an asset's type and GUID from its .vmeta");
+					"the browser reports an asset's type and GUID from its .meta");
 
 				Check(entries.Count == 2 && EntriesCarryFolder(entries, "Scenes"),
-					"the browser finds both assets (not the .vmeta sidecars) and groups them by folder");
+					"the browser finds both assets (not the .meta sidecars) and groups them by folder");
+
+				// (e2): a project that predates the .meta rename still browses - the
+				// legacy sidecar is READ when there is no canonical one.
+				string legacyAssetPath = Path.Combine(assetDirectory, "Legacy.assets");
+				string legacyMetadataPath = string.Empty;
+				bool didWriteLegacy = AssetDocumentFile.Save(legacyAssetPath, new AssetDocument { Kind = "Unknown" }, out string _) &&
+					AssetMetaDataFile.Save(legacyAssetPath + AssetMetaDataFile.LegacyFileExtension,
+						new AssetMetaData { AssetGuid = "33333333-3333-3333-3333-333333333333", AssetType = "Unknown" },
+						out string _);
+				bool didFindLegacySidecar = AssetMetaDataFile.TryFindSidecar(legacyAssetPath, out legacyMetadataPath);
+				Check(didWriteLegacy && didFindLegacySidecar &&
+					legacyMetadataPath.EndsWith(AssetMetaDataFile.LegacyFileExtension, StringComparison.OrdinalIgnoreCase) &&
+					AssetDatabase.List(assetDirectory, out string _).Count == 3,
+					"a legacy .vmeta sidecar is read when there is no canonical .meta");
+				if (didFindLegacySidecar && File.Exists(legacyMetadataPath))
+				{
+					File.Delete(legacyMetadataPath);
+				}
+				if (File.Exists(legacyAssetPath))
+				{
+					File.Delete(legacyAssetPath);
+				}
 
 				// (f): delete one asset, file and sidecar.
 				string sceneAssetPath = Path.Combine(assetDirectory, "Scenes", "Demo.assets");
@@ -108,7 +137,7 @@ namespace VspTests
 					DeleteAsset(sceneAssetPath) &&
 					!File.Exists(sceneAssetPath) &&
 					!File.Exists(sceneAssetPath + AssetMetaDataFile.FileExtension);
-				Check(didDelete, "an asset and its .vmeta sidecar are deleted together");
+				Check(didDelete, "an asset and its .meta sidecar are deleted together");
 
 				Check(AssetDatabase.List(assetDirectory, out string _).Count == 1,
 					"the listing holds one asset after the deletion");

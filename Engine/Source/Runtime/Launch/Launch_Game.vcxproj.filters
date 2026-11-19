@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- The folders Visual Studio shows for Launch_Game files: a mirror of the source tree. -->
+  <ItemGroup>
+    <Filter Include="Config">
+      <UniqueIdentifier>{9725A2CA-169B-560D-0681-299E4DAFF208}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Manifests">
+      <UniqueIdentifier>{196C2414-0A2D-8AB8-7F8A-95181DD15CCB}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public">
+      <UniqueIdentifier>{0AE31B89-55E8-CB2C-BA26-B14556C564D3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Launch">
+      <UniqueIdentifier>{A9235EDA-BD60-E78C-6720-9B0DA81BF81F}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Resource">
+      <UniqueIdentifier>{831B76BB-3C5D-DF99-2A8E-900238D6C863}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src">
+      <UniqueIdentifier>{148CF8FE-6D76-4581-41E0-796E52096A85}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Windows">
+      <UniqueIdentifier>{6ED08E79-391D-5364-8237-6393AC37D2FC}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Src\LaunchHost.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Windows\LaunchEntry.cpp">
+      <Filter>Src\Windows</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Public\Launch\LaunchHost.h">
+      <Filter>Public\Launch</Filter>
+    </ClInclude>
+    <ClInclude Include="Resource\resource.h">
+      <Filter>Resource</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Resource\Launch.rc">
+      <Filter>Resource</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="Resource\LaunchIcon.ico">
+      <Filter>Resource</Filter>
+    </Image>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Manifests\game.manifest">
+      <Filter>Manifests</Filter>
+    </None>
+    <None Include="Config\Launch.runtimeconfig.json">
+      <Filter>Config</Filter>
+    </None>
+  </ItemGroup>
+</Project>

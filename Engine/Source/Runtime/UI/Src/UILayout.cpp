@@ -8,6 +8,7 @@
 #include "Core/Logging/Log.h"
 #include "Core/String/VspString.h"
 #include "UI/Font.h"
+#include "UI/NativeUiSettings.h"
 #include "UI/TextSystem.h"
 #include "UI/UILayout.h"
 
@@ -83,6 +84,21 @@ namespace Vsp
 
 		LayoutHandle hRoot = k_nInvalidLayoutHandle;
 		bool bIsLayoutDirty = true;
+
+		// -------- Policy read from ui-native.yaml (layout section) --------
+		// A new widget starts from these; they are the project's defaults, not
+		// numbers invented by this file.
+		float fDefaultPaddingLeft = 0.0f;
+		float fDefaultPaddingTop = 0.0f;
+		float fDefaultPaddingRight = 0.0f;
+		float fDefaultPaddingBottom = 0.0f;
+		float fDefaultSpacing = 0.0f;
+		UiSizeMode eDefaultWidthMode = UiSizeMode::Auto;
+		float fDefaultWidthValue = 0.0f;
+		UiSizeMode eDefaultHeightMode = UiSizeMode::Auto;
+		float fDefaultHeightValue = 0.0f;
+		uint32 uMaxWidgetCount = 0;
+		uint32 uTextPoolByteSize = 0;
 
 		// -------- Handles --------
 		static LayoutHandle MakeHandle(uint32 uIndex, uint32 uGeneration)
@@ -472,7 +488,26 @@ namespace Vsp
 		if (m_pImpl == nullptr)
 		{
 			LOG_ERROR(kLogTag, "The UI layout state could not be allocated; the layout is unusable.");
+			return;
 		}
+
+		// The layout's default metrics and limits are configuration, read here
+		// once; a missing member is already reported by the native UI settings
+		// reader and stays zero, so the failure is visible rather than silently
+		// replaced by a built-in value.
+		const NativeUiSettings& settings = GetNativeUiSettings();
+		Impl& impl = *m_pImpl;
+		impl.fDefaultPaddingLeft = settings.fDefaultPaddingLeft;
+		impl.fDefaultPaddingTop = settings.fDefaultPaddingTop;
+		impl.fDefaultPaddingRight = settings.fDefaultPaddingRight;
+		impl.fDefaultPaddingBottom = settings.fDefaultPaddingBottom;
+		impl.fDefaultSpacing = settings.fDefaultSpacing;
+		impl.eDefaultWidthMode = static_cast<UiSizeMode>(settings.uDefaultWidthMode);
+		impl.fDefaultWidthValue = settings.fDefaultWidthValue;
+		impl.eDefaultHeightMode = static_cast<UiSizeMode>(settings.uDefaultHeightMode);
+		impl.fDefaultHeightValue = settings.fDefaultHeightValue;
+		impl.uMaxWidgetCount = settings.uMaxWidgetCount;
+		impl.uTextPoolByteSize = settings.uLayoutTextPoolByteCount;
 	}
 
 	UILayout::~UILayout()
@@ -502,9 +537,9 @@ namespace Vsp
 
 		const size_t nRequiredByteCount = static_cast<size_t>(uTextByteCount) + 1u;
 		const size_t nPoolByteCount = static_cast<size_t>(impl.TextPool.GetSize());
-		if (nPoolByteCount + nRequiredByteCount > k_nMaxTextPoolByteSize)
+		if (nPoolByteCount + nRequiredByteCount > impl.uTextPoolByteSize)
 		{
-			LOG_ERROR(kLogTag, "AppendText: the character pool reached its {} byte limit.", k_nMaxTextPoolByteSize);
+			LOG_ERROR(kLogTag, "AppendText: the character pool reached its {} byte limit.", impl.uTextPoolByteSize);
 			return k_nInvalidTextOffset;
 		}
 
@@ -549,6 +584,23 @@ namespace Vsp
 			return k_nInvalidLayoutHandle;
 		}
 
+		// The widget ceiling is configuration (ui-native.yaml layout.maxWidgetCount):
+		// refusing here keeps the tree bounded before a table grows, and reports the
+		// one reason the caller can act on.
+		uint32 uLiveWidgetCount = 0;
+		for (size_t nSlotIndex = 0; nSlotIndex < impl.Widgets.GetSize(); ++nSlotIndex)
+		{
+			if (impl.Widgets[nSlotIndex].bIsAlive)
+			{
+				++uLiveWidgetCount;
+			}
+		}
+		if (uLiveWidgetCount >= impl.uMaxWidgetCount)
+		{
+			LOG_ERROR(kLogTag, "CreateWidget: the configured widget limit ({}) is reached.", impl.uMaxWidgetCount);
+			return k_nInvalidLayoutHandle;
+		}
+
 		// Reuse a destroyed slot before growing the array.
 		uint32 uSlotIndex = UINT32_MAX;
 		for (size_t nSlotIndex = 0; nSlotIndex < impl.Widgets.GetSize(); ++nSlotIndex)
@@ -572,6 +624,17 @@ namespace Vsp
 		widget.bIsAlive = true;
 		widget.eType = eType;
 		widget.hParent = hParent;
+
+		// The configured defaults a new widget starts from.
+		widget.eWidthMode = impl.eDefaultWidthMode;
+		widget.fWidthValue = impl.fDefaultWidthValue;
+		widget.eHeightMode = impl.eDefaultHeightMode;
+		widget.fHeightValue = impl.fDefaultHeightValue;
+		widget.fPaddingLeft = impl.fDefaultPaddingLeft;
+		widget.fPaddingTop = impl.fDefaultPaddingTop;
+		widget.fPaddingRight = impl.fDefaultPaddingRight;
+		widget.fPaddingBottom = impl.fDefaultPaddingBottom;
+		widget.fSpacing = impl.fDefaultSpacing;
 
 		const LayoutHandle hWidget = Impl::MakeHandle(uSlotIndex, uGeneration);
 		if (hParent == k_nInvalidLayoutHandle)

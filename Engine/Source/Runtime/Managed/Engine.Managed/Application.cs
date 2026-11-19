@@ -10,7 +10,7 @@ namespace VspEngine
 	/// The engine owns the process (and the window, the graphics backend and the
 	/// scene), so a game reads these instead of querying the operating system -
 	/// and WHERE the engine looks is configuration, not code: the paths below come
-	/// out of the engine's own path configuration (VspPaths.json, read by
+	/// out of the engine's own path configuration (VspPaths.yaml, read by
 	/// <c>Common/VspPaths</c> before anything starts), so the native half and this
 	/// one always agree about the layout of a run.
 	/// </summary>

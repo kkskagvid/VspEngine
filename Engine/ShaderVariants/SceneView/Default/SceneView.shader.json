@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "name": "Vsp/SceneView",
+  "source": "C:\\Users\\Yulin\\Desktop\\Project\\VspEngine\\Engine\\Resources\\Shaders\\Runtime\\SceneView.vsf",
+  "baseName": "SceneView",
+  "renderQueue": 2000,
+  "properties": [
+    { "name": "_Color", "displayName": "Colour", "type": "Color", "defaults": [0.72, 0.74, 0.78, 1] }
+  ],
+  "keywordGroups": [
+  ],
+  "passCount": 2,
+  "variantCount": 1,
+  "passes": [
+    { "index": 0, "name": "SceneView", "lightMode": "Unlit" },
+    { "index": 1, "name": "Forward", "lightMode": "Forward" }
+  ],
+  "variants": [
+    {
+      "index": 0,
+      "key": "",
+      "keywordStateIndices": [],
+      "passes": [
+        {
+          "index": 0,
+          "name": "SceneView",
+          "lightMode": "Unlit",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "SceneViewVertex",
+              "file": "SceneView.SceneView.vert.spv",
+              "byteCount": 1840,
+              "inputCount": 2,
+              "outputCount": 2,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 256,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspPerCamera", "kind": "uniformBuffer", "set": 0, "binding": 0, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "SceneViewFragment",
+              "file": "SceneView.SceneView.frag.spv",
+              "byteCount": 1272,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 1,
+              "constantBufferCount": 1,
+              "largestConstantBufferByteSize": 80,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "name": "Forward",
+          "lightMode": "Forward",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "SceneViewVertex",
+              "file": "SceneView.Forward.vert.spv",
+              "byteCount": 1840,
+              "inputCount": 2,
+              "outputCount": 2,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 256,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspPerCamera", "kind": "uniformBuffer", "set": 0, "binding": 0, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "SceneViewLitFragment",
+              "file": "SceneView.Forward.frag.spv",
+              "byteCount": 1692,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 80,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspLighting", "kind": "uniformBuffer", "set": 0, "binding": 6, "descriptorCount": 1 }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

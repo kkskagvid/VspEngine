@@ -94,20 +94,20 @@ namespace VspEngine.UI.IMGUI
 			// the four corners are white, the hue, black and black.
 			float hue = colorPickerHue;
 			HsvToRgb(hue, 1.0f, 1.0f, out float hueRed, out float hueGreen, out float hueBlue);
-			const int CheckerSteps = 8;
-			for (int step = 0; step <= CheckerSteps; ++step)
+			int checkerSteps = ConfiguredColorPickerCheckerSteps;
+			for (int step = 0; step <= checkerSteps; ++step)
 			{
-				float t = step / (float)CheckerSteps;
+				float t = step / (float)checkerSteps;
 				// Each column is the hue blended towards white, drawn as a thin slice:
 				// enough resolution that the square reads as a gradient at the sizes an
 				// editor uses, without a texture the engine would have to own.
 				float columnLeft = squareBounds.Left + (squareBounds.Width * t);
-				float columnWidth = MathF.Max(1.0f, (squareBounds.Width / CheckerSteps) + 1.0f);
-				for (int shadeStep = 0; shadeStep <= CheckerSteps; ++shadeStep)
+				float columnWidth = MathF.Max(1.0f, (squareBounds.Width / checkerSteps) + 1.0f);
+				for (int shadeStep = 0; shadeStep <= checkerSteps; ++shadeStep)
 				{
-					float shade = shadeStep / (float)CheckerSteps;
+					float shade = shadeStep / (float)checkerSteps;
 					float rowTop = squareBounds.Top + (squareBounds.Height * shade);
-					float rowHeight = MathF.Max(1.0f, (squareBounds.Height / CheckerSteps) + 1.0f);
+					float rowHeight = MathF.Max(1.0f, (squareBounds.Height / checkerSteps) + 1.0f);
 					float red = (hueRed + ((1.0f - hueRed) * (1.0f - shade))) * (1.0f - t) + (t * 1.0f);
 					float green = (hueGreen + ((1.0f - hueGreen) * (1.0f - shade))) * (1.0f - t) + (t * 1.0f);
 					float blue = (hueBlue + ((1.0f - hueBlue) * (1.0f - shade))) * (1.0f - t) + (t * 1.0f);
@@ -124,13 +124,13 @@ namespace VspEngine.UI.IMGUI
 			Border(squareBounds, theme.BorderColor, theme.LineThickness);
 
 			// THE HUE STRIP: the six primaries, drawn as slices of the same width.
-			const int HueSteps = 24;
-			for (int step = 0; step < HueSteps; ++step)
+			int hueSteps = ConfiguredColorPickerHueSteps;
+			for (int step = 0; step < hueSteps; ++step)
 			{
-				HsvToRgb(step / (float)HueSteps, 1.0f, 1.0f, out float red, out float green, out float blue);
+				HsvToRgb(step / (float)hueSteps, 1.0f, 1.0f, out float red, out float green, out float blue);
 				Rectangle(
-					new UiRect(hueBounds.Left + (hueBounds.Width * step / HueSteps), hueBounds.Top,
-						(hueBounds.Width / HueSteps) + 1.0f, hueBounds.Height),
+					new UiRect(hueBounds.Left + (hueBounds.Width * step / hueSteps), hueBounds.Top,
+						(hueBounds.Width / hueSteps) + 1.0f, hueBounds.Height),
 					new Color(red, green, blue, 1.0f));
 			}
 			Rectangle(

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+      VspBuildTool - THE C# BUILD TOOL.
+
+      This project is only the COMMAND-LINE FRONT END: every operation it names
+      (import sources into .meta sidecars, compile the code, stage a run
+      directory, pack a project) lives in Engine.BuildTool, the standalone
+      managed library next to the managed runtime, so the same code can be
+      driven by the editor, by tests and by this tool without a second
+      implementation.
+
+      IT LANDS IN THE RUN DIRECTORY (Engine/Binaries/<Configuration>), next to
+      HLSLCC.exe and the runtime it stages: that is where the editor and the
+      acceptance scripts look for VspBuildTool.exe, and Config/VspPaths.yaml
+      names the same file in buildTool.stageFiles. EngineBinariesRoot is the
+      same override Managed.Build.props offers, so an acceptance run can point
+      the tool at another output root with -p:EngineBinariesRoot.
+    -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <RootNamespace>VspBuildTool</RootNamespace>
+        <AssemblyName>VspBuildTool</AssemblyName>
+        <Nullable>enable</Nullable>
+        <LangVersion>latest</LangVersion>
+        <Platforms>x64</Platforms>
+        <PlatformTarget>x64</PlatformTarget>
+        <GenerateDependencyFile>false</GenerateDependencyFile>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+        <AppendConfigurationToOutputPath>false</AppendConfigurationToOutputPath>
+        <AppendPlatformToOutputPath>false</AppendPlatformToOutputPath>
+        <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+
+        <!-- Engine/ is THREE levels above Engine/Source/Programs/VspBuildTool.Managed. -->
+        <EngineRoot>$(MSBuildThisFileDirectory)..\..\..\</EngineRoot>
+        <EngineBinariesRoot Condition="'$(EngineBinariesRoot)' == ''">$(EngineRoot)Binaries\$(Configuration)\</EngineBinariesRoot>
+        <OutputPath>$(EngineBinariesRoot)</OutputPath>
+        <OutDir>$(OutputPath)</OutDir>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\..\Runtime\Managed\Engine.BuildTool\Engine.BuildTool.csproj" />
+    </ItemGroup>
+
+</Project>

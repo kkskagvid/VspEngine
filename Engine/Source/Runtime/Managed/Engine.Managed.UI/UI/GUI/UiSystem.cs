@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using VspEngine.Rendering;
+using VspEngine.Serialization;
 using VspEngine.UI.IMGUI;
 
 namespace VspEngine.UI
@@ -27,7 +28,7 @@ namespace VspEngine.UI
 	///
 	/// TWO LAYOUT SOURCES, one job each:
 	///
-	///   * <see cref="LoadLayoutFromJson"/> reads a JSON DOCUMENT
+	///   * <see cref="LoadLayout"/> reads a YAML DOCUMENT
 	///     (<see cref="UiLayoutLoader"/>) and builds the declarative half: which
 	///     elements exist, where they sit, how they look, which localisation key a
 	///     static label shows. It is read once and drawn every frame;
@@ -43,8 +44,14 @@ namespace VspEngine.UI
 	/// </summary>
 	public static class UiSystem
 	{
-		/// <summary>Extension a layout file name gets when it names none.</summary>
-		public const string LayoutFileExtension = ".json";
+		/// <summary>
+		/// Extension a layout file name gets when it names none. It is a business
+		/// string of the UI wrapper, so it lives in Resource/ui.yaml
+		/// ("layout.fileExtension"); the directory a layout resolves against is the
+		/// engine's own path configuration.
+		/// </summary>
+		public static string LayoutFileExtension =>
+			EngineConfiguration.GetString(EngineConfiguration.UiFileName, "layout.fileExtension");
 
 		// The canvases of one frame, in drawing order. Kept as a field so a frame
 		// allocates nothing.
@@ -55,7 +62,7 @@ namespace VspEngine.UI
 		private static Canvas? immediateCanvas;
 
 		/// <summary>
-		/// The canvas the JSON layout described, or null while no layout was
+		/// The canvas the YAML layout described, or null while no layout was
 		/// loaded. It belongs to the engine and is drawn before the immediate one.
 		/// </summary>
 		public static Canvas? LayoutCanvas => layoutCanvas;
@@ -110,16 +117,20 @@ namespace VspEngine.UI
 		// -----------------------------------------------------------------
 
 		/// <summary>
-		/// Loads a JSON layout and makes it the engine's layout canvas, replacing
+		/// Loads a YAML layout and makes it the engine's layout canvas, replacing
 		/// the previous one. <paramref name="layoutFileName"/> is either an
 		/// absolute path or a name resolved against the executable's
-		/// <c>Ui</c> directory ("DemoHud" and "DemoHud.json" are the same file).
+		/// <c>Ui</c> directory ("DemoHud" and "DemoHud.yaml" are the same file).
+		///
+		/// THE DOCUMENT IS THE REPOSITORY'S YAML SUBSET: it is read and parsed here
+		/// with the engine's managed reader, so a malformed layout is reported with
+		/// its LINE NUMBER rather than half-drawn.
 		///
 		/// Returns false - with the reason already in the engine log - when the
 		/// file is missing or is not a layout; the frame keeps drawing whatever it
 		/// drew before.
 		/// </summary>
-		public static bool LoadLayoutFromJson(string layoutFileName)
+		public static bool LoadLayout(string layoutFileName)
 		{
 			if (string.IsNullOrEmpty(layoutFileName))
 			{
@@ -128,10 +139,23 @@ namespace VspEngine.UI
 			}
 
 			string layoutFilePath = ResolveLayoutFilePath(layoutFileName);
-			using JsonDocument layoutDocument = JsonDocument.Load(layoutFilePath);
-			if (!layoutDocument.IsValid)
+
+			string documentText;
+			try
 			{
-				// The reader already logged why (missing file, malformed JSON).
+				documentText = File.ReadAllText(layoutFilePath);
+			}
+			catch (Exception exception)
+			{
+				Debug.LogError("UiSystem: the layout document '" + layoutFilePath
+					+ "' could not be read: " + exception.Message);
+				return false;
+			}
+
+			if (!YamlReader.TryParse(documentText, out YamlValue layoutDocument, out string yamlError))
+			{
+				Debug.LogError("UiSystem: the layout document '" + layoutFilePath
+					+ "' could not be read: " + yamlError);
 				return false;
 			}
 
@@ -284,7 +308,7 @@ namespace VspEngine.UI
 				: layoutFileName + LayoutFileExtension;
 
 			// The directory is configuration, not code: it is the one the engine's
-			// path configuration names (VspPaths.json), which is also where the
+			// path configuration names (VspPaths.yaml), which is also where the
 			// build stages the game's layouts.
 			return Path.Combine(Application.UiLayoutDirectory, fileName);
 		}

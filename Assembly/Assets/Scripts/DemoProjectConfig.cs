@@ -2,18 +2,19 @@ using System;
 using System.Numerics;
 
 using VspEngine;
+using VspEngine.Serialization;
 
 namespace Assembly
 {
     /// <summary>
-    /// The demo's PROJECT PARAMETERS, read from a JSON file.
+    /// The demo's PROJECT PARAMETERS, read from a YAML file.
     ///
     /// Nothing about the project is hardcoded: which shader it draws with, the
     /// material it starts from, the light, the ambient fill, the clear colour, the
     /// sky it replaces and when, the camera's opening view, the ground plate and
     /// the cube the script drives - every one of them is a value in
-    /// <c>Config/DemoProject.json</c>, read through the ENGINE's own JSON reader
-    /// (<see cref="JsonDocument"/>), so a project parameter is data a person can
+    /// <c>Config/DemoProject.yaml</c>, read through the ENGINE's own managed YAML
+    /// reader (<see cref="VspEngine.Serialization.YamlReader"/>), so a project parameter is data a person can
     /// change without recompiling anything.
     ///
     /// A member that is missing or wrong keeps the built-in default and is
@@ -28,7 +29,7 @@ namespace Assembly
     public sealed class DemoProjectConfig
     {
         /// <summary>Where the parameters live, relative to the run directory.</summary>
-        public const string DefaultFilePath = "Config\\DemoProject.json";
+        public const string DefaultFilePath = "Config\\DemoProject.yaml";
 
         /// <summary>What every parameter falls back to.</summary>
         public static readonly DemoProjectConfig Defaults = new DemoProjectConfig();
@@ -62,6 +63,12 @@ namespace Assembly
         /// <summary>Background the frame clears to before the sky is painted over it.</summary>
         public Vector4 BackgroundColor { get; private set; } = new Vector4(0.05f, 0.06f, 0.09f, 1.0f);
 
+        /// <summary>Colour every face of the demo cube is drawn with.</summary>
+        public Vector4 CubeColor { get; private set; } = new Vector4(0.62f, 0.62f, 0.62f, 1.0f);
+
+        /// <summary>Colour the demo's ground plate is drawn with.</summary>
+        public Vector4 GroundColor { get; private set; } = new Vector4(0.30f, 0.33f, 0.38f, 1.0f);
+
         /// <summary>Frame at which the demo replaces the engine's sky, or 0 to never replace it.</summary>
         public long SkyReplaceFrame { get; private set; } = 400;
 
@@ -88,6 +95,15 @@ namespace Assembly
 
         /// <summary>The dusk: colour of the sun.</summary>
         public Vector4 ReplacedSkySunColor { get; private set; } = new Vector4(1.0f, 0.78f, 0.45f, 1.0f);
+
+        /// <summary>Container name of the engine's shadow-caster shader the pipeline loads.</summary>
+        public string EngineShadowShaderName { get; private set; } = "ShadowMap";
+
+        /// <summary>LightMode of the pass a lit draw is rendered with.</summary>
+        public string ForwardLightMode { get; private set; } = "Forward";
+
+        /// <summary>Shader keyword the game's lit shader uses for its shadow branch.</summary>
+        public string ShadowKeyword { get; private set; } = "_SHADOWS_ENABLED";
 
         // -------- The world --------
 
@@ -164,6 +180,12 @@ namespace Assembly
         /// <summary>Closest the camera comes to its target when something is in the way.</summary>
         public float CameraRigMinimumCollisionDistance { get; private set; } = 1.2f;
 
+        /// <summary>How far the orbit may look down, in degrees.</summary>
+        public float CameraRigMinimumPitchDegrees { get; private set; } = -89.0f;
+
+        /// <summary>How far the orbit may look up, in degrees.</summary>
+        public float CameraRigMaximumPitchDegrees { get; private set; } = 89.0f;
+
         // -------- The cube the script drives --------
 
         /// <summary>How fast the cube moves over the ground, in world units per second.</summary>
@@ -196,6 +218,75 @@ namespace Assembly
         /// <summary>Vertical speed that counts as an impact and as a bounce.</summary>
         public float CubeBounceDetectionSpeed { get; private set; } = 0.75f;
 
+        // -------- The HUD --------
+        // The demo's interface is DATA: the layout document's file name and the
+        // live canvas' panel/font sizes are the project's, not literals in
+        // DemoHud.cs.
+
+        /// <summary>Layout document the demo ships (resolved against the engine's Ui directory).</summary>
+        public string HudLayoutFileName { get; private set; } = "DemoHud.yaml";
+
+        /// <summary>Width of the panel the YAML layout draws.</summary>
+        public float HudPanelWidth { get; private set; } = 330.0f;
+
+        /// <summary>Air between the panel and the window edge.</summary>
+        public float HudPanelMargin { get; private set; } = 18.0f;
+
+        /// <summary>Default type size of the live canvas.</summary>
+        public float HudDefaultTextPixelSize { get; private set; } = 18.0f;
+
+        /// <summary>Type size of the status line.</summary>
+        public float HudStatusPixelSize { get; private set; } = 16.0f;
+
+        /// <summary>Inner inset of the status line inside the panel.</summary>
+        public float HudStatusInset { get; private set; } = 16.0f;
+
+        /// <summary>Vertical offset of the status line from the panel's top edge.</summary>
+        public float HudStatusTopOffset { get; private set; } = 46.0f;
+
+        /// <summary>Height of the status line.</summary>
+        public float HudStatusHeight { get; private set; } = 22.0f;
+
+        /// <summary>Type size of the camera hint line.</summary>
+        public float HudHintPixelSize { get; private set; } = 15.0f;
+
+        /// <summary>Horizontal inset of the camera hint.</summary>
+        public float HudHintInset { get; private set; } = 20.0f;
+
+        /// <summary>Distance of the hint's bottom edge from the window bottom.</summary>
+        public float HudHintBottomOffset { get; private set; } = 40.0f;
+
+        /// <summary>Height of the hint line.</summary>
+        public float HudHintHeight { get; private set; } = 24.0f;
+
+        /// <summary>Side of the square pointer marker.</summary>
+        public float HudPointerMarkerSize { get; private set; } = 12.0f;
+
+        // -------- Input bindings --------
+        // The KEYS are the project's input map, not literals in the script: a
+        // project re-binds them by naming another KeyCode in this file.
+
+        /// <summary>Key that moves the cube away from the camera.</summary>
+        public string InputForwardKey { get; private set; } = "W";
+
+        /// <summary>Key that moves the cube towards the camera.</summary>
+        public string InputBackKey { get; private set; } = "S";
+
+        /// <summary>Key that strafes the cube left.</summary>
+        public string InputLeftKey { get; private set; } = "A";
+
+        /// <summary>Key that strafes the cube right.</summary>
+        public string InputRightKey { get; private set; } = "D";
+
+        /// <summary>Key that flips the spin direction.</summary>
+        public string InputSpinKey { get; private set; } = "T";
+
+        /// <summary>Key that drops the cube again.</summary>
+        public string InputResetKey { get; private set; } = "R";
+
+        /// <summary>Key that shows/hides the pointer.</summary>
+        public string InputCursorToggleKey { get; private set; } = "LeftAlt";
+
         /// <summary>
         /// Reads the project parameters. A file that cannot be read leaves
         /// <see cref="Current"/> at the defaults and the reason is in the log, so a
@@ -203,21 +294,36 @@ namespace Assembly
         /// </summary>
         public static void Load(string filePath)
         {
-            using JsonDocument document = JsonDocument.Load(filePath);
-            if (!document.IsValid)
+            // THE DOCUMENT IS THE REPOSITORY'S YAML SUBSET, parsed by the managed
+            // reader so a malformed parameter is reported with its LINE NUMBER.
+            string documentText;
+            try
+            {
+                documentText = System.IO.File.ReadAllText(filePath);
+            }
+            catch (Exception exception)
             {
                 Debug.LogError("DemoProjectConfig: the project parameters '" + filePath
-                    + "' could not be read; every value falls back to its built-in default.");
+                    + "' could not be read (" + exception.Message
+                    + "); every value falls back to its built-in default.");
+                Current = Defaults;
+                return;
+            }
+
+            if (!YamlReader.TryParse(documentText, out YamlValue root, out string yamlError) || !root.IsMapping)
+            {
+                Debug.LogError("DemoProjectConfig: the project parameters '" + filePath
+                    + "' are not valid YAML (" + yamlError
+                    + "); every value falls back to its built-in default.");
                 Current = Defaults;
                 return;
             }
 
             DemoProjectConfig config = new DemoProjectConfig();
-            JsonNode root = document.Root;
             int mismatchedMemberCount = 0;
 
             // -------- Shading and the frame --------
-            JsonNode shading = root.GetMember("shading");
+            YamlValue? shading = root.GetMember("shading");
             config.SceneShaderName = ReadString(shading, "sceneShader", config.SceneShaderName, ref mismatchedMemberCount);
             config.SceneBaseColorProperty = ReadString(shading, "sceneBaseColorProperty", config.SceneBaseColorProperty, ref mismatchedMemberCount);
             config.SceneBaseColor = ReadVector(shading, "sceneBaseColor", config.SceneBaseColor, ref mismatchedMemberCount);
@@ -226,8 +332,13 @@ namespace Assembly
             config.LightDirection = ReadVector3(shading, "lightDirection", config.LightDirection, ref mismatchedMemberCount);
             config.LightIntensity = ReadFloat(shading, "lightIntensity", config.LightIntensity, ref mismatchedMemberCount);
             config.BackgroundColor = ReadVector(shading, "backgroundColor", config.BackgroundColor, ref mismatchedMemberCount);
+            config.CubeColor = ReadVector(shading, "cubeColor", config.CubeColor, ref mismatchedMemberCount);
+            config.GroundColor = ReadVector(shading, "groundColor", config.GroundColor, ref mismatchedMemberCount);
+            config.EngineShadowShaderName = ReadString(shading, "engineShadowShader", config.EngineShadowShaderName, ref mismatchedMemberCount);
+            config.ForwardLightMode = ReadString(shading, "forwardLightMode", config.ForwardLightMode, ref mismatchedMemberCount);
+            config.ShadowKeyword = ReadString(shading, "shadowKeyword", config.ShadowKeyword, ref mismatchedMemberCount);
 
-            JsonNode sky = root.GetMember("sky");
+            YamlValue? sky = root.GetMember("sky");
             config.SkyReplaceFrame = ReadLong(sky, "replaceAtFrame", config.SkyReplaceFrame, ref mismatchedMemberCount);
             config.SkyZenithColorProperty = ReadString(sky, "zenithColorProperty", config.SkyZenithColorProperty, ref mismatchedMemberCount);
             config.SkyHorizonColorProperty = ReadString(sky, "horizonColorProperty", config.SkyHorizonColorProperty, ref mismatchedMemberCount);
@@ -239,7 +350,7 @@ namespace Assembly
             config.ReplacedSkySunColor = ReadVector(sky, "replacementSunColor", config.ReplacedSkySunColor, ref mismatchedMemberCount);
 
             // -------- The world --------
-            JsonNode world = root.GetMember("world");
+            YamlValue? world = root.GetMember("world");
             config.GroundHalfExtent = ReadFloat(world, "groundHalfExtent", config.GroundHalfExtent, ref mismatchedMemberCount);
             config.GroundSurfaceHeight = ReadFloat(world, "groundSurfaceHeight", config.GroundSurfaceHeight, ref mismatchedMemberCount);
             config.GroundFriction = ReadFloat(world, "groundFriction", config.GroundFriction, ref mismatchedMemberCount);
@@ -249,18 +360,18 @@ namespace Assembly
             config.CameraFarClipPlane = ReadFloat(world, "cameraFarClipPlane", config.CameraFarClipPlane, ref mismatchedMemberCount);
 
             // -------- Shadows and post-processing --------
-            JsonNode shadows = root.GetMember("shadows");
+            YamlValue? shadows = root.GetMember("shadows");
             config.ShadowsEnabled = ReadBool(shadows, "enabled", config.ShadowsEnabled, ref mismatchedMemberCount);
             config.ShadowResolution = ReadIntMember(shadows, "resolution", config.ShadowResolution, ref mismatchedMemberCount);
             config.ShadowDistance = ReadFloat(shadows, "distance", config.ShadowDistance, ref mismatchedMemberCount);
 
-            JsonNode postProcess = root.GetMember("postProcess");
+            YamlValue? postProcess = root.GetMember("postProcess");
             config.BloomEnabled = ReadBool(postProcess, "bloom", config.BloomEnabled, ref mismatchedMemberCount);
             config.BloomThreshold = ReadFloat(postProcess, "bloomThreshold", config.BloomThreshold, ref mismatchedMemberCount);
             config.BloomKnee = ReadFloat(postProcess, "bloomKnee", config.BloomKnee, ref mismatchedMemberCount);
             config.BloomIntensity = ReadFloat(postProcess, "bloomIntensity", config.BloomIntensity, ref mismatchedMemberCount);
 
-            JsonNode cameraRig = root.GetMember("cameraRig");
+            YamlValue? cameraRig = root.GetMember("cameraRig");
             config.CameraRigStartPitchDegrees = ReadFloat(cameraRig, "startPitchDegrees", config.CameraRigStartPitchDegrees, ref mismatchedMemberCount);
             config.CameraRigStartDistance = ReadFloat(cameraRig, "startDistance", config.CameraRigStartDistance, ref mismatchedMemberCount);
             config.CameraRigMouseSensitivityDegreesPerPixel = ReadFloat(cameraRig, "mouseSensitivityDegreesPerPixel", config.CameraRigMouseSensitivityDegreesPerPixel, ref mismatchedMemberCount);
@@ -268,9 +379,11 @@ namespace Assembly
             config.CameraRigMaximumDistance = ReadFloat(cameraRig, "maximumDistance", config.CameraRigMaximumDistance, ref mismatchedMemberCount);
             config.CameraRigCollisionPadding = ReadFloat(cameraRig, "collisionPadding", config.CameraRigCollisionPadding, ref mismatchedMemberCount);
             config.CameraRigMinimumCollisionDistance = ReadFloat(cameraRig, "minimumCollisionDistance", config.CameraRigMinimumCollisionDistance, ref mismatchedMemberCount);
+            config.CameraRigMinimumPitchDegrees = ReadFloat(cameraRig, "minimumPitchDegrees", config.CameraRigMinimumPitchDegrees, ref mismatchedMemberCount);
+            config.CameraRigMaximumPitchDegrees = ReadFloat(cameraRig, "maximumPitchDegrees", config.CameraRigMaximumPitchDegrees, ref mismatchedMemberCount);
 
             // -------- The cube --------
-            JsonNode cube = root.GetMember("cube");
+            YamlValue? cube = root.GetMember("cube");
             config.CubeMoveSpeed = ReadFloat(cube, "moveSpeed", config.CubeMoveSpeed, ref mismatchedMemberCount);
             config.CubeSpinDegreesPerSecond = ReadFloat(cube, "spinDegreesPerSecond", config.CubeSpinDegreesPerSecond, ref mismatchedMemberCount);
             config.CubeDropHeight = ReadFloat(cube, "dropHeight", config.CubeDropHeight, ref mismatchedMemberCount);
@@ -281,6 +394,32 @@ namespace Assembly
             config.CubeSpinsCounterClockwise = ReadBool(cube, "spinsCounterClockwise", config.CubeSpinsCounterClockwise, ref mismatchedMemberCount);
             config.CubeStateLineIntervalSeconds = ReadFloat(cube, "stateLineIntervalSeconds", config.CubeStateLineIntervalSeconds, ref mismatchedMemberCount);
             config.CubeBounceDetectionSpeed = ReadFloat(cube, "bounceDetectionSpeed", config.CubeBounceDetectionSpeed, ref mismatchedMemberCount);
+
+            // -------- The interface --------
+            YamlValue? input = root.GetMember("input");
+            config.InputForwardKey = ReadString(input, "forwardKey", config.InputForwardKey, ref mismatchedMemberCount);
+            config.InputBackKey = ReadString(input, "backKey", config.InputBackKey, ref mismatchedMemberCount);
+            config.InputLeftKey = ReadString(input, "leftKey", config.InputLeftKey, ref mismatchedMemberCount);
+            config.InputRightKey = ReadString(input, "rightKey", config.InputRightKey, ref mismatchedMemberCount);
+            config.InputSpinKey = ReadString(input, "spinKey", config.InputSpinKey, ref mismatchedMemberCount);
+            config.InputResetKey = ReadString(input, "resetKey", config.InputResetKey, ref mismatchedMemberCount);
+            config.InputCursorToggleKey = ReadString(input, "cursorToggleKey", config.InputCursorToggleKey, ref mismatchedMemberCount);
+
+            // -------- The interface --------
+            YamlValue? hud = root.GetMember("hud");
+            config.HudLayoutFileName = ReadString(hud, "layoutFileName", config.HudLayoutFileName, ref mismatchedMemberCount);
+            config.HudPanelWidth = ReadFloat(hud, "panelWidth", config.HudPanelWidth, ref mismatchedMemberCount);
+            config.HudPanelMargin = ReadFloat(hud, "panelMargin", config.HudPanelMargin, ref mismatchedMemberCount);
+            config.HudDefaultTextPixelSize = ReadFloat(hud, "defaultTextPixelSize", config.HudDefaultTextPixelSize, ref mismatchedMemberCount);
+            config.HudStatusPixelSize = ReadFloat(hud, "statusPixelSize", config.HudStatusPixelSize, ref mismatchedMemberCount);
+            config.HudStatusInset = ReadFloat(hud, "statusInset", config.HudStatusInset, ref mismatchedMemberCount);
+            config.HudStatusTopOffset = ReadFloat(hud, "statusTopOffset", config.HudStatusTopOffset, ref mismatchedMemberCount);
+            config.HudStatusHeight = ReadFloat(hud, "statusHeight", config.HudStatusHeight, ref mismatchedMemberCount);
+            config.HudHintPixelSize = ReadFloat(hud, "hintPixelSize", config.HudHintPixelSize, ref mismatchedMemberCount);
+            config.HudHintInset = ReadFloat(hud, "hintInset", config.HudHintInset, ref mismatchedMemberCount);
+            config.HudHintBottomOffset = ReadFloat(hud, "hintBottomOffset", config.HudHintBottomOffset, ref mismatchedMemberCount);
+            config.HudHintHeight = ReadFloat(hud, "hintHeight", config.HudHintHeight, ref mismatchedMemberCount);
+            config.HudPointerMarkerSize = ReadFloat(hud, "pointerMarkerSize", config.HudPointerMarkerSize, ref mismatchedMemberCount);
 
             Current = config;
 
@@ -305,59 +444,65 @@ namespace Assembly
         // built-in default and is counted - so one line of the log says how much of
         // the file was usable.
 
-        private static float ReadFloat(JsonNode parent, string memberName, float fallback, ref int mismatchedMemberCount)
+        private static float ReadFloat(YamlValue? parent, string memberName, float fallback, ref int mismatchedMemberCount)
         {
-            if (!parent.IsObject || parent.GetMember(memberName).Type != JsonValueType.Number)
+            YamlValue? member = GetMember(parent, memberName);
+            if (member == null || !member.TryGetNumber(out float value))
             {
                 ++mismatchedMemberCount;
                 return fallback;
             }
-            return parent.GetMemberFloat(memberName, fallback);
+            return value;
         }
 
-        private static int ReadIntMember(JsonNode parent, string memberName, int fallback, ref int mismatchedMemberCount)
+        private static int ReadIntMember(YamlValue? parent, string memberName, int fallback, ref int mismatchedMemberCount)
         {
-            if (!parent.IsObject || parent.GetMember(memberName).Type != JsonValueType.Number)
+            YamlValue? member = GetMember(parent, memberName);
+            if (member == null || !member.TryGetInteger(out int value))
             {
                 ++mismatchedMemberCount;
                 return fallback;
             }
-            return parent.GetMemberInt(memberName, fallback);
+            return value;
         }
 
-        private static long ReadLong(JsonNode parent, string memberName, long fallback, ref int mismatchedMemberCount)
+        private static long ReadLong(YamlValue? parent, string memberName, long fallback, ref int mismatchedMemberCount)
         {
-            if (!parent.IsObject || parent.GetMember(memberName).Type != JsonValueType.Number)
+            YamlValue? member = GetMember(parent, memberName);
+            if (member == null || !member.TryGetInteger(out int value))
             {
                 ++mismatchedMemberCount;
                 return fallback;
             }
-            return parent.GetMemberInt(memberName, (int)fallback);
+            return value;
         }
 
-        private static bool ReadBool(JsonNode parent, string memberName, bool fallback, ref int mismatchedMemberCount)
+        private static bool ReadBool(YamlValue? parent, string memberName, bool fallback, ref int mismatchedMemberCount)
         {
-            if (!parent.IsObject || parent.GetMember(memberName).Type != JsonValueType.Boolean)
+            YamlValue? member = GetMember(parent, memberName);
+            if (member == null || !member.TryGetBoolean(out bool value))
             {
                 ++mismatchedMemberCount;
                 return fallback;
             }
-            return parent.GetMemberBool(memberName, fallback);
+            return value;
         }
 
-        private static string ReadString(JsonNode parent, string memberName, string fallback, ref int mismatchedMemberCount)
+        private static string ReadString(YamlValue? parent, string memberName, string fallback, ref int mismatchedMemberCount)
         {
-            if (!parent.IsObject || parent.GetMember(memberName).Type != JsonValueType.String)
+            YamlValue? member = GetMember(parent, memberName);
+            if (member == null || !member.IsScalar)
             {
                 ++mismatchedMemberCount;
                 return fallback;
             }
-            return parent.GetMemberString(memberName, fallback);
+            return member.GetString(fallback);
         }
 
-        private static Vector4 ReadVector(JsonNode parent, string memberName, Vector4 fallback, ref int mismatchedMemberCount)
+        private static Vector4 ReadVector(YamlValue? parent, string memberName, Vector4 fallback, ref int mismatchedMemberCount)
         {
-            if (!parent.IsObject || !parent.GetMember(memberName).IsArray)
+            YamlValue? member = GetMember(parent, memberName);
+            if (member == null || !member.IsSequence)
             {
                 ++mismatchedMemberCount;
                 return fallback;
@@ -366,21 +511,37 @@ namespace Assembly
             // A vector written with fewer than four numbers keeps the fallback of
             // the components it does not state.
             float[] values = { fallback.X, fallback.Y, fallback.Z, fallback.W };
-            parent.TryGetMemberNumberArray(memberName, values, 0.0f);
+            ReadNumbers(member, values);
             return new Vector4(values[0], values[1], values[2], values[3]);
         }
 
-        private static Vector3 ReadVector3(JsonNode parent, string memberName, Vector3 fallback, ref int mismatchedMemberCount)
+        private static Vector3 ReadVector3(YamlValue? parent, string memberName, Vector3 fallback, ref int mismatchedMemberCount)
         {
-            if (!parent.IsObject || !parent.GetMember(memberName).IsArray)
+            YamlValue? member = GetMember(parent, memberName);
+            if (member == null || !member.IsSequence)
             {
                 ++mismatchedMemberCount;
                 return fallback;
             }
 
             float[] values = { fallback.X, fallback.Y, fallback.Z };
-            parent.TryGetMemberNumberArray(memberName, values, 0.0f);
+            ReadNumbers(member, values);
             return new Vector3(values[0], values[1], values[2]);
+        }
+
+        private static YamlValue? GetMember(YamlValue? parent, string memberName) =>
+            parent != null && parent.IsMapping ? parent.GetMember(memberName) : null;
+
+        private static void ReadNumbers(YamlValue sequence, float[] values)
+        {
+            for (int valueIndex = 0; valueIndex < values.Length && valueIndex < sequence.ItemCount; ++valueIndex)
+            {
+                YamlValue? item = sequence.GetItem(valueIndex);
+                if (item != null && item.TryGetNumber(out float value))
+                {
+                    values[valueIndex] = value;
+                }
+            }
         }
 
         private static string Format(float value) =>

@@ -135,7 +135,11 @@ if (-not $SkipBuild) {
 
     foreach ($managedProject in $managedProjects) {
         Write-Host "Building $managedProject ($Configuration) ..."
-        & dotnet build $managedProject -c $Configuration ("-p:EngineBinariesRoot=" + $runDirectory + "\\") /v:m /nologo
+        # -m:1 (one MSBuild node) is REQUIRED here: the sandbox refuses the named
+        # pipes MSBuild's worker nodes use, which turns a multi-node build into
+        # MSB4276 ("SDK resolver unavailable") with zero compiler errors - see the
+        # same note in CMake/Managed.cmake and in AcceptanceTestHelpers.ps1.
+        & dotnet build $managedProject -c $Configuration ("-p:EngineBinariesRoot=" + $runDirectory + "\\") -m:1 /v:m /nologo
         if ($LASTEXITCODE -ne 0) {
             Write-Error "The build failed with exit code $LASTEXITCODE."
             exit 1
@@ -206,7 +210,7 @@ Get-ChildItem $runDirectory -Filter "shot*.bmp" -ErrorAction SilentlyContinue | 
 # (--silent/--frames/--fixed-delta-time/--width/--height); it does not parse the
 # scheduled-input/capture/resize switches, so a run started with them uses the
 # host's defaults. Keeping them here records the schedule the checks expect until
-# the host's automation hook (launch.json's startup steps) drives it again.
+# the host's automation hook (launch.yaml's startup steps) drives it again.
 #
 # 640 frames of 16.6667 ms end at 10667 ms, which covers every key, every mouse
 # move and the state lines after them.
@@ -363,13 +367,15 @@ Add-BehaviourCheck "the demo replaced the sky by replacing the material" (
 
 # ---- The interface is the ENGINE's, drawn from data and from code -----------
 # The UI is not a pass of the game's render graph: the engine draws it into the
-# frame it opened (VspEngine.UI.UiSystem). One half of it is a JSON layout the
-# ENGINE reads with its own reader, the other is the canvas the demo builds in
-# code, and the demo binds to the layout by the names the document gives.
+# frame it opened (VspEngine.UI.UiSystem). One half of it is a YAML layout the
+# ENGINE's managed layer reads with its own YAML reader (the project's
+# Ui/DemoHud.yaml), the other is the canvas the demo builds in code, and the demo
+# binds to the layout by the names the document gives.
 Add-BehaviourCheck "the ENGINE loaded the demo's UI layout itself" (
-    $logText -match "UiSystem: the layout '[^']*DemoHud[.]json' is loaded [(][0-9]+ element[(]s[)][)] and is drawn by the engine")
-Add-BehaviourCheck "the UI layout went through the engine's JSON reader" (
-    $logText -match "[[]JsonExports[]] JSON document '[^']*DemoHud[.]json' parsed")
+    $logText -match "UiSystem: the layout '[^']*DemoHud[.]yaml' is loaded [(][1-9][0-9]* element[(]s[)][)] and is drawn by the engine")
+Add-BehaviourCheck "the UI layout was read from the project's YAML document, not the old JSON one" (
+    ($logText -match "UiSystem: the layout '[^']*DemoHud[.]yaml' is loaded") -and
+    -not ($logText -match "UiSystem: the layout '[^']*DemoHud[.]json' is loaded"))
 Add-BehaviourCheck "the game's render graph has no interface pass of its own" (
     -not ($logText -match "'Interface' (Raster)"))
 
@@ -402,9 +408,9 @@ Add-BehaviourCheck "the render graph culled the switched-off pass" ($logText -ma
 
 # ---- The localisation catalog was read ---------------------------------------
 # The demo sets its locale from the operating system, falls back to English and
-# reads Locales\<locale>.json next to the executable.
+# reads Locales\<locale>.yaml next to the executable.
 Add-BehaviourCheck "the demo read its translation catalog" ($logText -match "locale '[^']+' with [1-9][0-9]* translation\(s\)")
-$localeFiles = @(Get-ChildItem (Join-Path $runDirectory "Locales") -Filter "*.json" -ErrorAction SilentlyContinue)
+$localeFiles = @(Get-ChildItem (Join-Path $runDirectory "Locales") -Filter "*.yaml" -ErrorAction SilentlyContinue)
 Add-BehaviourCheck "the game's locale files were staged next to the executable" ($localeFiles.Count -ge 1)
 
 # ---- The physics world: a rigidbody, a collider and a mesh collider ----------
@@ -920,8 +926,8 @@ Write-Output "The engine refused the container built against the previous bindin
 # back afterwards, whatever happens; the runs' logs are required to be as clean as
 # the long run's.
 # ---------------------------------------------------------------------------
-$engineConfigurationPath = Join-Path $runDirectory "Resource\engine.json"
-$engineConfigurationBackupPath = Join-Path $runDirectory "Resource\engine.json.acceptance-backup"
+$engineConfigurationPath = Join-Path $runDirectory "Resource\engine.yaml"
+$engineConfigurationBackupPath = Join-Path $runDirectory "Resource\engine.yaml.acceptance-backup"
 
 if (-not (Test-Path $engineConfigurationPath)) {
     Write-Error "The engine configuration was not staged next to the engine: $engineConfigurationPath"
@@ -929,20 +935,27 @@ if (-not (Test-Path $engineConfigurationPath)) {
 }
 
 Copy-Item $engineConfigurationPath $engineConfigurationBackupPath -Force
+
+# The staged engine.yaml is a COMPLETE document and EngineSettings::Load checks
+# every required member (Engine/Source/Runtime/Core/Src/EngineSettings.cpp): a
+# minimal document would be refused for its missing keys before the run ever
+# reached the renderer. Each forced run therefore EDITS the staged document -
+# only the 'graphics.bindlessTextureCapacity' value changes - and the file is put
+# back afterwards, whatever happens.
+$baseConfigurationText = [System.IO.File]::ReadAllText($engineConfigurationPath, [System.Text.Encoding]::UTF8)
 try {
     foreach ($forcedCapacity in @(4096, 8192)) {
-        # A minimal file that says exactly one thing beyond the defaults: the
-        # capacity this run wants the bindless sets allocated with.
-        $forcedConfiguration = @"
-{
-  "window": { "title": "Vsp Engine", "width": 1280, "height": 720 },
-  "graphics": { "backend": "vulkan", "bindlessTextureCapacity": $forcedCapacity }
-}
-"@
-        # ASCII on purpose: Windows PowerShell's UTF8 encoding writes a byte-order mark,
-        # and the engine's JSON reader takes the file as it is - a BOM would be a
-        # document it cannot parse, which would silently leave the capacity unforced.
-        Set-Content -Path $engineConfigurationPath -Value $forcedConfiguration -Encoding ASCII
+        # One value changes. The pattern keeps the member's own indentation (the
+        # replacement's ${1}) and every other line - the comments the repository
+        # ships included - is written back unchanged.
+        # [^\r\n]* with an optional \r keeps the line's own ending: the staged
+        # engine.yaml is LF today, but a CRLF checkout must not lose the \r.
+        $forcedConfiguration = $baseConfigurationText -replace '(?m)^(\s*bindlessTextureCapacity\s*:)[^\r\n]*(\r?)$', ('${1} ' + $forcedCapacity + '${2}')
+        # UTF-8 WITHOUT a byte-order mark: the configuration format is UTF-8, and a
+        # mark in front of the first line would make the document unreadable - the
+        # run would refuse for the wrong reason and the capacity would silently
+        # stay unforced.
+        [System.IO.File]::WriteAllText($engineConfigurationPath, $forcedConfiguration, (New-Object System.Text.UTF8Encoding($false)))
 
         Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Game.exe") -Arguments @("--silent", "--frames=30", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory | Out-Null
         $forcedLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
@@ -975,17 +988,17 @@ finally {
 # the run has to fail with the number and the three capacities it could have been.
 Copy-Item $engineConfigurationPath $engineConfigurationBackupPath -Force
 try {
-    $invalidConfiguration = @"
-{
-  "window": { "title": "Vsp Engine", "width": 1280, "height": 720 },
-  "graphics": { "backend": "vulkan", "bindlessTextureCapacity": 5000 }
-}
-"@
-    Set-Content -Path $engineConfigurationPath -Value $invalidConfiguration -Encoding ASCII
+    # The same edit with a capacity that is NOT one of the configured ladder: the
+    # renderer has to refuse it and the run has to fail.
+    $invalidConfiguration = $baseConfigurationText -replace '(?m)^(\s*bindlessTextureCapacity\s*:)[^\r\n]*(\r?)$', '${1} 5000${2}'
+    [System.IO.File]::WriteAllText($engineConfigurationPath, $invalidConfiguration, (New-Object System.Text.UTF8Encoding($false)))
 
     $invalidExitCode = Start-EngineRun -ExecutablePath (Join-Path $runDirectory "Launch_Game.exe") -Arguments @("--silent", "--frames=5", "--fixed-delta-time=16.6667") -WorkingDirectory $runDirectory
     $invalidLog = Get-ChildItem $runDirectory -Filter "*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
-    $invalidRefusal = Select-String -Path $invalidLog.FullName -Pattern "the bindless texture capacity 5000 is not one of the engine's capacities"
+    # The renderer's own words (VulkanRHI/Src/VulkanRenderer.cpp:273-277):
+    # "The bindless texture capacity override {} is not one of the configured
+    # capacities [{}, {}, {}]." Select-String is case-insensitive by default.
+    $invalidRefusal = Select-String -Path $invalidLog.FullName -Pattern "the bindless texture capacity override 5000 is not one of the configured capacities"
 }
 finally {
     Move-Item $engineConfigurationBackupPath $engineConfigurationPath -Force
@@ -1074,13 +1087,13 @@ $editorCheckFailures = @()
 
 $editorSelfTestPatterns = @(
     @{ Pattern = "SUMMARY: 12 of 12 check\(s\) passed"; Description = "the editor's YAML layer self-test" },
-    @{ Pattern = "SUMMARY: 11 of 11 check\(s\) passed"; Description = "the editor's project configuration codec self-test" },
-    @{ Pattern = "SUMMARY: 9 of 9 check\(s\) passed";   Description = "the editor's .vmeta codec self-test" },
+    @{ Pattern = "SUMMARY: 12 of 12 check\(s\) passed"; Description = "the editor's project configuration codec self-test" },
+    @{ Pattern = "SUMMARY: 11 of 11 check\(s\) passed"; Description = "the editor's .meta codec self-test" },
     # The scene codec is anchored on its own line rather than on a check COUNT: a
     # count is shared with other self-tests, and what has to be true is that the
     # components of a scene object come back with it.
     @{ Pattern = "\[PASS\] a scene object's components survive the round trip"; Description = "the editor's .assets scene codec self-test" },
-    @{ Pattern = "SUMMARY: 8 of 8 check\(s\) passed";   Description = "the editor's project operation self-test" },
+    @{ Pattern = "SUMMARY: 9 of 9 check\(s\) passed";   Description = "the editor's project operation self-test" },
     @{ Pattern = "SUMMARY: 18 of 18 check\(s\) passed"; Description = "the editor's play-mode self-test" },
     @{ Pattern = "SUMMARY: 14 of 14 check\(s\) passed"; Description = "the editor's window self-test" },
     @{ Pattern = "SUMMARY: 26 of 26 check\(s\) passed"; Description = "the editor's windows and chrome self-test" },
@@ -1097,13 +1110,13 @@ foreach ($editorSelfTest in $editorSelfTestPatterns) {
 # The project was STAGED next to the executable, and the editor OPENED it: the
 # reader reports the project's identity, the asset walk reports the project's own
 # content, and the default scene is read through the codec OR created by the host.
-if (-not (Test-Path (Join-Path $runDirectory "Project\Config.json"))) {
-    $editorCheckFailures += "the staged project configuration Project\Config.json"
+if (-not (Test-Path (Join-Path $runDirectory "Project\Config.yaml"))) {
+    $editorCheckFailures += "the staged project configuration Project\Config.yaml"
 }
 # WHAT THE PROJECT IS, staged where its own configuration says it is: the game's code, its
 # shaders and its resources all live under Assets, so a staging step that dropped one
 # group would leave the editor browsing a tree that does not describe the project.
-foreach ($stagedItem in @("Assets\Scripts\Game.cs", "Assets\Shaders\LitCube.vsf", "Assets\Resource\Config\DemoProject.json")) {
+foreach ($stagedItem in @("Assets\Scripts\Game.cs", "Assets\Shaders\LitCube.vsf", "Assets\Resource\Config\DemoProject.yaml")) {
     if (-not (Test-Path (Join-Path $runDirectory $stagedItem))) {
         $editorCheckFailures += "the staged project content $stagedItem"
     }
@@ -1111,12 +1124,17 @@ foreach ($stagedItem in @("Assets\Scripts\Game.cs", "Assets\Shaders\LitCube.vsf"
 if (-not (Select-String -Path $editorLog.FullName -Pattern "Editor: project 'Assembly' v[0-9.]+ read from")) {
     $editorCheckFailures += "the project configuration reader reporting the Assembly project"
 }
-# THE ASSET WALK REPORTS WHAT THE PROJECT HOLDS, BY KIND: its scripts, its shaders and
-# its resources. The COUNTS are deliberately NOT pinned - adding a source file to the
-# project is not an acceptance failure - but every kind has to be there with a non-zero
-# count, because a browser that listed one kind and hid the rest would be lying about
-# what the project holds.
-foreach ($assetKind in @("Json", "Script", "Shader")) {
+# THE ASSET WALK REPORTS WHAT THE PROJECT HOLDS, BY KIND: its configuration documents,
+# its scripts and its shaders. The COUNTS are deliberately NOT pinned - adding a source
+# file to the project is not an acceptance failure - but every kind has to be there with
+# a non-zero count, because a browser that listed one kind and hid the rest would be
+# lying about what the project holds.
+#
+# "Configuration" is the kind the managed importer gives the project's YAML documents
+# (.yaml/.yml). It replaced "Json", which was the kind of the configuration files
+# before the migration - a project that still reported "Json" would be a project whose
+# configuration is not YAML.
+foreach ($assetKind in @("Configuration", "Script", "Shader")) {
     if (-not (Select-String -Path $editorLog.FullName -Pattern ("AssetDatabase: the asset directory .* holds [0-9]+ asset\(s\) \([0-9]+ with metadata\): .*" + $assetKind + " [1-9][0-9]*"))) {
         $editorCheckFailures += "the asset browser listing the project's $assetKind assets"
     }
@@ -1168,12 +1186,12 @@ $standaloneFailures = @()
 if (-not (Select-String -Path $standaloneLog.FullName -Pattern "game assembly is Editor\.dll")) {
     $standaloneFailures += "the run naming Editor.dll as its game assembly"
 }
-if (-not (Select-String -Path $standaloneLog.FullName -Pattern "\[EditorEngine\] This run hosts the editor")) {
-    $standaloneFailures += "the editor engine reporting that this run hosts the editor"
-}
-if (-not (Select-String -Path $standaloneLog.FullName -Pattern "SUMMARY: 13 of 13 check\(s\) passed")) {
-    $standaloneFailures += "the editor engine's own self-test"
-}
+# The native EditorEngine banner ("[EditorEngine] This run hosts the editor") and its
+# 13-check self-test were REMOVED with the EngineHost refactor: neither string exists
+# anywhere in the engine source any more, and no current run prints "SUMMARY: 13 of 13"
+# - so asserting them would be asserting a feature that is gone. What proves this run
+# hosts the editor is the MANAGED editor saying it is the application, which is the
+# real evidence the editor itself reports (asserted here, on its own).
 if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: running as the APPLICATION")) {
     $standaloneFailures += "the editor reporting that it is the application"
 }

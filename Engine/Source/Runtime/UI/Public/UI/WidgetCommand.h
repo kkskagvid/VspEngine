@@ -18,9 +18,10 @@ namespace Vsp
 	// the retained layout tree produced - which is what lets an editor panel be
 	// laid out by UILayout while a custom gizmo paints itself immediately.
 	//
-	// The buffer is bounded (k_nMaxCommandCount / k_nMaxTextPoolByteSize) and
-	// never allocates per push beyond its arrays' geometric growth; a push that
-	// does not fit is reported once and dropped.
+	// The buffer is bounded by the CONFIGURED limits (ui-native.yaml
+	// widgetCommand section, read in the constructor: maxCommands /
+	// textPoolBytes) and never allocates per push beyond its arrays' geometric
+	// growth; a push that does not fit is reported once and dropped.
 	//
 	// The commands are the same POD type the draw list stores, so flattening is
 	// a copy, not a translation - the two halves of the UI agree about what a
@@ -31,10 +32,9 @@ namespace Vsp
 	class RUNTIME_API WidgetCommandBuffer
 	{
 	public:
-		static constexpr uint32 k_nMaxCommandCount = 8192;
-		static constexpr uint32 k_nMaxTextPoolByteSize = 128u * 1024u;
 		static constexpr uint32 k_nInvalidTextOffset = 0xFFFFFFFFu;
 
+		// Reads the buffer's bounds from Resource/ui-native.yaml.
 		WidgetCommandBuffer();
 
 		// Empties the buffer (capacity is kept).
@@ -82,13 +82,17 @@ namespace Vsp
 
 	private:
 		// Appends a command with the given type and returns it, or nullptr when
-		// the buffer is at k_nMaxCommandCount (reported once).
+		// the buffer reached its configured command limit (reported once).
 		UiDrawCommand* AddCommand(UiDrawCommandType eType);
 
 		uint32 AppendText(const char* pTextUtf8, uint32 uTextByteCount);
 
 		ArrayList<UiDrawCommand> m_Commands;
 		ArrayList<char> m_TextPool;
+
+		// Bounds read from ui-native.yaml in the constructor.
+		uint32 m_uMaxCommandCount = 0;
+		uint32 m_uMaxTextPoolByteSize = 0;
 
 		uint32 m_uClipDepth = 0;
 		uint32 m_uDroppedCommandCount = 0;

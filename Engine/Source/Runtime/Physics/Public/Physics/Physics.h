@@ -11,7 +11,7 @@ namespace Vsp
 	// Physics
 	// -------------------------------------------------------------------------
 	// THE SCENE-FACING PHYSICS API: the one place a game, a script or the
-	// scripting exports ask the simulation to do something.
+	// script backend exports ask the simulation to do something.
 	//
 	// PhysicsWorld is the SIMULATION - it owns the bodies, the broadphase, the
 	// solver and the step. This class owns the VOCABULARY a caller speaks: gravity,

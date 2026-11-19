@@ -3,6 +3,7 @@
 #include <cstring>
 #include <vector>
 
+#include "Core/EngineSettings.h"
 #include "Core/PlatformMisc.h"
 #include "Core/Logging/Log.h"
 #include "VulkanRHI/VulkanInstance.h"
@@ -132,10 +133,18 @@ namespace Vsp
 			return false;
 		}
 
-		// Debug builds try to enable the validation layer when it is present
-		// (set VSP_NO_VALIDATION=1 to skip it).
+		// Debug builds try to enable the validation layer when it is present and
+		// the CONFIGURATION asks for it (engine.yaml graphics.enableValidation);
+		// VSP_NO_VALIDATION=1 still skips it for one run, because a validation
+		// layer can be what makes a diagnostic run too slow.
+		const EngineSettings& settings = EngineSettings::Get();
 		std::vector<const char*> enabledLayers;
 #if VSP_ENGINE_DEBUG
+		if (!settings.IsLoaded())
+		{
+			LOG_ERROR(kLogTag, "EngineSettings is not loaded; the validation layer setting is unavailable.");
+		}
+		else if (settings.Graphics.bEnableValidation)
 		{
 			char sDisableBuffer[8] = {};
 			const bool bValidationDisabled =
@@ -169,11 +178,14 @@ namespace Vsp
 			enabledExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 		}
 
+		// The names the Vulkan loader and the validation layer print are the
+		// deployment's (engine.yaml window.title / graphics.engineName), not
+		// literals of this file.
 		VkApplicationInfo applicationInfo = {};
 		applicationInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
 		applicationInfo.pApplicationName = sApplicationName.GetData();
 		applicationInfo.applicationVersion = VK_MAKE_API_VERSION(0, 1, 0, 0);
-		applicationInfo.pEngineName = "EngineHost";
+		applicationInfo.pEngineName = settings.IsLoaded() ? settings.Graphics.sEngineName.GetData() : "";
 		applicationInfo.engineVersion = VK_MAKE_API_VERSION(0, 1, 0, 0);
 		applicationInfo.apiVersion = nInstanceApiVersion;
 

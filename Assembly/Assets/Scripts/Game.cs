@@ -13,7 +13,7 @@ namespace Assembly
 	/// The project's PARAMETERS are read here, before anything is created: which
 	/// shader the scene is drawn with, how the light is set, where the ground is,
 	/// how the camera opens and what the script drives all come from
-	/// Config/DemoProject.json (see <see cref="DemoProjectConfig"/>). Reading them
+	/// Config/DemoProject.yaml (see <see cref="DemoProjectConfig"/>). Reading them
 	/// first is what keeps a value out of the code: the pipeline and the scripts
 	/// only look up what the file says.
 	///

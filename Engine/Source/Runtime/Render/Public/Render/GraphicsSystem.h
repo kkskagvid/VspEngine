@@ -130,7 +130,10 @@ namespace Vsp
 		// lifetime, so it has to be able to construct it.
 		friend class EngineServices;
 
-		GraphicsSystem() = default;
+		// Reads the renderer's builder policy from Resource/render.yaml once, on
+		// first use (rhi.maxPipelineBuilderCount, clamped to the documented
+		// capacity k_nMaxPipelineBuilderCount).
+		GraphicsSystem();
 
 		// One open pipeline-state assembly.
 		struct PipelineBuilderEntry
@@ -144,6 +147,10 @@ namespace Vsp
 
 		IGraphics* m_pActiveBackend = nullptr;
 		ArrayList<PipelineBuilderEntry> m_PipelineBuilders;
+
+		// Builders this run may hold open; 0 means the configuration named no
+		// limit and creation is refused with the read error in the log.
+		uint32 m_uMaxPipelineBuilderCount = 0;
 	};
 #pragma warning(pop)
 }

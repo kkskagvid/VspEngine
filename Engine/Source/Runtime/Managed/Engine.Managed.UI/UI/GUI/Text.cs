@@ -46,10 +46,16 @@ namespace VspEngine.UI
 		private float cachedMeasuredWidth = 0.0f;
 		private float cachedMeasuredHeight = 0.0f;
 
+		// THE DEFAULT COLOUR IS CONFIGURATION (Resource/ui.yaml, "widgets"): the tint
+		// a text run is drawn with when nothing else says. A layout or a caller that
+		// assigns a colour still wins.
+		private static readonly Color DefaultColor =
+			EngineConfiguration.GetColor(EngineConfiguration.UiFileName, "widgets.defaultTextColor");
+
 		public Text()
 		{
 			Name = "Text";
-			Color = new Color(1.0f, 1.0f, 1.0f, 1.0f);
+			Color = DefaultColor;
 		}
 
 		/// <summary>
@@ -103,7 +109,7 @@ namespace VspEngine.UI
 				return Font;
 			}
 
-			float pixelSize = PixelSize > 0.0f ? PixelSize : (OwningCanvas?.DefaultTextPixelSize ?? 16.0f);
+			float pixelSize = PixelSize > 0.0f ? PixelSize : (OwningCanvas?.DefaultTextPixelSize ?? EngineConfiguration.GetFloat(EngineConfiguration.UiFileName, "text.fallbackPixelSize"));
 			return OwningCanvas?.GetFont(pixelSize);
 		}
 
@@ -163,7 +169,7 @@ namespace VspEngine.UI
 		private void RefreshMeasurement(Font font)
 		{
 			string sourceText = !string.IsNullOrEmpty(TranslationKey) ? TranslationKey : (Literal ?? string.Empty);
-			float pixelSize = PixelSize > 0.0f ? PixelSize : (OwningCanvas?.DefaultTextPixelSize ?? 16.0f);
+			float pixelSize = PixelSize > 0.0f ? PixelSize : (OwningCanvas?.DefaultTextPixelSize ?? EngineConfiguration.GetFloat(EngineConfiguration.UiFileName, "text.fallbackPixelSize"));
 
 			if (sourceText == cachedSourceText && pixelSize == cachedPixelSize)
 			{

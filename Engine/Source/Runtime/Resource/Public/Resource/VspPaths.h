@@ -2,7 +2,6 @@
 
 #include "Core/VspPathBuilder.h"
 #include "Core/Core.h"
-#include "Core/Json/JsonReader.h"
 #include "Core/String/VspString.h"
 #include "Core/Templates/ArrayList.h"
 
@@ -11,32 +10,35 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 	// VspPaths
 	// -------------------------------------------------------------------------
-	// WHERE THE ENGINE LOOKS, read from a JSON file rather than spelled in code.
+	// WHERE THE ENGINE LOOKS, read from VspPaths.yaml rather than spelled in
+	// code.
 	//
 	// Every module that has to find something - the host that bootstraps the C#
 	// runtime, the script host that loads the managed assemblies, the shader
 	// library that reads a .vsfo container, the text service that looks for a
 	// typeface, the localisation service that reads a catalog - asks this service
-	// instead of building a path out of its own literals. The one place that
-	// knows a directory name is therefore the configuration file, and a project
-	// that arranges its run directory differently changes data, not code.
+	// instead of building a path out of its own literals. THIS FILE HAS NO
+	// BUILT-IN DEFAULTS: every name and probe list is a member of
+	// Engine/Resources/Config/VspPaths.yaml, and a missing member is a startup
+	// failure rather than a value silently invented here.
 	//
-	// HOW THE FILE IS FOUND. The run directory carries a copy NEXT TO THE
-	// EXECUTABLE, which is the copy a run loads - so a staged run is
-	// self-describing and needs no other rule. A run started straight out of the
-	// build tree has no such copy, so the search then walks up the executable's
-	// own directory looking for "Config/VspPaths.json", which is where the
-	// repository keeps it. An explicit path (the command line, a test script) wins
-	// over both.
+	// HOW THE FILE IS FOUND. The run directory carries the stager's copy NEXT TO
+	// THE EXECUTABLE. A run started straight out of the build tree has no such
+	// copy, so the search walks up the executable's own directory looking for
+	// "Config/VspPaths.yaml", which is where the repository keeps the file (under
+	// Engine/Resources). An explicit path (the command line, a test script) wins
+	// over both. Only those bootstrap STRINGS - the file name, the Config
+	// directory name and the bounded walk depth - remain in code: they are needed
+	// to FIND the file the rest of the values come from.
 	//
 	// A relative value in the file is resolved against the EXECUTABLE DIRECTORY:
 	// the same value therefore describes the build tree and a self-contained run
 	// directory, and VspPathBuilder folds the ".." segments away.
 	//
-	// A member that is missing or is of the wrong type keeps its built-in DEFAULT
-	// and is counted: the file is reported as partially unreadable, once, instead
-	// of a run failing over a typo. A file that cannot be read at all leaves every
-	// default in place and says so.
+	// Initialize() returns FALSE when the file cannot be found, cannot be read,
+	// or lacks any required member; the members the file did provide are in
+	// place, the missing ones are empty, and the reason (with the missing key
+	// list) is in the log. EngineHost refuses to run in that case.
 	//
 	// Nothing throws; every failure is logged where it happens.
 	// -------------------------------------------------------------------------
@@ -46,39 +48,35 @@ namespace Vsp
 	{
 	public:
 		// Name of the configuration file, in the executable directory and under a
-		// "Config" directory of any ancestor.
-		static constexpr const char* k_pConfigurationFileName = "VspPaths.json";
+		// "Config" directory of any ancestor. THE ONE BOOTSTRAP STRING in code:
+		// the file that names every other path has to be findable before any
+		// configuration has been read.
+		static constexpr const char* k_pConfigurationFileName = "VspPaths.yaml";
 
-		// Directory the repository keeps it in, relative to the repository root.
+		// Directory the repository keeps it in, relative to the repository root
+		// (Engine/Resources is staged next to the executable). Part of the same
+		// bootstrap search.
 		static constexpr const char* k_pRepositoryConfigurationRelativePath = "Config";
-
-		// The ENGINE'S OWN configuration files live in ONE directory next to the
-		// executable ("Resource"), and each of them belongs to the module that
-		// reads it: launch.json to the host (Launch), engine.json to the engine
-		// core (EngineHost). Their names are configuration like every other name
-		// here, so a project that rearranges its run directory changes data.
-		static constexpr const char* k_pLaunchConfigurationFileName = "launch.json";
-		static constexpr const char* k_pEngineConfigurationFileName = "engine.json";
 
 		// Directories the search walks up through before it gives up: the build
 		// tree puts the run directory three levels below the repository root, and
 		// the walk is bounded so a stray file higher up can never be picked up.
 		static constexpr uint32 k_nMaxAncestorSearchDepth = 6;
 
-		// The configuration of this process. Created empty (every value at its
-		// built-in default) until Initialize() ran.
+		// The configuration of this process. Created empty (no load ran yet) until
+		// Initialize() succeeds.
 		static VspPaths& Get();
 
 		// Reads the configuration. sExplicitFilePath wins when it is not empty;
 		// otherwise the search described above runs. Returns false when no file was
-		// found - the defaults stay in place, and the caller keeps working.
+		// found, when it could not be read, or when a required member is missing -
+		// the caller (EngineHost) refuses to run.
 		bool Initialize(const VspString& sExplicitFilePath);
 
 		// Where the configuration was read from; empty while it was not found.
 		const VspString& GetConfigurationFilePath() const { return m_sConfigurationFilePath; }
 
-		// True once a configuration file was read (the defaults are in use either
-		// way).
+		// True once a complete configuration file was read and validated.
 		bool IsLoaded() const { return m_bIsLoaded; }
 
 		// -------- Paths --------
@@ -106,7 +104,7 @@ namespace Vsp
 
 		// One configured path by NAME, for a caller that cannot include this header
 		// - the managed engine reads its directories through an export that forwards
-		// to this (see Scripting/PathsExport.cpp). Returns an empty string for a
+		// to this (see Interop/Src/PathsExport.cpp). Returns an empty string for a
 		// name this configuration does not have.
 		//
 		// The names are the members this file documents: "executableDirectory",
@@ -119,7 +117,7 @@ namespace Vsp
 		VspString GetLogDirectory() const;
 
 		// -------- The engine's own configuration files --------
-		// Directory launch.json and engine.json are read from: the staged
+		// Directory launch.yaml and engine.yaml are read from: the staged
 		// "Resource" directory next to the executable, or the repository's own
 		// copy (Engine/Resources/Resource) for a run started out of the build
 		// tree.
@@ -211,10 +209,6 @@ namespace Vsp
 
 		VspPaths() = default;
 
-		// Applies the built-in defaults, so a run without a configuration file is
-		// still a run.
-		void ApplyDefaults();
-
 		// Finds the directory that holds "Engine" and "Assembly", by walking up
 		// from the executable: the run directory of a build tree sits under the
 		// repository, so the walk finds it there and stops at the first candidate
@@ -225,26 +219,10 @@ namespace Vsp
 		// directory, then every ancestor up to k_nMaxAncestorSearchDepth.
 		bool FindConfigurationFile(const VspString& sExplicitFilePath, VspString& outFilePath) const;
 
-		// Reads the file into this configuration. Missing or mistyped members keep
-		// their default and are counted into outMismatchedMemberCount.
-		bool ReadConfiguration(const VspString& sFilePath, uint32& outMismatchedMemberCount);
-
-		// One string member of an object, with the default the caller keeps.
-		void ReadStringMember(
-			const JsonValue& object,
-			const char* pMemberName,
-			VspString& outValue,
-			uint32& outMismatchedMemberCount) const;
-
-		// One array-of-strings member, with the default the caller keeps.
-		void ReadStringArrayMember(
-			const JsonValue& object,
-			const char* pMemberName,
-			ArrayList<VspString>& outValues,
-			uint32& outMismatchedMemberCount) const;
-
-		// Reads the compiler block into the resolved compiler paths.
-		void ReadHlslCompilerPaths(const JsonValue& pathsObject, uint32& outMismatchedMemberCount);
+		// Reads the file into this configuration through Core/Config.h (dotted
+		// keys under the Config file name "VspPaths.yaml"). Returns false and fills
+		// outMissingKeys when a required member is absent or empty.
+		bool ReadConfiguration(const VspString& sFilePath, ArrayList<VspString>& outMissingKeys);
 
 		VspString m_sConfigurationFilePath;
 		VspString m_sExecutableDirectory;

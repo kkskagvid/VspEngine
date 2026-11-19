@@ -82,17 +82,23 @@ namespace Vsp
 		// that a set holds that many.
 		static constexpr uint32 k_nMaxBindlessTextureCount = ShaderBindings::k_nMaxBindlessTextureCount;
 
-		// The three ACTUAL capacities a bindless set may be ALLOCATED with, and the
-		// chooser that picks one from the device's own limits. BOTH live in
-		// ShaderBindings.h, which is where the binding table and the contract a
-		// compiled shader is checked against are: a capacity is a property of the
-		// array the engine declares, not of the Vulkan backend that allocates it.
-		// They are repeated here only so a caller of this class names one place.
+		// The DEFAULT capacities a bindless set may be allocated with (the same
+		// ladder ShaderBindings.h documents). The ladder a RUN uses is configuration
+		// (engine.yaml graphics.bindlessCapacities) and the renderer passes the
+		// chosen capacity to Create(); a capacity is a property of the array the
+		// engine declares, not of the Vulkan backend that allocates it, so these
+		// are repeated here only so a caller names one place. ChooseTextureCapacity
+		// stays as the DEFAULT-ladder helper; the renderer's runtime chooser is in
+		// VulkanRenderer::Initialize.
 		static constexpr uint32 k_nBindlessTextureCapacitySmall = ShaderBindings::k_nBindlessTextureCapacitySmall;
 		static constexpr uint32 k_nBindlessTextureCapacityMedium = ShaderBindings::k_nBindlessTextureCapacityMedium;
 		static constexpr uint32 k_nBindlessTextureCapacityLarge = ShaderBindings::k_nBindlessTextureCapacityLarge;
 
-		static constexpr uint32 k_nMaxDescriptorSetCount = 2;   // Frames in flight.
+		// CAPACITY, not policy: the descriptor sets are fixed arrays, so this is
+		// the most frames in flight the sets can be built for. The configured
+		// count (engine.yaml graphics.framesInFlight) is clamped to it by the
+		// renderer before Create() runs.
+		static constexpr uint32 k_nMaxDescriptorSetCount = 4;
 
 		// Binding SLOTS the engine's whole binding table has (ShaderBindings.h). It
 		// is what a user block slot index is checked against.

@@ -1,0 +1,337 @@
+{
+  "version": 1,
+  "name": "Assembly/LitCube",
+  "source": "C:\\Users\\Yulin\\Desktop\\Project\\VspEngine\\Assembly\\Assets\\Shaders\\LitCube.vsf",
+  "baseName": "LitCube",
+  "renderQueue": 2000,
+  "properties": [
+    { "name": "_BaseColor", "displayName": "Base Color", "type": "Color", "defaults": [1, 1, 1, 1] },
+    { "name": "_Ambient", "displayName": "Ambient", "type": "Float", "defaults": [0.35, 0, 0, 0] }
+  ],
+  "keywordGroups": [
+    { "name": "_UNLIT", "kind": "variant", "strippable": true, "local": false, "states": ["_", "_UNLIT"] },
+    { "name": "_SHADOWS_ENABLED", "kind": "multi_variant_local", "strippable": false, "local": true, "states": ["_", "_SHADOWS_ENABLED"] }
+  ],
+  "passCount": 2,
+  "variantCount": 4,
+  "passes": [
+    { "index": 0, "name": "Forward", "lightMode": "Forward" },
+    { "index": 1, "name": "ShadowCaster", "lightMode": "ShadowCaster" }
+  ],
+  "variants": [
+    {
+      "index": 0,
+      "key": "",
+      "keywordStateIndices": [0, 0],
+      "passes": [
+        {
+          "index": 0,
+          "name": "Forward",
+          "lightMode": "Forward",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "LitCubeVertex",
+              "file": "LitCube.Forward.vert.spv",
+              "byteCount": 2344,
+              "inputCount": 3,
+              "outputCount": 4,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 256,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspPerCamera", "kind": "uniformBuffer", "set": 0, "binding": 0, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "LitCubeFragment",
+              "file": "LitCube.Forward.frag.spv",
+              "byteCount": 2384,
+              "inputCount": 2,
+              "outputCount": 1,
+              "resourceCount": 3,
+              "constantBufferCount": 3,
+              "largestConstantBufferByteSize": 80,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspPerMaterial", "kind": "uniformBuffer", "set": 0, "binding": 4, "descriptorCount": 1 },
+                { "name": "VspLighting", "kind": "uniformBuffer", "set": 0, "binding": 6, "descriptorCount": 1 }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "name": "ShadowCaster",
+          "lightMode": "ShadowCaster",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "LitCubeShadowVertex",
+              "file": "LitCube.ShadowCaster.vert.spv",
+              "byteCount": 1360,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 160,
+              "resources": [
+                { "name": "VspShadow", "kind": "uniformBuffer", "set": 0, "binding": 7, "descriptorCount": 1 },
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "LitCubeShadowFragment",
+              "file": "LitCube.ShadowCaster.frag.spv",
+              "byteCount": 228,
+              "inputCount": 0,
+              "outputCount": 0,
+              "resourceCount": 0,
+              "constantBufferCount": 0,
+              "largestConstantBufferByteSize": 0,
+              "resources": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "key": "_SHADOWS_ENABLED",
+      "keywordStateIndices": [0, 1],
+      "passes": [
+        {
+          "index": 0,
+          "name": "Forward",
+          "lightMode": "Forward",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "LitCubeVertex",
+              "file": "LitCube.Forward._SHADOWS_ENABLED.vert.spv",
+              "byteCount": 2344,
+              "inputCount": 3,
+              "outputCount": 4,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 256,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspPerCamera", "kind": "uniformBuffer", "set": 0, "binding": 0, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "LitCubeFragment",
+              "file": "LitCube.Forward._SHADOWS_ENABLED.frag.spv",
+              "byteCount": 6148,
+              "inputCount": 3,
+              "outputCount": 1,
+              "resourceCount": 5,
+              "constantBufferCount": 4,
+              "largestConstantBufferByteSize": 160,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspPerMaterial", "kind": "uniformBuffer", "set": 0, "binding": 4, "descriptorCount": 1 },
+                { "name": "VspLighting", "kind": "uniformBuffer", "set": 0, "binding": 6, "descriptorCount": 1 },
+                { "name": "BindlessTextures", "kind": "sampledImage", "set": 1, "binding": 0, "descriptorCount": 0 },
+                { "name": "VspShadow", "kind": "uniformBuffer", "set": 0, "binding": 7, "descriptorCount": 1 }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "name": "ShadowCaster",
+          "lightMode": "ShadowCaster",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "LitCubeShadowVertex",
+              "file": "LitCube.ShadowCaster._SHADOWS_ENABLED.vert.spv",
+              "byteCount": 1360,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 160,
+              "resources": [
+                { "name": "VspShadow", "kind": "uniformBuffer", "set": 0, "binding": 7, "descriptorCount": 1 },
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "LitCubeShadowFragment",
+              "file": "LitCube.ShadowCaster._SHADOWS_ENABLED.frag.spv",
+              "byteCount": 228,
+              "inputCount": 0,
+              "outputCount": 0,
+              "resourceCount": 0,
+              "constantBufferCount": 0,
+              "largestConstantBufferByteSize": 0,
+              "resources": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "key": "_UNLIT",
+      "keywordStateIndices": [1, 0],
+      "passes": [
+        {
+          "index": 0,
+          "name": "Forward",
+          "lightMode": "Forward",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "LitCubeVertex",
+              "file": "LitCube.Forward._UNLIT.vert.spv",
+              "byteCount": 2344,
+              "inputCount": 3,
+              "outputCount": 4,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 256,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspPerCamera", "kind": "uniformBuffer", "set": 0, "binding": 0, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "LitCubeFragment",
+              "file": "LitCube.Forward._UNLIT.frag.spv",
+              "byteCount": 900,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 1,
+              "constantBufferCount": 1,
+              "largestConstantBufferByteSize": 16,
+              "resources": [
+                { "name": "VspPerMaterial", "kind": "uniformBuffer", "set": 0, "binding": 4, "descriptorCount": 1 }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "name": "ShadowCaster",
+          "lightMode": "ShadowCaster",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "LitCubeShadowVertex",
+              "file": "LitCube.ShadowCaster._UNLIT.vert.spv",
+              "byteCount": 1360,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 160,
+              "resources": [
+                { "name": "VspShadow", "kind": "uniformBuffer", "set": 0, "binding": 7, "descriptorCount": 1 },
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "LitCubeShadowFragment",
+              "file": "LitCube.ShadowCaster._UNLIT.frag.spv",
+              "byteCount": 228,
+              "inputCount": 0,
+              "outputCount": 0,
+              "resourceCount": 0,
+              "constantBufferCount": 0,
+              "largestConstantBufferByteSize": 0,
+              "resources": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "key": "_UNLIT+_SHADOWS_ENABLED",
+      "keywordStateIndices": [1, 1],
+      "passes": [
+        {
+          "index": 0,
+          "name": "Forward",
+          "lightMode": "Forward",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "LitCubeVertex",
+              "file": "LitCube.Forward._UNLIT+_SHADOWS_ENABLED.vert.spv",
+              "byteCount": 2344,
+              "inputCount": 3,
+              "outputCount": 4,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 256,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspPerCamera", "kind": "uniformBuffer", "set": 0, "binding": 0, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "LitCubeFragment",
+              "file": "LitCube.Forward._UNLIT+_SHADOWS_ENABLED.frag.spv",
+              "byteCount": 900,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 1,
+              "constantBufferCount": 1,
+              "largestConstantBufferByteSize": 16,
+              "resources": [
+                { "name": "VspPerMaterial", "kind": "uniformBuffer", "set": 0, "binding": 4, "descriptorCount": 1 }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "name": "ShadowCaster",
+          "lightMode": "ShadowCaster",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "LitCubeShadowVertex",
+              "file": "LitCube.ShadowCaster._UNLIT+_SHADOWS_ENABLED.vert.spv",
+              "byteCount": 1360,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 160,
+              "resources": [
+                { "name": "VspShadow", "kind": "uniformBuffer", "set": 0, "binding": 7, "descriptorCount": 1 },
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "LitCubeShadowFragment",
+              "file": "LitCube.ShadowCaster._UNLIT+_SHADOWS_ENABLED.frag.spv",
+              "byteCount": 228,
+              "inputCount": 0,
+              "outputCount": 0,
+              "resourceCount": 0,
+              "constantBufferCount": 0,
+              "largestConstantBufferByteSize": 0,
+              "resources": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,141 @@
+{
+  "source": "C:\\Users\\Yulin\\Desktop\\Project\\VspEngine\\Engine\\Tools\\Acceptance\\Assets\\BuiltinLibraryTest.vsf",
+  "shader": "Vsp/BuiltinLibraryTest",
+  "stageCount": 2,
+  "stages": [
+  {
+    "stage": "vertex",
+    "entryPoint": "PassVertex",
+    "pass": "Pass0",
+    "lightMode": "Forward",
+    "inputs": [
+      {
+        "name": "in.var.POSITION",
+        "location": 0,
+        "builtIn": false,
+        "class": "vector",
+        "components": 3,
+        "byteSize": 12
+      },
+      {
+        "name": "in.var.NORMAL",
+        "location": 1,
+        "builtIn": false,
+        "class": "vector",
+        "components": 3,
+        "byteSize": 12
+      },
+      {
+        "name": "in.var.TEXCOORD0",
+        "location": 2,
+        "builtIn": false,
+        "class": "vector",
+        "components": 2,
+        "byteSize": 8
+      }
+    ],
+    "outputs": [
+      {
+        "name": "out.var.TEXCOORD0",
+        "location": 0,
+        "builtIn": false,
+        "class": "vector",
+        "components": 3,
+        "byteSize": 12
+      },
+      {
+        "name": "out.var.TEXCOORD1",
+        "location": 1,
+        "builtIn": false,
+        "class": "vector",
+        "components": 3,
+        "byteSize": 12
+      },
+      {
+        "name": "out.var.TEXCOORD2",
+        "location": 2,
+        "builtIn": false,
+        "class": "vector",
+        "components": 2,
+        "byteSize": 8
+      },
+      {
+        "name": "",
+        "location": 0,
+        "builtIn": true,
+        "class": "vector",
+        "components": 4,
+        "byteSize": 16
+      }
+    ],
+    "resources": [
+      { "name": "VspPerCamera", "kind": "uniformBuffer", "set": 0, "binding": 0, "descriptorCount": 1, "elementByteSize": 256 }
+    ],
+    "constantBuffers": [
+      { "name": "VspPerCamera", "set": 0, "binding": 0, "byteSize": 256, "members": [{ "name": "ViewProjectionMatrix", "offset": 0, "byteSize": 64 }, { "name": "ViewMatrix", "offset": 64, "byteSize": 64 }, { "name": "ProjectionMatrix", "offset": 128, "byteSize": 64 }, { "name": "CameraToWorldMatrix", "offset": 192, "byteSize": 64 }] }
+    ],
+    "inputCount": 3,
+    "outputCount": 4,
+    "resourceCount": 1,
+    "constantBufferCount": 1,
+    "constantBufferMemberCount": 4,
+    "largestConstantBufferByteSize": 256
+  },
+  {
+    "stage": "fragment",
+    "entryPoint": "PassFragment",
+    "pass": "Pass0",
+    "lightMode": "Forward",
+    "inputs": [
+      {
+        "name": "in.var.TEXCOORD0",
+        "location": 0,
+        "builtIn": false,
+        "class": "vector",
+        "components": 3,
+        "byteSize": 12
+      },
+      {
+        "name": "in.var.TEXCOORD1",
+        "location": 1,
+        "builtIn": false,
+        "class": "vector",
+        "components": 3,
+        "byteSize": 12
+      },
+      {
+        "name": "in.var.TEXCOORD2",
+        "location": 2,
+        "builtIn": false,
+        "class": "vector",
+        "components": 2,
+        "byteSize": 8
+      }
+    ],
+    "outputs": [
+      {
+        "name": "out.var.SV_Target0",
+        "location": 0,
+        "builtIn": false,
+        "class": "vector",
+        "components": 4,
+        "byteSize": 16
+      }
+    ],
+    "resources": [
+      { "name": "BindlessTextures", "kind": "sampledImage", "set": 1, "binding": 0, "descriptorCount": 0, "elementByteSize": 0 },
+      { "name": "BindlessSampler", "kind": "sampler", "set": 0, "binding": 3, "descriptorCount": 1, "elementByteSize": 0 },
+      { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1, "elementByteSize": 64 }
+    ],
+    "constantBuffers": [
+      { "name": "VspPreDraw", "set": 0, "binding": 1, "byteSize": 64, "members": [{ "name": "LightDirection", "offset": 0, "byteSize": 16 }, { "name": "LightColor", "offset": 16, "byteSize": 16 }, { "name": "BaseColor", "offset": 32, "byteSize": 16 }, { "name": "TextureSlots", "offset": 48, "byteSize": 16 }] }
+    ],
+    "inputCount": 3,
+    "outputCount": 1,
+    "resourceCount": 3,
+    "constantBufferCount": 1,
+    "constantBufferMemberCount": 4,
+    "largestConstantBufferByteSize": 64
+  }
+  ]
+}

@@ -45,15 +45,16 @@ namespace VspEngine.UI
 	/// </summary>
 	public sealed class UiRenderer : IDisposable
 	{
-		/// <summary>Name of the compiled shader the interface draws with.</summary>
-		public const string ShaderName = "UiQuad";
+		/// <summary>Name of the compiled shader the interface draws with (Resource/ui.yaml, "renderer.shaderName").</summary>
+		public static string ShaderName => EngineConfiguration.GetString(EngineConfiguration.UiFileName, "renderer.shaderName");
 
-		// One frame's worth of interface geometry. 4096 quads is far more than a
-		// flat interface uses (a screen full of panels and labels is a few
-		// hundred), and the buffers are allocated once and rewritten per frame.
-		private const int MaxQuadCount = 4096;
-		private const int MaxVertexCount = MaxQuadCount * 4;
-		private const int MaxIndexCount = MaxQuadCount * 6;
+		// One frame's worth of interface geometry, from Resource/ui.yaml
+		// ("renderer.maxQuadCount"). The buffers are allocated once and rewritten
+		// per frame; the configured count is the draw limit.
+		private static readonly int MaxQuadCount =
+			Math.Max(1, EngineConfiguration.GetInt(EngineConfiguration.UiFileName, "renderer.maxQuadCount"));
+		private static readonly int MaxVertexCount = MaxQuadCount * 4;
+		private static readonly int MaxIndexCount = MaxQuadCount * 6;
 
 		private Shader? shader;
 		private GraphicsPipeline? pipeline;
@@ -114,7 +115,7 @@ namespace VspEngine.UI
 			}
 
 			vertexBuffer = new VertexBuffer((uint)(MaxVertexCount * UiVertex.Stride), isDynamic: true);
-			indexBuffer = new IndexBuffer(MaxIndexCount, isDynamic: true);
+			indexBuffer = new IndexBuffer((uint)MaxIndexCount, isDynamic: true);
 			if (!vertexBuffer.IsValid || !indexBuffer.IsValid)
 			{
 				return FailInitialization("the UI vertex or index buffer could not be allocated");

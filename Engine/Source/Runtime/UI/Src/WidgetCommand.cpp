@@ -1,13 +1,19 @@
 #include "Core/RuntimePCH.h"
 
 #include "Core/Logging/Log.h"
+#include "UI/NativeUiSettings.h"
 #include "UI/WidgetCommand.h"
 
 namespace Vsp
 {
 	static constexpr const char* kLogTag = "WidgetCommandBuffer";
 
-	WidgetCommandBuffer::WidgetCommandBuffer() = default;
+	WidgetCommandBuffer::WidgetCommandBuffer()
+	{
+		const NativeUiSettings& settings = GetNativeUiSettings();
+		m_uMaxCommandCount = settings.uWidgetCommandMaxCommandCount;
+		m_uMaxTextPoolByteSize = settings.uWidgetCommandTextPoolByteCount;
+	}
 
 	void WidgetCommandBuffer::Clear()
 	{
@@ -19,14 +25,14 @@ namespace Vsp
 
 	UiDrawCommand* WidgetCommandBuffer::AddCommand(UiDrawCommandType eType)
 	{
-		if (m_Commands.GetSize() >= k_nMaxCommandCount)
+		if (m_Commands.GetSize() >= m_uMaxCommandCount)
 		{
 			if (!m_bHasReportedCommandOverflow)
 			{
 				m_bHasReportedCommandOverflow = true;
 				LOG_WARNING(kLogTag,
 					"The widget command buffer reached its {} command limit; further pushes are dropped.",
-					k_nMaxCommandCount);
+					m_uMaxCommandCount);
 			}
 			++m_uDroppedCommandCount;
 			return nullptr;
@@ -46,14 +52,14 @@ namespace Vsp
 
 		const size_t nRequiredByteCount = static_cast<size_t>(uTextByteCount) + 1u;
 		const size_t nPoolByteCount = static_cast<size_t>(m_TextPool.GetSize());
-		if (nPoolByteCount + nRequiredByteCount > k_nMaxTextPoolByteSize)
+		if (nPoolByteCount + nRequiredByteCount > m_uMaxTextPoolByteSize)
 		{
 			if (!m_bHasReportedTextPoolOverflow)
 			{
 				m_bHasReportedTextPoolOverflow = true;
 				LOG_WARNING(kLogTag,
 					"The widget command buffer's text pool reached its {} byte limit; further text is dropped.",
-					k_nMaxTextPoolByteSize);
+					m_uMaxTextPoolByteSize);
 			}
 			return k_nInvalidTextOffset;
 		}

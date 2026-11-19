@@ -19,7 +19,7 @@
       BESIDE the code - the shaders, the project parameters, the translation
       catalogs and the UI layout - is staged next to the executable by the targets
       below, and the whole tree is what the project's asset directory
-      (Project/Config.json) is browsed through.
+      (Project/Config.yaml) is browsed through.
     -->
 
     <ItemGroup>
@@ -53,7 +53,7 @@
     <!--
       The game owns its translation catalogs too, and they live with the rest of the
       project's resources (Assets\Resource\Locales). The engine reads
-      <executable directory>Locales\<locale>.json, so the build stages them next to
+      <executable directory>Locales\<locale>.yaml, so the build stages them next to
       the executable exactly like the compiled shaders.
     -->
     <!--
@@ -64,7 +64,7 @@
     -->
     <Target Name="CopyGameUiLayouts" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
         <ItemGroup>
-            <GameUiLayoutFiles Include="$(MSBuildProjectDirectory)\Assets\Resource\Ui\*.json" />
+            <GameUiLayoutFiles Include="$(MSBuildProjectDirectory)\Assets\Resource\Ui\*.yaml" />
         </ItemGroup>
         <Copy SourceFiles="@(GameUiLayoutFiles)"
               DestinationFolder="$(EngineBinariesRoot)Ui"
@@ -74,7 +74,7 @@
 
     <Target Name="CopyGameLocales" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
         <ItemGroup>
-            <GameLocaleFiles Include="$(MSBuildProjectDirectory)\Assets\Resource\Locales\*.json" />
+            <GameLocaleFiles Include="$(MSBuildProjectDirectory)\Assets\Resource\Locales\*.yaml" />
         </ItemGroup>
         <Copy SourceFiles="@(GameLocaleFiles)"
               DestinationFolder="$(EngineBinariesRoot)Locales"
@@ -86,14 +86,14 @@
       The game owns its PROJECT PARAMETERS too. Nothing about the project is
       hardcoded in the assembly: which shader the scene is drawn with, the light,
       the ground, the camera and the cube the script drives are members of
-      Assets\Resource\Config\DemoProject.json, which the game reads through the
+      Assets\Resource\Config\DemoProject.yaml, which the game reads through the
       engine's own JSON reader. The build stages the file next to the executable as
-      Config\DemoProject.json, exactly like the compiled shaders, the layouts and the
+      Config\DemoProject.yaml, exactly like the compiled shaders, the layouts and the
       translation catalogs.
     -->
     <Target Name="CopyGameConfig" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
         <ItemGroup>
-            <GameConfigFiles Include="$(MSBuildProjectDirectory)\Assets\Resource\Config\*.json" />
+            <GameConfigFiles Include="$(MSBuildProjectDirectory)\Assets\Resource\Config\*.yaml" />
         </ItemGroup>
         <Copy SourceFiles="@(GameConfigFiles)"
               DestinationFolder="$(EngineBinariesRoot)Config"
@@ -102,7 +102,7 @@
     </Target>
 
     <!--
-      The game owns its PROJECT CONFIGURATION too. Project\Config.json is what the
+      The game owns its PROJECT CONFIGURATION too. Project\Config.yaml is what the
       editor opens: its identity, its paths, how its content is built and which
       format its resources are saved in. The .vproject it replaced was created and
       written by the editor; this file belongs to the project and the editor only
@@ -115,7 +115,7 @@
     -->
     <Target Name="CopyGameProject" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
         <ItemGroup>
-            <GameProjectConfigFiles Include="$(MSBuildProjectDirectory)\Project\Config.json" />
+            <GameProjectConfigFiles Include="$(MSBuildProjectDirectory)\Project\Config.yaml" />
             <GameAssetFiles Include="$(MSBuildProjectDirectory)\Assets\**\*.*" />
         </ItemGroup>
         <Copy SourceFiles="@(GameProjectConfigFiles)"

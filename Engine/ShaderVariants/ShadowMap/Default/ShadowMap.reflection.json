@@ -1,0 +1,65 @@
+{
+  "source": "C:\\Users\\Yulin\\Desktop\\Project\\VspEngine\\Engine\\Resources\\Shaders\\Runtime\\ShadowMap.vsf",
+  "shader": "Vsp/ShadowMap",
+  "stageCount": 2,
+  "stages": [
+  {
+    "stage": "vertex",
+    "entryPoint": "ShadowMapVertex",
+    "pass": "ShadowCaster",
+    "lightMode": "ShadowCaster",
+    "inputs": [
+      {
+        "name": "in.var.POSITION",
+        "location": 0,
+        "builtIn": false,
+        "class": "vector",
+        "components": 3,
+        "byteSize": 12
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "location": 0,
+        "builtIn": true,
+        "class": "vector",
+        "components": 4,
+        "byteSize": 16
+      }
+    ],
+    "resources": [
+      { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1, "elementByteSize": 64 },
+      { "name": "VspPerCamera", "kind": "uniformBuffer", "set": 0, "binding": 0, "descriptorCount": 1, "elementByteSize": 256 },
+      { "name": "VspShadow", "kind": "uniformBuffer", "set": 0, "binding": 7, "descriptorCount": 1, "elementByteSize": 160 }
+    ],
+    "constantBuffers": [
+      { "name": "VspPreDraw", "set": 0, "binding": 1, "byteSize": 64, "members": [{ "name": "WorldMatrix", "offset": 0, "byteSize": 64 }] },
+      { "name": "VspPerCamera", "set": 0, "binding": 0, "byteSize": 256, "members": [{ "name": "ViewProjectionMatrix", "offset": 0, "byteSize": 64 }, { "name": "ViewMatrix", "offset": 64, "byteSize": 64 }, { "name": "ProjectionMatrix", "offset": 128, "byteSize": 64 }, { "name": "CameraToWorldMatrix", "offset": 192, "byteSize": 64 }] },
+      { "name": "VspShadow", "set": 0, "binding": 7, "byteSize": 160, "members": [{ "name": "LightViewProjectionMatrix", "offset": 0, "byteSize": 64 }, { "name": "LightViewMatrix", "offset": 64, "byteSize": 64 }, { "name": "ShadowParameters", "offset": 128, "byteSize": 16 }, { "name": "ShadowBias", "offset": 144, "byteSize": 16 }] }
+    ],
+    "inputCount": 1,
+    "outputCount": 1,
+    "resourceCount": 3,
+    "constantBufferCount": 3,
+    "constantBufferMemberCount": 9,
+    "largestConstantBufferByteSize": 256
+  },
+  {
+    "stage": "fragment",
+    "entryPoint": "ShadowMapFragment",
+    "pass": "ShadowCaster",
+    "lightMode": "ShadowCaster",
+    "inputs": [],
+    "outputs": [],
+    "resources": [],
+    "constantBuffers": [],
+    "inputCount": 0,
+    "outputCount": 0,
+    "resourceCount": 0,
+    "constantBufferCount": 0,
+    "constantBufferMemberCount": 0,
+    "largestConstantBufferByteSize": 0
+  }
+  ]
+}

@@ -45,8 +45,9 @@ namespace VspEngine.Rendering
 	/// </summary>
 	internal static class SkyboxRenderer
 	{
-		/// <summary>Name of the sky shader the engine ships and loads by default.</summary>
-		public const string DefaultShaderName = "Skybox";
+		/// <summary>Name of the sky shader the engine ships and loads by default (render.managed.yaml).</summary>
+		public static string DefaultShaderName =>
+			EngineConfiguration.GetString(EngineConfiguration.ManagedRenderFileName, "skybox.shader");
 
 		/// <summary>
 		/// The properties the engine reads off a sky material, in the order the
@@ -73,12 +74,20 @@ namespace VspEngine.Rendering
 		/// <summary>Degrees of arc one radian is worth; the angular size is authored in degrees.</summary>
 		private const float DegreesToRadians = 0.01745329251994329577f;
 
-		/// <summary>Bounces of the sun the shader has when a material says nothing.</summary>
-		private const float DefaultSunAngularSizeDegrees = 3.5f;
-		private const float DefaultSunIntensity = 1.0f;
-		private const float DefaultZenithFalloff = 0.65f;
-		private const float DefaultGroundFalloff = 0.5f;
-		private const float DefaultSunGlowFalloff = 32.0f;
+		// What the shader draws with when a material says nothing. They are the
+		// engine's sky look, not code: Resource/render.managed.yaml ("skybox") owns
+		// them, and a material's own numbers still win (GetFloat's documented
+		// fallback is the value passed here).
+		private static readonly float DefaultSunAngularSizeDegrees = EngineConfiguration.GetFloat(
+			EngineConfiguration.ManagedRenderFileName, "skybox.sunAngularSizeDegrees");
+		private static readonly float DefaultSunIntensity = EngineConfiguration.GetFloat(
+			EngineConfiguration.ManagedRenderFileName, "skybox.sunIntensity");
+		private static readonly float DefaultZenithFalloff = EngineConfiguration.GetFloat(
+			EngineConfiguration.ManagedRenderFileName, "skybox.zenithFalloff");
+		private static readonly float DefaultGroundFalloff = EngineConfiguration.GetFloat(
+			EngineConfiguration.ManagedRenderFileName, "skybox.groundFalloff");
+		private static readonly float DefaultSunGlowFalloff = EngineConfiguration.GetFloat(
+			EngineConfiguration.ManagedRenderFileName, "skybox.sunGlowFalloff");
 
 		// The shader and material the engine ships, created once and kept while the
 		// graphics backend lives.

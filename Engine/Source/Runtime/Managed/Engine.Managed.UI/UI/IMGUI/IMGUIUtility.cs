@@ -58,7 +58,7 @@ namespace VspEngine.UI.IMGUI
 		public const int InvalidId = 0;
 
 		private UiInputState input;
-		private UiTheme theme = UiTheme.CreateDefault();
+		private UiTheme theme = UiTheme.CreateFromConfiguration();
 		private UiDrawList? drawList;
 		private Matrix4x4 projection = Matrix4x4.Identity;
 		private int solidTextureBindlessSlot = -1;
@@ -68,6 +68,26 @@ namespace VspEngine.UI.IMGUI
 		// caller asks for the flow layout rather than handing over a rectangle.
 		private UiRect cursorBounds;
 		private float cursorRowHeight;
+
+		// THE WIDGET DEFAULTS ARE CONFIGURATION (Resource/ui.yaml, "widgets"/"text"):
+		// the size a panel's title bar defaults to, how much of a list a scrollbar
+		// thumb shows, how narrow a menu may get, how many decimals a numeric field
+		// prints and how finely the colour picker slices its square and hue strip.
+		// They are read once; a caller that passes its own value still wins.
+		private static readonly float ConfiguredPanelTitleHeight =
+			EngineConfiguration.GetFloat(EngineConfiguration.UiFileName, "widgets.panelTitleHeight");
+		private static readonly float ConfiguredScrollbarThumbFraction =
+			EngineConfiguration.GetFloat(EngineConfiguration.UiFileName, "widgets.scrollbarThumbFraction");
+		private static readonly float ConfiguredMenuMinimumWidth =
+			EngineConfiguration.GetFloat(EngineConfiguration.UiFileName, "widgets.menuMinimumWidth");
+		private static readonly int ConfiguredNumericFieldDecimals =
+			EngineConfiguration.GetInt(EngineConfiguration.UiFileName, "widgets.numericFieldDecimals");
+		private static readonly int ConfiguredColorPickerCheckerSteps =
+			Math.Max(1, EngineConfiguration.GetInt(EngineConfiguration.UiFileName, "widgets.colorPickerCheckerSteps"));
+		private static readonly int ConfiguredColorPickerHueSteps =
+			Math.Max(1, EngineConfiguration.GetInt(EngineConfiguration.UiFileName, "widgets.colorPickerHueSteps"));
+		private static readonly string ConfiguredEllipsis =
+			EngineConfiguration.GetString(EngineConfiguration.UiFileName, "text.ellipsis");
 
 		private int hotId;
 		private int activeId;
@@ -99,7 +119,7 @@ namespace VspEngine.UI.IMGUI
 		public UiTheme Theme
 		{
 			get => theme;
-			set => theme = value ?? UiTheme.CreateDefault();
+			set => theme = value ?? UiTheme.CreateFromConfiguration();
 		}
 
 		/// <summary>

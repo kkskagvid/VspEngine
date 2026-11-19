@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "name": "Vsp/DepthOnly",
+  "source": "C:\\Users\\Yulin\\Desktop\\Project\\VspEngine\\Engine\\Resources\\Shaders\\Runtime\\DepthOnly.vsf",
+  "baseName": "DepthOnly",
+  "renderQueue": 2000,
+  "properties": [
+    { "name": "_DepthBias", "displayName": "Depth Bias", "type": "Float", "defaults": [0, 0, 0, 0] }
+  ],
+  "keywordGroups": [
+  ],
+  "passCount": 1,
+  "variantCount": 1,
+  "passes": [
+    { "index": 0, "name": "DepthOnly", "lightMode": "DepthOnly" }
+  ],
+  "variants": [
+    {
+      "index": 0,
+      "key": "",
+      "keywordStateIndices": [],
+      "passes": [
+        {
+          "index": 0,
+          "name": "DepthOnly",
+          "lightMode": "DepthOnly",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "DepthOnlyVertex",
+              "file": "DepthOnly.vert.spv",
+              "byteCount": 1360,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 256,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspPerCamera", "kind": "uniformBuffer", "set": 0, "binding": 0, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "DepthOnlyFragment",
+              "file": "DepthOnly.frag.spv",
+              "byteCount": 180,
+              "inputCount": 0,
+              "outputCount": 0,
+              "resourceCount": 0,
+              "constantBufferCount": 0,
+              "largestConstantBufferByteSize": 0,
+              "resources": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

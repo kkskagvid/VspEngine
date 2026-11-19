@@ -1,9 +1,16 @@
 #include "Core/RuntimePCH.h"
 
+// Core/Platform.h is included before the guard because it is what defines
+// VSP_PLATFORM_WINDOWS; the translation unit then stays EMPTY on a platform
+// whose window implementation is not Windows, rather than failing on <Windows.h>.
+#include "Core/Platform.h"
+
+#if VSP_PLATFORM_WINDOWS
+
 #include <Windowsx.h>
 
+#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
-#include "Core/Platform.h"
 #include "Core/Window.h"
 #include "Core/Events/WindowEvents.h"
 #include "Core/Events/InputEvents.h"
@@ -54,6 +61,7 @@ namespace Vsp
     }
 
     WindowsWindow::WindowsWindow(const WindowProperties& properties)
+        : m_Properties(properties)
     {
         if (!Create(properties))
         {
@@ -67,7 +75,15 @@ namespace Vsp
 
         m_HInstance = ::GetModuleHandleW(nullptr);
 
-        VspString className = properties.Title + " Window Class";
+        // The class-name SUFFIX is deployment data (engine.yaml window section):
+        // a project that runs two builds side by side names them differently
+        // there instead of editing the platform layer.
+        const EngineSettings& settings = EngineSettings::Get();
+        if (settings.Window.sClassNameSuffix.IsEmpty())
+        {
+            LOG_ERROR(kLogTag, "The engine settings declare no window class-name suffix (window.classNameSuffix).");
+        }
+        VspString className = properties.Title + settings.Window.sClassNameSuffix;
         m_ClassName = className;
 
         ArrayList<wchar_t> wideClassName = m_ClassName.ToWideText();
@@ -948,3 +964,5 @@ namespace Vsp
         return DefWindowProcW(hWnd, uMsg, wParam, lParam);
     }
 }
+
+#endif // VSP_PLATFORM_WINDOWS

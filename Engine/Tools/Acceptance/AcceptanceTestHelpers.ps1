@@ -83,7 +83,13 @@ function Invoke-ManagedProjectBuild
     )
 
     Write-Host "Building $ProjectPath ($Configuration) ..."
-    & dotnet build $ProjectPath -c $Configuration ("-p:EngineBinariesRoot=" + $RunDirectory + "\") /v:m /nologo
+    # -m:1 (ONE MSBuild node) is REQUIRED in this environment, not a speed choice:
+    # a multi-process MSBuild starts worker nodes that talk to the main process over
+    # named pipes, and the sandbox this project runs in refuses those pipes, so a
+    # nested-node build fails with MSB4276 (SDK resolver unavailable) and zero
+    # compiler errors. CMake/Managed.cmake documents the same limitation for its
+    # own dotnet invocations; an in-process build needs none of those pipes.
+    & dotnet build $ProjectPath -c $Configuration ("-p:EngineBinariesRoot=" + $RunDirectory + "\") -m:1 /v:m /nologo
     if ($LASTEXITCODE -ne 0)
     {
         Write-Host "The build failed with exit code $LASTEXITCODE." -ForegroundColor Red

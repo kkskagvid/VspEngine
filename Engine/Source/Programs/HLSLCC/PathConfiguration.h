@@ -8,8 +8,8 @@ namespace Hlslcc
 	// -------------------------------------------------------------------------
 	// PathConfiguration
 	// -------------------------------------------------------------------------
-	// WHERE THE COMPILER LOOKS, read from the same JSON file the engine reads
-	// (VspPaths.json) rather than spelled in code.
+	// WHERE THE COMPILER LOOKS, read from the same YAML configuration the engine
+	// reads (VspPaths.yaml / hlslcc.yaml) rather than spelled in code.
 	//
 	// The compiler has to find three things a build puts outside it: the include
 	// root that carries "vk/spirv.h", the dxcompiler.dll it loads dynamically, and

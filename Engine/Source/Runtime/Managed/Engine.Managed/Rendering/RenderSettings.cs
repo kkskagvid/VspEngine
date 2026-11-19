@@ -22,8 +22,11 @@ namespace VspEngine.Rendering
 		private static System.Numerics.Vector4 frameLight = System.Numerics.Vector4.Zero;
 		private static System.Numerics.Vector4 frameLightColor = System.Numerics.Vector4.Zero;
 
-		// The camera's far plane, until a pipeline says how far it wants shadows.
-		private static float shadowDistance = 0.0f;
+		// The camera's far plane, until a pipeline says how far it wants shadows. The
+		// STARTING value is the engine's configuration (Resource/engine.yaml,
+		// "render.shadowDistance"); a pipeline that cares sets its own.
+		private static float shadowDistance =
+			EngineConfiguration.GetFloat(EngineConfiguration.EngineFileName, "render.shadowDistance");
 
 		/// <summary>
 		/// The material every frame's sky is drawn with, or null for the engine's own
@@ -105,12 +108,24 @@ namespace VspEngine.Rendering
 			}
 		}
 
+		// The colour the frame is cleared to before anything is drawn. It is the
+		// ENGINE's configured clear colour (Resource/engine.yaml, "render.clearColor"),
+		// not a second copy of it: the native EngineSettings validates the same key,
+		// and a game that wants another background assigns <see cref="BackgroundColor"/>.
+		private static Color backgroundColor =
+			EngineConfiguration.GetColor(EngineConfiguration.EngineFileName, "render.clearColor");
+
 		/// <summary>
 		/// The colour the frame is cleared to before anything is drawn. The sky -
 		/// when there is one - covers it, so this is what shows through where the
-		/// sky does not reach.
+		/// sky does not reach. It starts at the configured engine clear colour and a
+		/// game may assign its own for the frames it owns.
 		/// </summary>
-		public static Color BackgroundColor { get; set; } = new Color(0.06f, 0.06f, 0.10f, 1.0f);
+		public static Color BackgroundColor
+		{
+			get => backgroundColor;
+			set => backgroundColor = value;
+		}
 
 		/// <summary>The material the next frame will actually be drawn with: the game's, or the engine's default.</summary>
 		public static Material? ResolvedSkybox =>

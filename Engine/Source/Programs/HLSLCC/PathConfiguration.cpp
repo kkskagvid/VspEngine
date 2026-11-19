@@ -1,5 +1,6 @@
 #include "PathConfiguration.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
@@ -10,152 +11,439 @@ namespace Hlslcc
 	namespace
 	{
 		// ---------------------------------------------------------------------
-		// A minimal read-only JSON reader
+		// A minimal read-only YAML reader
 		// ---------------------------------------------------------------------
-		// The compiler reads ONE small document - the engine's path configuration -
-		// and it is a separate program from the engine, so it carries the few lines
-		// it needs rather than linking the runtime's reader. It understands the
-		// subset the file uses (an object of members, strings and arrays of
-		// strings) and refuses anything else it meets instead of guessing.
+		// The compiler reads ONE small document - the engine's YAML path
+		// configuration (docs/Yaml-Configuration.md) - and it is a separate program
+		// from the engine, so it carries the few lines it needs rather than linking
+		// the runtime's reader. It understands the subset these documents use: a
+		// block mapping of members, plain or quoted scalars, sequences of strings,
+		// '#' comments and an optional "---" marker. A document it cannot read is
+		// reported with the LINE NUMBER instead of being guessed at.
 		//
-		// Nothing throws: an unreadable document is reported through the return
-		// value and a message.
-		class JsonCursor
+		// Two documents spell this configuration: hlslcc.yaml keeps its members at
+		// the ROOT, and the engine's VspPaths.yaml keeps them in an "hlslCompiler"
+		// section. The reader enters that section when the document has one, so the
+		// same reader serves both files.
+		struct YamlMember
+		{
+			std::string sName;
+			std::string sValue;
+			std::vector<std::string> Values;
+			bool bIsSequence = false;
+		};
+		
+		class YamlCursor
 		{
 		public:
-			explicit JsonCursor(const std::string& sText) : m_sText(sText) {}
-
-			// Reads an object member whose value is a string. Returns false when the
-			// member is not there or is not a string.
-			bool ReadStringMember(const std::string& sMemberName, std::string& outValue)
+			explicit YamlCursor(const std::string& sText)
 			{
-				SkipToMember(sMemberName);
-				return ReadStringValue(outValue);
+				m_bIsValid = Load(sText);
 			}
-
-			// Reads an object member whose value is an array of strings. Returns
-			// false when the member is not there or is not an array of strings.
-			bool ReadStringArrayMember(const std::string& sMemberName, std::vector<std::string>& outValues)
+		
+			bool IsValid() const { return m_bIsValid; }
+			const std::string& GetErrorText() const { return m_sErrorText; }
+		
+			// Reads a member whose value is one scalar. False when the member is not
+			// there or is a sequence.
+			bool ReadStringMember(const std::string& sMemberName, std::string& outValue) const
 			{
-				SkipToMember(sMemberName);
-				return ReadStringArrayValue(outValues);
-			}
-
-			// Moves to the member of the given name of the object the cursor is in.
-			// A member that is not there leaves the cursor where it is.
-			void SkipToMember(const std::string& sMemberName)
-			{
-				// The search is a plain scan for the member's name: the document is
-				// one small file written by this project, and a scan cannot be
-				// confused by a nesting level the way a partial parser can.
-				const std::string sQuotedName = "\"" + sMemberName + "\"";
-				const size_t nFoundIndex = m_sText.find(sQuotedName);
-				if (nFoundIndex == std::string::npos)
-				{
-					m_nCursor = std::string::npos;
-					return;
-				}
-				m_nCursor = nFoundIndex + sQuotedName.size();
-			}
-
-		private:
-			// Advances over whitespace, and over a comment member when one starts
-			// here ("_comment": ... ). A member whose name starts with '_' is
-			// documentation inside the JSON.
-			void SkipWhitespace()
-			{
-				while (m_nCursor < m_sText.size())
-				{
-					const char cCharacter = m_sText[m_nCursor];
-					if (cCharacter == ' ' || cCharacter == '\t' || cCharacter == '\r' || cCharacter == '\n' ||
-						cCharacter == ':')
-					{
-						++m_nCursor;
-						continue;
-					}
-					break;
-				}
-			}
-
-			bool ReadStringValue(std::string& outValue)
-			{
-				m_nCursor = m_sText.find('"', m_nCursor);
-				if (m_nCursor == std::string::npos)
+				const YamlMember* pMember = FindMember(sMemberName);
+				if (pMember == nullptr || pMember->bIsSequence)
 				{
 					return false;
 				}
-				++m_nCursor;
-
-				outValue.clear();
-				while (m_nCursor < m_sText.size())
+				outValue = pMember->sValue;
+				return true;
+			}
+		
+			// Reads a member whose value is a sequence of scalars. False when the
+			// member is not there or is not a sequence.
+			bool ReadStringArrayMember(const std::string& sMemberName, std::vector<std::string>& outValues) const
+			{
+				const YamlMember* pMember = FindMember(sMemberName);
+				if (pMember == nullptr || !pMember->bIsSequence)
 				{
-					const char cCharacter = m_sText[m_nCursor++];
-					if (cCharacter == '\\' && m_nCursor < m_sText.size())
+					return false;
+				}
+				outValues = pMember->Values;
+				return !outValues.empty();
+			}
+		
+		private:
+			// One significant line: blank lines and whole-line comments never make it
+			// into the list, and the LINE NUMBER travels with the ones that do.
+			struct YamlLine
+			{
+				uint32_t uLineNumber = 0;
+				uint32_t uIndent = 0;
+				std::string sContent;
+			};
+		
+			bool Fail(uint32_t uLineNumber, const std::string& sMessage)
+			{
+				m_sErrorText = "line " + std::to_string(uLineNumber) + ": " + sMessage;
+				return false;
+			}
+		
+			// Encodes one code point as UTF-8, so a \uXXXX escape comes out as the
+			// character it names rather than as its low byte.
+			static void AppendUtf8CodePoint(std::string& outText, uint32_t uCodePoint)
+			{
+				if (uCodePoint <= 0x7Fu)
+				{
+					outText.push_back(static_cast<char>(uCodePoint));
+				}
+				else if (uCodePoint <= 0x7FFu)
+				{
+					outText.push_back(static_cast<char>(0xC0u | (uCodePoint >> 6)));
+					outText.push_back(static_cast<char>(0x80u | (uCodePoint & 0x3Fu)));
+				}
+				else if (uCodePoint <= 0xFFFFu)
+				{
+					if (uCodePoint >= 0xD800u && uCodePoint <= 0xDFFFu)
 					{
-						// The escapes a path needs: a Windows separator is written
-						// "\\" in JSON and has to come back as one backslash.
-						const char cEscaped = m_sText[m_nCursor++];
-						switch (cEscaped)
+						uCodePoint = 0xFFFDu;
+					}
+					outText.push_back(static_cast<char>(0xE0u | (uCodePoint >> 12)));
+					outText.push_back(static_cast<char>(0x80u | ((uCodePoint >> 6) & 0x3Fu)));
+					outText.push_back(static_cast<char>(0x80u | (uCodePoint & 0x3Fu)));
+				}
+				else
+				{
+					outText.append("\xEF\xBF\xBD");
+				}
+			}
+		
+			static int32_t HexDigitValue(char cCharacter)
+			{
+				if (cCharacter >= '0' && cCharacter <= '9')
+				{
+					return cCharacter - '0';
+				}
+				if (cCharacter >= 'a' && cCharacter <= 'f')
+				{
+					return 10 + (cCharacter - 'a');
+				}
+				if (cCharacter >= 'A' && cCharacter <= 'F')
+				{
+					return 10 + (cCharacter - 'A');
+				}
+				return -1;
+			}
+		
+			// Decodes one scalar: quoted (with the escapes the format defines) or plain.
+			// A plain scalar keeps its bytes, which is what makes a Windows path with
+			// backslashes in it read back as written.
+			bool DecodeScalar(const std::string& sText, uint32_t uLineNumber, std::string& outValue)
+			{
+				outValue.clear();
+				if (sText.empty())
+				{
+					return true;
+				}
+		
+				if (sText[0] == '[' || sText[0] == '{')
+				{
+					if (sText != "[]" && sText != "{}")
+					{
+						return Fail(uLineNumber, "only the empty flow collections are part of the format");
+					}
+					return true;
+				}
+		
+				if (sText[0] != '"' && sText[0] != '\'')
+				{
+					outValue = sText;
+					return true;
+				}
+		
+				const char cQuote = sText[0];
+				if (sText.size() < 2 || sText.back() != cQuote)
+				{
+					return Fail(uLineNumber, "a quoted value is not closed");
+				}
+		
+				for (size_t nIndex = 1; nIndex + 1 < sText.size(); ++nIndex)
+				{
+					const char cCharacter = sText[nIndex];
+					if (cQuote == '"' && cCharacter == '\\' && nIndex + 2 < sText.size())
+					{
+						const char cEscape = sText[++nIndex];
+						switch (cEscape)
 						{
-						case 'n':  outValue.push_back('\n'); break;
-						case 't':  outValue.push_back('\t'); break;
-						case 'r':  outValue.push_back('\r'); break;
-						case '"':  outValue.push_back('"'); break;
-						case '\\': outValue.push_back('\\'); break;
-						case '/':  outValue.push_back('/'); break;
-						default:   outValue.push_back(cEscaped); break;
+						case 'n': outValue.push_back('\n'); break;
+						case 't': outValue.push_back('\t'); break;
+						case 'r': outValue.push_back('\r'); break;
+						default: outValue.push_back(cEscape); break;
 						}
 						continue;
 					}
-					if (cCharacter == '"')
+					if (cQuote == '\'' && cCharacter == '\'' && nIndex + 2 < sText.size() && sText[nIndex + 1] == '\'')
 					{
-						return true;
+						outValue.push_back('\'');
+						++nIndex;
+						continue;
 					}
 					outValue.push_back(cCharacter);
 				}
-				return false;   // The string was not terminated.
+				return true;
 			}
-
-			bool ReadStringArrayValue(std::vector<std::string>& outValues)
+		
+			// Turns the document into the significant lines the reader walks.
+			bool CollectLines(const std::string& sText, std::vector<YamlLine>& outLines)
 			{
-				SkipWhitespace();
-				if (m_nCursor >= m_sText.size() || m_sText[m_nCursor] != '[')
+				uint32_t uLineNumber = 0;
+				size_t nLineStart = 0;
+				bool bSawContent = false;
+				while (nLineStart <= sText.size())
+				{
+					++uLineNumber;
+					size_t nLineEnd = sText.find('\n', nLineStart);
+					const bool bLastLine = (nLineEnd == std::string::npos);
+					if (bLastLine)
+					{
+						nLineEnd = sText.size();
+					}
+		
+					std::string sLine = sText.substr(nLineStart, nLineEnd - nLineStart);
+					nLineStart = bLastLine ? (sText.size() + 1) : (nLineEnd + 1);
+					if (!sLine.empty() && sLine.back() == '\r')
+					{
+						sLine.pop_back();
+					}
+		
+					// A UTF-8 BOM is the editor's stamp, not content.
+					if (uLineNumber == 1 && sLine.size() >= 3 &&
+						static_cast<unsigned char>(sLine[0]) == 0xEF &&
+						static_cast<unsigned char>(sLine[1]) == 0xBB &&
+						static_cast<unsigned char>(sLine[2]) == 0xBF)
+					{
+						sLine.erase(0, 3);
+					}
+		
+					if (sLine.find('\t') != std::string::npos)
+					{
+						return Fail(uLineNumber, "a tab character is not part of the format");
+					}
+		
+					size_t nIndent = 0;
+					while (nIndent < sLine.size() && sLine[nIndent] == ' ')
+					{
+						++nIndent;
+					}
+		
+					// Strip a comment outside a quoted string.
+					size_t nCut = sLine.size();
+					bool bInDoubleQuote = false;
+					bool bInSingleQuote = false;
+					for (size_t nIndex = nIndent; nIndex < sLine.size(); ++nIndex)
+					{
+						const char cCharacter = sLine[nIndex];
+						if (bInDoubleQuote)
+						{
+							if (cCharacter == '\\')
+							{
+								++nIndex;
+								continue;
+							}
+							if (cCharacter == '"')
+							{
+								bInDoubleQuote = false;
+							}
+							continue;
+						}
+						if (bInSingleQuote)
+						{
+							if (cCharacter == '\'')
+							{
+								bInSingleQuote = false;
+							}
+							continue;
+						}
+						if (cCharacter == '"')
+						{
+							bInDoubleQuote = true;
+						}
+						else if (cCharacter == '\'')
+						{
+							bInSingleQuote = true;
+						}
+						else if (cCharacter == '#' && (nIndex == nIndent || sLine[nIndex - 1] == ' '))
+						{
+							nCut = nIndex;
+							break;
+						}
+					}
+		
+					std::string sContent = sLine.substr(nIndent, nCut - nIndent);
+					while (!sContent.empty() && sContent.back() == ' ')
+					{
+						sContent.pop_back();
+					}
+					if (sContent.empty())
+					{
+						continue;
+					}
+					if (nIndent % 2 != 0)
+					{
+						return Fail(uLineNumber, "indentation must be a multiple of two spaces");
+					}
+					if (sContent == "---")
+					{
+						if (bSawContent)
+						{
+							return Fail(uLineNumber, "multi-document files are not part of the format");
+						}
+						continue;
+					}
+					bSawContent = true;
+		
+					YamlLine line;
+					line.uLineNumber = uLineNumber;
+					line.uIndent = static_cast<uint32_t>(nIndent);
+					line.sContent = sContent;
+					outLines.push_back(line);
+				}
+				return true;
+			}
+		
+			bool Load(const std::string& sText)
+			{
+				m_Members.clear();
+		
+				std::vector<YamlLine> lines;
+				if (!CollectLines(sText, lines))
 				{
 					return false;
 				}
-				++m_nCursor;
-
-				outValues.clear();
-				while (m_nCursor < m_sText.size())
+				if (lines.empty())
 				{
-					SkipWhitespace();
-					if (m_nCursor >= m_sText.size())
+					return Fail(1, "the document is empty");
+				}
+		
+				// The members live at the ROOT, or in the "hlslCompiler" section when the
+				// document (the engine's VspPaths.yaml) has one.
+				uint32_t uMemberIndent = 0;
+				size_t nIndex = 0;
+				for (size_t nLineIndex = 0; nLineIndex < lines.size(); ++nLineIndex)
+				{
+					if (lines[nLineIndex].uIndent == 0 && lines[nLineIndex].sContent == "hlslCompiler:")
+					{
+						uMemberIndent = 2;
+						nIndex = nLineIndex + 1;
+						break;
+					}
+				}
+		
+				while (nIndex < lines.size())
+				{
+					const YamlLine& line = lines[nIndex];
+					if (line.uIndent < uMemberIndent)
+					{
+						break;   // The section ended.
+					}
+					if (line.uIndent > uMemberIndent)
+					{
+						return Fail(line.uLineNumber, "a line is indented without a parent key");
+					}
+		
+					const size_t nColon = line.sContent.find(':');
+					if (nColon == std::string::npos)
+					{
+						return Fail(line.uLineNumber, "a mapping entry needs 'key: value'");
+					}
+		
+					std::string sName = line.sContent.substr(0, nColon);
+					while (!sName.empty() && sName.back() == ' ')
+					{
+						sName.pop_back();
+					}
+					std::string sDecodedName;
+					if (!DecodeScalar(sName, line.uLineNumber, sDecodedName))
 					{
 						return false;
 					}
-					if (m_sText[m_nCursor] == ']')
+					sName = sDecodedName;
+					if (sName.empty())
 					{
-						++m_nCursor;
-						return !outValues.empty();
+						return Fail(line.uLineNumber, "a mapping entry has an empty key");
 					}
-					if (m_sText[m_nCursor] == ',')
+					if (FindMember(sName) != nullptr)
 					{
-						++m_nCursor;
+						return Fail(line.uLineNumber, "duplicate key '" + sName + "'");
+					}
+		
+					const uint32_t uEntryLineNumber = line.uLineNumber;
+					const std::string sRest = line.sContent.substr(nColon + 1);
+					YamlMember member;
+					member.sName = sName;
+					++nIndex;
+		
+					if (!sRest.empty())
+					{
+						if (sRest[0] != ' ')
+						{
+							return Fail(uEntryLineNumber, "a mapping entry needs exactly one space after ':'");
+						}
+						const std::string sValueText = sRest.substr(1);
+						if (!sValueText.empty() && sValueText[0] == ' ')
+						{
+							return Fail(uEntryLineNumber, "a mapping entry needs exactly one space after ':'");
+						}
+						if (!DecodeScalar(sValueText, uEntryLineNumber, member.sValue))
+						{
+							return false;
+						}
+						m_Members.push_back(member);
 						continue;
 					}
-
-					std::string sElement;
-					if (!ReadStringValue(sElement))
+		
+					// A nested block: the only one this configuration uses is a sequence of
+					// scalars, one "- item" line per element.
+					member.bIsSequence = true;
+					while (nIndex < lines.size() && lines[nIndex].uIndent > uMemberIndent)
 					{
-						return false;
+						const YamlLine& itemLine = lines[nIndex];
+						if (itemLine.uIndent != uMemberIndent + 2)
+						{
+							return Fail(itemLine.uLineNumber, "a sequence entry must be indented two spaces deeper than its key");
+						}
+						if (itemLine.sContent.empty() || itemLine.sContent[0] != '-' ||
+							(itemLine.sContent.size() > 1 && itemLine.sContent[1] != ' '))
+						{
+							return Fail(itemLine.uLineNumber, "a nested mapping is not part of the compiler's configuration");
+						}
+						const std::string sItemText = (itemLine.sContent.size() > 2) ? itemLine.sContent.substr(2) : std::string();
+						std::string sItemValue;
+						if (!DecodeScalar(sItemText, itemLine.uLineNumber, sItemValue))
+						{
+							return false;
+						}
+						member.Values.push_back(sItemValue);
+						++nIndex;
 					}
-					outValues.push_back(sElement);
+					m_Members.push_back(member);
 				}
-				return false;
+				return true;
 			}
-
-			const std::string& m_sText;
-			size_t m_nCursor = 0;
+		
+			// A member by name; a duplicated name was refused while loading.
+			const YamlMember* FindMember(const std::string& sMemberName) const
+			{
+				for (const YamlMember& member : m_Members)
+				{
+					if (member.sName == sMemberName)
+					{
+						return &member;
+					}
+				}
+				return nullptr;
+			}
+		
+			std::vector<YamlMember> m_Members;
+			std::string m_sErrorText;
+			bool m_bIsValid = false;
 		};
 
 		// Resolves a path that may carry ".." segments against its own base: the
@@ -227,14 +515,14 @@ namespace Hlslcc
 		// Name of the configuration file, and the directory the repository keeps it
 		// in relative to its root.
 		//
-		// hlslcc.json is the COMPILER'S OWN file: it names the Vulkan SDK, the DXC
+		// hlslcc.yaml is the COMPILER'S OWN file: it names the Vulkan SDK, the DXC
 		// installation and the SPIRV-Cross location, and it lives next to
-		// HLSLCC.exe in the run directory. The engine's VspPaths.json keeps the same
+		// HLSLCC.exe in the run directory. The engine's VspPaths.yaml keeps the same
 		// members in an "hlslCompiler" section, so it is accepted too - the build and
 		// the acceptance run pass it with --paths - and the two files therefore share
 		// ONE vocabulary of member names instead of two that can drift apart.
-		constexpr const char* k_pConfigurationFileName = "hlslcc.json";
-		constexpr const char* k_pEngineConfigurationFileName = "VspPaths.json";
+		constexpr const char* k_pConfigurationFileName = "hlslcc.yaml";
+		constexpr const char* k_pEngineConfigurationFileName = "VspPaths.yaml";
 		constexpr const char* k_pRepositoryConfigurationDirectory = "Config";
 		constexpr uint32_t k_nMaxAncestorSearchDepth = 6;
 
@@ -263,8 +551,8 @@ namespace Hlslcc
 		// the builtin library used to be spelled here as "........Engine\..."
 		// literals with a repository layout baked into them, which is exactly the
 		// kind of built-in path a build tree and a staged run cannot both satisfy.
-		// WHERE they are is now entirely the configuration file (hlslcc.json beside
-		// the compiler, or the engine VspPaths.json passed with --paths), and a
+		// WHERE they are is now entirely the configuration file (hlslcc.yaml beside
+		// the compiler, or the engine VspPaths.yaml passed with --paths), and a
 		// configuration that names none of them reports that nothing was found
 		// instead of silently probing a path that happens to exist on one machine.
 		m_DxcIncludeRoots.clear();
@@ -341,7 +629,7 @@ namespace Hlslcc
 
 			// Probe the compiler's own file first and the engine's second, and next
 			// to the executable before the repository's Config directory - so a
-			// staged run reads the hlslcc.json the stager put beside it, and a tool
+			// staged run reads the hlslcc.yaml the stager put beside it, and a tool
 			// run out of the build tree still finds the file the repository keeps.
 			const char* const pCandidateFileNames[] =
 			{
@@ -420,15 +708,17 @@ namespace Hlslcc
 		}
 		std::fclose(pFile);
 
-		// Two documents spell this configuration: hlslcc.json keeps the members at
-		// its ROOT, and the engine's VspPaths.json keeps them in an "hlslCompiler"
+		// Two documents spell this configuration: hlslcc.yaml keeps the members at
+		// its ROOT, and the engine's VspPaths.yaml keeps them in an "hlslCompiler"
 		// section. The section is entered only when the document HAS one, so the
 		// same reader serves both and passing the engine's file with --paths keeps
 		// working.
-		JsonCursor cursor(sText);
-		if (sText.find("\"hlslCompiler\"") != std::string::npos)
+		YamlCursor cursor(sText);
+		if (!cursor.IsValid())
 		{
-			cursor.SkipToMember("hlslCompiler");
+			std::fprintf(stderr, "HLSLCC: the path configuration '%s' is not valid YAML: %s\n",
+				sFilePath.c_str(), cursor.GetErrorText().c_str());
+			return false;
 		}
 
 		std::vector<std::string> rawValues;

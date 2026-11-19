@@ -37,7 +37,9 @@ namespace VspEngine.Rendering
 		/// not the shader's own "Vsp/PostProcess" title - a shader is asked for by
 		/// what the compiler called its file, exactly like the engine's sky.
 		/// </summary>
-		public const string ShaderName = "PostProcess";
+		/// <summary>Container the bloom passes are read from (render.managed.yaml).</summary>
+		public static string ShaderName =>
+			EngineConfiguration.GetString(EngineConfiguration.ManagedRenderFileName, "postProcess.shader");
 
 		/// <summary>The three Pass blocks of that shader, in the order they run.</summary>
 		private const int PrefilterPassIndex = 0;
@@ -47,9 +49,20 @@ namespace VspEngine.Rendering
 		// The shared vertex entry point lives in PostProcessCommon.hlsl rather than
 		// in the Pass blocks, so the pass is named by its FRAGMENT entry point when
 		// a failure has to say which one it was.
-		private const string PrefilterPassName = "BloomPrefilter";
-		private const string BlurPassName = "BloomBlur";
-		private const string CompositePassName = "BloomComposite";
+		// The pass NAMES are configuration too (render.managed.yaml,
+		// "postProcess.prefilterPass/blurPass/compositePass"); the pass INDICES stay
+		// code because they are the pass order of the compiled shader container.
+		private static readonly string PrefilterPassName = EngineConfiguration.GetString(
+			EngineConfiguration.ManagedRenderFileName, "postProcess.prefilterPass");
+		private static readonly string BlurPassName = EngineConfiguration.GetString(
+			EngineConfiguration.ManagedRenderFileName, "postProcess.blurPass");
+		private static readonly string CompositePassName = EngineConfiguration.GetString(
+			EngineConfiguration.ManagedRenderFileName, "postProcess.compositePass");
+
+		// The colour the effect's own targets are cleared to (render.managed.yaml,
+		// "postProcess.clearColor"), shared by the bright pass and both blurs.
+		private static readonly Color ClearColor = EngineConfiguration.GetColor(
+			EngineConfiguration.ManagedRenderFileName, "postProcess.clearColor");
 
 		/// <summary>
 		/// The per-draw block every bloom pass reads. Its layout is the one
@@ -85,17 +98,23 @@ namespace VspEngine.Rendering
 		private int builtHeight;
 		private bool hasReportedFailure;
 
+		// THE LOOK DEFAULTS ARE CONFIGURATION (render.managed.yaml, "postProcess"):
+		// a project that sets its own threshold/knee/intensity overrides them.
 		/// <summary>How bright a pixel has to be before it glows. 0..1.</summary>
-		public float Threshold { get; set; } = 0.85f;
+		public float Threshold { get; set; } = EngineConfiguration.GetFloat(
+			EngineConfiguration.ManagedRenderFileName, "postProcess.defaultThreshold");
 
 		/// <summary>How softly the threshold is crossed, which is what stops the glow banding.</summary>
-		public float Knee { get; set; } = 0.4f;
+		public float Knee { get; set; } = EngineConfiguration.GetFloat(
+			EngineConfiguration.ManagedRenderFileName, "postProcess.defaultKnee");
 
 		/// <summary>How much of the glow is added back. 0 turns the effect off without removing it.</summary>
-		public float Intensity { get; set; } = 1.0f;
+		public float Intensity { get; set; } = EngineConfiguration.GetFloat(
+			EngineConfiguration.ManagedRenderFileName, "postProcess.defaultIntensity");
 
 		/// <summary>How much smaller than the frame the glow is computed at.</summary>
-		public int DownsampleFactor { get; set; } = 2;
+		public int DownsampleFactor { get; set; } = EngineConfiguration.GetInt(
+			EngineConfiguration.ManagedRenderFileName, "postProcess.defaultDownsampleFactor");
 
 		public override string Name => "Bloom";
 
@@ -212,7 +231,7 @@ namespace VspEngine.Rendering
 			}
 
 			CommandBuffer commandBuffer = context.CommandBuffer;
-			Color black = new Color(0.0f, 0.0f, 0.0f, 1.0f);
+			Color black = ClearColor;
 
 			// 1. The bright pass: the scene, thresholded, into the glow target.
 			BloomConstants prefilterConstants = default;

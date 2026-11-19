@@ -6,9 +6,9 @@ namespace VspEngine.Assets
 {
 	/// <summary>
 	/// ONE ASSET THE BROWSER FOUND: the file, where it sits under the asset
-	/// directory, what type it is and - when it has one - the GUID of its .vmeta.
+	/// directory, what type it is and - when it has one - the GUID of its .meta.
 	///
-	/// <see cref="MetadataProblem"/> is the point: an asset whose .vmeta is missing
+	/// <see cref="MetadataProblem"/> is the point: an asset whose .meta is missing
 	/// or malformed is still LISTED, with the reason, instead of taking the whole
 	/// listing down. A browser that hid a broken asset would be lying about what
 	/// the project holds.
@@ -27,7 +27,7 @@ namespace VspEngine.Assets
 		/// <summary>File name without any directory.</summary>
 		public string FileName { get; set; } = string.Empty;
 
-		/// <summary>Whether a .vmeta sidecar was found and read.</summary>
+		/// <summary>Whether a .meta sidecar (or a legacy .vmeta) was found and read.</summary>
 		public bool HasMetadata { get; set; }
 
 		/// <summary>The type the metadata names, or one derived from the extension.</summary>
@@ -39,7 +39,11 @@ namespace VspEngine.Assets
 		/// <summary>Why the metadata could not be used; empty when there is none.</summary>
 		public string MetadataProblem { get; set; } = string.Empty;
 
-		/// <summary>Where the metadata sidecar lives (whether or not it exists).</summary>
+		/// <summary>
+		/// Where the CANONICAL metadata sidecar lives (whether or not it exists);
+		/// a project written before the rename may still carry a legacy one, which
+		/// <see cref="AssetMetaDataFile.GetSidecarPath"/> finds.
+		/// </summary>
 		public string MetadataPath => FilePath + AssetMetaDataFile.FileExtension;
 
 		public override string ToString() =>
@@ -50,11 +54,12 @@ namespace VspEngine.Assets
 	/// THE PROJECT'S ASSETS, AS A LIST.
 	///
 	/// It walks the asset directory the project configuration names, treats every file that is
-	/// not itself a .vmeta as an asset, and reads each asset's .vmeta SIDECAR
-	/// (&lt;file&gt;.vmeta) when there is one. A missing sidecar is reported as "no
-	/// metadata"; a malformed one is reported with its reason; neither stops the
-	/// listing. The walk is done on demand rather than cached, so a file that was
-	/// just created shows up without a refresh.
+	/// not itself a sidecar as an asset, and reads each asset's .meta SIDECAR
+	/// (&lt;file&gt;.meta, falling back to the legacy &lt;file&gt;.vmeta) when there
+	/// is one. A missing sidecar is reported as "no metadata"; a malformed one is
+	/// reported with its reason; neither stops the listing. The walk is done on
+	/// demand rather than cached, so a file that was just created shows up without
+	/// a refresh.
 	///
 	/// Nothing throws: a directory failure comes back as an empty list with the
 	/// reason logged and returned.
@@ -90,9 +95,12 @@ namespace VspEngine.Assets
 				{
 					string relativePath = Path.GetRelativePath(assetDirectory, filePath);
 					string extension = Path.GetExtension(filePath);
-					if (string.Equals(extension, AssetMetaDataFile.FileExtension, StringComparison.OrdinalIgnoreCase))
+					if (string.Equals(extension, AssetMetaDataFile.FileExtension, StringComparison.OrdinalIgnoreCase) ||
+						string.Equals(extension, AssetMetaDataFile.LegacyFileExtension, StringComparison.OrdinalIgnoreCase))
 					{
-						// The sidecar is metadata about an asset, not an asset.
+						// A sidecar is metadata about an asset, not an asset - under
+						// either name, or a project that predates the rename would list
+						// its metadata as content.
 						continue;
 					}
 
@@ -104,7 +112,9 @@ namespace VspEngine.Assets
 						Folder = DescribeFolder(Path.GetDirectoryName(relativePath)),
 					};
 
-					string metadataPath = filePath + AssetMetaDataFile.FileExtension;
+					// The canonical .meta wins; a legacy .vmeta is read when there is
+					// no canonical one, so an unmigrated project still browses.
+					string metadataPath = AssetMetaDataFile.GetSidecarPath(filePath);
 					if (File.Exists(metadataPath))
 					{
 						if (AssetMetaDataFile.TryLoad(metadataPath, out AssetMetaData metadata, out string metadataError))
@@ -197,6 +207,14 @@ namespace VspEngine.Assets
 			if (string.Equals(extension, AssetDocumentFile.FileExtension, StringComparison.OrdinalIgnoreCase))
 			{
 				return "Assets";
+			}
+			// The project's authored configuration is YAML now; a configuration document is
+			// an asset of the "Configuration" kind, not a bare "yaml" extension. The JSON
+			// kind stays for documents that are genuinely data in the JSON format.
+			if (string.Equals(extension, ".yaml", StringComparison.OrdinalIgnoreCase) ||
+				string.Equals(extension, ".yml", StringComparison.OrdinalIgnoreCase))
+			{
+				return "Configuration";
 			}
 			if (string.Equals(extension, ".json", StringComparison.OrdinalIgnoreCase))
 			{

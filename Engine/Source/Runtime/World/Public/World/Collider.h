@@ -39,6 +39,10 @@ namespace Vsp
 	class RUNTIME_API Collider : public NativeObject
 	{
 	public:
+		// Defaults come from engine.yaml ("physics.collider"); no literal is
+		// built into this class.
+		Collider();
+
 		// Triangles one mesh collider may carry. A level mesh is built once and
 		// tested triangle by triangle, so the limit is what keeps a runaway
 		// asset from turning a frame into a minute.
@@ -120,8 +124,8 @@ namespace Vsp
 
 		ColliderShape m_eShape = ColliderShape::Box;
 
-		Vector3 m_BoxHalfExtents = Vector3(0.5f, 0.5f, 0.5f);
-		float m_fSphereRadius = 0.5f;
+		Vector3 m_BoxHalfExtents = Vector3::Zero;
+		float m_fSphereRadius = 0.0f;
 
 		ArrayList<Vector3> m_MeshVertices;
 		ArrayList<uint32> m_MeshIndices;
@@ -129,7 +133,7 @@ namespace Vsp
 		Vector3 m_Center = Vector3::Zero;
 
 		float m_fRestitution = 0.0f;
-		float m_fFriction = 0.5f;
+		float m_fFriction = 0.0f;
 	};
 #pragma warning(pop)
 }

@@ -1,7 +1,9 @@
 #include "Core/RuntimePCH.h"
 
+#include <cstring>
 #include <vector>
 
+#include "Core/Config.h"
 #include "Core/Logging/Log.h"
 #include "VulkanRHI/VulkanDevice.h"
 
@@ -41,6 +43,25 @@ namespace Vsp
 			m_GpuAllocator.Shutdown();
 			return false;
 		}
+
+		// The allocator's block sizes are render policy, not tuning constants:
+		// read them from Resource/render.yaml before anything allocates a block.
+		Config& config = Config::Get();
+		static constexpr const char* k_pRenderConfigFileName = "render.yaml";
+		if (!config.IsFileLoaded(k_pRenderConfigFileName))
+		{
+			VspString sConfigError;
+			if (!config.LoadFile(k_pRenderConfigFileName, sConfigError))
+			{
+				LOG_ERROR(kLogTag, "The render policy '{}' could not be loaded: {}.",
+					k_pRenderConfigFileName, sConfigError.GetData());
+				return false;
+			}
+		}
+		m_GpuAllocator.SetBlockSizeLimits(
+			static_cast<VkDeviceSize>(config.GetUInt32(k_pRenderConfigFileName, "rhi.gpuAllocator.defaultBlockBytes")),
+			static_cast<VkDeviceSize>(config.GetUInt32(k_pRenderConfigFileName, "rhi.gpuAllocator.minimumBlockBytes")),
+			static_cast<VkDeviceSize>(config.GetUInt32(k_pRenderConfigFileName, "rhi.gpuAllocator.maximumAutoBlockBytes")));
 
 		return true;
 	}
@@ -96,8 +117,32 @@ namespace Vsp
 		std::vector<VkPhysicalDevice> devices(nDeviceCount);
 		vkEnumeratePhysicalDevices(m_VkInstance, &nDeviceCount, devices.data());
 
-		// Pick the first device that has a graphics queue family presenting to
-		// the surface; prefer discrete GPUs.
+		// WHICH device to run on is deployment policy (render.yaml
+		// rhi.deviceSelection): prefer a discrete GPU, and prefer a device whose
+		// name contains the configured string (a laptop with a docked eGPU picks
+		// the one it was told to). The policy only RANKS devices that are already
+		// usable - it can never make an unusable device run this engine.
+		Config& selectionConfig = Config::Get();
+		static constexpr const char* k_pRenderConfigFileName = "render.yaml";
+		if (!selectionConfig.IsFileLoaded(k_pRenderConfigFileName))
+		{
+			VspString sConfigError;
+			if (!selectionConfig.LoadFile(k_pRenderConfigFileName, sConfigError))
+			{
+				LOG_ERROR(kLogTag, "The render policy '{}' could not be loaded: {}.",
+					k_pRenderConfigFileName, sConfigError.GetData());
+				return false;
+			}
+		}
+		const bool bPreferDiscreteGpu =
+			selectionConfig.GetBool(k_pRenderConfigFileName, "rhi.deviceSelection.preferDiscreteGpu");
+		const VspString sPreferredDeviceName =
+			selectionConfig.GetString(k_pRenderConfigFileName, "rhi.deviceSelection.preferredDeviceName");
+
+		VkPhysicalDevice vkBestDevice = VK_NULL_HANDLE;
+		uint32 nBestQueueFamilyIndex = 0;
+		int32 nBestScore = -2147483647;
+
 		for (VkPhysicalDevice device : devices)
 		{
 			uint32 nQueueFamilyCount = 0;
@@ -105,6 +150,7 @@ namespace Vsp
 			std::vector<VkQueueFamilyProperties> queueFamilies(nQueueFamilyCount);
 			vkGetPhysicalDeviceQueueFamilyProperties(device, &nQueueFamilyCount, queueFamilies.data());
 
+			uint32 nGraphicsQueueFamilyIndex = UINT32_MAX;
 			for (uint32 nFamilyIndex = 0; nFamilyIndex < nQueueFamilyCount; ++nFamilyIndex)
 			{
 				if ((queueFamilies[nFamilyIndex].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0)
@@ -114,21 +160,56 @@ namespace Vsp
 
 				VkBool32 bSupportsPresent = VK_FALSE;
 				vkGetPhysicalDeviceSurfaceSupportKHR(device, nFamilyIndex, m_VkSurface, &bSupportsPresent);
-				if (!bSupportsPresent)
+				if (bSupportsPresent)
 				{
-					continue;
+					nGraphicsQueueFamilyIndex = nFamilyIndex;
+					break;
 				}
+			}
+			if (nGraphicsQueueFamilyIndex == UINT32_MAX)
+			{
+				continue;
+			}
 
-				m_VkPhysicalDevice = device;
-				m_nGraphicsQueueFamilyIndex = nFamilyIndex;
+			VkPhysicalDeviceProperties candidateProperties = {};
+			vkGetPhysicalDeviceProperties(device, &candidateProperties);
+
+			int32 nScore = 0;
+			switch (candidateProperties.deviceType)
+			{
+			case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+				nScore = bPreferDiscreteGpu ? 20 : 0;
+				break;
+			case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+				nScore = bPreferDiscreteGpu ? 10 : 0;
+				break;
+			case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+				nScore = bPreferDiscreteGpu ? 5 : 0;
+				break;
+			case VK_PHYSICAL_DEVICE_TYPE_CPU:
+				nScore = bPreferDiscreteGpu ? 1 : 0;
+				break;
+			default:
 				break;
 			}
 
-			if (m_VkPhysicalDevice != VK_NULL_HANDLE)
+			// A configured name is a STRONG preference: it outranks the type.
+			if (!sPreferredDeviceName.IsEmpty() &&
+				std::strstr(candidateProperties.deviceName, sPreferredDeviceName.GetData()) != nullptr)
 			{
-				break;
+				nScore += 100;
+			}
+
+			if (nScore > nBestScore)
+			{
+				nBestScore = nScore;
+				vkBestDevice = device;
+				nBestQueueFamilyIndex = nGraphicsQueueFamilyIndex;
 			}
 		}
+
+		m_VkPhysicalDevice = vkBestDevice;
+		m_nGraphicsQueueFamilyIndex = nBestQueueFamilyIndex;
 
 		if (m_VkPhysicalDevice == VK_NULL_HANDLE)
 		{

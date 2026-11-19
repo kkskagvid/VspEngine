@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -33,12 +34,20 @@ namespace Launch
 		}
 
 		// -------- A tiny manifest reader --------------------------------------
-		// The manifest is a JSON object with one string array:
-		//   { "assemblies": [ "Engine.Managed.dll", ... ] }
-		// The shell only needs the ORDERED list of strings, so it scans for the
-		// "assemblies" member and then reads every JSON string inside the array
-		// that follows. It deliberately does not interpret the names: EngineHost
-		// and the managed layer decide what an assembly means.
+		// The manifest is a YAML document of the engine's configuration subset
+		// (docs/Yaml-Configuration.md), and the one member this shell reads is the
+		// ORDERED list of assemblies:
+		//
+		//     assemblies:
+		//       - Engine.Managed.dll
+		//       - GameAssembly.dll
+		//
+		// The shell links no engine module, so it walks the lines itself rather than
+		// pulling Core/Yaml into the loader: 2-space block style, "- item" entries,
+		// '#' comments, plain or quoted scalars, an optional "---" marker. It
+		// deliberately does not interpret the names - EngineHost and the managed
+		// layer decide what an assembly means - and a line that does not fit is
+		// reported with its LINE NUMBER.
 		bool ReadTextFile(const std::wstring& path, std::string& outText)
 		{
 			HANDLE file = ::CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
@@ -68,101 +77,170 @@ namespace Launch
 			return true;
 		}
 
-		// Skips whitespace and (if present) a UTF-8 BOM at the start.
-		size_t SkipSpace(const std::string& text, size_t pos)
+		// A quoted manifest value is decoded, a plain one is kept as written.
+		bool ReadManifestScalar(const std::string& text, std::string& outValue)
 		{
-			if (pos == 0 && text.size() >= 3 &&
-				static_cast<unsigned char>(text[0]) == 0xEF &&
-				static_cast<unsigned char>(text[1]) == 0xBB &&
-				static_cast<unsigned char>(text[2]) == 0xBF)
-			{
-				pos = 3;
-			}
-			while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r' || text[pos] == '\n'))
-			{
-				++pos;
-			}
-			return pos;
-		}
-
-		bool ReadJsonString(const std::string& text, size_t& pos, std::string& outValue)
-		{
-			pos = SkipSpace(text, pos);
-			if (pos >= text.size() || text[pos] != '"')
-			{
-				return false;
-			}
-			++pos;
 			outValue.clear();
-			while (pos < text.size())
+			if (text.empty())
 			{
-				const char c = text[pos++];
-				if (c == '"')
-				{
-					return true;
-				}
-				if (c == '\\' && pos < text.size())
-				{
-					// The manifest names files; a JSON escape can only be a
-					// separator or a quote. A backslash is kept literally so a
-					// Windows path still means what it says.
-					const char escaped = text[pos++];
-					outValue.push_back(escaped == 'n' ? '\n' : escaped);
-					continue;
-				}
-				outValue.push_back(c);
+				return false;
 			}
-			return false;
+		
+			if (text[0] == '"' || text[0] == '\'')
+			{
+				const char quote = text[0];
+				if (text.size() < 2 || text.back() != quote)
+				{
+					return false;
+				}
+		
+				for (size_t index = 1; index + 1 < text.size(); ++index)
+				{
+					const char character = text[index];
+					if (quote == '"' && character == '\\' && index + 2 < text.size())
+					{
+						const char escaped = text[++index];
+						if (escaped == 'n') { outValue.push_back('\n'); }
+						else if (escaped == 't') { outValue.push_back('\t'); }
+						else { outValue.push_back(escaped); }
+						continue;
+					}
+					if (quote == '\'' && character == '\'' && index + 2 < text.size() && text[index + 1] == '\'')
+					{
+						outValue.push_back('\'');
+						++index;
+						continue;
+					}
+					outValue.push_back(character);
+				}
+				return true;
+			}
+		
+			outValue = text;
+			return true;
 		}
-
-		bool ParseManifest(const std::string& text, std::vector<std::string>& outAssemblies)
+		
+		// Reads the "assemblies:" sequence out of the manifest. Every failure names the
+		// line number, because that is what the person editing the file needs.
+		bool ParseManifest(const std::string& text, std::vector<std::string>& outAssemblies, std::string& outError)
 		{
-			const size_t memberPosition = text.find("\"assemblies\"");
-			if (memberPosition == std::string::npos)
+			outError.clear();
+		
+			size_t lineStart = 0;
+			uint32_t lineNumber = 0;
+			bool bInAssemblies = false;
+			bool bSawAssemblies = false;
+			bool bSawContent = false;
+		
+			while (lineStart <= text.size())
 			{
-				return false;
-			}
-
-			size_t pos = text.find('[', memberPosition);
-			if (pos == std::string::npos)
-			{
-				return false;
-			}
-			++pos;
-
-			for (;;)
-			{
-				pos = SkipSpace(text, pos);
-				if (pos >= text.size())
+				++lineNumber;
+				size_t lineEnd = text.find('\n', lineStart);
+				const bool bLastLine = (lineEnd == std::string::npos);
+				if (bLastLine) { lineEnd = text.size(); }
+		
+				std::string line = text.substr(lineStart, lineEnd - lineStart);
+				lineStart = bLastLine ? (text.size() + 1) : (lineEnd + 1);
+		
+				// A UTF-8 BOM is the editor's stamp, not content.
+				if (lineNumber == 1 && line.size() >= 3 &&
+					static_cast<unsigned char>(line[0]) == 0xEF &&
+					static_cast<unsigned char>(line[1]) == 0xBB &&
+					static_cast<unsigned char>(line[2]) == 0xBF)
 				{
-					return false;
+					line.erase(0, 3);
 				}
-				if (text[pos] == ']')
+		
+				// Comments: '#' at the start of the line or after whitespace, outside quotes.
+				bool bInDoubleQuote = false;
+				bool bInSingleQuote = false;
+				size_t commentStart = std::string::npos;
+				for (size_t index = 0; index < line.size(); ++index)
 				{
-					return true;
+					const char character = line[index];
+					if (bInDoubleQuote)
+					{
+						if (character == '\\') { ++index; continue; }
+						if (character == '"') { bInDoubleQuote = false; }
+						continue;
+					}
+					if (bInSingleQuote)
+					{
+						if (character == '\'') { bInSingleQuote = false; }
+						continue;
+					}
+					if (character == '"') { bInDoubleQuote = true; }
+					else if (character == '\'') { bInSingleQuote = true; }
+					else if (character == '#' && (index == 0 || line[index - 1] == ' '))
+					{
+						commentStart = index;
+						break;
+					}
 				}
-				if (text[pos] == ',')
+				if (commentStart != std::string::npos)
 				{
-					++pos;
+					line.erase(commentStart);
+				}
+		
+				// Trim both ends; a trailing CR belongs to the line ending, not the text.
+				size_t contentBegin = 0;
+				size_t contentEnd = line.size();
+				while (contentBegin < contentEnd && (line[contentBegin] == ' ' || line[contentBegin] == '\t')) { ++contentBegin; }
+				while (contentEnd > contentBegin &&
+					(line[contentEnd - 1] == ' ' || line[contentEnd - 1] == '\t' || line[contentEnd - 1] == '\r'))
+				{
+					--contentEnd;
+				}
+				const std::string content = line.substr(contentBegin, contentEnd - contentBegin);
+				if (content.empty())
+				{
 					continue;
 				}
-
-				std::string value;
-				if (!ReadJsonString(text, pos, value))
+		
+				if (content == "---")
 				{
-					return false;
+					if (bSawContent)
+					{
+						outError = "line " + std::to_string(lineNumber) + ": multi-document files are not part of the format";
+						return false;
+					}
+					continue;
 				}
-				if (!value.empty())
+				bSawContent = true;
+		
+				if (bInAssemblies)
 				{
-					outAssemblies.push_back(value);
+					if (content.size() >= 2 && content[0] == '-' && content[1] == ' ')
+					{
+						std::string value;
+						if (!ReadManifestScalar(content.substr(2), value) || value.empty())
+						{
+							outError = "line " + std::to_string(lineNumber) + ": an assembly name is not a valid scalar";
+							return false;
+						}
+						outAssemblies.push_back(value);
+						continue;
+					}
+					bInAssemblies = false;
 				}
-
-				pos = SkipSpace(text, pos);
-				if (pos < text.size() && text[pos] == ',')
+		
+				if (content == "assemblies:")
 				{
-					++pos;
+					bInAssemblies = true;
+					bSawAssemblies = true;
+					continue;
 				}
+		
+				// Any other member of the manifest is not this shell's business, but it must
+				// not silently swallow the list: the scan simply continues.
 			}
+		
+			if (!bSawAssemblies)
+			{
+				outError = "the document has no 'assemblies:' sequence";
+				return false;
+			}
+			return true;
 		}
 
 		// -------- Paths ------------------------------------------------------
@@ -260,9 +338,6 @@ namespace Launch
 			std::vector<EngineHostInputStep> inputSteps;
 			std::vector<uint32_t> captureFrames;
 			std::vector<std::string> capturePaths;
-			uint32_t uKeyCursorMilliseconds = 800;
-			uint32_t uMouseCursorMilliseconds = 800;
-			uint32_t uResizeCursorMilliseconds = 1500;
 		};
 
 		const wchar_t* ValueOf(const wchar_t* pArgument, const wchar_t* pOption)
@@ -388,12 +463,11 @@ namespace Launch
 					{
 						const uint32_t uVirtualKey = static_cast<uint32_t>(wcstoul(fields[0].c_str(), nullptr, 0));
 						const uint32_t uHold = static_cast<uint32_t>(wcstoul(fields[1].c_str(), nullptr, 10));
-						uint32_t uStart = options.uKeyCursorMilliseconds;
+						uint32_t uStart = UINT32_MAX;
 						if (fields.size() >= 3)
 						{
 							uStart = static_cast<uint32_t>(wcstoul(fields[2].c_str(), nullptr, 10));
 						}
-						options.uKeyCursorMilliseconds = uStart + uHold + 300u;
 						AddInputStep(options, 0u, uVirtualKey, uHold, uStart);
 					}
 				}
@@ -405,12 +479,11 @@ namespace Launch
 					{
 						const int32_t nX = static_cast<int32_t>(wcstol(fields[0].c_str(), nullptr, 10));
 						const int32_t nY = static_cast<int32_t>(wcstol(fields[1].c_str(), nullptr, 10));
-						uint32_t uStart = options.uMouseCursorMilliseconds;
+						uint32_t uStart = UINT32_MAX;
 						if (fields.size() >= 3)
 						{
 							uStart = static_cast<uint32_t>(wcstoul(fields[2].c_str(), nullptr, 10));
 						}
-						options.uMouseCursorMilliseconds = uStart + 100u;
 						AddInputStep(options, 1u, static_cast<uint32_t>(nX), static_cast<uint32_t>(nY), uStart);
 					}
 				}
@@ -425,12 +498,11 @@ namespace Launch
 					{
 						const uint32_t uWidth = static_cast<uint32_t>(wcstoul(sizePart.substr(0, nSeparator).c_str(), nullptr, 10));
 						const uint32_t uHeight = static_cast<uint32_t>(wcstoul(sizePart.substr(nSeparator + 1).c_str(), nullptr, 10));
-						uint32_t uStart = options.uResizeCursorMilliseconds;
+						uint32_t uStart = UINT32_MAX;
 						if (nStartIndex != std::wstring::npos)
 						{
 							uStart = static_cast<uint32_t>(wcstoul(sizeText.substr(nStartIndex + 1).c_str(), nullptr, 10));
 						}
-						options.uResizeCursorMilliseconds = uStart + 500u;
 						AddInputStep(options, 2u, uWidth, uHeight, uStart);
 					}
 				}
@@ -533,9 +605,11 @@ namespace Launch
 		}
 
 		std::vector<std::string> assemblies;
-		if (!ParseManifest(sManifestText, assemblies))
+		std::string sManifestError;
+		if (!ParseManifest(sManifestText, assemblies, sManifestError))
 		{
-			fwprintf(stderr, L"Launch: the manifest '%ls' does not carry an \"assemblies\" array.\n", sManifestPath.c_str());
+			fwprintf(stderr, L"Launch: the manifest '%ls' could not be read: %hs\n",
+				sManifestPath.c_str(), sManifestError.c_str());
 			return 1;
 		}
 
@@ -551,33 +625,12 @@ namespace Launch
 		LaunchOptions options;
 		ParseCommandLine(nArgumentCount, pArguments, options);
 
-		std::string sRuntimeConfig = options.sRuntimeConfig;
-		if (sRuntimeConfig.empty())
-		{
-			const std::wstring candidate = JoinPath(sExecutableDirectory, L"Launch.runtimeconfig.json");
-			if (FileExists(candidate))
-			{
-				sRuntimeConfig = WideToUtf8(candidate);
-			}
-		}
-
-		std::string sDotNetRoot = options.sDotNetRoot;
-		if (sDotNetRoot.empty())
-		{
-			const std::wstring candidates[] = {
-				JoinPath(sExecutableDirectory, L"dotnet\\runtime\\10.0.10"),
-				JoinPath(sExecutableDirectory, L"..\\..\\..\\Engine\\Binaries\\dotnet\\runtime\\10.0.10"),
-				JoinPath(sExecutableDirectory, L"..\\..\\..\\..\\Engine\\Binaries\\dotnet\\runtime\\10.0.10"),
-			};
-			for (const std::wstring& candidate : candidates)
-			{
-				if (DirectoryExists(JoinPath(candidate, L"host")))
-				{
-					sDotNetRoot = WideToUtf8(candidate);
-					break;
-				}
-			}
-		}
+		// The .NET root and the runtimeconfig are PATH CONFIGURATION: the
+		// engine resolves them from Resource/VspPaths.yaml (dotNetRootCandidates,
+		// runtimeConfigFileName). Launch only forwards an explicit command-line
+		// override; it has no built-in file name of its own.
+		const std::string& sRuntimeConfig = options.sRuntimeConfig;
+		const std::string& sDotNetRoot = options.sDotNetRoot;
 
 		EngineHostConfig config = {};
 		config.structSize = sizeof(EngineHostConfig);

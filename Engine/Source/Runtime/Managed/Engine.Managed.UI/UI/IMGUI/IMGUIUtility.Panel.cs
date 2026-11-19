@@ -26,7 +26,7 @@ namespace VspEngine.UI.IMGUI
 			UiRect bounds,
 			string title = "",
 			Font? font = null,
-			float titleHeight = 22.0f,
+			float titleHeight = 0.0f,
 			Color? backgroundFill = null,
 			Color? titleFill = null,
 			bool showBorder = true,
@@ -40,7 +40,8 @@ namespace VspEngine.UI.IMGUI
 
 			Rectangle(bounds, backgroundFill ?? theme.PanelColor);
 
-			float usedTitleHeight = string.IsNullOrEmpty(title) ? 0.0f : titleHeight;
+			float usedTitleHeight = string.IsNullOrEmpty(title) ? 0.0f
+				: (titleHeight > 0.0f ? titleHeight : ConfiguredPanelTitleHeight);
 			if (usedTitleHeight > 0.0f)
 			{
 				UiRect titleBounds = new UiRect(bounds.Left, bounds.Top, bounds.Width, usedTitleHeight);

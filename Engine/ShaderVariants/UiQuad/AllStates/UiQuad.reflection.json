@@ -1,0 +1,121 @@
+{
+  "source": "C:\\Users\\Yulin\\Desktop\\Project\\VspEngine\\Assembly\\Assets\\Shaders\\UiQuad.vsf",
+  "shader": "Assembly/UiQuad",
+  "stageCount": 2,
+  "stages": [
+  {
+    "stage": "vertex",
+    "entryPoint": "UiPassVertex",
+    "pass": "Pass0",
+    "lightMode": "Forward",
+    "inputs": [
+      {
+        "name": "in.var.POSITION",
+        "location": 0,
+        "builtIn": false,
+        "class": "vector",
+        "components": 2,
+        "byteSize": 8
+      },
+      {
+        "name": "in.var.TEXCOORD0",
+        "location": 1,
+        "builtIn": false,
+        "class": "vector",
+        "components": 2,
+        "byteSize": 8
+      },
+      {
+        "name": "in.var.COLOR",
+        "location": 2,
+        "builtIn": false,
+        "class": "vector",
+        "components": 4,
+        "byteSize": 16
+      }
+    ],
+    "outputs": [
+      {
+        "name": "out.var.TEXCOORD0",
+        "location": 0,
+        "builtIn": false,
+        "class": "vector",
+        "components": 2,
+        "byteSize": 8
+      },
+      {
+        "name": "out.var.COLOR",
+        "location": 1,
+        "builtIn": false,
+        "class": "vector",
+        "components": 4,
+        "byteSize": 16
+      },
+      {
+        "name": "",
+        "location": 0,
+        "builtIn": true,
+        "class": "vector",
+        "components": 4,
+        "byteSize": 16
+      }
+    ],
+    "resources": [],
+    "constantBuffers": [],
+    "inputCount": 3,
+    "outputCount": 3,
+    "resourceCount": 0,
+    "constantBufferCount": 0,
+    "constantBufferMemberCount": 0,
+    "largestConstantBufferByteSize": 0
+  },
+  {
+    "stage": "fragment",
+    "entryPoint": "UiPassFragment",
+    "pass": "Pass0",
+    "lightMode": "Forward",
+    "inputs": [
+      {
+        "name": "in.var.TEXCOORD0",
+        "location": 0,
+        "builtIn": false,
+        "class": "vector",
+        "components": 2,
+        "byteSize": 8
+      },
+      {
+        "name": "in.var.COLOR",
+        "location": 1,
+        "builtIn": false,
+        "class": "vector",
+        "components": 4,
+        "byteSize": 16
+      }
+    ],
+    "outputs": [
+      {
+        "name": "out.var.SV_Target0",
+        "location": 0,
+        "builtIn": false,
+        "class": "vector",
+        "components": 4,
+        "byteSize": 16
+      }
+    ],
+    "resources": [
+      { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1, "elementByteSize": 32 },
+      { "name": "BindlessTextures", "kind": "sampledImage", "set": 1, "binding": 0, "descriptorCount": 0, "elementByteSize": 0 },
+      { "name": "BindlessSampler", "kind": "sampler", "set": 0, "binding": 3, "descriptorCount": 1, "elementByteSize": 0 }
+    ],
+    "constantBuffers": [
+      { "name": "VspPreDraw", "set": 0, "binding": 1, "byteSize": 32, "members": [{ "name": "TintColor", "offset": 0, "byteSize": 16 }, { "name": "DrawParameters", "offset": 16, "byteSize": 16 }] }
+    ],
+    "inputCount": 2,
+    "outputCount": 1,
+    "resourceCount": 3,
+    "constantBufferCount": 1,
+    "constantBufferMemberCount": 2,
+    "largestConstantBufferByteSize": 32
+  }
+  ]
+}

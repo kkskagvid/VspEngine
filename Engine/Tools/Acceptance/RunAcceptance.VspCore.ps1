@@ -58,7 +58,7 @@ Enable-VulkanValidationWhenAvailable $repositoryRoot
 # (--silent/--frames/--fixed-delta-time/--width/--height); it does not parse the
 # scheduled-input/capture/resize switches, so a run started with them uses the
 # host's defaults. Keeping them here records the schedule the checks expect until
-# the host's automation hook (launch.json's startup steps) drives it again.
+# the host's automation hook (launch.yaml's startup steps) drives it again.
 #
 # A SHORT run is enough: what is being checked is what the engine answers while it
 # starts, not what a frame shows. 90 frames of the fixed step is a second and a half
@@ -122,8 +122,12 @@ Add-CoreCheck "the directional light answered its known-answer checks" (
     (Test-LogContains $runLog "\[PASS\] where a light stands does not change the direction it travels") -and
     (Test-LogContains $runLog "\[PASS\] a directional light's light does not attenuate with distance"))
 
-# ---- The editor LAUNCH POLICY, which is native code in VspCore ----
-Add-CoreCheck "the editor engine self-test passed every check" (Test-LogContains $runLog "SUMMARY: 13 of 13 check.s. passed")
+# ---- The native editor engine ----
+# The native EditorEngine (and its 13-check launch-policy self-test) was removed with
+# the EngineHost refactor: no engine source string and no current run log carries it,
+# so there is nothing left in a Launch_Game run for this script to assert. The editor
+# is now a MANAGED application; what it checks is asserted by the editor scripts.
+# (Kept as a comment rather than a check: re-adding the engine feature is not a fix.)
 
 $coreChecks | Format-Table -AutoSize
 $failedCoreChecks = @($coreChecks | Where-Object { -not $_.Pass })

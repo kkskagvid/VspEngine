@@ -1,111 +1,67 @@
 #include "Core/RuntimePCH.h"
 
+#include "Core/Config.h"
+#include "Core/EngineServices.h"
+#include "Core/Logging/Log.h"
 #include "Core/PlatformMisc.h"
 #include "Resource/VspPaths.h"
-#include "Core/EngineServices.h"
-#include "Core/Json/JsonReader.h"
-#include "Core/Logging/Log.h"
 
 namespace Vsp
 {
 	static constexpr const char* kLogTag = "VspPaths";
 
+	// The key the VspPaths.yaml document is stored under in Core/Config.
+	static constexpr const char* k_pConfigFileKey = "VspPaths.yaml";
+
 	namespace
 	{
-		// Default of every configured value. They describe the layout the
-		// repository ships, so a run whose configuration file is missing or
-		// half-written still finds what the stager put next to the executable.
-		const char* const k_pDefaultDotNetRootCandidates[] =
+		// Appends one raw (unresolved) value read from the document. A missing
+		// member is recorded so Initialize can report the WHOLE list at once instead
+		// of one log line per key.
+		bool RequireString(
+			Config& config,
+			const char* pKey,
+			VspString& outValue,
+			ArrayList<VspString>& outMissingKeys)
 		{
-			// A self-contained run directory carries the runtime itself.
-			"Binaries\\dotnet\\runtime10.0.10",
-			// A run started out of the build tree uses the repository's copy.
-			"..\\..\\..\\..\\Engine\\Binaries\\dotnet\\runtime\\10.0.10",
-			".\\Engine\\Binaries\\dotnet\\runtime\\10.0.10",
-			"Binaries\\dotnet\\runtime\\10.0.10",
-		};
-		const char* const k_pDefaultDotNetHostDirectoryName = "host";
-		const char* const k_pDefaultDotNetHostLibraryFileName = "nethost.dll";
+			if (!config.Has(k_pConfigFileKey, pKey))
+			{
+				outMissingKeys.Add(VspString(pKey));
+				return false;
+			}
 
-		const char* const k_pDefaultEngineAssemblyFileName = "Engine.Managed.dll";
-		const char* const k_pDefaultGameAssemblyFileName = "GameAssembly.dll";
-		const char* const k_pDefaultRuntimeConfigFileName = "Launch.runtimeconfig.json";
-		const char* const k_pDefaultAssemblyDirectoryCandidates[] = { "." };
+			const VspString sValue = config.GetString(k_pConfigFileKey, pKey);
+			if (sValue.IsEmpty())
+			{
+				outMissingKeys.Add(VspString(pKey));
+				return false;
+			}
 
-		const char* const k_pDefaultShaderDirectoryName = "Shaders";
-		const char* const k_pDefaultShaderContainerFileExtension = ".vsfo";
-
-		const char* const k_pDefaultUiLayoutDirectoryName = "Ui";
-		const char* const k_pDefaultLocaleDirectoryName = "Locales";
-		const char* const k_pDefaultLocaleFileExtension = ".json";
-
-		const char* const k_pDefaultFontDirectoryName = "Fonts";
-		const char* const k_pDefaultFontDirectoryCandidates[] =
-		{
-			"..\\..\\..\\..\\Engine\\Resources\\Fonts",
-			".\\Engine\\Resources\\Fonts",
-		};
-		const char* const k_pDefaultFontFileExtensions[] = { ".ttf", ".otf" };
-		const char* const k_pDefaultSystemFontFileNames[] =
-		{
-			"msyh.ttc", "msyh.ttf", "simhei.ttf", "simsun.ttc", "meiryo.ttc",
-			"malgun.ttf", "segoeui.ttf", "arial.ttf", "seguisym.ttf",
-		};
-
-		const char* const k_pDefaultLogDirectoryName = ".";
-
-		// The engine's own configuration directory and the files in it. The
-		// directory is an ASSET like the others (resolved against the executable
-		// directory, then against the repository root), so a run started out of
-		// the build tree reads the repository's own copy.
-		const char* const k_pDefaultResourceDirectoryName = "Resource";
-
-		const char* const k_pDefaultVulkanLoaderRelativePaths[] =
-		{
-			"..\\..\\..\\..\\Engine\\Source\\Thirdparty\\Vulkan\\Bin\\vulkan-1.dll",
-			"vulkan-1.dll",
-		};
-
-		const char* const k_pDefaultDxcIncludeRoots[] =
-		{
-			"..\\..\\..\\..\\Engine\\Source\\Thirdparty\\dxc\\inc",
-			".\\Engine\\Source\\Thirdparty\\dxc\\inc",
-		};
-		const char* const k_pDefaultCompilerBinaryRelativePaths[] =
-		{
-			"..\\..\\..\\..\\Engine\\Source\\Thirdparty\\dxc\\bin\\dxcompiler.dll",
-			".\\Engine\\Source\\Thirdparty\\dxc\\bin\\dxcompiler.dll",
-			"dxcompiler.dll",
-		};
-		const char* const k_pDefaultBuiltinLibraryDirectoryName = "Builtin";
-		const char* const k_pDefaultBuiltinLibraryRelativePaths[] =
-		{
-			"..\\..\\..\\..\\Engine\\Shaders\\Builtin",
-			"Builtin",
-		};
-		const char* const k_pDefaultDxcRootEnvironmentVariables[] = { "VSP_DXC_ROOT", "DXC_ROOT" };
-		const char* const k_pDefaultVulkanSdkEnvironmentVariables[] = { "VULKAN_SDK" };
-		const char* const k_pDefaultDxcIncludeSubdirectories[] = { "inc" };
-		const char* const k_pDefaultVulkanSdkIncludeSubdirectories[] = { "Include\\dxc", "Include" };
-		const char* const k_pDefaultVulkanSdkBinarySubdirectories[] = { "Bin" };
-
-		// True for a member name the configuration treats as a comment. A member
-		// whose name starts with '_' is documentation inside the JSON, so a reader
-		// skips it instead of reporting an unknown key - and a section that is
-		// nothing but comments counts as no section at all.
-		bool IsCommentMemberName(const VspString& sMemberName)
-		{
-			const char* pText = sMemberName.GetData();
-			return pText != nullptr && pText[0] == '_';
+			outValue = sValue;
+			return true;
 		}
 
-		// Appends a null-terminated list of defaults to an array.
-		void AppendDefaults(ArrayList<VspString>& outValues, const char* const* ppDefaults, size_t nDefaultCount)
+		bool RequireStringArray(
+			Config& config,
+			const char* pKey,
+			ArrayList<VspString>& outValues,
+			ArrayList<VspString>& outMissingKeys)
 		{
-			for (size_t nIndex = 0; nIndex < nDefaultCount; ++nIndex)
+			if (!config.Has(k_pConfigFileKey, pKey))
 			{
-				outValues.Add(VspString(ppDefaults[nIndex]));
+				outMissingKeys.Add(VspString(pKey));
+				return false;
 			}
+
+			const ArrayList<VspString> values = config.GetStringArray(k_pConfigFileKey, pKey);
+			if (values.IsEmpty())
+			{
+				outMissingKeys.Add(VspString(pKey));
+				return false;
+			}
+
+			outValues = values;
+			return true;
 		}
 	}
 
@@ -115,72 +71,6 @@ namespace Vsp
 		// reports a lookup from any thread but the one that created it, and is
 		// destroyed explicitly by EngineServices::ShutdownAll().
 		return EngineServices::GetService<VspPaths>("VspPaths");
-	}
-
-	// -------------------------------------------------------------------------
-	// Defaults
-	// -------------------------------------------------------------------------
-
-	void VspPaths::ApplyDefaults()
-	{
-		m_sDotNetHostDirectoryName = k_pDefaultDotNetHostDirectoryName;
-		m_sDotNetHostLibraryFileName = k_pDefaultDotNetHostLibraryFileName;
-		m_sEngineAssemblyFileName = k_pDefaultEngineAssemblyFileName;
-		m_sGameAssemblyFileName = k_pDefaultGameAssemblyFileName;
-		m_sRuntimeConfigFileName = k_pDefaultRuntimeConfigFileName;
-		m_sShaderDirectoryName = k_pDefaultShaderDirectoryName;
-		m_sShaderContainerFileExtension = k_pDefaultShaderContainerFileExtension;
-		m_sUiLayoutDirectoryName = k_pDefaultUiLayoutDirectoryName;
-		m_sLocaleDirectoryName = k_pDefaultLocaleDirectoryName;
-		m_sLocaleFileExtension = k_pDefaultLocaleFileExtension;
-		m_sFontDirectoryName = k_pDefaultFontDirectoryName;
-		m_sLogDirectoryName = k_pDefaultLogDirectoryName;
-		m_sResourceDirectoryName = k_pDefaultResourceDirectoryName;
-		m_sLaunchConfigurationFileName = k_pLaunchConfigurationFileName;
-		m_sEngineConfigurationFileName = k_pEngineConfigurationFileName;
-
-		m_DotNetRootCandidates.Clear();
-		AppendDefaults(m_DotNetRootCandidates, k_pDefaultDotNetRootCandidates,
-			sizeof(k_pDefaultDotNetRootCandidates) / sizeof(k_pDefaultDotNetRootCandidates[0]));
-
-		m_AssemblyDirectoryCandidates.Clear();
-		AppendDefaults(m_AssemblyDirectoryCandidates, k_pDefaultAssemblyDirectoryCandidates,
-			sizeof(k_pDefaultAssemblyDirectoryCandidates) / sizeof(k_pDefaultAssemblyDirectoryCandidates[0]));
-
-		m_FontDirectoryCandidates.Clear();
-		AppendDefaults(m_FontDirectoryCandidates, k_pDefaultFontDirectoryCandidates,
-			sizeof(k_pDefaultFontDirectoryCandidates) / sizeof(k_pDefaultFontDirectoryCandidates[0]));
-
-		m_FontFileExtensions.Clear();
-		AppendDefaults(m_FontFileExtensions, k_pDefaultFontFileExtensions,
-			sizeof(k_pDefaultFontFileExtensions) / sizeof(k_pDefaultFontFileExtensions[0]));
-
-		m_SystemFontFileNames.Clear();
-		AppendDefaults(m_SystemFontFileNames, k_pDefaultSystemFontFileNames,
-			sizeof(k_pDefaultSystemFontFileNames) / sizeof(k_pDefaultSystemFontFileNames[0]));
-
-		m_VulkanLoaderRelativePaths.Clear();
-		AppendDefaults(m_VulkanLoaderRelativePaths, k_pDefaultVulkanLoaderRelativePaths,
-			sizeof(k_pDefaultVulkanLoaderRelativePaths) / sizeof(k_pDefaultVulkanLoaderRelativePaths[0]));
-
-		m_HlslCompilerPaths = HlslCompilerPaths();
-		AppendDefaults(m_HlslCompilerPaths.DxcIncludeRoots, k_pDefaultDxcIncludeRoots,
-			sizeof(k_pDefaultDxcIncludeRoots) / sizeof(k_pDefaultDxcIncludeRoots[0]));
-		AppendDefaults(m_HlslCompilerPaths.CompilerBinaryPaths, k_pDefaultCompilerBinaryRelativePaths,
-			sizeof(k_pDefaultCompilerBinaryRelativePaths) / sizeof(k_pDefaultCompilerBinaryRelativePaths[0]));
-		AppendDefaults(m_HlslCompilerPaths.BuiltinLibraryDirectories, k_pDefaultBuiltinLibraryRelativePaths,
-			sizeof(k_pDefaultBuiltinLibraryRelativePaths) / sizeof(k_pDefaultBuiltinLibraryRelativePaths[0]));
-		m_HlslCompilerPaths.BuiltinLibraryDirectoryName = k_pDefaultBuiltinLibraryDirectoryName;
-		AppendDefaults(m_HlslCompilerPaths.DxcRootEnvironmentVariables, k_pDefaultDxcRootEnvironmentVariables,
-			sizeof(k_pDefaultDxcRootEnvironmentVariables) / sizeof(k_pDefaultDxcRootEnvironmentVariables[0]));
-		AppendDefaults(m_HlslCompilerPaths.VulkanSdkEnvironmentVariables, k_pDefaultVulkanSdkEnvironmentVariables,
-			sizeof(k_pDefaultVulkanSdkEnvironmentVariables) / sizeof(k_pDefaultVulkanSdkEnvironmentVariables[0]));
-		AppendDefaults(m_HlslCompilerPaths.DxcIncludeSubdirectories, k_pDefaultDxcIncludeSubdirectories,
-			sizeof(k_pDefaultDxcIncludeSubdirectories) / sizeof(k_pDefaultDxcIncludeSubdirectories[0]));
-		AppendDefaults(m_HlslCompilerPaths.VulkanSdkIncludeSubdirectories, k_pDefaultVulkanSdkIncludeSubdirectories,
-			sizeof(k_pDefaultVulkanSdkIncludeSubdirectories) / sizeof(k_pDefaultVulkanSdkIncludeSubdirectories[0]));
-		AppendDefaults(m_HlslCompilerPaths.VulkanSdkBinarySubdirectories, k_pDefaultVulkanSdkBinarySubdirectories,
-			sizeof(k_pDefaultVulkanSdkBinarySubdirectories) / sizeof(k_pDefaultVulkanSdkBinarySubdirectories[0]));
 	}
 
 	// -------------------------------------------------------------------------
@@ -242,7 +132,6 @@ namespace Vsp
 
 	bool VspPaths::Initialize(const VspString& sExplicitFilePath)
 	{
-		ApplyDefaults();
 		m_bIsLoaded = false;
 		m_sConfigurationFilePath = VspString();
 		m_sExecutableDirectory = PlatformMisc::GetExecutableDirectoryPath();
@@ -251,16 +140,40 @@ namespace Vsp
 		VspString sFilePath;
 		if (!FindConfigurationFile(sExplicitFilePath, sFilePath))
 		{
-			LOG_INFO(kLogTag,
-				"No path configuration was found (looked next to the executable {} and under Config/ of its parents); every path keeps its built-in default.",
-				m_sExecutableDirectory.GetData());
+			LOG_ERROR(kLogTag,
+				"No path configuration '{}' was found (looked next to the executable {} and under Config/ of its parents); "
+				"the engine cannot run without it.",
+				k_pConfigurationFileName, m_sExecutableDirectory.GetData());
 			return false;
 		}
 
-		uint32 uMismatchedMemberCount = 0;
-		if (!ReadConfiguration(sFilePath, uMismatchedMemberCount))
+		// The document is loaded into Core/Config under its own file name, so every
+		// other module reads the SAME parsed copy through Config rather than
+		// re-parsing the file (or shipping a second set of defaults).
+		Config& config = Config::Get();
+		VspString sErrorText;
+		if (!config.LoadFileAtPath(k_pConfigFileKey, sFilePath, sErrorText))
 		{
-			// ReadConfiguration logged the reason; the defaults stay in place.
+			LOG_ERROR(kLogTag, "The path configuration '{}' could not be read: {}",
+				sFilePath.GetData(), sErrorText.GetData());
+			return false;
+		}
+
+		ArrayList<VspString> missingKeys;
+		if (!ReadConfiguration(sFilePath, missingKeys))
+		{
+			VspString sMissingList;
+			for (size_t nKeyIndex = 0; nKeyIndex < missingKeys.GetSize(); ++nKeyIndex)
+			{
+				if (!sMissingList.IsEmpty())
+				{
+					sMissingList.Append(", ");
+				}
+				sMissingList.Append(missingKeys[nKeyIndex]);
+			}
+			LOG_ERROR(kLogTag,
+				"The path configuration '{}' is missing {} required member(s): {}; the engine cannot run with it.",
+				sFilePath.GetData(), static_cast<uint32>(missingKeys.GetSize()), sMissingList.GetData());
 			return false;
 		}
 
@@ -268,194 +181,83 @@ namespace Vsp
 		m_bIsLoaded = true;
 		LOG_INFO(kLogTag, "Path configuration '{}' loaded (executable directory {}).",
 			sFilePath.GetData(), m_sExecutableDirectory.GetData());
-
-		if (uMismatchedMemberCount > 0)
-		{
-			LOG_WARNING(kLogTag,
-				"{} member(s) of '{}' are missing or are not of the type they should be; those keep their built-in default.",
-				uMismatchedMemberCount, sFilePath.GetData());
-		}
 		return true;
 	}
 
-	void VspPaths::ReadStringMember(
-		const JsonValue& object,
-		const char* pMemberName,
-		VspString& outValue,
-		uint32& outMismatchedMemberCount) const
+	bool VspPaths::ReadConfiguration(const VspString& sFilePath, ArrayList<VspString>& outMissingKeys)
 	{
-		const JsonValue& member = object[pMemberName];
-		if (member.GetType() != JsonValue::Type::String)
-		{
-			++outMismatchedMemberCount;
-			return;
-		}
-		outValue = member.GetString();
-	}
-
-	void VspPaths::ReadStringArrayMember(
-		const JsonValue& object,
-		const char* pMemberName,
-		ArrayList<VspString>& outValues,
-		uint32& outMismatchedMemberCount) const
-	{
-		const JsonValue& member = object[pMemberName];
-		if (!member.IsArray())
-		{
-			++outMismatchedMemberCount;
-			return;
-		}
-
-		ArrayList<VspString> readValues;
-		for (uint32 uElementIndex = 0; uElementIndex < member.GetElementCount(); ++uElementIndex)
-		{
-			const JsonValue& element = member.GetElement(uElementIndex);
-			if (element.GetType() != JsonValue::Type::String)
-			{
-				++outMismatchedMemberCount;
-				continue;
-			}
-			readValues.Add(element.GetString());
-		}
-
-		// An empty array is a configuration that means "nothing", which is not a
-		// usable layout: it keeps the default instead of disabling the lookup.
-		if (readValues.IsEmpty())
-		{
-			++outMismatchedMemberCount;
-			return;
-		}
-		outValues = readValues;
-	}
-
-	void VspPaths::ReadHlslCompilerPaths(const JsonValue& pathsObject, uint32& outMismatchedMemberCount)
-	{
-		const JsonValue& compilerObject = pathsObject["hlslCompiler"];
-		if (!compilerObject.IsObject())
-		{
-			++outMismatchedMemberCount;
-			return;
-		}
-
-		// The defaults are already in place; a member that is there replaces them.
-		ArrayList<VspString> rawValues;
-
-		rawValues.Clear();
-		ReadStringArrayMember(compilerObject, "dxcIncludeRoots", rawValues, outMismatchedMemberCount);
-		if (!rawValues.IsEmpty())
-		{
-			m_HlslCompilerPaths.DxcIncludeRoots.Clear();
-			for (size_t nIndex = 0; nIndex < rawValues.GetSize(); ++nIndex)
-			{
-				m_HlslCompilerPaths.DxcIncludeRoots.Add(Resolve(rawValues[nIndex]));
-			}
-		}
-
-		rawValues.Clear();
-		ReadStringArrayMember(compilerObject, "compilerBinaryRelativePaths", rawValues, outMismatchedMemberCount);
-		if (!rawValues.IsEmpty())
-		{
-			m_HlslCompilerPaths.CompilerBinaryPaths.Clear();
-			for (size_t nIndex = 0; nIndex < rawValues.GetSize(); ++nIndex)
-			{
-				m_HlslCompilerPaths.CompilerBinaryPaths.Add(Resolve(rawValues[nIndex]));
-			}
-		}
-
-		rawValues.Clear();
-		ReadStringArrayMember(compilerObject, "builtinLibraryRelativePaths", rawValues, outMismatchedMemberCount);
-		if (!rawValues.IsEmpty())
-		{
-			m_HlslCompilerPaths.BuiltinLibraryDirectories.Clear();
-			for (size_t nIndex = 0; nIndex < rawValues.GetSize(); ++nIndex)
-			{
-				m_HlslCompilerPaths.BuiltinLibraryDirectories.Add(Resolve(rawValues[nIndex]));
-			}
-		}
-
-		ReadStringMember(compilerObject, "builtinLibraryDirectoryName",
-			m_HlslCompilerPaths.BuiltinLibraryDirectoryName, outMismatchedMemberCount);
-		ReadStringArrayMember(compilerObject, "dxcRootEnvironmentVariables",
-			m_HlslCompilerPaths.DxcRootEnvironmentVariables, outMismatchedMemberCount);
-		ReadStringArrayMember(compilerObject, "vulkanSdkEnvironmentVariables",
-			m_HlslCompilerPaths.VulkanSdkEnvironmentVariables, outMismatchedMemberCount);
-		ReadStringArrayMember(compilerObject, "dxcIncludeSubdirectories",
-			m_HlslCompilerPaths.DxcIncludeSubdirectories, outMismatchedMemberCount);
-		ReadStringArrayMember(compilerObject, "vulkanSdkIncludeSubdirectories",
-			m_HlslCompilerPaths.VulkanSdkIncludeSubdirectories, outMismatchedMemberCount);
-		ReadStringArrayMember(compilerObject, "vulkanSdkBinarySubdirectories",
-			m_HlslCompilerPaths.VulkanSdkBinarySubdirectories, outMismatchedMemberCount);
-	}
-
-	bool VspPaths::ReadConfiguration(const VspString& sFilePath, uint32& outMismatchedMemberCount)
-	{
-		outMismatchedMemberCount = 0;
-
-		JsonValue root;
-		VspString sErrorText;
-		if (!JsonReader::ParseFile(sFilePath, root, sErrorText))
-		{
-			LOG_ERROR(kLogTag, "The path configuration '{}' could not be read: {}",
-				sFilePath.GetData(), sErrorText.GetData());
-			return false;
-		}
-
-		const JsonValue& pathsObject = root["paths"];
-		if (!pathsObject.IsObject())
-		{
-			LOG_ERROR(kLogTag, "The path configuration '{}' has no 'paths' object; the built-in defaults are used.",
-				sFilePath.GetData());
-			return false;
-		}
+		outMissingKeys.Clear();
+		Config& config = Config::Get();
 
 		// -------- The C# runtime --------
-		ReadStringArrayMember(pathsObject, "dotNetRootCandidates", m_DotNetRootCandidates, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "dotNetHostDirectoryName", m_sDotNetHostDirectoryName, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "dotNetHostLibraryFileName", m_sDotNetHostLibraryFileName, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "engineAssemblyFileName", m_sEngineAssemblyFileName, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "gameAssemblyFileName", m_sGameAssemblyFileName, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "runtimeConfigFileName", m_sRuntimeConfigFileName, outMismatchedMemberCount);
-		ReadStringArrayMember(pathsObject, "assemblyDirectoryCandidates", m_AssemblyDirectoryCandidates, outMismatchedMemberCount);
+		RequireStringArray(config, "paths.dotNetRootCandidates", m_DotNetRootCandidates, outMissingKeys);
+		RequireString(config, "paths.dotNetHostDirectoryName", m_sDotNetHostDirectoryName, outMissingKeys);
+		RequireString(config, "paths.dotNetHostLibraryFileName", m_sDotNetHostLibraryFileName, outMissingKeys);
+		RequireString(config, "paths.engineAssemblyFileName", m_sEngineAssemblyFileName, outMissingKeys);
+		RequireString(config, "paths.gameAssemblyFileName", m_sGameAssemblyFileName, outMissingKeys);
+		RequireString(config, "paths.runtimeConfigFileName", m_sRuntimeConfigFileName, outMissingKeys);
+		RequireStringArray(config, "paths.assemblyDirectoryCandidates", m_AssemblyDirectoryCandidates, outMissingKeys);
 
 		// -------- The engine's assets --------
-		ReadStringMember(pathsObject, "shaderDirectoryName", m_sShaderDirectoryName, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "shaderContainerFileExtension", m_sShaderContainerFileExtension, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "uiLayoutDirectoryName", m_sUiLayoutDirectoryName, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "localeDirectoryName", m_sLocaleDirectoryName, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "localeFileExtension", m_sLocaleFileExtension, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "fontDirectoryName", m_sFontDirectoryName, outMismatchedMemberCount);
-		ReadStringArrayMember(pathsObject, "fontDirectoryCandidates", m_FontDirectoryCandidates, outMismatchedMemberCount);
-		ReadStringArrayMember(pathsObject, "fontFileExtensions", m_FontFileExtensions, outMismatchedMemberCount);
-		ReadStringArrayMember(pathsObject, "systemFontFileNames", m_SystemFontFileNames, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "logDirectoryName", m_sLogDirectoryName, outMismatchedMemberCount);
+		RequireString(config, "paths.shaderDirectoryName", m_sShaderDirectoryName, outMissingKeys);
+		RequireString(config, "paths.shaderContainerFileExtension", m_sShaderContainerFileExtension, outMissingKeys);
+		RequireString(config, "paths.uiLayoutDirectoryName", m_sUiLayoutDirectoryName, outMissingKeys);
+		RequireString(config, "paths.localeDirectoryName", m_sLocaleDirectoryName, outMissingKeys);
+		RequireString(config, "paths.localeFileExtension", m_sLocaleFileExtension, outMissingKeys);
+		RequireString(config, "paths.fontDirectoryName", m_sFontDirectoryName, outMissingKeys);
+		RequireStringArray(config, "paths.fontDirectoryCandidates", m_FontDirectoryCandidates, outMissingKeys);
+		RequireStringArray(config, "paths.fontFileExtensions", m_FontFileExtensions, outMissingKeys);
+		RequireStringArray(config, "paths.systemFontFileNames", m_SystemFontFileNames, outMissingKeys);
+		RequireString(config, "paths.logDirectoryName", m_sLogDirectoryName, outMissingKeys);
 
 		// -------- The engine's own configuration files --------
-		ReadStringMember(pathsObject, "resourceDirectoryName", m_sResourceDirectoryName, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "launchConfigurationFileName", m_sLaunchConfigurationFileName, outMismatchedMemberCount);
-		ReadStringMember(pathsObject, "engineConfigurationFileName", m_sEngineConfigurationFileName, outMismatchedMemberCount);
-		ReadStringArrayMember(pathsObject, "vulkanLoaderRelativePaths", m_VulkanLoaderRelativePaths, outMismatchedMemberCount);
+		RequireString(config, "paths.resourceDirectoryName", m_sResourceDirectoryName, outMissingKeys);
+		RequireString(config, "paths.launchConfigurationFileName", m_sLaunchConfigurationFileName, outMissingKeys);
+		RequireString(config, "paths.engineConfigurationFileName", m_sEngineConfigurationFileName, outMissingKeys);
+		RequireStringArray(config, "paths.vulkanLoaderRelativePaths", m_VulkanLoaderRelativePaths, outMissingKeys);
 
 		// -------- The HLSL cross compiler --------
-		ReadHlslCompilerPaths(pathsObject, outMismatchedMemberCount);
+		// Read RAW here and RESOLVE below: a configured path is relative to the
+		// executable directory, and the compiler consumes ready-to-probe paths.
+		ArrayList<VspString> rawDxcIncludeRoots;
+		ArrayList<VspString> rawCompilerBinaryPaths;
+		ArrayList<VspString> rawBuiltinLibraryDirectories;
+		RequireStringArray(config, "paths.hlslCompiler.dxcIncludeRoots", rawDxcIncludeRoots, outMissingKeys);
+		RequireStringArray(config, "paths.hlslCompiler.compilerBinaryRelativePaths", rawCompilerBinaryPaths, outMissingKeys);
+		RequireStringArray(config, "paths.hlslCompiler.builtinLibraryRelativePaths", rawBuiltinLibraryDirectories, outMissingKeys);
+		RequireString(config, "paths.hlslCompiler.builtinLibraryDirectoryName",
+			m_HlslCompilerPaths.BuiltinLibraryDirectoryName, outMissingKeys);
+		RequireStringArray(config, "paths.hlslCompiler.dxcRootEnvironmentVariables",
+			m_HlslCompilerPaths.DxcRootEnvironmentVariables, outMissingKeys);
+		RequireStringArray(config, "paths.hlslCompiler.vulkanSdkEnvironmentVariables",
+			m_HlslCompilerPaths.VulkanSdkEnvironmentVariables, outMissingKeys);
+		RequireStringArray(config, "paths.hlslCompiler.dxcIncludeSubdirectories",
+			m_HlslCompilerPaths.DxcIncludeSubdirectories, outMissingKeys);
+		RequireStringArray(config, "paths.hlslCompiler.vulkanSdkIncludeSubdirectories",
+			m_HlslCompilerPaths.VulkanSdkIncludeSubdirectories, outMissingKeys);
+		RequireStringArray(config, "paths.hlslCompiler.vulkanSdkBinarySubdirectories",
+			m_HlslCompilerPaths.VulkanSdkBinarySubdirectories, outMissingKeys);
 
-		// A "paths" object that turned out to hold nothing but comments describes
-		// no layout at all, which is worth saying out loud rather than running with
-		// defaults that look configured.
-		uint32 uRealMemberCount = 0;
-		for (uint32 uMemberIndex = 0; uMemberIndex < pathsObject.GetMemberCount(); ++uMemberIndex)
+		m_HlslCompilerPaths.DxcIncludeRoots.Clear();
+		for (size_t nIndex = 0; nIndex < rawDxcIncludeRoots.GetSize(); ++nIndex)
 		{
-			if (!IsCommentMemberName(pathsObject.GetMemberName(uMemberIndex)))
-			{
-				++uRealMemberCount;
-			}
+			m_HlslCompilerPaths.DxcIncludeRoots.Add(Resolve(rawDxcIncludeRoots[nIndex]));
 		}
-		if (uRealMemberCount == 0)
+		m_HlslCompilerPaths.CompilerBinaryPaths.Clear();
+		for (size_t nIndex = 0; nIndex < rawCompilerBinaryPaths.GetSize(); ++nIndex)
 		{
-			LOG_WARNING(kLogTag, "'{}' declares no path at all; every value keeps its built-in default.",
-				sFilePath.GetData());
+			m_HlslCompilerPaths.CompilerBinaryPaths.Add(Resolve(rawCompilerBinaryPaths[nIndex]));
+		}
+		m_HlslCompilerPaths.BuiltinLibraryDirectories.Clear();
+		for (size_t nIndex = 0; nIndex < rawBuiltinLibraryDirectories.GetSize(); ++nIndex)
+		{
+			m_HlslCompilerPaths.BuiltinLibraryDirectories.Add(Resolve(rawBuiltinLibraryDirectories[nIndex]));
 		}
 
-		return true;
+		// A member that is present but a wrong TYPE is reported by Config itself;
+		// the list filled above is what makes Initialize fail, so "the file was
+		// found but describes no layout" is fatal rather than a silent fallback.
+		return outMissingKeys.IsEmpty();
 	}
 
 	// -------------------------------------------------------------------------
@@ -646,9 +448,10 @@ namespace Vsp
 			}
 		}
 
-		// Nothing matched: name the place the stager would have used, so the
-		// caller's error message points at it.
-		return m_DotNetRootCandidates.IsEmpty() ? VspString() : Resolve(m_DotNetRootCandidates[0]);
+		// Nothing matched. Every candidate is configuration; returning the first
+		// one anyway would hand back a path nothing lives at. The caller reports
+		// the empty answer (the run cannot start without a .NET runtime).
+		return VspString();
 	}
 
 	VspString VspPaths::ResolveDotNetHostDirectory() const

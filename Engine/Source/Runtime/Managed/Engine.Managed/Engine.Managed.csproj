@@ -7,14 +7,17 @@
     </PropertyGroup>
 
     <!--
-      THE ONE P/INVOKE EXIT OF THE WHOLE RUNTIME.
+      THE ONE P/INVOKE EXIT OF THE WHOLE RUNTIME, AND IT EXITS THROUGH THE SCRIPT
+      BACKEND.
 
       Engine.Managed.dll is the managed base library and the ONLY assembly that
       declares DllImport: every native export the engine's wrapper layer calls is
-      declared here, against the single dynamic library the engine builds,
-      "EngineHost". The UI wrapper (Engine.Managed.UI) reaches those declares
-      across the assembly boundary rather than declaring its own - that is what
-      makes "no DllImport outside Engine.Managed" a rule a build can check.
+      declared here. They all bind to the intermediate SCRIPT BACKEND C ABI - the
+      native side Runtime/ScriptBackend owns and Runtime/Interop implements - and
+      to the single dynamic library the engine builds, "EngineHost". The UI
+      wrapper (Engine.Managed.UI) reaches those declarations across the assembly
+      boundary rather than declaring its own - that is what makes "no DllImport
+      outside Engine.Managed" a rule a build can check.
     -->
     <ItemGroup>
         <!--

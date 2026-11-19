@@ -132,6 +132,17 @@ namespace VspEngine.Serialization
 						continue;
 					}
 
+					// A '---' document marker OPENS a document and is ignored; a second
+					// one would open another document, which this format does not have.
+					if (text == "---")
+					{
+						if (lines.Count == 0)
+						{
+							continue;
+						}
+						return Fail(lineNumber, "a second '---' document marker is not allowed; a document is one mapping");
+					}
+
 					lines.Add(new YamlLine(indent, text, lineNumber));
 				}
 				return true;
@@ -209,6 +220,14 @@ namespace VspEngine.Serialization
 					if (!TrySplitMember(line.Text, out string key, out string valueText))
 					{
 						return FailValue(line.LineNumber, "expected 'key: value'");
+					}
+
+					// DUPLICATE KEYS ARE AN ERROR: YamlValue.Set would replace the earlier
+					// member silently, and a document whose meaning depends on which
+					// duplicate a reader keeps is not a configuration file.
+					if (mapping.GetMember(key) != null)
+					{
+						return FailValue(line.LineNumber, "duplicate key '" + key + "'");
 					}
 
 					++lineIndex;
@@ -442,6 +461,22 @@ namespace VspEngine.Serialization
 						case 'r': builder.Append('\r'); break;
 						case '"': builder.Append('"'); break;
 						case '\\': builder.Append('\\'); break;
+						case 'u':
+							// The format states the \uXXXX escape; a malformed one keeps the
+							// text it could read rather than swallowing the rest of the line.
+							if (characterIndex + 4 < text.Length &&
+								int.TryParse(text.Substring(characterIndex + 1, 4),
+									System.Globalization.NumberStyles.HexNumber,
+									System.Globalization.CultureInfo.InvariantCulture, out int codePoint))
+							{
+								builder.Append((char)codePoint);
+								characterIndex += 4;
+							}
+							else
+							{
+								builder.Append('u');
+							}
+							break;
 						default: builder.Append(escape); break;
 					}
 				}

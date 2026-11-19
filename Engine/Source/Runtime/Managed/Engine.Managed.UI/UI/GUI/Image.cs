@@ -16,11 +16,20 @@ namespace VspEngine.UI
 	/// </summary>
 	public class Image : UiElement
 	{
+		// THE DEFAULT COLOURS ARE CONFIGURATION (Resource/ui.yaml, "widgets"): a tint
+		// that multiplies a texture, and a border whose alpha 0 means "draw none".
+		// A layout or a caller that assigns its own colour still wins.
+		private static readonly Color DefaultColor =
+			EngineConfiguration.GetColor(EngineConfiguration.UiFileName, "widgets.defaultImageColor");
+
+		internal static readonly Color DefaultBorderColor =
+			EngineConfiguration.GetColor(EngineConfiguration.UiFileName, "widgets.defaultImageBorderColor");
+
 		public Image()
 		{
 			Name = "Image";
-			Color = new Color(1.0f, 1.0f, 1.0f, 1.0f);
-			BorderColor = new Color(0.0f, 0.0f, 0.0f, 0.0f);
+			Color = DefaultColor;
+			BorderColor = DefaultBorderColor;
 		}
 
 		/// <summary>Tint multiplied into the texture (or the fill colour).</summary>
@@ -61,7 +70,7 @@ namespace VspEngine.UI
 		public void ShowRawTexture(Texture2D texture, bool preserveAspectRatio = true)
 		{
 			Texture = texture;
-			Color = new Color(1.0f, 1.0f, 1.0f, 1.0f);
+			Color = DefaultColor;
 			UvMin = Vector2.Zero;
 			UvMax = Vector2.One;
 			PreserveAspectRatio = preserveAspectRatio;

@@ -31,7 +31,7 @@ namespace VspTests
 	/// </summary>
 	public static class EditorUiSelfTest
 	{
-		private const float TitleBarHeight = EditorDockWindow.TitleBarHeight;
+		private static readonly float TitleBarHeight = EditorDockWindow.TitleBarHeight;
 
 		public static int Run(out string reportText)
 		{
@@ -263,7 +263,7 @@ namespace VspTests
 					string createdPath = Path.Combine(assetDirectory, "Level.assets");
 					didDeleteAsset = ProjectAssets.Delete(createdPath, out string _) &&
 						!File.Exists(createdPath) &&
-						!File.Exists(createdPath + ".vmeta") &&
+						!File.Exists(createdPath + AssetMetaDataFile.FileExtension) &&
 						AssetDatabase.List(assetDirectory, out string _).Count == 2;
 				}
 				finally
@@ -276,8 +276,8 @@ namespace VspTests
 			Check(didListAssets, "the project browser lists the assets of the project's asset directory");
 			Check(didDrawRows, "the project browser draws a row for every asset it found");
 			Check(didFilterRows, "the project browser's search filters the rows it draws");
-			Check(didCreateAsset, "the project browser's create operation adds an asset and its .vmeta");
-			Check(didDeleteAsset, "the project browser's delete operation removes an asset and its .vmeta");
+			Check(didCreateAsset, "the project browser's create operation adds an asset and its .meta");
+			Check(didDeleteAsset, "the project browser's delete operation removes an asset and its .meta");
 
 			// -----------------------------------------------------------------
 			// The window chrome, and the editor's own windows

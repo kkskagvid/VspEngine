@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "name": "Vsp/MultiPassTest",
+  "source": "C:\\Users\\Yulin\\Desktop\\Project\\VspEngine\\Engine\\Tools\\Acceptance\\Assets\\MultiPassTest.vsf",
+  "baseName": "MultiPassTest",
+  "renderQueue": 2000,
+  "properties": [
+    { "name": "_ColorMode", "displayName": "Color Mode", "type": "Float", "defaults": [3, 0, 0, 0] },
+    { "name": "_Tint", "displayName": "Tint", "type": "Color", "defaults": [1, 1, 1, 1] }
+  ],
+  "keywordGroups": [
+    { "name": "_TINT_ENABLED", "kind": "variant", "strippable": true, "local": false, "states": ["_", "_TINT_ENABLED"] }
+  ],
+  "passCount": 2,
+  "variantCount": 1,
+  "passes": [
+    { "index": 0, "name": "Forward", "lightMode": "Forward" },
+    { "index": 1, "name": "Tinted", "lightMode": "Forward" }
+  ],
+  "variants": [
+    {
+      "index": 0,
+      "key": "",
+      "keywordStateIndices": [0],
+      "passes": [
+        {
+          "index": 0,
+          "name": "Forward",
+          "lightMode": "Forward",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "PassVertex",
+              "file": "MultiPassTest.Forward.vert.spv",
+              "byteCount": 2396,
+              "inputCount": 3,
+              "outputCount": 4,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 256,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspPerCamera", "kind": "uniformBuffer", "set": 0, "binding": 0, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "PassFragment",
+              "file": "MultiPassTest.Forward.frag.spv",
+              "byteCount": 1632,
+              "inputCount": 2,
+              "outputCount": 1,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 128,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspShadow", "kind": "uniformBuffer", "set": 0, "binding": 7, "descriptorCount": 1 }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "name": "Tinted",
+          "lightMode": "Forward",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "PassVertex",
+              "file": "MultiPassTest.Tinted.vert.spv",
+              "byteCount": 2396,
+              "inputCount": 3,
+              "outputCount": 4,
+              "resourceCount": 2,
+              "constantBufferCount": 2,
+              "largestConstantBufferByteSize": 256,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 },
+                { "name": "VspPerCamera", "kind": "uniformBuffer", "set": 0, "binding": 0, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "PassFragment",
+              "file": "MultiPassTest.Tinted.frag.spv",
+              "byteCount": 876,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 1,
+              "constantBufferCount": 1,
+              "largestConstantBufferByteSize": 112,
+              "resources": [
+                { "name": "VspPreDraw", "kind": "uniformBuffer", "set": 0, "binding": 1, "descriptorCount": 1 }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

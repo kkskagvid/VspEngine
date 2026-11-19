@@ -59,11 +59,16 @@ namespace VspEditor
 		private const int AddComponentDropdownId = 9500;
 		private const int AddComponentButtonId = 9501;
 
-		/// <summary>What the Add Component control can add, in the order it offers them.</summary>
+		// WHAT the inspector can add and which meshes it can assign are the editor's
+		// configuration (Resource/editor.yaml, "catalog"); the ids stay code.
 		private static readonly string[] AddableComponents =
-			{ "Mesh Filter", "Mesh Renderer", "Camera", "Directional Light", "Box Collider", "Sphere Collider", "Rigidbody" };
+			EngineConfiguration.GetStringArray(EngineConfiguration.EditorFileName, "catalog.addableComponents");
 
-		private static readonly string[] BuiltinMeshNames = { "Cube", "Sphere", "Plane" };
+		private static readonly string[] BuiltinMeshNames =
+			EngineConfiguration.GetStringArray(EngineConfiguration.EditorFileName, "catalog.builtinMeshNames");
+
+		private static readonly float AxisLetterWidth =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.inspectorAxisLetterWidth");
 
 		private readonly List<Collider> colliderBuffer = new List<Collider>(4);
 
@@ -520,7 +525,7 @@ namespace VspEditor
 			UiRect row = TakeRow(content, EditorColors.RowHeight);
 			Ui.Label(Font, label, new Vector2(row.Left + 4.0f, row.Top + 3.0f), EditorColors.TextDim);
 
-			const float axisLetterWidth = 12.0f;
+			float axisLetterWidth = AxisLetterWidth;
 			float fieldsLeft = row.Left + EditorColors.FieldNameWidth;
 			float fieldsWidth = MathF.Max(30.0f, row.Width - EditorColors.FieldNameWidth - 4.0f);
 			float fieldWidth = MathF.Max(20.0f, (fieldsWidth - (axisLetterWidth * 3.0f)) / 3.0f);

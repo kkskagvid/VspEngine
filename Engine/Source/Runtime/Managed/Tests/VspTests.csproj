@@ -22,6 +22,9 @@
     <ItemGroup>
         <!-- The tests ask the EDITOR's modules, so they see its internals. -->
         <ProjectReference Include="..\Editor\Editor.csproj" />
+        <!-- The build tool's operations are a library of their own, so its suite
+             references it directly instead of going through an editor seam. -->
+        <ProjectReference Include="..\Engine.BuildTool\Engine.BuildTool.csproj" />
         <ProjectReference Include="..\Engine.Managed\Engine.Managed.csproj" />
         <ProjectReference Include="..\Engine.Managed.UI\Engine.Managed.UI.csproj" />
     </ItemGroup>

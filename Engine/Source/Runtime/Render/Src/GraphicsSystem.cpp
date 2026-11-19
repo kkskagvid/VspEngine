@@ -1,5 +1,6 @@
 #include "Core/RuntimePCH.h"
 
+#include "Core/Config.h"
 #include "Core/EngineServices.h"
 #include "Core/Logging/Log.h"
 #include "Render/GraphicsSystem.h"
@@ -15,6 +16,38 @@ namespace Vsp
 		// reports a lookup from any thread but the one that created it, and is
 		// destroyed explicitly by EngineServices::ShutdownAll().
 		return EngineServices::GetService<GraphicsSystem>("GraphicsSystem");
+	}
+
+	// -------------------------------------------------------------------------
+	// Construction: the builder policy comes from render.yaml
+	// -------------------------------------------------------------------------
+	GraphicsSystem::GraphicsSystem()
+	{
+		Config& config = Config::Get();
+		static constexpr const char* k_pRenderConfigFileName = "render.yaml";
+		if (!config.IsFileLoaded(k_pRenderConfigFileName))
+		{
+			VspString sConfigError;
+			if (!config.LoadFile(k_pRenderConfigFileName, sConfigError))
+			{
+				LOG_ERROR(kLogTag, "The render policy '{}' could not be loaded: {}; no pipeline builder can be created.",
+					k_pRenderConfigFileName, sConfigError.GetData());
+				return;
+			}
+		}
+
+		// The constant in RhiTypes.h documents the handle arithmetic's ceiling;
+		// the configuration decides where inside it this run lives.
+		const uint32 uConfiguredBuilderCount =
+			config.GetUInt32(k_pRenderConfigFileName, "rhi.maxPipelineBuilderCount");
+		m_uMaxPipelineBuilderCount = (uConfiguredBuilderCount < k_nMaxPipelineBuilderCount)
+			? uConfiguredBuilderCount
+			: k_nMaxPipelineBuilderCount;
+		if (m_uMaxPipelineBuilderCount == 0)
+		{
+			LOG_ERROR(kLogTag,
+				"The render policy declares no pipeline-builder limit (rhi.maxPipelineBuilderCount); a pipeline cannot be built.");
+		}
 	}
 
 	// -------------------------------------------------------------------------
@@ -289,9 +322,9 @@ namespace Vsp
 			}
 		}
 
-		if (m_PipelineBuilders.GetSize() >= k_nMaxPipelineBuilderCount)
+		if (m_PipelineBuilders.GetSize() >= m_uMaxPipelineBuilderCount)
 		{
-			LOG_ERROR(kLogTag, "CreatePipelineBuilder: the {} builder limit is reached.", k_nMaxPipelineBuilderCount);
+			LOG_ERROR(kLogTag, "CreatePipelineBuilder: the {} builder limit is reached.", m_uMaxPipelineBuilderCount);
 			return k_nInvalidRhiHandle;
 		}
 

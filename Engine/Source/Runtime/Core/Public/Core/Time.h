@@ -33,8 +33,8 @@ namespace Vsp
 	class RUNTIME_API Time
 	{
 	public:
-		// Longest frame the clock accepts by default, in seconds.
-		static constexpr float k_fDefaultMaximumDeltaSeconds = 0.1f;
+		// The stall clamp and the frame-rate smoothing weight are configuration
+		// (engine.yaml "time"); no default is built into this class.
 
 		// The process-wide clock.
 		static Time& Get();
@@ -116,12 +116,11 @@ namespace Vsp
 		// lifetime, so it has to be able to construct it.
 		friend class EngineServices;
 
-		Time() = default;
+		Time();
 
 		// How far one frame moves the smoothed frame rate towards the frame's
-		// own value: a low weight keeps the readout steady, a high one follows
-		// a hitch quickly.
-		static constexpr float k_fFrameRateSmoothingWeight = 0.1f;
+		// own value (time.frameRateSmoothingWeight).
+		float m_fFrameRateSmoothingWeight = 0.0f;
 
 		// Folds one frame's duration into the smoothed frame rate.
 		void UpdateFramesPerSecond(float fFrameSeconds);
@@ -132,7 +131,7 @@ namespace Vsp
 		float m_fUnscaledElapsedTime = 0.0f;
 		float m_fTimeScale = 1.0f;
 		float m_fFixedDeltaSeconds = 0.0f;
-		float m_fMaximumDeltaSeconds = k_fDefaultMaximumDeltaSeconds;
+		float m_fMaximumDeltaSeconds = 0.0f;
 		float m_fFramesPerSecond = 0.0f;
 		uint64 m_nFrameCount = 0;
 		float m_fFixedDeltaTime = 0.0f;

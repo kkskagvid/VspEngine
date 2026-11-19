@@ -8,7 +8,7 @@
 // they read, which is compiled in as VSP_MANIFEST_FILE_NAME.
 //
 // The shell owns the process (and therefore the main loop); EngineHost.dll is a
-// pure runtime library it loads dynamically. It reads the manifest - a JSON
+// pure runtime library it loads dynamically. It reads the manifest - a YAML
 // string array of managed assembly paths - and passes the names to
 // EngineHost_LoadAssembly one by one, without interpreting them.
 //

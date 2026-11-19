@@ -34,7 +34,7 @@ namespace Hlslcc
 	//                                comment (the vocabulary is part of the
 	//                                builtin library either way)
 	//     --paths <file>             the path configuration this run reads
-	//                                (VspPaths.json)
+	//                                (VspPaths.yaml)
 	//     --builtin-directory <dir>  where the HLSL builtin library lives
 	//                                (default: from the path configuration)
 	//     --reflection-only          only write the reflection/manifest documents
@@ -47,7 +47,7 @@ namespace Hlslcc
 		std::string ShaderFilePath;
 		std::string OutputDirectory;
 
-		// The path configuration (VspPaths.json) this run reads: it says where the
+		// The path configuration (VspPaths.yaml) this run reads: it says where the
 		// DXC headers, dxcompiler.dll and the builtin library live. Empty means
 		// "search for it" (see PathConfiguration).
 		std::string PathConfigurationFile;

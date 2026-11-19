@@ -43,24 +43,23 @@ namespace Assembly.Rendering
     {
         private const uint WhiteTextureSize = 8;
 
-        /// <summary>
-        /// The shader keyword the demo's lit shader uses for its shadow branch. A
-        /// material that sets it resolves to the variant that CONTAINS the shadow
-        /// code, which is what makes "shader variant + ShadowCaster pass" the two
-        /// halves of casting a shadow.
-        /// </summary>
-        private const string ShadowKeyword = "_SHADOWS_ENABLED";
+        // THE SHADER CONTENT NAMES ARE THE PROJECT'S (Config/DemoProject.yaml,
+        // "shading"): the keyword the lit shader's shadow branch is built on, the
+        // engine shadow-caster container the pipeline loads and the LightMode of the
+        // pass a lit draw is recorded with. A project that ships its own shaders
+        // names its own here; changing them is a content change, and it is data.
+        private static string ShadowKeyword => DemoProjectConfig.Current.ShadowKeyword;
 
         /// <summary>Container name of the engine's shadow-caster shader.</summary>
-        private const string EngineShadowShaderName = "ShadowMap";
+        private static string EngineShadowShaderName => DemoProjectConfig.Current.EngineShadowShaderName;
 
         /// <summary>The LightMode of the pass a lit draw is rendered with.</summary>
-        private const string ForwardLightMode = "Forward";
+        private static string ForwardLightMode => DemoProjectConfig.Current.ForwardLightMode;
 
         // -------- Project parameters --------
         // Every value this pipeline draws with - the shader, the light, the
         // ambient fill, the clear colour, the ground, the camera and when the sky
-        // is replaced - comes from Config/DemoProject.json, read once here. The
+        // is replaced - comes from Config/DemoProject.yaml, read once here. The
         // file is the project; this class is only what reads it.
         private readonly DemoProjectConfig project = DemoProjectConfig.Current;
 
@@ -625,8 +624,8 @@ namespace Assembly.Rendering
 
         private bool CreateMeshes()
         {
-            cubeMesh = DemoMesh.CreateUnitCube();
-            groundMesh = DemoMesh.CreateGroundPlane(project.GroundHalfExtent);
+            cubeMesh = DemoMesh.CreateUnitCube(project.CubeColor);
+            groundMesh = DemoMesh.CreateGroundPlane(project.GroundHalfExtent, project.GroundColor);
 
             cubeVertexBuffer = new VertexBuffer((uint)(cubeMesh.Vertices.Length * DemoVertex.Stride));
             cubeIndexBuffer = new IndexBuffer((uint)cubeMesh.Indices.Length);
@@ -829,7 +828,7 @@ namespace Assembly.Rendering
             UiSystem.ImmediateCanvas = hud.LiveCanvas;
 
             // The panel, its buttons and its title are not built in code: they are
-            // the JSON layout Assembly/Assets/Resource/Ui/DemoHud.json, which the engine reads and
+            // the JSON layout Assembly/Assets/Resource/Ui/DemoHud.yaml, which the engine reads and
             // lays out. This HUD only binds its live values - and its button
             // reactions - onto the elements that layout names.
             if (!hud.LoadLayout())

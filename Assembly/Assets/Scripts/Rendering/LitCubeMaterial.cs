@@ -14,11 +14,15 @@ namespace Assembly.Rendering
 	/// </summary>
 	public static class LitCubeMaterial
 	{
+		// The property NAMES are the project's (Config/DemoProject.yaml,
+		// "shading.sceneBaseColorProperty"/"sceneAmbientProperty"): they name the
+		// properties the game's shader declares, so a project that ships a different
+		// shader names its own rather than editing the code.
 		/// <summary>Property that multiplies every vertex colour.</summary>
-		public const string BaseColorPropertyName = "_BaseColor";
+		public static string BaseColorPropertyName => DemoProjectConfig.Current.SceneBaseColorProperty;
 
 		/// <summary>Property that scales the ambient fill the sides receive.</summary>
-		public const string AmbientPropertyName = "_Ambient";
+		public static string AmbientPropertyName => DemoProjectConfig.Current.SceneAmbientProperty;
 
 		/// <summary>
 		/// Sets the colour a component's material multiplies its vertex colours

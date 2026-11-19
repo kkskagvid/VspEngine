@@ -46,10 +46,12 @@ namespace Vsp
 		m_vkDevice = vkDevice;
 		m_vkPhysicalDevice = vkPhysicalDevice;
 		m_Stats = GpuAllocatorStats();
-		m_nBlockByteSize = k_nDefaultBlockByteSize;
 
-		LOG_INFO(kLogTag, "GPU allocator ready: {} MiB blocks, suballocated on demand.",
-			static_cast<uint64>(m_nBlockByteSize / (1024u * 1024u)));
+		// The block policy is configuration (render.yaml rhi.gpuAllocator); the
+		// device sets it with SetBlockSizeLimits() before the first allocation. A
+		// run that never sets it logs the refusal at the first block instead of
+		// growing one with a number nobody configured.
+		LOG_INFO(kLogTag, "GPU allocator ready; block policy comes from render.yaml.");
 		return true;
 	}
 
@@ -184,13 +186,21 @@ namespace Vsp
 
 	uint32 VulkanGpuAllocator::CreateBlock(uint32 uMemoryTypeIndex, VkDeviceSize nMinimumByteSize)
 	{
+		if (m_nBlockByteSize == 0 || m_nMaximumAutoBlockByteSize == 0)
+		{
+			LOG_ERROR(kLogTag,
+				"No block-size policy was configured (render.yaml rhi.gpuAllocator); a {} byte allocation cannot be served.",
+				static_cast<uint64>(nMinimumByteSize));
+			return UINT32_MAX;
+		}
+
 		VkDeviceSize nBlockByteSize = std::max<VkDeviceSize>(m_nBlockByteSize, nMinimumByteSize);
 		// A single huge request beyond the auto-grown ceiling still gets exactly
 		// the block it needs; the ceiling only bounds the blocks this allocator
 		// grows for many small allocations.
-		if (nBlockByteSize > k_nMaximumAutoBlockByteSize && nMinimumByteSize <= k_nMaximumAutoBlockByteSize)
+		if (nBlockByteSize > m_nMaximumAutoBlockByteSize && nMinimumByteSize <= m_nMaximumAutoBlockByteSize)
 		{
-			nBlockByteSize = k_nMaximumAutoBlockByteSize;
+			nBlockByteSize = m_nMaximumAutoBlockByteSize;
 		}
 
 		VkMemoryAllocateInfo allocateInfo = {};
@@ -571,16 +581,56 @@ namespace Vsp
 		}
 	}
 
+	void VulkanGpuAllocator::SetBlockSizeLimits(
+		VkDeviceSize nDefaultBlockByteSize,
+		VkDeviceSize nMinimumBlockByteSize,
+		VkDeviceSize nMaximumAutoBlockByteSize)
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		m_nBlockByteSize = nDefaultBlockByteSize;
+		m_nMinimumBlockByteSize = nMinimumBlockByteSize;
+		m_nMaximumAutoBlockByteSize = nMaximumAutoBlockByteSize;
+
+		if (m_nBlockByteSize == 0 || m_nMinimumBlockByteSize == 0 || m_nMaximumAutoBlockByteSize == 0)
+		{
+			LOG_ERROR(kLogTag,
+				"The GPU allocator's block-size policy is incomplete (render.yaml rhi.gpuAllocator: default {}, minimum {}, maximum {}); "
+				"no block can be grown.",
+				static_cast<uint64>(m_nBlockByteSize), static_cast<uint64>(m_nMinimumBlockByteSize),
+				static_cast<uint64>(m_nMaximumAutoBlockByteSize));
+			return;
+		}
+		if (m_nBlockByteSize < m_nMinimumBlockByteSize || m_nBlockByteSize > m_nMaximumAutoBlockByteSize)
+		{
+			LOG_ERROR(kLogTag,
+				"The GPU allocator's default block size ({}) is outside its configured [{}, {}] range; the range is used.",
+				static_cast<uint64>(m_nBlockByteSize), static_cast<uint64>(m_nMinimumBlockByteSize),
+				static_cast<uint64>(m_nMaximumAutoBlockByteSize));
+			m_nBlockByteSize = std::clamp<VkDeviceSize>(
+				m_nBlockByteSize, m_nMinimumBlockByteSize, m_nMaximumAutoBlockByteSize);
+		}
+
+		LOG_INFO(kLogTag, "GPU allocator block policy: {} KiB default, [{} KiB, {} KiB] range.",
+			static_cast<uint64>(m_nBlockByteSize / 1024u),
+			static_cast<uint64>(m_nMinimumBlockByteSize / 1024u),
+			static_cast<uint64>(m_nMaximumAutoBlockByteSize / 1024u));
+	}
+
 	void VulkanGpuAllocator::SetBlockByteSize(uint64 uBlockByteSize)
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
 		if (uBlockByteSize == 0)
 		{
-			m_nBlockByteSize = k_nDefaultBlockByteSize;
+			LOG_ERROR(kLogTag, "SetBlockByteSize(0) names no size; the configured block size is kept.");
+			return;
+		}
+		if (m_nMinimumBlockByteSize == 0 || m_nMaximumAutoBlockByteSize == 0)
+		{
+			LOG_ERROR(kLogTag, "SetBlockByteSize: the block-size policy was not configured.");
 			return;
 		}
 		m_nBlockByteSize = std::clamp<VkDeviceSize>(
-			static_cast<VkDeviceSize>(uBlockByteSize), k_nMinimumBlockByteSize, k_nMaximumAutoBlockByteSize);
+			static_cast<VkDeviceSize>(uBlockByteSize), m_nMinimumBlockByteSize, m_nMaximumAutoBlockByteSize);
 	}
 
 	uint64 VulkanGpuAllocator::GetBlockByteSize() const

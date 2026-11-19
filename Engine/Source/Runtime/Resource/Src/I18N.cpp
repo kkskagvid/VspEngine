@@ -12,7 +12,8 @@
 #include "Resource/VspPaths.h"
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "Core/EngineServices.h"
-#include "Core/Json/JsonReader.h"
+#include "Core/Yaml/YamlReader.h"
+#include "Core/Yaml/YamlValue.h"
 #include "Resource/I18N.h"
 
 namespace Vsp
@@ -355,8 +356,9 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 
 	// The path of the catalog file for one locale: ICU's canonical name first
-	// ("zh_CN.json"), then the same name with dashes ("zh-CN.json"). Empty when
-	// neither exists. The extension is configuration (Common/VspPaths.h).
+	// ("zh_CN.yaml"), then the same name with dashes ("zh-CN.yaml"). Empty when
+	// neither exists. The extension is configuration (Resource/VspPaths.h) and is
+	// .yaml for the configuration format this engine reads.
 	VspString I18N::FindCatalogFilePath(const VspString& sDirectoryPathUtf8, const icu::Locale& Locale)
 	{
 		const VspString sCanonicalCode(Locale.getName());
@@ -398,9 +400,9 @@ namespace Vsp
 
 	bool I18N::LoadCatalogFile(const VspString& sFilePathUtf8)
 	{
-		JsonValue root;
+		YamlValue root;
 		VspString sParseError;
-		if (!JsonReader::ParseFile(sFilePathUtf8, root, sParseError))
+		if (!YamlReader::ParseFile(sFilePathUtf8, root, sParseError))
 		{
 			VSP_RETURN_EMPTY(false, kLogTag, "The catalog '{}' could not be read: {}",
 				sFilePathUtf8.GetData(), sParseError.GetData());
@@ -408,7 +410,7 @@ namespace Vsp
 
 		if (!root.IsObject())
 		{
-			VSP_RETURN_EMPTY(false, kLogTag, "The catalog '{}' is not a JSON object.", sFilePathUtf8.GetData());
+			VSP_RETURN_EMPTY(false, kLogTag, "The catalog '{}' is not a YAML mapping.", sFilePathUtf8.GetData());
 		}
 
 		// The locale comes from the "locale" member; a file that does not name
@@ -423,38 +425,26 @@ namespace Vsp
 				sFilePathUtf8.GetData(), catalogLocale.getName());
 		}
 
-		const JsonValue& entries = root["entries"];
+		const YamlValue& entries = root["entries"];
 		if (!entries.IsObject())
 		{
-			VSP_RETURN_EMPTY(false, kLogTag, "The catalog '{}' has no 'entries' object.", sFilePathUtf8.GetData());
+			VSP_RETURN_EMPTY(false, kLogTag, "The catalog '{}' has no 'entries' mapping.", sFilePathUtf8.GetData());
 		}
 
 		uint32 uLoadedCount = 0;
 		for (uint32 uMemberIndex = 0; uMemberIndex < entries.GetMemberCount(); ++uMemberIndex)
 		{
 			const VspString& sKey = entries.GetMemberName(uMemberIndex);
-			const JsonValue& textValue = entries.GetMember(uMemberIndex);
+			const YamlValue& textValue = entries.GetMember(uMemberIndex);
 			if (!textValue.IsValid())
 			{
 				continue;
 			}
 
-			// A non-string value is stringified rather than dropped, so a catalog
-			// may hold numbers ("ui.limit": 10) without a second syntax.
+			// A non-string scalar is stringified rather than dropped, so a catalog
+			// may hold numbers (ui.limit: 10) without a second syntax.
 			VspString sTextUtf8;
-			if (textValue.GetType() == JsonValue::Type::String)
-			{
-				sTextUtf8 = textValue.GetString();
-			}
-			else if (textValue.GetType() == JsonValue::Type::Number)
-			{
-				sTextUtf8 = VspFormat::Format("{}", static_cast<float>(textValue.GetNumber()));
-			}
-			else if (textValue.GetType() == JsonValue::Type::Boolean)
-			{
-				sTextUtf8 = textValue.GetBoolean() ? VspString("true") : VspString("false");
-			}
-			else
+			if (!textValue.TryGetString(sTextUtf8))
 			{
 				continue;
 			}

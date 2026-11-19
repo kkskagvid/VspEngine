@@ -8,6 +8,7 @@
 #include "World/Scene.h"
 #include "World/Transform.h"
 #include "Core/EngineServices.h"
+#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 #include "Core/String/VspStringFormat.h"
 #include "Physics/PhysicsWorld.h"
@@ -22,20 +23,16 @@ namespace Vsp
 		constexpr uint32 k_nNoBodyIndex = UINT32_MAX;
 
 		// Below this length a ray direction has no direction to cast along.
-		constexpr float k_fMinimumDirectionLength = 1e-6f;
 
 		// Tangential speed below which a contact applies no friction: at rest the
 		// tangential velocity is numerical noise, and pushing against noise is
 		// what makes a resting body creep.
-		constexpr float k_fMinimumTangentialSpeed = 1e-4f;
 
 		// How far a contact normal has to point up before the body it pushes is
 		// reported as standing on something.
-		constexpr float k_fGroundedNormalThreshold = 0.5f;
 
 		// Speed above which a contact wakes a body that was asleep. Below it the
 		// contact is a resting one, and waking on those would defeat sleeping.
-		constexpr float k_fWakeSpeedThreshold = 0.05f;
 
 		// Velocity multiplier a drag value produces over one step. Written as a
 		// division rather than as (1 - drag * dt) so that a large drag or a long
@@ -76,6 +73,18 @@ namespace Vsp
 		return EngineServices::GetService<PhysicsWorld>("PhysicsWorld");
 	}
 
+	PhysicsWorld::PhysicsWorld()
+	{
+		// Every value comes from engine.yaml's "physics" section - nothing is
+		// built in here (Core/EngineSettings.h).
+		const PhysicsSettings& settings = EngineSettings::Get().Physics;
+		m_Gravity = Vector3(settings.fGravityX, settings.fGravityY, settings.fGravityZ);
+		m_uSolverIterationCount = settings.uSolverIterationCount;
+		m_fMaximumStepSeconds = settings.fMaximumStepSeconds;
+		m_fFixedTimeStepSeconds = settings.fFixedStepSeconds;
+		m_bAutoSimulationEnabled = settings.bAutoSimulation;
+	}
+
 	void PhysicsWorld::SetSolverIterationCount(uint32 uSolverIterationCount)
 	{
 		// At least one pass is what "resolve the contacts" means; more than a
@@ -85,7 +94,7 @@ namespace Vsp
 
 	void PhysicsWorld::SetMaximumStepSeconds(float fMaximumStepSeconds)
 	{
-		m_fMaximumStepSeconds = (fMaximumStepSeconds > 0.0f) ? fMaximumStepSeconds : k_fMaximumStepSeconds;
+		m_fMaximumStepSeconds = (fMaximumStepSeconds > 0.0f) ? fMaximumStepSeconds : EngineSettings::Get().Physics.fMaximumStepSeconds;
 	}
 
 	// -------------------------------------------------------------------------
@@ -127,10 +136,10 @@ namespace Vsp
 		// Zero is legal: it means "one step per frame, of the frame's own delta".
 		// Anything above the stall guard is refused: a step that long is not a step,
 		// it is a teleport, and the guard would clamp it anyway.
-		if (fFixedTimeStepSeconds < 0.0f || fFixedTimeStepSeconds > k_fMaximumStepSeconds)
+		if (fFixedTimeStepSeconds < 0.0f || fFixedTimeStepSeconds > EngineSettings::Get().Physics.fMaximumStepSeconds)
 		{
 			LOG_ERROR(kLogTag, "SetFixedTimeStepSeconds: {} s is outside [0, {}]; the step is unchanged.",
-				fFixedTimeStepSeconds, k_fMaximumStepSeconds);
+				fFixedTimeStepSeconds, EngineSettings::Get().Physics.fMaximumStepSeconds);
 			return;
 		}
 
@@ -171,7 +180,7 @@ namespace Vsp
 			return false;
 		}
 
-		if (m_uLastFrameStepCount >= k_nMaximumFixedStepsPerFrame)
+		if (m_uLastFrameStepCount >= EngineSettings::Get().Physics.uMaxSubstepsPerFrame)
 		{
 			// The frame is already simulating more than it can afford. The rest of the
 			// debt is dropped - the simulation runs slower than the wall clock for one
@@ -181,7 +190,7 @@ namespace Vsp
 			m_uDroppedStepCount += uDroppedStepCount;
 			m_fAccumulatedSeconds = 0.0f;
 			LOG_WARNING(kLogTag, "A frame asked for more than {} fixed step(s); {} step(s) were dropped.",
-				k_nMaximumFixedStepsPerFrame, uDroppedStepCount);
+				EngineSettings::Get().Physics.uMaxSubstepsPerFrame, uDroppedStepCount);
 			return false;
 		}
 
@@ -626,7 +635,7 @@ namespace Vsp
 		// into the ground by gravity every frame with a small speed, and giving
 		// that speed back would leave it trembling forever.
 		float fRestitution = 0.0f;
-		if (-fNormalSpeed > Rigidbody::k_fBounceSpeedThreshold)
+		if (-fNormalSpeed > EngineSettings::Get().Physics.fBounceSpeedThreshold)
 		{
 			fRestitution = CombineRestitution(stateA.fRestitution, stateB.fRestitution);
 		}
@@ -648,7 +657,7 @@ namespace Vsp
 		// combined friction - Coulomb's law, in impulse form.
 		const Vector3 tangentVelocity = relativeVelocity - (contact.Normal * fNormalSpeed);
 		const float fTangentSpeed = tangentVelocity.GetLength();
-		if (fTangentSpeed > k_fMinimumTangentialSpeed)
+		if (fTangentSpeed > EngineSettings::Get().Physics.fMinimumTangentialSpeed)
 		{
 			const Vector3 tangent = tangentVelocity / fTangentSpeed;
 			float fFrictionImpulse = -fTangentSpeed / fInverseMassSum;
@@ -677,12 +686,12 @@ namespace Vsp
 		// A contact that actually pushed a sleeping body is what wakes it; a
 		// resting contact (no approach speed) never does.
 		const float fApproachSpeed = -fNormalSpeed;
-		if (pBodyA != nullptr && pBodyA->bIsSleeping && pBodyA->fInverseMass > 0.0f && fApproachSpeed > k_fWakeSpeedThreshold)
+		if (pBodyA != nullptr && pBodyA->bIsSleeping && pBodyA->fInverseMass > 0.0f && fApproachSpeed > EngineSettings::Get().Physics.fWakeSpeedThreshold)
 		{
 			pBodyA->bIsSleeping = false;
 			pBodyA->fRestingSeconds = 0.0f;
 		}
-		if (pBodyB != nullptr && pBodyB->bIsSleeping && pBodyB->fInverseMass > 0.0f && fApproachSpeed > k_fWakeSpeedThreshold)
+		if (pBodyB != nullptr && pBodyB->bIsSleeping && pBodyB->fInverseMass > 0.0f && fApproachSpeed > EngineSettings::Get().Physics.fWakeSpeedThreshold)
 		{
 			pBodyB->bIsSleeping = false;
 			pBodyB->fRestingSeconds = 0.0f;
@@ -690,11 +699,11 @@ namespace Vsp
 
 		// "Standing on something" is a contact whose normal pushes the body up,
 		// which is what a script asks about before it lets a character jump.
-		if (contact.Normal.fY > k_fGroundedNormalThreshold && pBodyB != nullptr && pBodyB->fInverseMass > 0.0f)
+		if (contact.Normal.fY > EngineSettings::Get().Physics.fGroundedNormalThreshold && pBodyB != nullptr && pBodyB->fInverseMass > 0.0f)
 		{
 			pBodyB->bIsGrounded = true;
 		}
-		if (contact.Normal.fY < -k_fGroundedNormalThreshold && pBodyA != nullptr && pBodyA->fInverseMass > 0.0f)
+		if (contact.Normal.fY < -EngineSettings::Get().Physics.fGroundedNormalThreshold && pBodyA != nullptr && pBodyA->fInverseMass > 0.0f)
 		{
 			pBodyA->bIsGrounded = true;
 		}
@@ -762,8 +771,8 @@ namespace Vsp
 			// instead of drifting on the noise of its own contacts.
 			if (state.fInverseMass > 0.0f && !state.bIsSleeping)
 			{
-				const bool bIsSlow = (state.Velocity.GetLength() < Rigidbody::k_fSleepSpeedThreshold) &&
-					(state.AngularVelocity.GetLength() < Rigidbody::k_fSleepAngularSpeedThreshold);
+				const bool bIsSlow = (state.Velocity.GetLength() < EngineSettings::Get().Physics.fSleepSpeedThreshold) &&
+					(state.AngularVelocity.GetLength() < EngineSettings::Get().Physics.fSleepAngularSpeedThreshold);
 				if (bIsSlow && state.bIsGrounded)
 				{
 					state.fRestingSeconds += fDeltaSeconds;
@@ -773,7 +782,7 @@ namespace Vsp
 					state.fRestingSeconds = 0.0f;
 				}
 
-				if (state.fRestingSeconds >= Rigidbody::k_fSleepDelaySeconds)
+				if (state.fRestingSeconds >= EngineSettings::Get().Physics.fSleepDelaySeconds)
 				{
 					state.Velocity = Vector3::Zero;
 					state.AngularVelocity = Vector3::Zero;
@@ -821,7 +830,7 @@ namespace Vsp
 		outHit = PhysicsRaycastHit();
 
 		const float fDirectionLength = Direction.GetLength();
-		if (fDirectionLength <= k_fMinimumDirectionLength || !(fMaximumDistance > 0.0f))
+		if (fDirectionLength <= EngineSettings::Get().Physics.fMinimumDirectionLength || !(fMaximumDistance > 0.0f))
 		{
 			return false;
 		}

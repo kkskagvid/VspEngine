@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "name": "Vsp/EntryPointInIncludeTest",
+  "source": "C:\\Users\\Yulin\\Desktop\\Project\\VspEngine\\Engine\\Tools\\Acceptance\\Assets\\EntryPointInIncludeTest.vsf",
+  "baseName": "EntryPointInIncludeTest",
+  "renderQueue": 2000,
+  "properties": [
+    { "name": "_Tint", "displayName": "Tint", "type": "Color", "defaults": [1, 1, 1, 1] }
+  ],
+  "keywordGroups": [
+  ],
+  "passCount": 1,
+  "variantCount": 1,
+  "passes": [
+    { "index": 0, "name": "Pass0", "lightMode": "Forward" }
+  ],
+  "variants": [
+    {
+      "index": 0,
+      "key": "",
+      "keywordStateIndices": [],
+      "passes": [
+        {
+          "index": 0,
+          "name": "Pass0",
+          "lightMode": "Forward",
+          "stages": [
+            {
+              "stage": "vertex",
+              "entryPoint": "IncludedPassVertex",
+              "file": "EntryPointInIncludeTest.vert.spv",
+              "byteCount": 1092,
+              "inputCount": 1,
+              "outputCount": 1,
+              "resourceCount": 1,
+              "constantBufferCount": 1,
+              "largestConstantBufferByteSize": 256,
+              "resources": [
+                { "name": "VspPerCamera", "kind": "uniformBuffer", "set": 0, "binding": 0, "descriptorCount": 1 }
+              ]
+            },
+            {
+              "stage": "fragment",
+              "entryPoint": "IncludedPassFragment",
+              "file": "EntryPointInIncludeTest.frag.spv",
+              "byteCount": 352,
+              "inputCount": 0,
+              "outputCount": 1,
+              "resourceCount": 0,
+              "constantBufferCount": 0,
+              "largestConstantBufferByteSize": 0,
+              "resources": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

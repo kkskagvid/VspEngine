@@ -1,0 +1,42 @@
+# VspEngine configuration (YAML). JSON is deprecated; see docs/Yaml-Configuration.md.
+
+project:
+  name: Assembly
+  version: 1.0.0
+  gameAssembly: GameAssembly.dll
+  defaultScene: Scenes/Demo.assets
+paths:
+  shaderSourceDirectory: Shaders
+  assetDirectory: Assets
+  sourceDirectory: Assembly
+  outputDirectory: .
+build:
+  targetPlatform: x64
+  targetConfiguration: Debug
+  compileShadersAtBuild: true
+resources:
+  saveFormat: Yaml
+packaging:
+  outputDirectory: Package
+  directories:
+    - source: Shaders
+      destination: Shaders
+    - source: Assets
+      destination: Assets
+    - source: Project
+      destination: Project
+    - source: Locales
+      destination: Locales
+    - source: Ui
+      destination: Ui
+  files:
+    - source: GameAssembly.dll
+      destination: GameAssembly.dll
+    - source: Engine.Managed.dll
+      destination: Engine.Managed.dll
+    - source: Engine.Managed.UI.dll
+      destination: Engine.Managed.UI.dll
+    - source: Editor.dll
+      destination: Editor.dll
+    - source: Engine.Managed.Profiler.dll
+      destination: Engine.Managed.Profiler.dll

@@ -1,11 +1,17 @@
 #pragma once
 
+// Core/Window.h is included FIRST: it brings in Core/Platform.h, which is where
+// VSP_PLATFORM_WINDOWS comes from. The Windows headers below are only reachable
+// when that platform is the one being built, so a platform layer added later
+// reads this file as "nothing to compile" instead of failing on <Windows.h>.
+#include "Core/Window.h"
+
+#if VSP_PLATFORM_WINDOWS
+
 #include <utility>
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
-
-#include "Core/Window.h"
 
 namespace Vsp
 {
@@ -143,3 +149,5 @@ namespace Vsp
         LRESULT HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
     };
 }
+
+#endif // VSP_PLATFORM_WINDOWS

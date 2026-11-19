@@ -109,8 +109,9 @@ namespace VspEngine
 	/// translation shows something a developer can act on instead of blanking a
 	/// UI.
 	///
-	/// A catalog is a JSON file per locale (<c>Locales/zh-CN.json</c>) holding a
-	/// flat "entries" object of key to text; placeholder syntax is the engine's
+	/// A catalog is a YAML file per locale (<c>Locales/zh-CN.yaml</c>) holding a
+	/// flat "entries" mapping of key to text, in the repository's YAML subset
+	/// (docs/Yaml-Configuration.md); placeholder syntax is the engine's
 	/// <c>{0}</c> form, which <see cref="Translate(string, object?[])"/> fills in
 	/// with <c>string.Format</c>.
 	/// </summary>

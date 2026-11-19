@@ -28,7 +28,7 @@ namespace VspTests
 	/// </summary>
 	public static class EditorWindowSelfTest
 	{
-		private const float TitleBarHeight = EditorDockWindow.TitleBarHeight;
+		private static readonly float TitleBarHeight = EditorDockWindow.TitleBarHeight;
 
 		public static int Run(out string reportText)
 		{

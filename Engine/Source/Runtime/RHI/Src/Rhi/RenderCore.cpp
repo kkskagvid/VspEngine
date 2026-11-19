@@ -3,7 +3,9 @@
 #include <cmath>
 #include <cstring>
 
+#include "Core/Config.h"
 #include "Core/EngineServices.h"
+#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 #include "RHI/RenderCore.h"
 #include "Core/String/VspString.h"
@@ -20,6 +22,68 @@ namespace Vsp
 		// reports a lookup from any thread but the one that created it, and is
 		// destroyed explicitly by EngineServices::ShutdownAll().
 		return EngineServices::GetService<RenderCore>("RenderCore");
+	}
+
+	// -------------------------------------------------------------------------
+	// Construction: the frame's policy comes from the configuration files
+	// -------------------------------------------------------------------------
+	// The CLEAR COLOUR and the default SHADOW DISTANCE are engine settings
+	// (engine.yaml, loaded by the host); the command and block-slot limits are
+	// render policy (render.yaml). The CAPACITIES in RhiTypes.h / ShaderBindings.h
+	// are upper bounds documented with the arrays they size, so a configured
+	// value can never make a handle or an offset illegal.
+	RenderCore::RenderCore()
+	{
+		Config& config = Config::Get();
+		static constexpr const char* k_pRenderConfigFileName = "render.yaml";
+		if (!config.IsFileLoaded(k_pRenderConfigFileName))
+		{
+			VspString sConfigError;
+			if (!config.LoadFile(k_pRenderConfigFileName, sConfigError))
+			{
+				LOG_ERROR(kLogTag, "The render policy '{}' could not be loaded: {}; the renderer has no limits.",
+					k_pRenderConfigFileName, sConfigError.GetData());
+			}
+		}
+
+		const uint32 uConfiguredCommandCount =
+			config.GetUInt32(k_pRenderConfigFileName, "rhi.maxRecordedCommands");
+		m_uMaxRecordedCommandCount = (uConfiguredCommandCount < k_nMaxRecordedCommandCount)
+			? uConfiguredCommandCount
+			: k_nMaxRecordedCommandCount;
+		if (m_uMaxRecordedCommandCount == 0)
+		{
+			LOG_ERROR(kLogTag,
+				"The render policy declares no command limit (rhi.maxRecordedCommands); a frame cannot record commands.");
+		}
+
+		const uint32 uConfiguredBlockCount =
+			config.GetUInt32(k_pRenderConfigFileName, "rhi.maxDrawConstantBufferCount");
+		m_uMaxDrawConstantBufferCount = (uConfiguredBlockCount < ShaderBindings::k_nMaxDrawConstantBufferCount)
+			? uConfiguredBlockCount
+			: ShaderBindings::k_nMaxDrawConstantBufferCount;
+		if (m_uMaxDrawConstantBufferCount == 0)
+		{
+			LOG_ERROR(kLogTag,
+				"The render policy declares no draw-block limit (rhi.maxDrawConstantBufferCount); a frame cannot set constants.");
+		}
+
+		// engine.yaml: the host validates every key before the engine runs, so a
+		// loaded EngineSettings is the normal case. An unloaded one means this
+		// service was reached before the host finished initializing, which is
+		// reported rather than papered over with a built-in colour.
+		EngineSettings& settings = EngineSettings::Get();
+		if (!settings.IsLoaded())
+		{
+			LOG_ERROR(kLogTag, "EngineSettings is not loaded; the frame clear colour and shadow distance are unset.");
+			return;
+		}
+
+		m_ClearColor.fColorR = settings.Render.fClearColorR;
+		m_ClearColor.fColorG = settings.Render.fClearColorG;
+		m_ClearColor.fColorB = settings.Render.fClearColorB;
+		m_ClearColor.fColorA = settings.Render.fClearColorA;
+		m_fFrameShadowDistance = settings.Render.fShadowDistance;
 	}
 
 	// -------------------------------------------------------------------------
@@ -90,12 +154,12 @@ namespace Vsp
 
 	RhiCommand& RenderCore::AddCommand(RhiCommandType eType)
 	{
-		if (m_Commands.GetSize() >= k_nMaxRecordedCommandCount)
+		if (m_Commands.GetSize() >= m_uMaxRecordedCommandCount)
 		{
 			if (!m_bCommandLimitReported)
 			{
 				LOG_WARNING(kLogTag, "Frame command limit ({}) reached; further commands are dropped.",
-					k_nMaxRecordedCommandCount);
+					m_uMaxRecordedCommandCount);
 				m_bCommandLimitReported = true;
 			}
 			// Hand the caller a scratch command: recording stays valid, the
@@ -228,12 +292,12 @@ namespace Vsp
 				uByteCount, k_nMaxDrawConstantByteCount);
 			return;
 		}
-		if (m_uDrawConstantCount >= ShaderBindings::k_nMaxDrawConstantBufferCount)
+		if (m_uDrawConstantCount >= m_uMaxDrawConstantBufferCount)
 		{
 			if (!m_bDrawConstantLimitReported)
 			{
 				LOG_ERROR(kLogTag, "Frame constant-block limit ({}) reached; the block of this draw is not set.",
-					ShaderBindings::k_nMaxDrawConstantBufferCount);
+					m_uMaxDrawConstantBufferCount);
 				m_bDrawConstantLimitReported = true;
 			}
 			return;
@@ -270,12 +334,12 @@ namespace Vsp
 			return;
 		}
 
-		if (m_uMaterialConstantCount >= ShaderBindings::k_nMaxDrawConstantBufferCount)
+		if (m_uMaterialConstantCount >= m_uMaxDrawConstantBufferCount)
 		{
 			if (!m_bMaterialConstantLimitReported)
 			{
 				LOG_ERROR(kLogTag, "Frame material-block limit ({}) reached; the material of this draw is not set.",
-					ShaderBindings::k_nMaxDrawConstantBufferCount);
+					m_uMaxDrawConstantBufferCount);
 				m_bMaterialConstantLimitReported = true;
 			}
 			return;
@@ -435,7 +499,8 @@ namespace Vsp
 		}
 		if (!(radius > 1.0f) || !std::isfinite(radius))
 		{
-			radius = 50.0f;
+			// The fallback depth is render policy, not a literal (render.yaml).
+			radius = Config::Get().GetFloat("render.yaml", "shadows.fallbackRadius");
 		}
 
 		if (pOutLightDepthRange != nullptr)

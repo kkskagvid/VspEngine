@@ -44,6 +44,10 @@ namespace Vsp
 	class RUNTIME_API Camera : public NativeObject
 	{
 	public:
+		// Camera defaults (projection, lens, clip planes, clamps) are
+		// configuration (engine.yaml "camera"); no literal lives here.
+		Camera();
+
 		// -------- The scene's main camera --------
 		// A scene has AT MOST ONE main camera: the one a render of the scene is
 		// drawn through. Selecting one is the scene's business (Classes/Scene),
@@ -134,17 +138,16 @@ namespace Vsp
 
 		CameraProjectionMode m_eProjectionMode = CameraProjectionMode::Perspective;
 
-		float m_fFieldOfView = 60.0f;        // Vertical, degrees.
-		float m_fOrthographicSize = 1.0f;    // Half height, world units.
-		float m_fNearClipPlane = 0.1f;
-		float m_fFarClipPlane = 100.0f;
+		float m_fFieldOfView = 0.0f;         // Vertical, degrees (camera.fieldOfViewDegrees).
+		float m_fOrthographicSize = 0.0f;    // Half height, world units.
+		float m_fNearClipPlane = 0.0f;
+		float m_fFarClipPlane = 0.0f;
 		float m_fAspect = 0.0f;              // 0 = follow the render target.
 
-		// A 36 x 24 mm film back with a 50 mm lens: what a "normal" camera sees.
-		float m_fFocalLength = 50.0f;
-		float m_fSensorWidth = 36.0f;
-		float m_fSensorHeight = 24.0f;
-		float m_fAperture = 2.8f;
-		float m_fFocusDistance = 10.0f;
+		float m_fFocalLength = 0.0f;         // Millimetres (camera.focalLengthMillimetres).
+		float m_fSensorWidth = 0.0f;
+		float m_fSensorHeight = 0.0f;
+		float m_fAperture = 0.0f;
+		float m_fFocusDistance = 0.0f;
 	};
 }

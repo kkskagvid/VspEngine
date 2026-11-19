@@ -37,7 +37,8 @@ namespace VspEditor
 		/// is considered pulled OUT of the dock, in pixels. A small distance, because a
 		/// hand that moved a window deliberately has already decided.
 		/// </summary>
-		public const float UndockDistance = 24.0f;
+		public static readonly float UndockDistance =
+			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.undockDistance");
 
 		/// <summary>Opens a dockable window at a rectangle, with a title a person reads.</summary>
 		public EditorDockWindow(string title, UiRect initialBounds)

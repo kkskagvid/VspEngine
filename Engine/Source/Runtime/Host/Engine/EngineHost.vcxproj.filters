@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- The folders Visual Studio shows for EngineHost files: a mirror of the source tree. -->
+  <ItemGroup>
+    <Filter Include="Internal">
+      <UniqueIdentifier>{77635E62-353C-F189-9419-C73435C6CE0A}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Internal\EngineHost">
+      <UniqueIdentifier>{F7026603-80A4-5344-297D-CE95CAF26D36}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public">
+      <UniqueIdentifier>{24719131-8BC3-9D46-287F-236CE7320AB6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\EngineHost">
+      <UniqueIdentifier>{1CEF4493-F846-47F7-55D6-856A807BDF0B}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src">
+      <UniqueIdentifier>{2D11175D-34EF-A8B5-2370-48778AF350CE}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Src\DllMain.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Engine.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\EngineHost.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\WindowHost.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Internal\EngineHost\EngineInstance.h">
+      <Filter>Internal\EngineHost</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\EngineHost\WindowHost.h">
+      <Filter>Internal\EngineHost</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\EngineHost\EngineHost.h">
+      <Filter>Public\EngineHost</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

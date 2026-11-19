@@ -11,7 +11,7 @@ namespace VspTests
 	/// <summary>
 	/// ASKS THE PROJECT CONFIGURATION CODEC TO ANSWER FOR ITSELF.
 	///
-	/// It writes a <c>Project/Config.json</c> with a DISTINCTIVE value in every
+	/// It writes a <c>Project/Config.yaml</c> with a DISTINCTIVE value in every
 	/// member, reads it back and compares member by member - every group of the
 	/// document, including the BUILD settings (target platform, target
 	/// configuration, compile-at-build) and the RESOURCE setting (the save format)
@@ -19,9 +19,10 @@ namespace VspTests
 	/// the reader dropped shows up as a difference.
 	///
 	/// There is no writer to round-trip through: the editor READS
-	/// <c>Project/Config.json</c> and never creates or rewrites it, which is the
+	/// <c>Project/Config.yaml</c> and never creates or rewrites it, which is the
 	/// behaviour this suite also asserts (a missing file is reported, never
-	/// created).
+	/// created). The document is the repository's YAML subset
+	/// (docs/Yaml-Configuration.md), read by the engine's managed YAML reader.
 	///
 	/// Returns the number of checks that FAILED and fills <paramref name="reportText"/>
 	/// with one line per check plus the summary.
@@ -55,19 +56,39 @@ namespace VspTests
 
 			try
 			{
-				string projectPath = Path.Combine(scratchDirectory, "Config.json");
+				string projectPath = Path.Combine(scratchDirectory, "Config.yaml");
 
-				// A document that states EVERY member the codec knows.
+				// A document that states EVERY member the codec knows. The '---' marker
+				// and a comment are part of the accepted format, so the fixture uses them.
 				string document =
-					"{\n" +
-					"  \"project\": { \"name\": \"RoundTripProject\", \"version\": \"2.3.4\", \"gameAssembly\": \"Game.dll\", \"defaultScene\": \"Scenes/Main.assets\" },\n" +
-					"  \"paths\": { \"shaderSourceDirectory\": \"ShaderSources\", \"assetDirectory\": \"AssetRoot\", \"sourceDirectory\": \"SourceRoot\", \"outputDirectory\": \"RunRoot\" },\n" +
-					"  \"build\": { \"targetPlatform\": \"x64\", \"targetConfiguration\": \"Release\", \"compileShadersAtBuild\": false },\n" +
-					"  \"resources\": { \"saveFormat\": \"Yaml\" },\n" +
-					"  \"packaging\": { \"outputDirectory\": \"Packaged\",\n" +
-					"    \"directories\": [ { \"source\": \"Shaders\", \"destination\": \"Shaders\" }, { \"source\": \"Assets\", \"destination\": \"Content\" } ],\n" +
-					"    \"files\": [ { \"source\": \"Game.dll\", \"destination\": \"Game.dll\" } ] }\n" +
-					"}";
+					"# the repository's YAML configuration subset\n" +
+					"---\n" +
+					"project:\n" +
+					"  name: RoundTripProject\n" +
+					"  version: 2.3.4\n" +
+					"  gameAssembly: Game.dll\n" +
+					"  defaultScene: Scenes/Main.assets\n" +
+					"paths:\n" +
+					"  shaderSourceDirectory: ShaderSources\n" +
+					"  assetDirectory: AssetRoot\n" +
+					"  sourceDirectory: SourceRoot\n" +
+					"  outputDirectory: RunRoot\n" +
+					"build:\n" +
+					"  targetPlatform: x64\n" +
+					"  targetConfiguration: Release\n" +
+					"  compileShadersAtBuild: false\n" +
+					"resources:\n" +
+					"  saveFormat: Yaml\n" +
+					"packaging:\n" +
+					"  outputDirectory: Packaged\n" +
+					"  directories:\n" +
+					"    - source: Shaders\n" +
+					"      destination: Shaders\n" +
+					"    - source: Assets\n" +
+					"      destination: Content\n" +
+					"  files:\n" +
+					"    - source: Game.dll\n" +
+					"      destination: Game.dll\n";
 				File.WriteAllText(projectPath, document);
 
 				bool didLoad = ProjectFile.TryLoad(projectPath, out Project reloaded, out string loadError);
@@ -92,12 +113,12 @@ namespace VspTests
 				Check(reloaded.Packaging.OutputDirectory == "Packaged" &&
 					reloaded.Packaging.Directories.Count == 2 && reloaded.Packaging.Files.Count == 1 &&
 					reloaded.Packaging.Directories[1].Source == "Assets" && reloaded.Packaging.Directories[1].Destination == "Content",
-					"every packaging member is read");
+					"every packaging member is read (including the sequence of mappings)");
 
 				// A member that is missing keeps its default and is counted - the same
 				// contract the game's own project parameters follow.
-				string minimalPath = Path.Combine(scratchDirectory, "Minimal.json");
-				File.WriteAllText(minimalPath, "{ \"project\": { \"name\": \"Minimal\" } }");
+				string minimalPath = Path.Combine(scratchDirectory, "Minimal.yaml");
+				File.WriteAllText(minimalPath, "project:\n  name: Minimal\n");
 				bool didLoadMinimal = ProjectFile.TryLoad(minimalPath, out Project minimal, out string _);
 				Check(didLoadMinimal &&
 					minimal.ProjectName == "Minimal" &&
@@ -107,11 +128,11 @@ namespace VspTests
 					"a member a file does not state keeps its built-in default");
 
 				// THE PROJECT IS LOOKED FOR AT ONE PLACE, AND THAT PLACE IS A NAME:
-				// Project/Config.json, never "whatever ends in the right letters".
+				// Project/Config.yaml, never "whatever ends in the right letters".
 				string stagedPath = ProjectFile.GetStagedProjectPath();
 				Check(stagedPath.EndsWith(Path.Combine(Project.ProjectDirectoryName, Project.ConfigFileName),
 						StringComparison.OrdinalIgnoreCase),
-					"the project is looked for at Project/Config.json");
+					"the project is looked for at Project/Config.yaml");
 
 				// WHAT FOLLOWS PRINTS ENGINE ERRORS ON PURPOSE. The checks below feed
 				// the reader input it must REFUSE, and the engine prints an error where
@@ -121,15 +142,23 @@ namespace VspTests
 				Debug.Log("Editor: the errors logged until the next check summary are DELIBERATE: "
 					+ "the self-test is proving that bad input is refused.");
 
-				// A file that is not JSON at all is refused, not half-read.
-				string brokenPath = Path.Combine(scratchDirectory, "Broken.json");
-				File.WriteAllText(brokenPath, "{ this is not json ");
-				Check(!ProjectFile.TryLoad(brokenPath, out Project _, out string _),
-					"a project configuration that is not JSON is refused");
+				// A file that is not YAML at all is refused, not half-read.
+				string brokenPath = Path.Combine(scratchDirectory, "Broken.yaml");
+				File.WriteAllText(brokenPath, "project:\n  name: x\n bad indent: y\n");
+				Check(!ProjectFile.TryLoad(brokenPath, out Project _, out string brokenError) &&
+					brokenError.Contains("line 3", StringComparison.Ordinal),
+					"a project configuration that is not the YAML subset is refused with the line it refused");
+
+				// A duplicate key has no meaning a reader may choose between.
+				string duplicatePath = Path.Combine(scratchDirectory, "Duplicate.yaml");
+				File.WriteAllText(duplicatePath, "project:\n  name: First\n  name: Second\n");
+				Check(!ProjectFile.TryLoad(duplicatePath, out Project _, out string duplicateError) &&
+					duplicateError.Contains("duplicate", StringComparison.OrdinalIgnoreCase),
+					"a duplicate key is refused");
 
 				// A missing file is refused with the reason, never created and never an
 				// exception: the editor READS the project, it does not write one.
-				string absentPath = Path.Combine(scratchDirectory, "Absent.json");
+				string absentPath = Path.Combine(scratchDirectory, "Absent.yaml");
 				Check(!ProjectFile.TryLoad(absentPath, out Project _, out string missingError) &&
 					missingError.Length > 0 &&
 					!File.Exists(absentPath),

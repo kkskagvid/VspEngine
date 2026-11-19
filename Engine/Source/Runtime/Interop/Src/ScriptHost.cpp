@@ -3,6 +3,7 @@
 #include "Core/EngineServices.h"
 #include "Core/Logging/Log.h"
 #include "Interop/ScriptHost.h"
+#include "ScriptBackend/ScriptBackend.h"
 #include "World/Component.h"
 #include "World/Scene.h"
 
@@ -41,32 +42,38 @@ namespace Vsp
 
 	bool ScriptHost::CreateAllScriptInstances(VspString& outErrorText)
 	{
-		const BridgeFunctions& bridge = DotnetHost::Get().GetBridgeFunctions();
-		if (!DotnetHost::Get().IsInitialized() ||
-			bridge.GetScriptTypeCount == nullptr ||
-			bridge.GetScriptTypeName == nullptr)
+		// The script backend - not a hosting type - is this file's whole view of
+		// the managed side: what types exist and how to create one. The hosting
+		// bridge table is behind Src/ScriptBackend.cpp and never reaches Interop.
+		ScriptBackend& scriptBackend = ScriptBackend::Get();
+		if (!scriptBackend.IsInitialized())
 		{
-			outErrorText = "DotnetHost is not initialized.";
+			outErrorText = "The script backend is not initialized.";
 			return false;
 		}
 
 		// NO BEHAVIOURS IS NOT AN ERROR. A game can do all of its work from its
 		// IGameModule, and a standalone editor has no ScriptBehaviour at all.
-		const int32 nScriptTypeCount = bridge.GetScriptTypeCount();
+		const int32 nScriptTypeCount = scriptBackend.GetScriptTypeCount();
 		if (nScriptTypeCount <= 0)
 		{
 			LOG_INFO(kLogTag, "The loaded assemblies declare no ScriptBehaviour type; the run has no scripts to create.");
 			return true;
 		}
 
-		wchar_t sTypeNameBuffer[512];
 		for (int32 nTypeIndex = 0; nTypeIndex < nScriptTypeCount; ++nTypeIndex)
 		{
-			bridge.GetScriptTypeName(nTypeIndex, sTypeNameBuffer, 512);
-			const ScriptInstanceId uInstanceId = CreateScriptInstance(VspString(sTypeNameBuffer));
+			const VspString sTypeName = scriptBackend.GetScriptTypeName(nTypeIndex);
+			if (sTypeName.IsEmpty())
+			{
+				LOG_WARNING(kLogTag, "The script backend reported no name for script type {}.", nTypeIndex);
+				continue;
+			}
+
+			const ScriptInstanceId uInstanceId = CreateScriptInstance(sTypeName);
 			if (uInstanceId == 0)
 			{
-				LOG_WARNING(kLogTag, "Failed to create script instance for type '{}'.", VspString(sTypeNameBuffer).GetData());
+				LOG_WARNING(kLogTag, "Failed to create script instance for type '{}'.", sTypeName.GetData());
 			}
 		}
 
@@ -75,8 +82,8 @@ namespace Vsp
 
 	ScriptInstanceId ScriptHost::CreateScriptInstance(const VspString& sTypeName)
 	{
-		const BridgeFunctions& bridge = DotnetHost::Get().GetBridgeFunctions();
-		if (!DotnetHost::Get().IsInitialized() || bridge.CreateInstance == nullptr)
+		ScriptBackend& scriptBackend = ScriptBackend::Get();
+		if (!scriptBackend.IsInitialized())
 		{
 			return 0;
 		}
@@ -109,12 +116,12 @@ namespace Vsp
 
 		const NativeObjectHandle uTransformHandle = scene.FindGameObjectTransformHandle(uGameObjectHandle);
 
-		void* pManagedHandle = bridge.CreateInstance(
+		void* pManagedHandle = scriptBackend.CreateScriptInstance(
 			static_cast<int32>(uInstanceId),
 			uGameObjectHandle,
 			uTransformHandle,
 			uComponentHandle,
-			sTypeName.ToWideText().GetData());
+			sTypeName);
 		if (pManagedHandle == nullptr)
 		{
 			scene.DestroyGameObject(uGameObjectHandle);
@@ -136,17 +143,15 @@ namespace Vsp
 
 	void ScriptHost::CallScriptInit(ScriptInstanceId uInstanceId)
 	{
-		const BridgeFunctions& bridge = DotnetHost::Get().GetBridgeFunctions();
 		const ScriptInstanceEntry* pEntry = FindInstanceEntry(uInstanceId);
-		if (pEntry != nullptr && pEntry->pManagedHandle != nullptr && bridge.CallOnInit != nullptr)
+		if (pEntry != nullptr && pEntry->pManagedHandle != nullptr)
 		{
-			bridge.CallOnInit(pEntry->pManagedHandle);
+			ScriptBackend::Get().CallScriptInit(pEntry->pManagedHandle);
 		}
 	}
 
 	void ScriptHost::CallScriptStart(ScriptInstanceId uInstanceId)
 	{
-		const BridgeFunctions& bridge = DotnetHost::Get().GetBridgeFunctions();
 		ScriptInstanceEntry* pEntry = FindInstanceEntry(uInstanceId);
 		if (pEntry == nullptr)
 		{
@@ -160,35 +165,30 @@ namespace Vsp
 		}
 
 		pEntry->bHasStarted = true;
-		if (pEntry->pManagedHandle != nullptr && bridge.CallOnStart != nullptr)
+		if (pEntry->pManagedHandle != nullptr)
 		{
-			bridge.CallOnStart(pEntry->pManagedHandle);
+			ScriptBackend::Get().CallScriptStart(pEntry->pManagedHandle);
 		}
 	}
 
 	void ScriptHost::CallScriptUpdate(ScriptInstanceId uInstanceId)
 	{
-		const BridgeFunctions& bridge = DotnetHost::Get().GetBridgeFunctions();
 		const ScriptInstanceEntry* pEntry = FindInstanceEntry(uInstanceId);
-		if (pEntry != nullptr && pEntry->pManagedHandle != nullptr && bridge.CallOnUpdate != nullptr)
+		if (pEntry != nullptr && pEntry->pManagedHandle != nullptr)
 		{
-			bridge.CallOnUpdate(pEntry->pManagedHandle);
+			ScriptBackend::Get().CallScriptUpdate(pEntry->pManagedHandle);
 		}
 	}
 
 	void ScriptHost::DestroyScriptInstance(ScriptInstanceId uInstanceId)
 	{
-		const BridgeFunctions& bridge = DotnetHost::Get().GetBridgeFunctions();
 		const ScriptInstanceEntry* pEntry = FindInstanceEntry(uInstanceId);
 		if (pEntry == nullptr)
 		{
 			return;
 		}
 
-		if (bridge.DestroyInstance != nullptr)
-		{
-			bridge.DestroyInstance(pEntry->pManagedHandle);
-		}
+		ScriptBackend::Get().DestroyScriptInstance(pEntry->pManagedHandle);
 
 		if (pEntry->uGameObjectHandle != k_nInvalidObjectHandle)
 		{
@@ -207,7 +207,7 @@ namespace Vsp
 
 	void ScriptHost::UpdateAllScripts()
 	{
-		if (!DotnetHost::Get().IsInitialized())
+		if (!ScriptBackend::Get().IsInitialized())
 		{
 			return;
 		}
@@ -222,8 +222,7 @@ namespace Vsp
 
 	void ScriptHost::UpdateAllScriptsLate()
 	{
-		const BridgeFunctions& bridge = DotnetHost::Get().GetBridgeFunctions();
-		if (!DotnetHost::Get().IsInitialized())
+		if (!ScriptBackend::Get().IsInitialized())
 		{
 			return;
 		}
@@ -231,17 +230,16 @@ namespace Vsp
 		for (size_t nIndex = 0; nIndex < m_ScriptInstances.GetSize(); ++nIndex)
 		{
 			const ScriptInstanceEntry& entry = m_ScriptInstances[nIndex];
-			if (entry.pManagedHandle != nullptr && bridge.CallOnLateUpdate != nullptr)
+			if (entry.pManagedHandle != nullptr)
 			{
-				bridge.CallOnLateUpdate(entry.pManagedHandle);
+				ScriptBackend::Get().CallScriptLateUpdate(entry.pManagedHandle);
 			}
 		}
 	}
 
 	void ScriptHost::UpdateAllScriptsPhysics(float fFixedDeltaSeconds)
 	{
-		const BridgeFunctions& bridge = DotnetHost::Get().GetBridgeFunctions();
-		if (!DotnetHost::Get().IsInitialized())
+		if (!ScriptBackend::Get().IsInitialized())
 		{
 			return;
 		}
@@ -249,21 +247,21 @@ namespace Vsp
 		for (size_t nIndex = 0; nIndex < m_ScriptInstances.GetSize(); ++nIndex)
 		{
 			const ScriptInstanceEntry& entry = m_ScriptInstances[nIndex];
-			if (entry.pManagedHandle != nullptr && bridge.CallOnPhysicsUpdate != nullptr)
+			if (entry.pManagedHandle != nullptr)
 			{
-				bridge.CallOnPhysicsUpdate(entry.pManagedHandle, fFixedDeltaSeconds);
+				ScriptBackend::Get().CallScriptPhysicsUpdate(entry.pManagedHandle, fFixedDeltaSeconds);
 			}
 		}
 	}
 
 	void ScriptHost::CallRenderFrame()
 	{
-		DotnetHost::Get().CallRenderFrame();
+		ScriptBackend::Get().CallRenderFrame();
 	}
 
 	void ScriptHost::ReleaseRenderPipeline()
 	{
-		DotnetHost::Get().ReleaseRenderPipeline();
+		ScriptBackend::Get().ReleaseRenderPipeline();
 	}
 
 	void ScriptHost::Shutdown()
