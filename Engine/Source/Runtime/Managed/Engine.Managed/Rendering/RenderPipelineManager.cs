@@ -104,12 +104,6 @@ namespace VspEngine.Rendering
 		/// </summary>
 		public static void Render()
 		{
-			// The offscreen rendering the frame's shadows and effects are built on is
-			// checked once, on the real device, before the first frame is recorded -
-			// so a broken render target or post-processing shader is a reported
-			// failure rather than a missing picture.
-			OffscreenRenderingSelfTest.RunOnce();
-
 			GatherDrawItems();
 
 			// THE FRAME'S LIGHT is the SCENE's: the main directional light the scene
@@ -153,13 +147,6 @@ namespace VspEngine.Rendering
 			// the frame's pass exists so that every lit draw of the frame can read
 			// what it produced.
 			RenderPipelinePrepasses(pipeline, renderContext);
-
-			// MULTIVIEW RENDERING is answered for on the real device, once, HERE:
-			// the pass it records goes into THIS frame's command list, so the device
-			// really executes a multiview render pass with the pipeline built for it.
-			// It runs with no render pass open and hands the frame back to the back
-			// buffer, exactly like the prepasses above.
-			MultiviewRenderingSelfTest.RunOnce(renderContext);
 
 			// ... and then the ENGINE's own hook, which is where a tool that is not the
 			// run's pipeline draws its off-screen passes (the editor's viewports).

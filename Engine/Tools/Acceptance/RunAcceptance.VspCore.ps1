@@ -4,14 +4,14 @@
 
 .DESCRIPTION
     WHY THIS PROJECT HAS ITS OWN RUN. The native runtime - the modules the
-    EngineHost.dll now aggregates: Core, RHI, Resource, World, Physics, Render and
+    Engine.Native.dll now aggregates: Core, RHI, Resource, World, Physics, Render and
     Platforms - is the object model, the file service, the JSON reader and writer,
     the maths, the physics, the collision code, the render core and the platform
     layer. Its answers are
     the SELF-TESTS the engine carries - the resource round trip, the mesh
     generator, the collision code, the Verlet/XPBD solver and the offscreen
     rendering path - and every one of them is reported through the engine own log
-    while it starts. The native projects are built by CMake into the run directory;
+    while it starts. The native projects are built by VspEngine.slnx into the run directory;
     this script runs the demo with a small frame budget, because starting the
     engine IS what runs them.
 
@@ -40,14 +40,14 @@ Write-AcceptanceSection "VspCore"
 
 if (-not $SkipBuild)
 {
-    # The native runtime is a CMake build now (EngineHost.dll and its static
-    # modules); there is no per-project VCXPROJ/MSBuild step left to run here.
-    Write-Host "VspCore: using the native runtime the CMake build staged in $runDirectory."
+    # The native runtime (Engine.Native.dll and its static modules) is built by
+    # VspEngine.slnx; this script runs the tree that build staged.
+    Write-Host "VspCore: using the native runtime the solution staged in $runDirectory."
 }
 
 if (-not (Test-Path (Join-Path $runDirectory "Launch_Game.exe")))
 {
-    Write-Host "Launch_Game.exe was not found in $runDirectory. Build the run tree first (CMake)." -ForegroundColor Red
+    Write-Host "Launch_Game.exe was not found in $runDirectory. Build VspEngine.slnx first." -ForegroundColor Red
     exit 1
 }
 
@@ -58,7 +58,7 @@ Enable-VulkanValidationWhenAvailable $repositoryRoot
 # (--silent/--frames/--fixed-delta-time/--width/--height); it does not parse the
 # scheduled-input/capture/resize switches, so a run started with them uses the
 # host's defaults. Keeping them here records the schedule the checks expect until
-# the host's automation hook (launch.yaml's startup steps) drives it again.
+# the host's automation hook (its configured input schedule) drives it again.
 #
 # A SHORT run is enough: what is being checked is what the engine answers while it
 # starts, not what a frame shows. 90 frames of the fixed step is a second and a half

@@ -2,8 +2,8 @@
 
 #include "Core/Core.h"
 #include "Core/Math/Vector3.h"
-#include "World/CollisionTypes.h"
-#include "World/PhysicsTypes.h"
+#include "Resource/Scene/CollisionTypes.h"
+#include "Resource/Scene/PhysicsTypes.h"
 
 namespace Vsp
 {

@@ -7,11 +7,12 @@
 // ---------------------------------------------------------------------------
 // ENGINE_ENABLE_PROFILER
 // ---------------------------------------------------------------------------
-// The build option of the profiler. The engine's CMake project turns the
-// option into this compile definition (EngineHost PUBLIC, so every module sees
-// the same value); when the macro is not defined at all - a translation unit
-// that was compiled outside the project - the header assumes ON, so a build
-// outside CMake still gets a real profiler instead of a silently empty one.
+// The build option of the profiler. The build's property sheet
+// (MSBuild/VspEngine.props, imported by every native project) turns the option
+// into this compile definition (EngineHost PUBLIC, so every module sees the
+// same value); when the macro is not defined at all - a translation unit that
+// was compiled outside the project - the header assumes ON, so a build outside
+// the solution still gets a real profiler instead of a silently empty one.
 //
 // VSP_PROFILE_ENABLED is the ONE spelling the engine code uses: it is 1 when
 // the profiler is compiled in and 0 when it is not. Both paths expose the same

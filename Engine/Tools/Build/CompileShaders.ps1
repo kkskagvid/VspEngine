@@ -8,10 +8,11 @@
     the engine loads them from ("Shaders" next to the executable). That folder is
     all the engine needs: it never compiles HLSL itself.
 
-    The step is deliberately forgiving: when HLSLCC.exe has not been built yet it
-    prints a note instead of failing, so the solution builds in any project order.
-    The acceptance runner compiles the shaders explicitly, so a run always has
-    them.
+    A COMPILER ERROR FAILS THE STEP (and with it the build). When HLSLCC.exe has
+    not been built yet the script prints a note and exits 0 - the managed project
+    that runs it then fails its post-build artifact assertion, so a build cannot
+    succeed without the shaders it needs. The explicit opt-out for a docs-only
+    build is -p:VspSkipShaderCompilation=true.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Build\CompileShaders.ps1 -ShaderSourceDirectory Assembly\Assets\Shaders -OutputDirectory Engine\Intermediate\Binaries\Debug_x64\Shaders

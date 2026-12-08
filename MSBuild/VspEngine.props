@@ -3,27 +3,43 @@
   VspEngine.props - THE VISUAL STUDIO BUILD CONTRACT.
 
   Every native project of the repository (the .vcxproj files under
-  Engine/Source) imports this one property sheet, so a module compiles and lands
-  where it does under the CMake build. Keeping the contract in ONE file is what
-  makes "a module is one .vcxproj with its sources and its dependencies" true:
-  a project file names what is UNIQUE to it, and everything that all native
-  projects share is decided here.
+  Engine/Source) imports this one property sheet: the solution plus this file
+  IS the build description. Keeping the contract in ONE file is what makes "a
+  module is one .vcxproj with its sources and its dependencies" true: a project
+  file names what is UNIQUE to it, and everything that all native projects share
+  is decided here.
 
   The three things decided here:
 
    1. WHERE things are. The repository root (VspRoot), the run directory
       (Engine/Binaries/<Configuration>) and the intermediate directory
-      (Engine/Intermediate/Object/<Configuration>_<Platform>) are the same
-      layout CMake/EngineModule.cmake and CMakeLists.txt define for CMake, so
-      both build systems fill the same run directory - one build can replace a
-      binary another build produced.
+      (Engine/Intermediate/Object/<Configuration>_<Platform>) are the one
+      layout this file defines, so every native project compiles and lands in
+      the same directories and one build replaces a binary another produced.
 
    2. WHAT the compiler is told. C++20, C11, /utf-8 (the sources contain
-      non-ASCII text and string literals), /permissive- and /W3 - the same
-      switches CMake/EngineModule.cmake applies. /EHsc is kept because the CMake
-      build uses it; nothing in the runtime relies on exception support being
-      off, and HLSLCC - the one consumer that sets _HAS_EXCEPTIONS=0 - overrides
-      what it needs in its own project.
+      non-ASCII text and string literals), /permissive- and /W3.
+
+      THE EXCEPTION POLICY: exceptions are ON. Every native module compiles
+      with /EHsc, and the runtime is built and tested with exception support
+      enabled, so a C++ throw unwinds to the nearest catch. That support comes
+      with three boundary rules (Core/Public/Core/Diagnostics/ErrorHandling.h
+      states the same policy from the code side):
+
+        * C++ code MAY throw; a throw is a bug path, not the error channel. A
+          failure that can be handled normally still travels as a return value
+          (VSP_RETURN_EMPTY / VSP_RETURN_VOID).
+        * NOTHING THROWS ACROSS THE C ABI. A CSHARP_EXPORT function must catch
+          and convert, or be built only from non-throwing code: a C++ exception
+          must never unwind into managed code or a foreign frame. The exports
+          report failure through their return value.
+        * MANAGED EXCEPTIONS ARE CONTAINED AT THE BRIDGE. The native/managed
+          boundary catches a managed throw, logs it and applies the error
+          budget, so a script exception cannot reach native code.
+
+      HLSLCC is the ONE tool that turns STL exceptions off (_HAS_EXCEPTIONS=0)
+      in its own project files; it is a standalone console compiler with a
+      no-throw result contract and is not part of the runtime image.
 
    3. WHERE the third-party libraries are. They are PREBUILT static libraries
       and headers under Engine/Source/Thirdparty and Engine/Binaries (see
@@ -52,6 +68,10 @@
     <VspEngineRoot>$(VspRoot)Engine\</VspEngineRoot>
     <VspSourceRoot>$(VspEngineRoot)Source\</VspSourceRoot>
     <VspRuntimeRoot>$(VspSourceRoot)Runtime\</VspRuntimeRoot>
+    <!-- The managed tests live beside the runtime; the launcher, the editor and the build tool
+         are programs of the Source root: they live beside Runtime, not inside it. -->
+    <VspProgramsRoot>$(VspSourceRoot)Programs\</VspProgramsRoot>
+    <VspTestsRoot>$(VspSourceRoot)Tests\</VspTestsRoot>
     <VspThirdPartyRoot>$(VspSourceRoot)Thirdparty\</VspThirdPartyRoot>
     <VspBinariesRoot>$(VspEngineRoot)Binaries\</VspBinariesRoot>
     <VspIntermediateRoot>$(VspEngineRoot)Intermediate\</VspIntermediateRoot>
@@ -82,8 +102,8 @@
   <!-- ======================================================================
        The third-party libraries, per configuration.
 
-       These mirror CMake/EngineThirdParty.cmake exactly: the same imported
-       targets, the same libraries. The "Release" branch is the default so an
+       These are the same imported targets, the same libraries.
+       The "Release" branch is the default so an
        unknown configuration still links something consistent instead of
        nothing.
        ====================================================================== -->
@@ -103,7 +123,7 @@
        Output directories.
 
        A library is an intermediate artifact and lands in the intermediate tree;
-       everything a run needs (the EngineHost.dll, the Launch executables and the
+       everything a run needs (the Engine.Native.dll, the Launch executables and the
        tools) lands in the run directory next to the managed assemblies and the
        staged content. That split is what keeps the run directory to what a run
        actually reads.
@@ -174,9 +194,9 @@
   </ItemDefinitionGroup>
 
   <!-- ======================================================================
-       Release: optimize, but do NOT turn on whole-program optimization: the
-       CMake build of this repository never enables LTCG, and a static library
-       built with /GL cannot be linked into an image that was not.
+       Release: optimize, but do NOT turn on whole-program optimization: this
+       build never enables LTCG, and a static library built with /GL cannot be
+       linked into an image that was not.
        ====================================================================== -->
   <ItemDefinitionGroup Condition="'$(Configuration)' != 'Debug'" Label="VspEngineRelease">
     <ClCompile>

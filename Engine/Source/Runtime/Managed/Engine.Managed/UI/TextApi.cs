@@ -13,30 +13,29 @@ namespace VspEngine.UI
 	/// </summary>
 	internal static class TextApi
 	{
-		private const string LibraryName = "EngineHost";
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspText_CreateFont([MarshalAs(UnmanagedType.LPUTF8Str)] string filePathUtf8, float pixelSize);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspText_CreateDefaultFont(float pixelSize);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspText_DestroyFont(uint fontHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspText_IsFontValid(uint fontHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern float VspText_GetLineHeight(uint fontHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern float VspText_GetAscent(uint fontHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern float VspText_GetDescent(uint fontHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspText_MeasureText(uint fontHandle, [MarshalAs(UnmanagedType.LPUTF8Str)] string textUtf8, [Out] float[] outSize2);
 
 		/// <summary>
@@ -44,19 +43,19 @@ namespace VspEngine.UI
 		/// bottom, u0, v0, u1, v1 - and returns the TOTAL number of quads the run
 		/// needs, which may exceed <paramref name="maxQuadCount"/>.
 		/// </summary>
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspText_LayoutText(uint fontHandle, [MarshalAs(UnmanagedType.LPUTF8Str)] string textUtf8, [Out] float[] outQuads, uint maxQuadCount);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspText_GetAtlasWidth(uint fontHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspText_GetAtlasHeight(uint fontHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspText_GetAtlasVersion(uint fontHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspText_CopyAtlasPixels(uint fontHandle, [Out] byte[] outPixelsRgba8, uint bufferCapacityBytes);
 	}
 }

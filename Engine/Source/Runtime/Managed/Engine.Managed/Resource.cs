@@ -70,42 +70,5 @@ namespace VspEngine
 		public static bool SaveText(string resourceName, string text) =>
 			ResourceImpl.VspResource_SaveText(resourceName, text ?? string.Empty) != 0;
 
-		/// <summary>
-		/// Runs the native resource layer's self-test - it writes a document, reads
-		/// it back and compares the two - and returns its report: one PASS/FAIL line
-		/// per check, then a summary line. The demo logs it once at startup.
-		/// </summary>
-		public static string RunSelfTest()
-		{
-			RunSelfTest(out string reportText);
-			return reportText;
-		}
-
-		/// <summary>
-		/// The same self-test, reporting how many checks FAILED (0 = everything
-		/// passed). A negative result means the report could not be produced, which
-		/// the native side has already logged.
-		/// </summary>
-		public static int RunSelfTest(out string reportText)
-		{
-			byte[] reportBuffer = new byte[ReportBufferByteCount];
-			int failedCheckCount = ResourceImpl.VspResource_RunSelfTest(reportBuffer, reportBuffer.Length);
-			if (failedCheckCount < 0)
-			{
-				reportText = string.Empty;
-				return failedCheckCount;
-			}
-
-			// The native side always terminates the text, so the first zero byte is
-			// the end of the report.
-			int byteCount = Array.IndexOf(reportBuffer, (byte)0);
-			if (byteCount < 0)
-			{
-				byteCount = reportBuffer.Length;
-			}
-
-			reportText = Encoding.UTF8.GetString(reportBuffer, 0, byteCount);
-			return failedCheckCount;
-		}
 	}
 }

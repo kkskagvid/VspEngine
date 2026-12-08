@@ -41,13 +41,28 @@
       the run directory's Shaders folder as SPIR-V plus a shader manifest - which
       is all the engine loads; the engine never compiles HLSL.
 
-      The step is skipped (without failing the build) while HLSLCC.exe has not
-      been built yet, and the acceptance run compiles the shaders explicitly, so
-      the build works in any project order.
+      THE STEP IS PART OF THE BUILD. HLSLCC.vcxproj is a build dependency of this
+      project in VspEngine.slnx, so the compiler exists by the time this runs; a
+      compiler error now FAILS the build. The assertion below fails the build when
+      a .vsf source has no .vsfo container beside it.
+
+      The explicit opt-out for a docs-only build is -p:VspSkipShaderCompilation=true;
+      a normal build must not use it.
     -->
-    <Target Name="CompileGameShaders" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
-        <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\Engine\Tools\Build\CompileShaders.ps1&quot; -ShaderSourceDirectory &quot;$(MSBuildProjectDirectory)\Assets\Shaders&quot; -OutputDirectory &quot;$(EngineBinariesRoot)Shaders&quot;"
-              ContinueOnError="true" />
+    <Target Name="CompileGameShaders" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true' and '$(VspSkipShaderCompilation)' != 'true'">
+        <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\Engine\Tools\Build\CompileShaders.ps1&quot; -ShaderSourceDirectory &quot;$(MSBuildProjectDirectory)\Assets\Shaders&quot; -OutputDirectory &quot;$(EngineBinariesRoot)Shaders&quot;" />
+    </Target>
+
+    <!--
+      THE POST-BUILD ARTIFACT ASSERTION: every .vsf the game ships must have
+      produced its .vsfo container in the run directory's Shaders folder.
+    -->
+    <Target Name="AssertGameShaderArtifacts" AfterTargets="CompileGameShaders" Condition="'$(DesignTimeBuild)' != 'true' and '$(VspSkipShaderCompilation)' != 'true'">
+        <ItemGroup>
+            <GameShaderSource Include="$(MSBuildProjectDirectory)\Assets\Shaders\**\*.vsf" />
+        </ItemGroup>
+        <Error Condition="!Exists('$(EngineBinariesRoot)Shaders\%(GameShaderSource.Filename).vsfo')"
+               Text="The game shader '%(GameShaderSource.Identity)' produced no .vsfo container in $(EngineBinariesRoot)Shaders. Shader compilation is part of the build; set VspSkipShaderCompilation=true only for a docs-only build." />
     </Target>
 
     <!--

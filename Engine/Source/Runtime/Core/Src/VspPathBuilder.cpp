@@ -18,7 +18,7 @@ namespace Vsp
 
 		// True for either separator a configuration may have been written with: a
 		// value copied from a build script uses the platform's, and one copied
-		// from a CMake file may well use the other.
+		// from a build's property sheet may well use the other.
 		bool IsSeparator(char cCharacter)
 		{
 			return cCharacter == k_cSeparator || cCharacter == k_cOtherSeparator;
@@ -26,14 +26,14 @@ namespace Vsp
 
 		// True when the text names the current directory (".") and therefore
 		// contributes nothing.
-		bool IsCurrentDirectorySegment(const VspString& sText)
+		bool IsCurrentDirectorySegment(const String& sText)
 		{
 			return sText.Equals(".");
 		}
 
 		// True when the text names the parent directory ("..") and therefore takes
 		// one component away.
-		bool IsParentDirectorySegment(const VspString& sText)
+		bool IsParentDirectorySegment(const String& sText)
 		{
 			return sText.Equals("..");
 		}
@@ -44,15 +44,15 @@ namespace Vsp
 		return k_cSeparator;
 	}
 
-	VspPathBuilder::VspPathBuilder(const VspString& sBasePath)
+	VspPathBuilder::VspPathBuilder(const String& sBasePath)
 	{
 		Reset(sBasePath);
 	}
 
-	void VspPathBuilder::Reset(const VspString& sBasePath)
+	void VspPathBuilder::Reset(const String& sBasePath)
 	{
 		m_bIsAbsolute = false;
-		m_sRootText = VspString();
+		m_sRootText = String();
 		m_Components.Clear();
 
 		if (sBasePath.IsEmpty())
@@ -92,8 +92,8 @@ namespace Vsp
 		if (nRootEndIndex > 0)
 		{
 			m_bIsAbsolute = true;
-			m_sRootText = VspString(pText, nRootEndIndex);
-			AppendRelativeText(VspString(pText + nRootEndIndex, nByteCount - nRootEndIndex));
+			m_sRootText = String(pText, nRootEndIndex);
+			AppendRelativeText(String(pText + nRootEndIndex, nByteCount - nRootEndIndex));
 			return;
 		}
 
@@ -105,7 +105,7 @@ namespace Vsp
 		AppendRelativeText(sBasePath);
 	}
 
-	void VspPathBuilder::Append(const VspString& sRelativeComponent)
+	void VspPathBuilder::Append(const String& sRelativeComponent)
 	{
 		if (sRelativeComponent.IsEmpty())
 		{
@@ -122,12 +122,12 @@ namespace Vsp
 		AppendRelativeText(sRelativeComponent);
 	}
 
-	void VspPathBuilder::AppendIfNotEmpty(const VspString& sRelativeComponent)
+	void VspPathBuilder::AppendIfNotEmpty(const String& sRelativeComponent)
 	{
 		Append(sRelativeComponent);
 	}
 
-	void VspPathBuilder::AppendRelativeText(const VspString& sRelativeText)
+	void VspPathBuilder::AppendRelativeText(const String& sRelativeText)
 	{
 		// Both separators are accepted, and a ".." pops from a working copy of the
 		// components while the loop walks: splitting the text into segments and
@@ -168,7 +168,7 @@ namespace Vsp
 		for (size_t nSegmentIndex = 0; nSegmentIndex < segments.GetSize(); ++nSegmentIndex)
 		{
 			const TextSegment& segment = segments[nSegmentIndex];
-			const VspString sComponent(sRelativeText.GetData() + segment.nStartIndex, segment.nByteCount);
+			const String sComponent(sRelativeText.GetData() + segment.nStartIndex, segment.nByteCount);
 
 			if (IsCurrentDirectorySegment(sComponent))
 			{
@@ -196,14 +196,14 @@ namespace Vsp
 		}
 	}
 
-	VspString VspPathBuilder::JoinComponents() const
+	String VspPathBuilder::JoinComponents() const
 	{
 		if (!m_bIsAbsolute && m_Components.IsEmpty())
 		{
-			return VspString();
+			return String();
 		}
 
-		VspString sPath = m_sRootText;
+		String sPath = m_sRootText;
 
 		for (size_t nComponentIndex = 0; nComponentIndex < m_Components.GetSize(); ++nComponentIndex)
 		{
@@ -216,12 +216,12 @@ namespace Vsp
 		return sPath;
 	}
 
-	VspString VspPathBuilder::ToPath() const
+	String VspPathBuilder::ToPath() const
 	{
 		return JoinComponents();
 	}
 
-	VspString VspPathBuilder::ToPathWith(const VspString& sRelativeComponent) const
+	String VspPathBuilder::ToPathWith(const String& sRelativeComponent) const
 	{
 		VspPathBuilder builder = *this;
 		builder.Append(sRelativeComponent);

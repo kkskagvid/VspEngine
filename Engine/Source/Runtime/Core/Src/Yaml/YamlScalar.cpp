@@ -4,7 +4,7 @@
 #include <cstring>
 #include <string>
 
-#include "Core/String/VspStringFormat.h"
+#include "Core/String/StringFormat.h"
 #include "Yaml/YamlScalar.h"
 
 namespace Vsp
@@ -125,7 +125,7 @@ namespace Vsp
 				(nByteCount == 1 && pText[0] == '~');
 		}
 
-		void AppendNumber(VspString& outText, double dValue)
+		void AppendNumber(String& outText, double dValue)
 		{
 			// A whole number is written WITHOUT a decimal point: a configuration value
 			// of 2 should read as 2, and it is also what makes a read-write round trip

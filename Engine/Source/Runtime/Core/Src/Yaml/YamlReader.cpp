@@ -239,7 +239,7 @@ namespace Vsp
 					return false;
 				}
 
-				const VspString sKeyString(sKey.c_str());
+				const String sKeyString(sKey.c_str());
 				for (uint32 uMemberIndex = 0; uMemberIndex < outValue.GetMemberCount(); ++uMemberIndex)
 				{
 					if (outValue.GetMemberName(uMemberIndex).Equals(sKeyString))
@@ -535,7 +535,7 @@ namespace Vsp
 				{
 					return Fail(uLineNumber, "unexpected text after a quoted value", outError);
 				}
-				outValue.SetString(VspString(sDecoded.c_str(), sDecoded.size()));
+				outValue.SetString(String(sDecoded.c_str(), sDecoded.size()));
 				return true;
 			}
 
@@ -584,7 +584,7 @@ namespace Vsp
 				return true;
 			}
 
-			outValue.SetString(VspString(sText.c_str(), sText.size()));
+			outValue.SetString(String(sText.c_str(), sText.size()));
 			return true;
 		}
 
@@ -841,7 +841,7 @@ namespace Vsp
 		}
 	}
 
-	bool YamlReader::Parse(const char* pTextUtf8, YamlValue& outRoot, VspString& outErrorText)
+	bool YamlReader::Parse(const char* pTextUtf8, YamlValue& outRoot, String& outErrorText)
 	{
 		outErrorText = nullptr;
 		if (pTextUtf8 == nullptr)
@@ -854,20 +854,20 @@ namespace Vsp
 		std::string sErrorText;
 		if (!BuildLines(pTextUtf8, lines, sErrorText))
 		{
-			outErrorText = VspString(sErrorText.c_str());
+			outErrorText = String(sErrorText.c_str());
 			return false;
 		}
 
 		YamlParser parser(lines, outRoot);
 		if (!parser.Parse(sErrorText))
 		{
-			outErrorText = VspString(sErrorText.c_str());
+			outErrorText = String(sErrorText.c_str());
 			return false;
 		}
 		return true;
 	}
 
-	bool YamlReader::ParseFile(const VspString& sFilePath, YamlValue& outRoot, VspString& outErrorText)
+	bool YamlReader::ParseFile(const String& sFilePath, YamlValue& outRoot, String& outErrorText)
 	{
 		outErrorText = nullptr;
 

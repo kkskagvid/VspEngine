@@ -73,34 +73,18 @@ namespace Vsp
         static float MoveTowardsAngle(float current, float target, float maxDelta);
 
         // ---------- 平滑阻尼 ----------
-        // Unity 原始签名中的 deltaTime 默认取 Time.deltaTime，
-        // C++ 中用两个重载模拟“省略 deltaTime”的调用形式。
+        // deltaTime 是显式参数：这个头文件是纯数学层，不读取引擎时钟
+        // （Time::Get() 会实例化/复活一个引擎服务，见 Mathf.cpp 的历史注释）。
+        // 需要“Unity 风格”的默认值时，调用方自己传 Time::GetDeltaTime()。
         static float SmoothDamp(float current, float target,
             float& currentVelocity,
             float smoothTime, float maxSpeed,
             float deltaTime);
 
-        // 省略 deltaTime（5 参），等价 Unity: deltaTime = Time.deltaTime
-        static float SmoothDamp(float current, float target,
-            float& currentVelocity,
-            float smoothTime, float maxSpeed);
-
-        // 省略 maxSpeed 与 deltaTime（4 参），等价 Unity: maxSpeed = Infinity, deltaTime = Time.deltaTime
-        static float SmoothDamp(float current, float target,
-            float& currentVelocity,
-            float smoothTime);
-
-        // SmoothDampAngle 同样三档重载
         static float SmoothDampAngle(float current, float target,
             float& currentVelocity,
             float smoothTime, float maxSpeed,
             float deltaTime);
-        static float SmoothDampAngle(float current, float target,
-            float& currentVelocity,
-            float smoothTime, float maxSpeed);
-        static float SmoothDampAngle(float current, float target,
-            float& currentVelocity,
-            float smoothTime);
 
         // ---------- 循环与往复 ----------
         static float Repeat(float t, float length);

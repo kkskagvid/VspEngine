@@ -1,16 +1,17 @@
 #include "Core/RuntimePCH.h"
 
 #include <cmath>
+#include <cstring>
 
-#include "World/Collider.h"
-#include "World/GameObject.h"
-#include "World/Rigidbody.h"
-#include "World/Scene.h"
-#include "World/Transform.h"
+#include "Resource/Scene/Collider.h"
+#include "Resource/Scene/GameObject.h"
+#include "Resource/Scene/Rigidbody.h"
+#include "Resource/Scene/Scene.h"
+#include "Resource/Scene/Transform.h"
 #include "Core/EngineServices.h"
 #include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
-#include "Core/String/VspStringFormat.h"
+#include "Core/String/StringFormat.h"
 #include "Physics/PhysicsWorld.h"
 
 namespace Vsp
@@ -62,6 +63,26 @@ namespace Vsp
 		float CombineFriction(float fFrictionA, float fFrictionB)
 		{
 			return std::sqrt(fFrictionA * fFrictionB);
+		}
+
+		// Rigidbody stores angular velocity in DEGREES per second (the unit a
+		// script and Transform use), while a lever arm crossed with an angular
+		// velocity produces a LINEAR world velocity in radians: these two constants
+		// are where the contact-point velocity converts between the two.
+		constexpr float k_fDegreesToRadians = 0.01745329251994329577f;
+		constexpr float k_fRadiansToDegrees = 57.29577951308232087680f;
+
+		// The inertia of one shape, approximated as a solid sphere of the shape's
+		// largest extent: 2/5 * mass * radius^2. A box's real inertia is a tensor and
+		// the solver keeps one scalar per body, so the approximation is the model's
+		// documented simplification (see PhysicsWorld.h).
+		float ComputeSolidSphereInertia(float fMass, float fRadius)
+		{
+			if (!(fMass > 0.0f) || !(fRadius > 0.0f))
+			{
+				return 0.0f;
+			}
+			return (2.0f / 5.0f) * fMass * fRadius * fRadius;
 		}
 	}
 
@@ -278,11 +299,24 @@ namespace Vsp
 			// it acts on contacts as an object of infinite mass.
 			state.fInverseMass = state.bIsKinematic ? 0.0f : pRigidbody->GetInverseMass();
 
-			// A body drives the object's LOCAL transform. The demo's bodies are
-			// scene roots, where local and world coincide; a body under a moving
-			// parent is a hierarchy question for the next step of the simulation.
-			pTransform->GetLocalPosition(state.Position.fX, state.Position.fY, state.Position.fZ);
-			pTransform->GetLocalRotation(state.EulerDegrees.fX, state.EulerDegrees.fY, state.EulerDegrees.fZ);
+			// A body is SIMULATED IN WORLD SPACE. The transform's parent chain is
+			// what places it in the world, and the simulation has to agree with the
+			// transform renderers and colliders see, so the gather reads the world
+			// place under a parent and the LOCAL place for a scene root (where the
+			// two coincide - which keeps a root body's numbers exactly what they
+			// always were). WriteBodyTransform/WriteBodyRotation undo the chain on
+			// the way back (M-07).
+			state.bHasParent = DoesTransformHaveParent(uTransformHandle);
+			if (state.bHasParent)
+			{
+				pTransform->GetWorldPosition(state.Position.fX, state.Position.fY, state.Position.fZ);
+				pTransform->GetWorldRotation(state.EulerDegrees.fX, state.EulerDegrees.fY, state.EulerDegrees.fZ);
+			}
+			else
+			{
+				pTransform->GetLocalPosition(state.Position.fX, state.Position.fY, state.Position.fZ);
+				pTransform->GetLocalRotation(state.EulerDegrees.fX, state.EulerDegrees.fY, state.EulerDegrees.fZ);
+			}
 
 			state.bIsGrounded = false;
 			m_BodyStates.Add(state);
@@ -334,17 +368,13 @@ namespace Vsp
 				continue;
 			}
 
-			Transform* pTransform = Scene::Get().FindTransform(state.uTransformHandle);
-			if (pTransform == nullptr)
+			if (Scene::Get().FindTransform(state.uTransformHandle) == nullptr)
 			{
 				continue;
 			}
 
-			pTransform->SetLocalPosition(state.Position.fX, state.Position.fY, state.Position.fZ);
-			if (!state.bFreezeRotation)
-			{
-				pTransform->SetLocalRotation(state.EulerDegrees.fX, state.EulerDegrees.fY, state.EulerDegrees.fZ);
-			}
+			WriteBodyTransform(state);
+			WriteBodyRotation(state);
 		}
 	}
 
@@ -353,6 +383,15 @@ namespace Vsp
 		Scene& scene = Scene::Get();
 		const uint32 uLiveColliderCount = scene.GetLiveColliderCount();
 		m_ColliderStates.Reserve(uLiveColliderCount);
+
+		// The angular response needs an inertia per body, and it comes from the
+		// shapes gathered here: the sums start at zero on every gather so a refresh
+		// (a raycast outside a step) cannot accumulate a body's inertia twice.
+		for (size_t nBodyIndex = 0; nBodyIndex < m_BodyStates.GetSize(); ++nBodyIndex)
+		{
+			m_BodyStates[nBodyIndex].fBodyInertia = 0.0f;
+			m_BodyStates[nBodyIndex].fInverseInertia = 0.0f;
+		}
 
 		for (uint32 uColliderIndex = 0u; uColliderIndex < uLiveColliderCount; ++uColliderIndex)
 		{
@@ -385,9 +424,40 @@ namespace Vsp
 			pCollider->GetWorldBounds(state.BoundsMinimum, state.BoundsMaximum);
 
 			state.uBodyIndex = FindBodyIndex(state.uOwnerGameObjectHandle, state.bHasBody);
+			if (state.bHasBody)
+			{
+				BodyState& body = m_BodyStates[state.uBodyIndex];
+				if (body.fInverseMass > 0.0f)
+				{
+					// The radius the inertia approximation uses: a sphere's own
+					// radius, a box's half-extent diagonal, half a mesh's world
+					// bounds diagonal. The shapes of one body add up, so a body made
+					// of several colliders takes torque roughly like one blob.
+					float fCharacteristicRadius = 0.0f;
+					switch (state.eShape)
+					{
+					case ColliderShape::Sphere:
+						fCharacteristicRadius = state.Sphere.fRadius;
+						break;
+
+					case ColliderShape::Mesh:
+						fCharacteristicRadius = (state.BoundsMaximum - state.BoundsMinimum).GetLength() * 0.5f;
+						break;
+
+					case ColliderShape::Box:
+					default:
+						fCharacteristicRadius = state.Box.HalfExtents.GetLength();
+						break;
+					}
+
+					body.fBodyInertia += ComputeSolidSphereInertia(1.0f / body.fInverseMass, fCharacteristicRadius);
+				}
+			}
 
 			m_ColliderStates.Add(state);
 		}
+
+		FinishBodyInertia();
 	}
 
 	void PhysicsWorld::RefreshColliderCache()
@@ -620,10 +690,38 @@ namespace Vsp
 			return;   // Neither side can move.
 		}
 
+		// ANGULAR RESPONSE CONTRACT (see PhysicsWorld.h): a contact between TWO
+		// dynamic bodies resolves its impulse at the contact POINT, so each side
+		// receives the equal and opposite torque a collision physically has. A
+		// contact against static geometry stays linear - the level cannot take the
+		// counter-torque, and keeping resting contacts linear is what stops a body
+		// from being spun awake by the ground it rests on.
+		const bool bHasAngularResponse = fInverseMassA > 0.0f && fInverseMassB > 0.0f;
+		const float fInverseInertiaA = bHasAngularResponse ? pBodyA->fInverseInertia : 0.0f;
+		const float fInverseInertiaB = bHasAngularResponse ? pBodyB->fInverseInertia : 0.0f;
+
+		// Offset from each body's centre to the point the impulse acts at. The body's
+		// Position IS a world position (see BodyState), which is exactly the space a
+		// contact point is reported in.
+		const Vector3 contactOffsetA = bHasAngularResponse ? (contact.Point - pBodyA->Position) : Vector3::Zero;
+		const Vector3 contactOffsetB = bHasAngularResponse ? (contact.Point - pBodyB->Position) : Vector3::Zero;
+
+		// Velocity AT THE CONTACT POINT: a spinning body's surface moves even when
+		// its centre does not. The stored angular velocity is degrees per second, so
+		// it is converted to radians before the cross product with the lever arm.
+		const Vector3 velocityA = (pBodyA != nullptr)
+			? pBodyA->Velocity + ((fInverseInertiaA > 0.0f)
+				? Vector3::Cross(pBodyA->AngularVelocity * k_fDegreesToRadians, contactOffsetA)
+				: Vector3::Zero)
+			: Vector3::Zero;
+		const Vector3 velocityB = (pBodyB != nullptr)
+			? pBodyB->Velocity + ((fInverseInertiaB > 0.0f)
+				? Vector3::Cross(pBodyB->AngularVelocity * k_fDegreesToRadians, contactOffsetB)
+				: Vector3::Zero)
+			: Vector3::Zero;
+
 		// The normal points from A to B, so a body moving towards the other one
 		// closes the gap at a negative speed along it.
-		const Vector3 velocityA = (pBodyA != nullptr) ? pBodyA->Velocity : Vector3::Zero;
-		const Vector3 velocityB = (pBodyB != nullptr) ? pBodyB->Velocity : Vector3::Zero;
 		const Vector3 relativeVelocity = velocityB - velocityA;
 		const float fNormalSpeed = relativeVelocity.Dot(contact.Normal);
 		if (fNormalSpeed >= 0.0f)
@@ -640,27 +738,72 @@ namespace Vsp
 			fRestitution = CombineRestitution(stateA.fRestitution, stateB.fRestitution);
 		}
 
-		const float fNormalImpulse = (-(1.0f + fRestitution) * fNormalSpeed) / fInverseMassSum;
+		// The impulse that removes the approach speed. A lever arm turns part of the
+		// impulse into rotation instead of motion, so the angular terms join the
+		// denominator: the same contact turns a body whose point is far from its
+		// centre less than one whose point is near it.
+		float fEffectiveInverseMass = fInverseMassSum;
+		if (fInverseInertiaA > 0.0f)
+		{
+			fEffectiveInverseMass +=
+				fInverseInertiaA * Vector3::Cross(contactOffsetA, contact.Normal).GetLengthSquared();
+		}
+		if (fInverseInertiaB > 0.0f)
+		{
+			fEffectiveInverseMass +=
+				fInverseInertiaB * Vector3::Cross(contactOffsetB, contact.Normal).GetLengthSquared();
+		}
+		if (!(fEffectiveInverseMass > 0.0f))
+		{
+			return;
+		}
+
+		const float fNormalImpulse = (-(1.0f + fRestitution) * fNormalSpeed) / fEffectiveInverseMass;
 		const Vector3 normalImpulseVector = contact.Normal * fNormalImpulse;
 
 		if (pBodyA != nullptr && fInverseMassA > 0.0f)
 		{
 			pBodyA->Velocity -= normalImpulseVector * fInverseMassA;
+			if (fInverseInertiaA > 0.0f)
+			{
+				const Vector3 angularImpulse = Vector3::Cross(contactOffsetA, -normalImpulseVector);
+				pBodyA->AngularVelocity += angularImpulse * (fInverseInertiaA * k_fRadiansToDegrees);
+			}
 		}
 		if (pBodyB != nullptr && fInverseMassB > 0.0f)
 		{
 			pBodyB->Velocity += normalImpulseVector * fInverseMassB;
+			if (fInverseInertiaB > 0.0f)
+			{
+				const Vector3 angularImpulse = Vector3::Cross(contactOffsetB, normalImpulseVector);
+				pBodyB->AngularVelocity += angularImpulse * (fInverseInertiaB * k_fRadiansToDegrees);
+			}
 		}
 
-		// Friction along the surface: the tangential part of the motion is
-		// resisted by an impulse proportional to the normal one, capped by the
-		// combined friction - Coulomb's law, in impulse form.
+		// Friction along the surface: the tangential part of the motion at the
+		// contact point is resisted by an impulse proportional to the normal one,
+		// capped by the combined friction - Coulomb's law, in impulse form.
 		const Vector3 tangentVelocity = relativeVelocity - (contact.Normal * fNormalSpeed);
 		const float fTangentSpeed = tangentVelocity.GetLength();
 		if (fTangentSpeed > EngineSettings::Get().Physics.fMinimumTangentialSpeed)
 		{
 			const Vector3 tangent = tangentVelocity / fTangentSpeed;
-			float fFrictionImpulse = -fTangentSpeed / fInverseMassSum;
+
+			float fTangentEffectiveInverseMass = fInverseMassSum;
+			if (fInverseInertiaA > 0.0f)
+			{
+				fTangentEffectiveInverseMass +=
+					fInverseInertiaA * Vector3::Cross(contactOffsetA, tangent).GetLengthSquared();
+			}
+			if (fInverseInertiaB > 0.0f)
+			{
+				fTangentEffectiveInverseMass +=
+					fInverseInertiaB * Vector3::Cross(contactOffsetB, tangent).GetLengthSquared();
+			}
+
+			float fFrictionImpulse = (fTangentEffectiveInverseMass > 0.0f)
+				? (-fTangentSpeed / fTangentEffectiveInverseMass)
+				: 0.0f;
 
 			const float fMaximumFrictionImpulse = fNormalImpulse * CombineFriction(stateA.fFriction, stateB.fFriction);
 			if (fFrictionImpulse > fMaximumFrictionImpulse)
@@ -676,10 +819,20 @@ namespace Vsp
 			if (pBodyA != nullptr && fInverseMassA > 0.0f)
 			{
 				pBodyA->Velocity -= frictionImpulseVector * fInverseMassA;
+				if (fInverseInertiaA > 0.0f)
+				{
+					const Vector3 angularImpulse = Vector3::Cross(contactOffsetA, -frictionImpulseVector);
+					pBodyA->AngularVelocity += angularImpulse * (fInverseInertiaA * k_fRadiansToDegrees);
+				}
 			}
 			if (pBodyB != nullptr && fInverseMassB > 0.0f)
 			{
 				pBodyB->Velocity += frictionImpulseVector * fInverseMassB;
+				if (fInverseInertiaB > 0.0f)
+				{
+					const Vector3 angularImpulse = Vector3::Cross(contactOffsetB, frictionImpulseVector);
+					pBodyB->AngularVelocity += angularImpulse * (fInverseInertiaB * k_fRadiansToDegrees);
+				}
 			}
 		}
 
@@ -750,7 +903,73 @@ namespace Vsp
 			return;
 		}
 
-		pTransform->SetLocalPosition(state.Position.fX, state.Position.fY, state.Position.fZ);
+		if (state.bHasParent)
+		{
+			// Simulated in world space: the parent chain turns that place back into
+			// the LOCAL value a scene (and a renderer) reads (M-07).
+			pTransform->SetWorldPosition(state.Position.fX, state.Position.fY, state.Position.fZ);
+		}
+		else
+		{
+			pTransform->SetLocalPosition(state.Position.fX, state.Position.fY, state.Position.fZ);
+		}
+	}
+
+	void PhysicsWorld::WriteBodyRotation(const BodyState& state)
+	{
+		if (state.bFreezeRotation)
+		{
+			// A frozen body keeps whatever rotation its transform (or a script) gave
+			// it; only its position is the simulation's business.
+			return;
+		}
+
+		Transform* pTransform = Scene::Get().FindTransform(state.uTransformHandle);
+		if (pTransform == nullptr)
+		{
+			return;
+		}
+
+		if (state.bHasParent)
+		{
+			pTransform->SetWorldRotation(state.EulerDegrees.fX, state.EulerDegrees.fY, state.EulerDegrees.fZ);
+		}
+		else
+		{
+			pTransform->SetLocalRotation(state.EulerDegrees.fX, state.EulerDegrees.fY, state.EulerDegrees.fZ);
+		}
+	}
+
+	bool PhysicsWorld::DoesTransformHaveParent(NativeObjectHandle uTransformHandle) const
+	{
+		const Transform* pTransform = Scene::Get().FindTransform(uTransformHandle);
+		if (pTransform == nullptr)
+		{
+			return false;
+		}
+
+		// A released parent counts as no parent, which is exactly how
+		// Transform::ResolveParent reads the chain.
+		const NativeObjectHandle uParentTransformHandle = pTransform->GetParentTransformHandle();
+		return uParentTransformHandle != k_nInvalidObjectHandle &&
+			Scene::Get().FindTransform(uParentTransformHandle) != nullptr;
+	}
+
+	void PhysicsWorld::FinishBodyInertia()
+	{
+		for (size_t nBodyIndex = 0; nBodyIndex < m_BodyStates.GetSize(); ++nBodyIndex)
+		{
+			BodyState& body = m_BodyStates[nBodyIndex];
+			body.fInverseInertia = (body.fBodyInertia > 0.000001f) ? (1.0f / body.fBodyInertia) : 0.0f;
+
+			// A frozen rotation takes no torque: zeroing the inverse inertia here is
+			// what makes the contact response honour the setting without a branch in
+			// the solver loop.
+			if (body.bFreezeRotation)
+			{
+				body.fInverseInertia = 0.0f;
+			}
+		}
 	}
 
 	void PhysicsWorld::FinishBodies(float fDeltaSeconds)

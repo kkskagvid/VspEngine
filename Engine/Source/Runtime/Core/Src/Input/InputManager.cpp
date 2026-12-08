@@ -505,8 +505,8 @@ namespace Vsp
             for (uint32 uOffset = 0; uOffset < m_nScriptedPositionCount; ++uOffset)
             {
                 const uint32 uSlot = (m_nScriptedPositionHead + uOffset) % k_nScriptedPositionCount;
-                if (static_cast<int32>(fPositionX) == static_cast<int32>(m_aScriptedPositionX[uSlot]) &&
-                    static_cast<int32>(fPositionY) == static_cast<int32>(m_aScriptedPositionY[uSlot]))
+                if (static_cast<int32>(fPositionX) == static_cast<int32>(m_vScriptedPositionX[uSlot]) &&
+                    static_cast<int32>(fPositionY) == static_cast<int32>(m_vScriptedPositionY[uSlot]))
                 {
                     bIsScriptedMove = true;
                     m_nScriptedPositionHead = (uSlot + 1) % k_nScriptedPositionCount;
@@ -566,8 +566,8 @@ namespace Vsp
         }
 
         const uint32 uSlot = (m_nScriptedPositionHead + m_nScriptedPositionCount) % k_nScriptedPositionCount;
-        m_aScriptedPositionX[uSlot] = static_cast<float>(nClientX);
-        m_aScriptedPositionY[uSlot] = static_cast<float>(nClientY);
+        m_vScriptedPositionX[uSlot] = static_cast<float>(nClientX);
+        m_vScriptedPositionY[uSlot] = static_cast<float>(nClientY);
         ++m_nScriptedPositionCount;
     }
 

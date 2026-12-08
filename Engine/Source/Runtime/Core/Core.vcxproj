@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    Core - the runtime leaf module: device output, strings, diagnostics, math, logging, file I/O, platform
+    contracts (Window, PlatformMisc) and the shared infrastructure every module uses: allocation, service
+    lifetime, time, jobs, events/input, configuration readers and the native profiler data.
+
+    Core declares the platform contracts and calls the Windows definitions that compile into Platforms; the
+    two link together only in the final product. A Core-to-Platforms reference would be a build cycle.
+  -->
+
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{39EB890A-96A4-1FCA-4255-BC8C17235E90}</ProjectGuid>
+    <RootNamespace>VspCore</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>ENGINE_ENABLE_PROFILER=1;U_STATIC_IMPLEMENTATION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)Core\Internal;$(VspThirdPartyRoot)ICU\icu4c-77_1\include;$(VspThirdPartyRoot)fmt\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <ClCompile Include="Src\Application.cpp" />
+    <ClCompile Include="Src\Config.cpp" />
+    <ClCompile Include="Src\Diagnostics\ErrorHandling.cpp" />
+    <ClCompile Include="Src\EngineServices.cpp" />
+    <ClCompile Include="Src\EngineSettings.cpp" />
+    <ClCompile Include="Src\Events\EventDispatcher.cpp" />
+    <ClCompile Include="Src\FileSystem.cpp" />
+    <ClCompile Include="Src\Input\InputManager.cpp" />
+    <ClCompile Include="Src\Jobs.cpp" />
+    <ClCompile Include="Src\Json\JsonReader.cpp" />
+    <ClCompile Include="Src\Logging\Log.cpp" />
+    <ClCompile Include="Src\Logging\LogBackend.cpp" />
+    <ClCompile Include="Src\Math\Mathf.cpp" />
+    <ClCompile Include="Src\Math\Matrix4x4.cpp" />
+    <ClCompile Include="Src\Math\Quaternion.cpp" />
+    <ClCompile Include="Src\Output\OutputDevice.cpp" />
+    <ClCompile Include="Src\Profiler.cpp" />
+    <ClCompile Include="Src\String\String.cpp" />
+    <ClCompile Include="Src\Templates\Allocator.cpp" />
+    <ClCompile Include="Src\Time.cpp" />
+    <ClCompile Include="Src\Viewport.cpp" />
+    <ClCompile Include="Src\VspPathBuilder.cpp" />
+    <ClCompile Include="Src\Window.cpp" />
+    <ClCompile Include="Src\Yaml\YamlReader.cpp" />
+    <ClCompile Include="Src\Yaml\YamlScalar.cpp" />
+    <ClCompile Include="Src\Yaml\YamlValue.cpp" />
+    <ClCompile Include="Src\Yaml\YamlWriter.cpp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ClInclude Include="Internal\Yaml\YamlScalar.h" />
+    <ClInclude Include="Public\Core\Application.h" />
+    <ClInclude Include="Public\Core\Config.h" />
+    <ClInclude Include="Public\Core\Core.h" />
+    <ClInclude Include="Public\Core\Defines.h" />
+    <ClInclude Include="Public\Core\Diagnostics\ErrorHandling.h" />
+    <ClInclude Include="Public\Core\EngineServices.h" />
+    <ClInclude Include="Public\Core\EngineSettings.h" />
+    <ClInclude Include="Public\Core\Events\Event.h" />
+    <ClInclude Include="Public\Core\Events\EventDispatcher.h" />
+    <ClInclude Include="Public\Core\Events\InputEvents.h" />
+    <ClInclude Include="Public\Core\Events\WindowEvents.h" />
+    <ClInclude Include="Public\Core\FileSystem.h" />
+    <ClInclude Include="Public\Core\Input\CursorMode.h" />
+    <ClInclude Include="Public\Core\Input\InputManager.h" />
+    <ClInclude Include="Public\Core\Input\KeyCode.h" />
+    <ClInclude Include="Public\Core\Jobs.h" />
+    <ClInclude Include="Public\Core\Json\JsonReader.h" />
+    <ClInclude Include="Public\Core\Logging\Log.h" />
+    <ClInclude Include="Public\Core\Logging\LogBackend.h" />
+    <ClInclude Include="Public\Core\Math\Mathf.h" />
+    <ClInclude Include="Public\Core\Math\Matrix4x4.h" />
+    <ClInclude Include="Public\Core\Math\Quaternion.h" />
+    <ClInclude Include="Public\Core\Math\Simd.h" />
+    <ClInclude Include="Public\Core\Math\Vector2.h" />
+    <ClInclude Include="Public\Core\Math\Vector3.h" />
+    <ClInclude Include="Public\Core\Math\Vector4.h" />
+    <ClInclude Include="Public\Core\NativeApi.h" />
+    <ClInclude Include="Public\Core\Output\OutputDevice.h" />
+    <ClInclude Include="Public\Core\Platform.h" />
+    <ClInclude Include="Public\Core\PlatformMisc.h" />
+    <ClInclude Include="Public\Core\Profiler.h" />
+    <ClInclude Include="Public\Core\RuntimePCH.h" />
+    <ClInclude Include="Public\Core\String\String.h" />
+    <ClInclude Include="Public\Core\String\StringFormat.h" />
+    <ClInclude Include="Public\Core\Templates\Allocator.h" />
+    <ClInclude Include="Public\Core\Templates\ArrayList.h" />
+    <ClInclude Include="Public\Core\Templates\Callback.h" />
+    <ClInclude Include="Public\Core\Templates\Delegate.h" />
+    <ClInclude Include="Public\Core\Templates\VspObject.h" />
+    <ClInclude Include="Public\Core\Time.h" />
+    <ClInclude Include="Public\Core\Type.h" />
+    <ClInclude Include="Public\Core\Viewport.h" />
+    <ClInclude Include="Public\Core\VsfoFormat.h" />
+    <ClInclude Include="Public\Core\VspPathBuilder.h" />
+    <ClInclude Include="Public\Core\Window.h" />
+    <ClInclude Include="Public\Core\Yaml\YamlReader.h" />
+    <ClInclude Include="Public\Core\Yaml\YamlValue.h" />
+    <ClInclude Include="Public\Core\Yaml\YamlWriter.h" />
+  </ItemGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

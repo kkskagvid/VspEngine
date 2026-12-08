@@ -45,7 +45,7 @@ namespace Vsp
 
 			// Bounded history of the most recent log entries (the information the
 			// fatal crash report collects).
-			ArrayList<VspString> History;
+			ArrayList<String> History;
 			uint32 nHistoryLimit = Log::k_nDefaultHistoryLimit;
 
 			// Registered backends. The list is replaceable at runtime; entries are
@@ -166,7 +166,7 @@ namespace Vsp
 		return static_cast<uint32>(state.History.GetSize());
 	}
 
-	void Log::CollectHistory(VspString& outHistoryText)
+	void Log::CollectHistory(String& outHistoryText)
 	{
 		LogState& state = GetLogState();
 		std::lock_guard<std::recursive_mutex> lock(state.Mutex);
@@ -180,7 +180,7 @@ namespace Vsp
 	}
 
 	// Called with the lock already held (from Write).
-	void Log::AppendToHistory(const VspString& sLine)
+	void Log::AppendToHistory(const String& sLine)
 	{
 		LogState& state = GetLogState();
 		if (state.nHistoryLimit == 0)
@@ -213,9 +213,9 @@ namespace Vsp
 		return state.bCrashPromptEnabled;
 	}
 
-	void Log::CollectCrashReport(const VspString& sReason, VspString& outReportText)
+	void Log::CollectCrashReport(const String& sReason, String& outReportText)
 	{
-		VspString sHistoryText;
+		String sHistoryText;
 		CollectHistory(sHistoryText);
 
 		outReportText = nullptr;
@@ -232,7 +232,7 @@ namespace Vsp
 	// Writing
 	// =========================================================================
 
-	void Log::Write(LogLevel eLevel, const char* pTag, const VspString& sMessage)
+	void Log::Write(LogLevel eLevel, const char* pTag, const String& sMessage)
 	{
 		LogState& state = GetLogState();
 		std::lock_guard<std::recursive_mutex> lock(state.Mutex);
@@ -248,7 +248,7 @@ namespace Vsp
 		const uint64_t uElapsedMilliseconds = PlatformMisc::GetElapsedMilliseconds();
 		const char* pLevelPrefix = GetLevelPrefix(eLevel);
 
-		VspString sLine;
+		String sLine;
 		if (pTag != nullptr && pTag[0] != '\0')
 		{
 			sLine = VspFormat::Format("[{}] [{} ms] [{}] {}", pLevelPrefix, uElapsedMilliseconds, pTag, sMessage);
@@ -275,7 +275,7 @@ namespace Vsp
 		// Fatal: the reason alone is not enough to debug, so the recent history
 		// travels with it. Terminating the process is ProcessFailedExit's job
 		// (Core/Diagnostics/ErrorHandling.h), not the log's.
-		VspString sReportText;
+		String sReportText;
 		CollectCrashReport(sMessage, sReportText);
 
 		for (size_t nIndex = 0; nIndex < state.Backends.GetSize(); ++nIndex)

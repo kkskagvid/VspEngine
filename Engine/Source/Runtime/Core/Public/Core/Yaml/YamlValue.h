@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 #include "Core/Templates/ArrayList.h"
 
 namespace Vsp
@@ -61,7 +61,7 @@ namespace Vsp
 		// -------- Scalar access (the type the parser gave the value) --------
 		bool GetBoolean() const { return m_bBoolean; }
 		double GetNumber() const { return m_dNumber; }
-		const VspString& GetString() const { return m_sText; }
+		const String& GetString() const { return m_sText; }
 
 		// -------- Typed reads (the value as the CALLER needs it) --------
 		// True when the scalar can be read as that kind. A quoted number reads as
@@ -71,7 +71,7 @@ namespace Vsp
 		bool TryGetFloat(float& outValue) const;
 		bool TryGetInt(int32& outValue) const;
 		bool TryGetUInt32(uint32& outValue) const;
-		bool TryGetString(VspString& outValue) const;
+		bool TryGetString(String& outValue) const;
 
 		// -------- Array access --------
 		uint32 GetElementCount() const { return static_cast<uint32>(m_Elements.GetSize()); }
@@ -79,7 +79,7 @@ namespace Vsp
 
 		// -------- Object access --------
 		uint32 GetMemberCount() const { return static_cast<uint32>(m_MemberNames.GetSize()); }
-		const VspString& GetMemberName(uint32 uIndex) const;
+		const String& GetMemberName(uint32 uIndex) const;
 		const YamlValue& GetMember(uint32 uIndex) const;
 
 		// Member by name; a missing member yields a null value.
@@ -91,17 +91,17 @@ namespace Vsp
 		float GetMemberFloat(const char* pMemberName, float fFallback) const;
 		int32 GetMemberInt(const char* pMemberName, int32 nFallback) const;
 		uint32 GetMemberUInt32(const char* pMemberName, uint32 uFallback) const;
-		VspString GetMemberString(const char* pMemberName, const char* pFallback) const;
+		String GetMemberString(const char* pMemberName, const char* pFallback) const;
 
 		// -------- Building (the reader fills the tree with these) --------
 		void SetNull();
 		void SetBoolean(bool bValue);
 		void SetNumber(double dValue);
-		void SetString(const VspString& sValue);
+		void SetString(const String& sValue);
 		void SetArray();
 		void SetObject();
 		YamlValue& AddElement();
-		YamlValue& AddMember(const VspString& sMemberName);
+		YamlValue& AddMember(const String& sMemberName);
 
 	private:
 		const YamlValue* FindMember(const char* pMemberName) const;
@@ -109,10 +109,10 @@ namespace Vsp
 		Type m_eType = Type::Null;
 		bool m_bBoolean = false;
 		double m_dNumber = 0.0;
-		VspString m_sText;
+		String m_sText;
 
 		ArrayList<YamlValue> m_Elements;
-		ArrayList<VspString> m_MemberNames;
+		ArrayList<String> m_MemberNames;
 		ArrayList<YamlValue> m_Members;
 	};
 #pragma warning(pop)

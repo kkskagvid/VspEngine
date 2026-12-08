@@ -20,45 +20,44 @@ namespace VspEngine
 		/// The native library every declaration below binds to. Each module names it
 		/// itself, so a module is read - and compiled - on its own.
 		/// </summary>
-		private const string LibraryName = "EngineHost";
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMaterial_Create(uint shaderHandle, byte[] errorBufferUtf8, int errorBufferCapacityBytes);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMaterial_Destroy(uint materialHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMaterial_GetShader(uint materialHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMaterial_SetShader(uint materialHandle, uint shaderHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMaterial_GetPropertyCount(uint materialHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMaterial_GetPropertyName(uint materialHandle, uint valueIndex, byte[] bufferUtf8, int bufferCapacityBytes);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMaterial_SetFloat(uint materialHandle, [MarshalAs(UnmanagedType.LPUTF8Str)] string propertyNameUtf8, float value);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMaterial_GetFloat(uint materialHandle, [MarshalAs(UnmanagedType.LPUTF8Str)] string propertyNameUtf8, [Out] float[] outValue);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMaterial_SetVector(uint materialHandle, [MarshalAs(UnmanagedType.LPUTF8Str)] string propertyNameUtf8, float valueX, float valueY, float valueZ, float valueW);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMaterial_GetVector(uint materialHandle, [MarshalAs(UnmanagedType.LPUTF8Str)] string propertyNameUtf8, [Out] float[] outValues4);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMaterial_SetKeywordEnabled(uint materialHandle, [MarshalAs(UnmanagedType.LPUTF8Str)] string keywordUtf8, int isEnabled);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMaterial_IsKeywordEnabled(uint materialHandle, [MarshalAs(UnmanagedType.LPUTF8Str)] string keywordUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMaterial_ResolveVariantIndex(uint materialHandle);
 	}
 }

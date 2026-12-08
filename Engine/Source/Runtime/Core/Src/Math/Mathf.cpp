@@ -2,14 +2,17 @@
 
 #include <cmath>
 
-#include "Core/Time.h"
-
 #include "Core/Math/Mathf.h"
 
 namespace Vsp
 {
-    const float Mathf::Epsilon = std::numeric_limits<float>::min();
-    const float Mathf::s_approxEpsilon = Mathf::Epsilon * 8.0f;
+    // A meaningful ABSOLUTE epsilon, not the smallest normal float: Approximately()
+    // uses this as its floor, so two values around zero must compare equal when they
+    // are within float precision of each other. std::numeric_limits<float>::min()
+    // made that floor effectively 0, so the relative term decided near zero and
+    // Approximately(0.0f, 1e-9f) was false.
+    const float Mathf::Epsilon = 0.000001f;
+    const float Mathf::s_approxEpsilon = Mathf::Epsilon;
 
     // ---------- 三角函数 ----------
     float Mathf::Sin(float f) { return std::sin(f); }
@@ -191,24 +194,6 @@ namespace Vsp
         return output;
     }
 
-    // ---------- 5 参版本：缺省 deltaTime ← Time::deltaTime ----------
-    float Mathf::SmoothDamp(float current, float target,
-        float& currentVelocity,
-        float smoothTime, float maxSpeed)
-    {
-        return SmoothDamp(current, target, currentVelocity,
-            smoothTime, maxSpeed, Time::Get().GetDeltaTime());
-    }
-
-    // ---------- 4 参版本：缺省 maxSpeed=Infinity, deltaTime ← Time::deltaTime ----------
-    float Mathf::SmoothDamp(float current, float target,
-        float& currentVelocity,
-        float smoothTime)
-    {
-        return SmoothDamp(current, target, currentVelocity,
-            smoothTime, Mathf::Infinity, Time::Get().GetDeltaTime());
-    }
-
     // ---------- SmoothDampAngle 同构包装 ----------
     float Mathf::SmoothDampAngle(float current, float target,
         float& currentVelocity,
@@ -218,22 +203,6 @@ namespace Vsp
 
         return SmoothDamp(current, target, currentVelocity,
             smoothTime, maxSpeed, deltaTime);
-    }
-
-    float Mathf::SmoothDampAngle(float current, float target,
-        float& currentVelocity,
-        float smoothTime, float maxSpeed)
-    {
-        return SmoothDampAngle(current, target, currentVelocity,
-            smoothTime, maxSpeed, Time::Get().GetDeltaTime());
-    }
-
-    float Mathf::SmoothDampAngle(float current, float target,
-        float& currentVelocity,
-        float smoothTime)
-    {
-        return SmoothDampAngle(current, target, currentVelocity,
-            smoothTime, Mathf::Infinity, Time::Get().GetDeltaTime());
     }
 
     // ---------- 循环与往复 ----------

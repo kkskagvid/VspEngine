@@ -19,7 +19,7 @@
     errors" means. Run a per-project script while you are working on that project;
     run this one when the whole project has to be answered for.
 
-    Builds the managed projects on top of the native tree the CMake build staged
+    Builds the managed projects on top of the native tree the solution staged
     (unless -SkipBuild is given), runs the demo with a
     deterministic frame clock (-fixed-delta-time), captures the frames the
     checks analyse, and fails when the engine reported an error or wrote a
@@ -69,9 +69,9 @@ $ErrorActionPreference = "Stop"
 $repositoryRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
 
 # WHERE the run tree is. It is Engine/Binaries/<Configuration> by default, which
-# is where BOTH halves of the build meet now: CMake stages EngineHost.dll and the
-# Launch executables there, and the managed projects stage their assemblies and
-# content beside them. A host that cannot overwrite a file an earlier build left
+# is where BOTH halves of the build meet: the solution stages Engine.Native.dll and
+# the Launch executables there, and the managed projects stage their assemblies
+# and content beside them. A host that cannot overwrite a file an earlier build left
 # behind can point the whole run - and the build that fills it - somewhere else
 # with -OutputRoot, so the acceptance test stays runnable instead of being blocked
 # by one stale artifact.
@@ -120,17 +120,16 @@ function Start-EngineRun {
 }
 
 if (-not $SkipBuild) {
-    # THERE IS NO SOLUTION BUILD ANY MORE. The managed modules are SDK-style
-    # projects built with the .NET SDK, and the native runtime - EngineHost.dll,
-    # the Launch executables, HLSLCC and VspBuildTool - is built by CMake into the
-    # same run directory. This runner builds the managed side and then checks the
-    # native side is staged, which is the whole of "the project is built".
+    # VspEngine.slnx IS the build description and builds both halves. This runner
+    # rebuilds the managed projects through the .NET SDK on top of the run tree
+    # and then checks the native side is staged, which is the whole of "the
+    # project is built".
     $managedProjects = @(
         (Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Engine.Managed\Engine.Managed.csproj"),
         (Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Engine.Managed.UI\Engine.Managed.UI.csproj"),
         (Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Engine.Managed.Profiler\Engine.Managed.Profiler.csproj"),
-        (Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Editor\Editor.csproj"),
-        (Join-Path $repositoryRoot "Engine\Source\Runtime\Managed\Tests\VspTests.csproj"),
+        (Join-Path $repositoryRoot "Engine\Source\Editor\Editor.csproj"),
+        (Join-Path $repositoryRoot "Engine\Source\Tests\VspTests\VspTests.csproj"),
         (Join-Path $repositoryRoot "Assembly\Assembly.csproj"))
 
     foreach ($managedProject in $managedProjects) {
@@ -138,7 +137,7 @@ if (-not $SkipBuild) {
         # -m:1 (one MSBuild node) is REQUIRED here: the sandbox refuses the named
         # pipes MSBuild's worker nodes use, which turns a multi-node build into
         # MSB4276 ("SDK resolver unavailable") with zero compiler errors - see the
-        # same note in CMake/Managed.cmake and in AcceptanceTestHelpers.ps1.
+        # same note in AcceptanceTestHelpers.ps1.
         & dotnet build $managedProject -c $Configuration ("-p:EngineBinariesRoot=" + $runDirectory + "\\") -m:1 /v:m /nologo
         if ($LASTEXITCODE -ne 0) {
             Write-Error "The build failed with exit code $LASTEXITCODE."
@@ -146,8 +145,8 @@ if (-not $SkipBuild) {
         }
     }
 
-    if (-not (Test-Path (Join-Path $runDirectory "EngineHost.dll"))) {
-        Write-Error "The native runtime (EngineHost.dll) is not staged in $runDirectory; build the native tree with CMake first."
+    if (-not (Test-Path (Join-Path $runDirectory "Engine.Native.dll"))) {
+        Write-Error "The native runtime (Engine.Native.dll) is not staged in $runDirectory; build VspEngine.slnx first."
         exit 1
     }
 }
@@ -210,7 +209,7 @@ Get-ChildItem $runDirectory -Filter "shot*.bmp" -ErrorAction SilentlyContinue | 
 # (--silent/--frames/--fixed-delta-time/--width/--height); it does not parse the
 # scheduled-input/capture/resize switches, so a run started with them uses the
 # host's defaults. Keeping them here records the schedule the checks expect until
-# the host's automation hook (launch.yaml's startup steps) drives it again.
+# the host's automation hook (its configured input schedule) drives it again.
 #
 # 640 frames of 16.6667 ms end at 10667 ms, which covers every key, every mouse
 # move and the state lines after them.

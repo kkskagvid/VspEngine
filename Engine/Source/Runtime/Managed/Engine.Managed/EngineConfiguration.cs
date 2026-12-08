@@ -23,7 +23,7 @@ namespace VspEngine
 	/// ELSE IN C++. Engine.Managed is the ONE assembly that declares any
 	/// DllImport; every declaration in it - the ones below included - binds to
 	/// the intermediate C ABI the SCRIPT BACKEND owns (Runtime/ScriptBackend),
-	/// which Runtime/Interop implements and EngineHost.dll exports. No managed
+	/// which Runtime/ScriptBackend implements and Engine.Native.dll exports. No managed
 	/// assembly sees a C++ type, a C++ header or a second native library, so the
 	/// two sides can change independently as long as that ABI holds.
 	///
@@ -67,7 +67,6 @@ namespace VspEngine
 		// overflowing the buffer.
 		private const int StringBufferByteCount = 1024;
 
-		private const string LibraryName = "EngineHost";
 
 		// The documents this process already tried to load. A load is attempted
 		// once per name; a failed one is not retried on every getter call.
@@ -83,37 +82,37 @@ namespace VspEngine
 		// configuration API; every managed module reaches it through this class).
 		// -----------------------------------------------------------------
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		private static extern int VspConfig_GetString(
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string fileName,
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string key,
 			[Out] byte[] outUtf8,
 			int capacity);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		private static extern float VspConfig_GetFloat(
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string fileName,
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string key);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		private static extern int VspConfig_GetInt(
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string fileName,
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string key);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		private static extern int VspConfig_GetBool(
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string fileName,
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string key);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		private static extern int VspConfig_Has(
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string fileName,
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string key);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		private static extern int VspConfig_GetDirectory([Out] byte[] outUtf8, int capacity);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		private static extern int VspConfig_LoadFile([MarshalAs(UnmanagedType.LPUTF8Str)] string fileName);
 
 		/// <summary>

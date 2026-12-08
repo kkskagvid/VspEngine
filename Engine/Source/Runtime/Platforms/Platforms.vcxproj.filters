@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- The folders Visual Studio shows for Platforms: a mirror of the source tree. -->
+  <ItemGroup>
+    <Filter Include="Internal\Platforms\Windows">
+      <UniqueIdentifier>{0EDF83AE-BA08-691A-D1C0-095CFC3D8FDD}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Platforms">
+      <UniqueIdentifier>{6BB31BEE-6EB0-AD80-74E3-6163375C1257}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src">
+      <UniqueIdentifier>{9D4F2D75-2CDD-CDD5-C2C2-49BF2D217E2C}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Windows">
+      <UniqueIdentifier>{5CA8897F-90DC-AE3A-C204-1C70690D7283}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Src\PlatformMisc.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Platforms.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Windows\WindowsWindow.cpp">
+      <Filter>Src\Windows</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Internal\Platforms\Windows\WindowsWindow.h">
+      <Filter>Internal\Platforms\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Platforms\Platforms.h">
+      <Filter>Public\Platforms</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

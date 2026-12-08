@@ -1,90 +1,64 @@
+
 <Solution>
+  <!--
+    THE ONE MIXED SOLUTION: the seven native static libraries of Engine/Source/Runtime and the
+    Engine.Native image that composes them, the three managed runtime assemblies, and the
+    product projects that turn them into a deployable game and editor.
+  -->
   <Configurations>
     <Platform Name="x64" />
   </Configurations>
   <Folder Name="/Runtime/">
-    <Project Path="Engine/Source/Runtime/Core/VspCore.vcxproj" Id="{39EB890A-96A4-1FCA-4255-BC8C17235E90}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/World/VspWorld.vcxproj" Id="{4356ABD6-406A-F972-3B9F-012CF3E126F5}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/RHI/VspRHI.vcxproj" Id="{C510F48C-D8AC-89A8-E6AA-45B096DF9021}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/VulkanRHI/VspVulkanRHI.vcxproj" Id="{18826A15-35D3-AFAB-A114-18D43D6054CB}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Resource/VspResource.vcxproj" Id="{43ABC41D-0C21-D8B5-C378-9B991A82282A}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Physics/VspPhysics.vcxproj" Id="{FB167178-3186-1E60-B634-21984133154E}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/UI/VspUI.vcxproj" Id="{C8F18374-009E-25B2-ECCB-235B81493845}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Render/VspRender.vcxproj" Id="{8116D6E7-231B-D2D9-B159-B813DA94B180}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Platforms/VspPlatforms.vcxproj" Id="{DF8BCD0F-9D70-D698-721A-F95E4BC66AB8}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Host/Dotnet/VspDotnetHost.vcxproj" Id="{A8C81E78-85FF-2815-AC62-EE1DDEC95E31}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/ScriptBackend/VspScriptBackend.vcxproj" Id="{7BFE36DE-BE24-D980-4034-77A795E27C62}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Interop/VspInterop.vcxproj" Id="{AB921EF9-592B-C1ED-D4AF-11B023EF35AF}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Host/Engine/EngineHost.vcxproj" Id="{3D65E2D1-E30D-73AD-6CD9-FD2037D5FAFD}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Launch/Launch_Game.vcxproj" Id="{7BF9D653-B7CB-B772-D178-BCAD68044172}">
-      <BuildDependency Project="Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj" />
-      <BuildDependency Project="Engine/Source/Runtime/Managed/Editor/Editor.csproj" />
+    <Project Path="Engine/Source/Runtime/Core/Core.vcxproj" Id="39eb890a-96a4-1fca-4255-bc8c17235e90" />
+    <Project Path="Engine/Source/Runtime/Engine.Native/Engine.Native.vcxproj" Id="3d65e2d1-e30d-73ad-6cd9-fd2037d5fafd" />
+    <Project Path="Engine/Source/Runtime/Physics/Physics.vcxproj" Id="fb167178-3186-1e60-b634-21984133154e" />
+    <Project Path="Engine/Source/Runtime/Platforms/Platforms.vcxproj" Id="df8bcd0f-9d70-d698-721a-f95e4bc66ab8" />
+    <Project Path="Engine/Source/Runtime/Renderer/Renderer.vcxproj" Id="8116d6e7-231b-d2d9-b159-b813da94b180" />
+    <Project Path="Engine/Source/Runtime/Resource/Resource.vcxproj" Id="43abc41d-0c21-d8b5-c378-9b991a82282a" />
+    <Project Path="Engine/Source/Runtime/RHI/RHI.vcxproj" Id="c510f48c-d8ac-89a8-e6aa-45b096df9021" />
+    <Project Path="Engine/Source/Runtime/ScriptBackend/ScriptBackend.vcxproj" Id="7bfe36de-be24-d980-4034-77a795e27c62" />
+  </Folder>
+  <Folder Name="/Launch/">
+    <Project Path="Engine/Source/Launch/Launch_Editor.vcxproj" Id="e80d9b13-97ae-34be-1b77-b15aabe2e63a">
       <BuildDependency Project="Assembly/Assembly.csproj" />
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Launch/Launch_Editor.vcxproj" Id="{E80D9B13-97AE-34BE-1B77-B15AABE2E63A}">
-      <BuildDependency Project="Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj" />
-      <BuildDependency Project="Engine/Source/Runtime/Managed/Editor/Editor.csproj" />
-      <BuildDependency Project="Assembly/Assembly.csproj" />
+      <BuildDependency Project="Engine/Source/Editor/Editor.csproj" />
       <BuildDependency Project="Engine/Source/Programs/VspBuildTool.Managed/VspBuildTool.Managed.csproj" />
+      <BuildDependency Project="Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj" />
+    </Project>
+    <Project Path="Engine/Source/Launch/Launch_Game.vcxproj" Id="7bf9d653-b7cb-b772-d178-bcad68044172">
+      <BuildDependency Project="Assembly/Assembly.csproj" />
+      <BuildDependency Project="Engine/Source/Editor/Editor.csproj" />
+      <BuildDependency Project="Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj" />
+    </Project>
+  </Folder>
+  <Folder Name="/Programs/">
+    <Project Path="Engine/Source/Editor/Editor.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="Engine/Source/Programs/Engine.BuildTool/Engine.BuildTool.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" Id="16b1695b-eeec-046e-da33-2de36d47917b" />
+    <Project Path="Engine/Source/Programs/HLSLCC/HLSLCCLib.vcxproj" Id="c6120f30-7a8c-33cb-92d1-1f17134e1814" />
+    <Project Path="Engine/Source/Programs/VspBuildTool.Managed/VspBuildTool.Managed.csproj">
       <Platform Project="x64" />
     </Project>
   </Folder>
-  <Folder Name="/Managed/">
-    <Project Path="Engine/Source/Runtime/Managed/Engine.Managed/Engine.Managed.csproj">
-      <BuildDependency Project="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" />
+  <Folder Name="/Runtime/Managed/">
+    <Project Path="Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj">
       <Platform Project="x64" />
     </Project>
     <Project Path="Engine/Source/Runtime/Managed/Engine.Managed.UI/Engine.Managed.UI.csproj">
       <Platform Project="x64" />
     </Project>
-    <Project Path="Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Managed/Editor/Editor.csproj">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Managed/Engine.BuildTool/Engine.BuildTool.csproj">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Runtime/Managed/Tests/VspTests.csproj">
+    <Project Path="Engine/Source/Runtime/Managed/Engine.Managed/Engine.Managed.csproj">
+      <BuildDependency Project="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" />
       <Platform Project="x64" />
     </Project>
   </Folder>
-  <Folder Name="/Programs/">
-    <Project Path="Engine/Source/Programs/HLSLCC/HLSLCCLib.vcxproj" Id="{C6120F30-7A8C-33CB-92D1-1F17134E1814}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" Id="{16B1695B-EEEC-046E-DA33-2DE36D47917B}">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="Engine/Source/Programs/VspBuildTool.Managed/VspBuildTool.Managed.csproj">
+  <Folder Name="/Tests/">
+    <Project Path="Engine/Source/Tests/VspEngine.Tests/VspEngine.Tests.vcxproj" Id="8b1f4a2c-6d3e-4f71-9a55-2c7d8e1b4a90" />
+    <Project Path="Engine/Source/Tests/VspTests/VspTests.csproj">
       <Platform Project="x64" />
     </Project>
   </Folder>

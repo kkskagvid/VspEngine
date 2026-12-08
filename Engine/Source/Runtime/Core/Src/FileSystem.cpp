@@ -16,7 +16,7 @@ namespace Vsp
 	// itself before the first byte arrives.
 	static constexpr size_t k_nReadChunkByteCount = 8192;
 
-	bool FileSystem::ReadFileBytes(const VspString& sFilePath, std::vector<uint8>& outBytes)
+	bool FileSystem::ReadFileBytes(const String& sFilePath, std::vector<uint8>& outBytes)
 	{
 		outBytes.clear();
 
@@ -52,7 +52,7 @@ namespace Vsp
 		return true;
 	}
 
-	bool FileSystem::ReadFileText(const VspString& sFilePath, std::string& outText)
+	bool FileSystem::ReadFileText(const String& sFilePath, std::string& outText)
 	{
 		outText.clear();
 
@@ -66,7 +66,7 @@ namespace Vsp
 		return true;
 	}
 
-	bool FileSystem::WriteFileBytes(const VspString& sFilePath, const void* pBytes, size_t nByteCount)
+	bool FileSystem::WriteFileBytes(const String& sFilePath, const void* pBytes, size_t nByteCount)
 	{
 		if (sFilePath.IsEmpty())
 		{
@@ -107,17 +107,17 @@ namespace Vsp
 		return true;
 	}
 
-	bool FileSystem::WriteFileText(const VspString& sFilePath, const std::string& sText)
+	bool FileSystem::WriteFileText(const String& sFilePath, const std::string& sText)
 	{
 		return WriteFileBytes(sFilePath, sText.data(), sText.size());
 	}
 
-	bool FileSystem::DeleteFile(const VspString& sFilePath)
+	bool FileSystem::DeleteFile(const String& sFilePath)
 	{
 		return PlatformMisc::DeleteFilePath(sFilePath);
 	}
 
-	bool FileSystem::CreateDirectory(const VspString& sDirectoryPath)
+	bool FileSystem::CreateDirectory(const String& sDirectoryPath)
 	{
 		if (sDirectoryPath.IsEmpty())
 		{
@@ -130,7 +130,7 @@ namespace Vsp
 		}
 
 		// The platform makes ONE directory level, so the chain is walked here, once.
-		const VspString sParentDirectory = PlatformMisc::GetParentDirectoryPath(sDirectoryPath);
+		const String sParentDirectory = PlatformMisc::GetParentDirectoryPath(sDirectoryPath);
 		if (!sParentDirectory.IsEmpty() && !PlatformMisc::DoesDirectoryExist(sParentDirectory))
 		{
 			if (!CreateDirectory(sParentDirectory))
@@ -142,7 +142,7 @@ namespace Vsp
 		return PlatformMisc::CreateDirectoryPath(sDirectoryPath);
 	}
 
-	uint64 FileSystem::GetFileByteSize(const VspString& sFilePath)
+	uint64 FileSystem::GetFileByteSize(const String& sFilePath)
 	{
 		return PlatformMisc::GetFileByteSize(sFilePath);
 	}

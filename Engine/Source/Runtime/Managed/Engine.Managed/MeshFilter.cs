@@ -9,27 +9,26 @@ namespace VspEngine
 	/// </summary>
 	internal static class MeshFilterApi
 	{
-		private const string LibraryName = "EngineHost";
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMeshFilter_Create(uint gameObjectHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMeshFilter_Destroy(uint meshFilterHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMeshFilter_IsValid(uint meshFilterHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMeshFilter_GetMesh(uint meshFilterHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMeshFilter_SetMesh(uint meshFilterHandle, uint meshHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMeshFilter_IsEnabled(uint meshFilterHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMeshFilter_SetEnabled(uint meshFilterHandle, int isEnabled);
 	}
 

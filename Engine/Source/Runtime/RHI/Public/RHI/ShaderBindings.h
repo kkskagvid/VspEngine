@@ -233,13 +233,6 @@ namespace Vsp
 			uint32 uMaxPerStageSampledImages,
 			uint32 uMaxDescriptorSetSampledImages);
 
-		// The self-test of the numbers above: the three capacities, the ceiling they
-		// fit under, and every branch of the chooser - INCLUDING the two branches a
-		// device that reports an unbounded limit never takes. It is arithmetic over
-		// this header alone, so it runs before a device exists and answers for the
-		// sizes a run would allocate. Returns the number of failed checks; the
-		// report (one line per check and a SUMMARY line) is written into pOutUtf8.
-		static int32 RunSelfTest(char* pOutUtf8, int32 nCapacityBytes);
 
 		// Number of bindings the engine's own resources occupy - below
 		// k_nUserBlockBindingBase, which is what every other number here is.

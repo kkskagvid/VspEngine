@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- The folders Visual Studio shows for Engine.Native: a mirror of the source tree. -->
+  <ItemGroup>
+    <Filter Include="Internal\Engine.Native">
+      <UniqueIdentifier>{98F1AA62-F2E7-1AA6-F51E-43CA88F33DF2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Engine.Native">
+      <UniqueIdentifier>{CA8880A4-1F17-50F5-2723-EA6EA6880019}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src">
+      <UniqueIdentifier>{F9299F05-8FAF-DDE5-DECB-4A9460972805}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Src\DllMain.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Engine.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\EngineHost.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\WindowHost.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Internal\Engine.Native\EngineInstance.h">
+      <Filter>Internal\Engine.Native</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\Engine.Native\WindowHost.h">
+      <Filter>Internal\Engine.Native</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Engine.Native\EngineHost.h">
+      <Filter>Public\Engine.Native</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

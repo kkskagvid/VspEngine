@@ -97,7 +97,7 @@ namespace VspBuildTool
 			}
 
 			m_LogLine("VspBuildTool compile finished: " + result.CompiledProjects.Count + " managed project(s) compiled"
-				+ (result.SolutionBuilt ? ", native solution built." : ", native tree left to CMake."));
+				+ (result.SolutionBuilt ? ", native solution built." : ", no native solution was built."));
 			return 0;
 		}
 
@@ -130,7 +130,29 @@ namespace VspBuildTool
 			{
 				return nExitCode;
 			}
-			return StageRunDirectory();
+			nExitCode = StageRunDirectory();
+			if (nExitCode != 0)
+			{
+				return nExitCode;
+			}
+			return BuildShadersAfterStage();
+		}
+
+		/// <summary>
+		/// The shader step of a full build: HLSLCC turns the project's .vsf sources
+		/// into the .vsfo containers in &lt;run&gt;/Shaders, which is the only place the
+		/// runtime loads shaders from. It runs AFTER staging so a --clean stage
+		/// cannot delete the containers this build just wrote. --no-shaders is the
+		/// explicit docs-only opt-out; a normal build must not skip it.
+		/// </summary>
+		private int BuildShadersAfterStage()
+		{
+			if (m_Arguments.m_bSkipShaders)
+			{
+				m_LogLine("VspBuildTool: --no-shaders was given; the shader step was skipped (docs-only build).");
+				return 0;
+			}
+			return CompileShaders();
 		}
 
 		// ---------------------------------------------------------------------
@@ -189,6 +211,11 @@ namespace VspBuildTool
 				return nExitCode;
 			}
 			nExitCode = StageRunDirectory();
+			if (nExitCode != 0)
+			{
+				return nExitCode;
+			}
+			nExitCode = BuildShadersAfterStage();
 			if (nExitCode != 0)
 			{
 				return nExitCode;
@@ -291,7 +318,7 @@ namespace VspBuildTool
 
 		/// <summary>
 		/// The run directory: --output, else Engine/Binaries/&lt;Configuration&gt; - the
-		/// flat run tree the CMake build and every acceptance script use.
+		/// flat run tree the build and every acceptance script use.
 		/// </summary>
 		private string ResolveRunDirectory()
 		{

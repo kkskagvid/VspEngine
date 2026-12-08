@@ -21,9 +21,9 @@ namespace Vsp
 			return s_uWindowHeight;
 		}
 
-		VspString& GetWindowTitleStorage()
+		String& GetWindowTitleStorage()
 		{
-			static VspString s_sWindowTitle;
+			static String s_sWindowTitle;
 			return s_sWindowTitle;
 		}
 
@@ -55,6 +55,30 @@ namespace Vsp
 			static bool s_bIsRunning = true;
 			return s_bIsRunning;
 		}
+
+		// The host's ordered-shutdown handler and its user data (the host
+		// instance). A null handler is legal: a unit test or an embedding that only
+		// polls IsRunning still ends its run, it just has nothing to tear down.
+		Application::ExitRequestHandler& GetExitRequestHandlerStorage()
+		{
+			static Application::ExitRequestHandler s_pExitRequestHandler = nullptr;
+			return s_pExitRequestHandler;
+		}
+
+		void*& GetExitRequestHandlerUserDataStorage()
+		{
+			static void* s_pExitRequestHandlerUserData = nullptr;
+			return s_pExitRequestHandlerUserData;
+		}
+
+		// WHY the run is ending, recorded once: the first reason wins, so a window
+		// close that lands while a fatal error is tearing the process down cannot
+		// rewrite the reason the log reports.
+		Application::ExitReason& GetExitReasonStorage()
+		{
+			static Application::ExitReason s_eExitReason = Application::ExitReason::Unknown;
+			return s_eExitReason;
+		}
 	}
 
 	uint32 Application::GetWindowWidth()
@@ -78,7 +102,7 @@ namespace Vsp
 		return static_cast<float>(GetWindowWidthStorage()) / static_cast<float>(uHeight);
 	}
 
-	const VspString& Application::GetWindowTitle()
+	const String& Application::GetWindowTitle()
 	{
 		return GetWindowTitleStorage();
 	}
@@ -103,9 +127,44 @@ namespace Vsp
 		return GetIsRunningStorage();
 	}
 
+	void Application::SetExitRequestHandler(ExitRequestHandler pHandler, void* pHandlerUserData)
+	{
+		GetExitRequestHandlerStorage() = pHandler;
+		GetExitRequestHandlerUserDataStorage() = pHandlerUserData;
+	}
+
+	bool Application::RequestExit(ExitReason eReason)
+	{
+		// Record WHY first: the reason is what the shutdown log line and the
+		// managed AppExit notification carry, and the FIRST request wins.
+		if (GetExitReasonStorage() == ExitReason::Unknown)
+		{
+			GetExitReasonStorage() = eReason;
+		}
+
+		// The flag is what IsRunning() answers, whether or not a host is
+		// installed: a run with no host still stops.
+		GetIsRunningStorage() = false;
+
+		// The HOST is the one that tears down. For a fatal error its handler runs
+		// the ordered teardown before returning; every other reason only records
+		// the request, so the frame in flight finishes first.
+		ExitRequestHandler pHandler = GetExitRequestHandlerStorage();
+		if (pHandler == nullptr)
+		{
+			return false;
+		}
+		return pHandler(GetExitRequestHandlerUserDataStorage(), eReason);
+	}
+
 	void Application::RequestExit()
 	{
-		GetIsRunningStorage() = false;
+		RequestExit(ExitReason::ApplicationRequest);
+	}
+
+	Application::ExitReason Application::GetExitReason()
+	{
+		return GetExitReasonStorage();
 	}
 
 	void Application::PublishWindowSize(uint32 uWidth, uint32 uHeight)
@@ -114,7 +173,7 @@ namespace Vsp
 		GetWindowHeightStorage() = uHeight;
 	}
 
-	void Application::PublishWindowTitle(const VspString& sTitle)
+	void Application::PublishWindowTitle(const String& sTitle)
 	{
 		GetWindowTitleStorage() = sTitle;
 	}

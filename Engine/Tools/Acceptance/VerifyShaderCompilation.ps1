@@ -397,7 +397,7 @@ Add-Check "the shader directory exists next to the executable" (Test-Path (Join-
 Add-Check "the run directory carries Launch.runtimeconfig.json" (Test-Path (Join-Path $runDirectory "Launch.runtimeconfig.json"))
 
 if (-not (Test-Path $hlslccPath)) {
-    Write-Error "HLSLCC.exe was not found in $runDirectory. Build the run tree first (CMake)."
+    Write-Error "HLSLCC.exe was not found in $runDirectory. Build VspEngine.slnx first."
     exit 1
 }
 
@@ -734,9 +734,9 @@ $engineBindingForKind = @{
 # The resource kinds by the number the container stores, read out of the engine's
 # reflection header.
 $resourceKindNamesByNumber = @{}
-# The reflection header moved in the same refactor (it was VspCore/Graphics); this
-# is its current home.
-$reflectionHeaderPath = Join-Path $repositoryRoot "Engine\Source\Runtime\World\Public\World\ShaderReflection.h"
+# The reflection header moved in the same refactor (it was VspCore/Graphics, then
+# World); this is its current home, beside the rest of the scene.
+$reflectionHeaderPath = Join-Path $repositoryRoot "Engine\Source\Runtime\Resource\Public\Resource\Scene\ShaderReflection.h"
 if (Test-Path $reflectionHeaderPath) {
     $reflectionHeaderText = Get-Content $reflectionHeaderPath -Raw
     $enumMatch = [regex]::Match($reflectionHeaderText, 'enum\s+class\s+ShaderResourceKind[^{]*\{(?<body>[^}]*)\}')

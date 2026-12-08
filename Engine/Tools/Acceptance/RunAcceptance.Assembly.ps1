@@ -53,7 +53,7 @@ if (-not $SkipBuild)
 
 if (-not (Test-Path (Join-Path $runDirectory "Launch_Game.exe")))
 {
-    Write-Host "Launch_Game.exe was not found in $runDirectory. Build the run tree first (CMake + the managed projects)." -ForegroundColor Red
+    Write-Host "Launch_Game.exe was not found in $runDirectory. Build VspEngine.slnx first." -ForegroundColor Red
     exit 1
 }
 
@@ -65,7 +65,7 @@ Get-ChildItem $runDirectory -Filter "shot*.bmp" -ErrorAction SilentlyContinue | 
 # (--silent/--frames/--fixed-delta-time/--width/--height); it does not parse the
 # scheduled-input/capture/resize switches, so a run started with them uses the
 # host's defaults. Keeping them here records the schedule the checks expect until
-# the host's automation hook (launch.yaml's startup steps) drives it again.
+# the host's automation hook (its configured input schedule) drives it again.
 #
 # 640 frames of 16.6667 ms end at 10667 ms, which covers every key, every mouse
 # move and the state lines after them. See the full runner (RunAcceptance.ps1) for

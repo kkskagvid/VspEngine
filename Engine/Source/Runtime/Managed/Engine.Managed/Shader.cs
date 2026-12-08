@@ -72,12 +72,69 @@ namespace VspEngine
 	/// manifest and the modules the compiler wrote next to the executable, so the
 	/// engine never compiles HLSL at runtime unless a game asks it to.
 	/// </summary>
-	public sealed class Shader : Object
+	public sealed class Shader : Object, IDisposable
 	{
 		internal Shader(uint nativeHandle)
 		{
 			NativeHandle = nativeHandle;
 		}
+
+		/// <summary>
+		/// Releases the native shader. Every material that named it stops resolving,
+		/// exactly like any other destroyed scene handle; calling it twice is safe
+		/// and the second call does nothing.
+		/// </summary>
+		public void Destroy()
+		{
+			if (NativeHandle != 0)
+			{
+				ShaderImpl.VspShaderAsset_Destroy(NativeHandle);
+				NativeHandle = 0;
+			}
+		}
+
+		/// <summary>Same as <see cref="Destroy"/>, so a shader can be owned by a <c>using</c> block.</summary>
+		public void Dispose() => Destroy();
+
+		/// <summary>Number of live shader objects in the scene. Diagnostics and tests.</summary>
+		public static int LiveCount => (int)ShaderImpl.VspShaderLibrary_GetLiveShaderCount();
+
+		/// <summary>
+		/// Forgets one cached shader: the scene shader is destroyed and the next load
+		/// of that name reads the file again. False when nothing was cached under it.
+		/// </summary>
+		public static bool Invalidate(string shaderName) =>
+			!string.IsNullOrEmpty(shaderName) && ShaderImpl.VspShaderLibrary_InvalidateShader(shaderName) != 0;
+
+		/// <summary>
+		/// Re-reads one shader from disk: the old scene shader and cache entry are
+		/// destroyed first, so a changed .vsfo yields NEW metadata instead of the
+		/// stale cached shader. Null with the reason logged when the load fails.
+		/// </summary>
+		public static Shader? Reload(string shaderName)
+		{
+			if (string.IsNullOrEmpty(shaderName))
+			{
+				Debug.LogError("Shader.Reload: the shader name is empty.");
+				return null;
+			}
+
+			byte[] errorBuffer = new byte[1024];
+			uint nativeHandle = ShaderImpl.VspShaderLibrary_ReloadShader(shaderName, errorBuffer, errorBuffer.Length);
+			if (nativeHandle == 0)
+			{
+				Debug.LogError("Shader.Reload('" + shaderName + "'): " + ReadText(errorBuffer));
+				return null;
+			}
+			return new Shader(nativeHandle);
+		}
+
+		/// <summary>
+		/// Destroys every shader the shader library cached. The handles callers still
+		/// hold stop resolving; this is the unload path a scene reset or an editor
+		/// session uses.
+		/// </summary>
+		public static void ClearCache() => ShaderImpl.VspShaderLibrary_ClearCache();
 
 		/// <summary>Name of the shader inside its .vsf file ("Vsp/Triangle2D").</summary>
 		public string ShaderName =>
@@ -96,8 +153,10 @@ namespace VspEngine
 		public int KeywordGroupCount => ShaderImpl.VspShaderAsset_GetKeywordGroupCount(NativeHandle);
 
 		/// <summary>
-		/// Loads a compiled shader by name: "&lt;name&gt;.shader.json" and the
-		/// SPIR-V modules it names, from the engine's shader directory.
+		/// Loads a compiled shader by name: the "&lt;name&gt;.vsfo" container from the
+		/// engine's shader directory. The compiler's ".shader.json" and
+		/// ".reflection.json" files are debug sidecars; the runtime does not read them.
+		/// A name that is already loaded returns the same native shader.
 		/// </summary>
 		public static Shader? Load(string shaderName)
 		{

@@ -4,7 +4,7 @@
 #include "Core/EngineServices.h"
 #include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
-#include "Core/String/VspStringFormat.h"
+#include "Core/String/StringFormat.h"
 
 namespace Vsp
 {
@@ -15,7 +15,7 @@ namespace Vsp
 		return EngineServices::GetService<EngineSettings>("EngineSettings");
 	}
 
-	bool EngineSettings::Load(const VspString& sFileName, VspString& outErrorText)
+	bool EngineSettings::Load(const String& sFileName, String& outErrorText)
 	{
 		outErrorText = nullptr;
 		Config& config = Config::Get();
@@ -27,9 +27,9 @@ namespace Vsp
 			return false;
 		}
 
-		ArrayList<VspString> missingKeys;
+		ArrayList<String> missingKeys;
 
-		auto requireString = [&](const char* pKey, VspString& outValue)
+		auto requireString = [&](const char* pKey, String& outValue)
 		{
 			if (!config.Has(sFileName, pKey))
 			{
@@ -160,6 +160,7 @@ namespace Vsp
 		requireString("scripting.bootstrapTypeName", ScriptBackend.sBootstrapTypeName);
 		requireString("scripting.bootstrapMethodName", ScriptBackend.sBootstrapMethodName);
 		requireUInt32("scripting.bridgeFunctionCount", ScriptBackend.uBridgeFunctionCount);
+		requireUInt32("scripting.bridgeProtocolVersion", ScriptBackend.uBridgeProtocolVersion);
 
 		// -------- render --------
 		requireFloat("render.clearColor[0]", Render.fClearColorR);
@@ -178,7 +179,7 @@ namespace Vsp
 
 		if (!missingKeys.IsEmpty())
 		{
-			VspString sMissingList;
+			String sMissingList;
 			for (size_t nIndex = 0; nIndex < missingKeys.GetSize(); ++nIndex)
 			{
 				if (!sMissingList.IsEmpty())

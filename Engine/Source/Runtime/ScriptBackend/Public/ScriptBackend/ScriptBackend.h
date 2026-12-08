@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 
 namespace Vsp
 {
@@ -14,7 +14,7 @@ namespace Vsp
 	// a script instance and calls one lifecycle verb on the opaque handle it got
 	// back.
 	//
-	// Everything that crosses this boundary is an engine type (VspString, a
+	// Everything that crosses this boundary is an engine type (String, a
 	// uint32, an opaque void* handle). Not one nethost/hostfxr type appears in
 	// this header, which is what lets a module depend on "the script backend"
 	// instead of on "the .NET host": swapping the managed runtime stops at
@@ -39,15 +39,15 @@ namespace Vsp
 		// FIRST assembly of the manifest, the one that exports the bridge
 		// contract. False names the reason in outErrorText.
 		bool Initialize(
-			const VspString& sRuntimeConfigPath,
-			const VspString& sDotNetRootPath,
-			const VspString& sBootstrapAssemblyPath,
-			VspString& outErrorText);
+			const String& sRuntimeConfigPath,
+			const String& sDotNetRootPath,
+			const String& sBootstrapAssemblyPath,
+			String& outErrorText);
 
 		// Loads one further managed assembly into the runtime the bridge owns.
 		// The manifest defines the list and its order; this layer does not
 		// interpret the names.
-		bool LoadAssembly(const VspString& sAssemblyPath, VspString& outErrorText);
+		bool LoadAssembly(const String& sAssemblyPath, String& outErrorText);
 
 		// Closes the runtime. Every managed script instance must have been
 		// destroyed first: they live in the load context being closed.
@@ -74,7 +74,7 @@ namespace Vsp
 
 		// The assembly-qualified name of one declared type; empty when the
 		// index is out of range or the runtime is not up.
-		VspString GetScriptTypeName(int32 nTypeIndex) const;
+		String GetScriptTypeName(int32 nTypeIndex) const;
 
 		// Creates one script instance and returns its managed handle, or nullptr
 		// when the managed side refused (or the runtime is not up). The native
@@ -84,7 +84,7 @@ namespace Vsp
 			uint32 uGameObjectHandle,
 			uint32 uTransformHandle,
 			uint32 uComponentHandle,
-			const VspString& sTypeName) const;
+			const String& sTypeName) const;
 
 		void CallScriptInit(void* pManagedHandle) const;
 		void CallScriptStart(void* pManagedHandle) const;
@@ -95,6 +95,14 @@ namespace Vsp
 		// Destroys the managed instance the handle addresses. The handle is
 		// invalid afterwards; the caller owns the native scene objects.
 		void DestroyScriptInstance(void* pManagedHandle) const;
+
+		// Tells the managed side that SHUTDOWN STARTED, exactly once, before any
+		// script instance is destroyed. The managed handler releases the game
+		// module and the code paths that must not outlive the run; it is
+		// idempotent, so the host may call this and the managed teardown may run
+		// again as part of the ordered shutdown. A no-op when the runtime is not
+		// up. The reason is an EngineHost exit-reason value.
+		void NotifyAppExit(int32 nExitReason);
 
 	private:
 		friend class EngineServices;

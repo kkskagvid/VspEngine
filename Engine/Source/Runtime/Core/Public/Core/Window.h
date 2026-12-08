@@ -3,7 +3,7 @@
 #include <memory>
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 #include "Core/Events/Event.h"
 
 namespace Vsp
@@ -16,7 +16,7 @@ namespace Vsp
         /**
          * @brief 窗口标题。
          */
-        VspString Title;
+        String Title;
 
         /**
          * @brief 窗口宽度。
@@ -51,7 +51,7 @@ namespace Vsp
         // Title and size are REQUIRED: the engine's defaults are configuration
         // (engine.yaml window.*), never a literal in this type.
         WindowProperties(
-            const VspString& title,
+            const String& title,
             uint32 width,
             uint32 height,
             WindowState state = WindowState::Normal,

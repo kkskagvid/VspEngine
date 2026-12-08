@@ -63,8 +63,9 @@ namespace Vsp
 	//     output device, a window - and nothing would be able to report it. Here
 	//     ShutdownAll() destroys them EXPLICITLY, in reverse creation order, at a
 	//     point the host chooses;
-	//   * a service used AFTER that point must not be a dangling pointer: it is
-	//     reported and re-created instead.
+	//   * a service used AFTER that point is a lifetime bug in the caller: it is
+	//     reported once per type and the caller gets a stable fallback object, so
+	//     the registry never builds a service the host already tore down.
 	//
 	// The thread rule: a service belongs to the thread that created it (the
 	// engine's main thread - the one that runs frames). A lookup from any other
@@ -95,9 +96,18 @@ namespace Vsp
 
 			if (s_pEntry->bIsDestroyed)
 			{
-				// The engine was shut down and something is still asking for a
-				// service: report it and start a fresh one rather than hand out a
-				// destroyed object.
+				if (HasShutDown())
+				{
+					// The process is PAST EngineServices::ShutdownAll(): a lookup now is a
+					// lifetime bug in the caller, not a reason to build a service the host
+					// already tore down. Report it once per service type and hand out a
+					// stable fallback object so the late caller cannot crash the teardown.
+					return GetShutdownFallback<TService>(pServiceName);
+				}
+
+				// Still INSIDE ShutdownAll() (a service destructor or a log line touched a
+				// live service): revive in place, as before, so ordered teardown keeps
+				// working and the access is reported.
 				s_pEntry = ReviveServiceEntry(*s_pEntry);
 			}
 
@@ -130,6 +140,28 @@ namespace Vsp
 
 		// Reports a lookup from a thread that does not own the service (once).
 		static void ReportServiceAccess(EngineServiceEntry& Entry);
+
+		// Reports a lookup that happened AFTER ShutdownAll() and returns the stable
+		// per-type fallback object handed to that late caller (never created by the
+		// registry, never destroyed by it).
+		template <typename TService>
+		static TService& GetShutdownFallback(const char* pServiceName)
+		{
+			// A function-local static of the requested type: the registry does not own
+			// it, so a late caller gets a real object that stays valid until process
+			// exit; the service table itself is not touched again.
+			static TService s_Fallback;
+			static bool s_bAccessReported = false;
+			if (!s_bAccessReported)
+			{
+				s_bAccessReported = true;
+				ReportPostShutdownAccess(pServiceName);
+			}
+			return s_Fallback;
+		}
+
+		// One error line per service type that is looked up after shutdown.
+		static void ReportPostShutdownAccess(const char* pServiceName);
 
 		template <typename TService>
 		static void* CreateService()

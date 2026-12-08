@@ -54,9 +54,6 @@
     <ClInclude Include="SpirvReflectionReader.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="VsfoFormat.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="VsfoWriter.h">
       <Filter>Header Files</Filter>
     </ClInclude>

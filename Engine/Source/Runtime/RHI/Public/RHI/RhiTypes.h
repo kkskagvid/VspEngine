@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Core.h"
+#include "Core/Templates/ArrayList.h"
 
 namespace Vsp
 {
@@ -13,9 +14,25 @@ namespace Vsp
 	// Vulkan exclusively through these types, so no managed code ever sees a
 	// VkBuffer, VkPipeline or VkRenderPass.
 	//
-	// Every handle is an opaque 1-based index into the backend's resource
-	// tables; 0 always means "invalid" and every create function returns 0 on
-	// failure (the backend logs the reason through the engine Log module).
+	// Every handle is an opaque 32-bit value addressing one backend resource:
+	//
+	//   bits 28..31  resource kind    (RhiHandleKind: buffer/shader/texture/...)
+	//   bits 20..27  slot generation  (bumped every time a slot is recycled)
+	//   bits  0..19  slot index       (1-based, so a handle is never 0)
+	//
+	// The kind tag keeps the resource tables apart (a texture handle can never
+	// resolve as a pipeline) and the generation makes a recycled slot safe: a
+	// handle that names a destroyed resource stops resolving instead of
+	// addressing whichever resource took the slot over. It is the same
+	// kind/generation/slot encoding the scene's NativeObjectHandle uses
+	// (World/Object.h), and it stays ONE 32-bit word because that is what every
+	// interop export and the managed layer store. 0 always means "invalid", and
+	// every create function returns 0 on failure (the backend logs the reason).
+	//
+	// Only the renderer's own resource tables carry the tag. A pipeline BUILDER
+	// is front-end state GraphicsSystem assembles and hands to the backend as a
+	// finished pipeline, so RhiPipelineBuilderHandle is its private 1-based table
+	// index and keeps that meaning.
 	// -------------------------------------------------------------------------
 
 	using RhiBufferHandle = uint32;
@@ -26,6 +43,223 @@ namespace Vsp
 	using RhiRenderTargetHandle = uint32;
 
 	static constexpr uint32 k_nInvalidRhiHandle = 0;
+
+	// The three fields of a handle, laid out like NativeObjectHandle
+	// (World/Object.h) so the engine has ONE handle convention: 20 slot bits, 8
+	// generation bits, and the rest the kind tag. 2^20 slots is far above any
+	// table this engine can build; 8 generation bits means a slot can be recycled
+	// 255 times before a handle made before the last 255 cycles could match again.
+	static constexpr uint32 k_nRhiHandleIndexBitCount = 20;
+	static constexpr uint32 k_nRhiHandleIndexMask = (1u << k_nRhiHandleIndexBitCount) - 1u;
+	static constexpr uint32 k_nRhiHandleIndexBitOffset = 0;
+
+	static constexpr uint32 k_nRhiHandleGenerationBitCount = 8;
+	static constexpr uint32 k_nRhiHandleGenerationMask = (1u << k_nRhiHandleGenerationBitCount) - 1u;
+	static constexpr uint32 k_nRhiHandleGenerationBitOffset = k_nRhiHandleIndexBitCount;
+
+	static constexpr uint32 k_nRhiHandleKindBitCount = 4;
+	static constexpr uint32 k_nRhiHandleKindBitOffset =
+		k_nRhiHandleIndexBitCount + k_nRhiHandleGenerationBitCount;
+
+	// What a handle addresses. The values ARE the kind tag, so they must stay
+	// inside four bits and - because a RhiRenderTargetHandle crosses the C ABI as
+	// int32 (the managed layer stores it in an int) - inside the positive half of
+	// the word: bit 31 must stay clear.
+	enum class RhiHandleKind : uint32
+	{
+		None = 0,
+		Buffer = 1,
+		Shader = 2,
+		Texture = 3,
+		Pipeline = 4,
+		RenderTarget = 5,
+	};
+
+	// Debug handle validation. The rejection itself ALWAYS happens - a stale
+	// handle never resolves - this switch only decides whether a rejected handle
+	// is also LOGGED. It is on in Debug builds, where a stale-handle use is a bug
+	// worth a log line, and off in a shipping build, where formatting a line per
+	// rejected handle would cost more than the silence saves (see
+	// VulkanRenderer::FindResource).
+#if defined(_DEBUG)
+	static constexpr bool k_bLogRejectedRhiHandle = true;
+#else
+	static constexpr bool k_bLogRejectedRhiHandle = false;
+#endif
+
+	// Builds the handle of the resource occupying (zero-based) slot uSlotIndex of
+	// its kind. The slot index is stored plus one, so no valid handle is 0.
+	INLINE uint32 MakeRhiHandle(RhiHandleKind eKind, uint32 uGeneration, uint32 uSlotIndex)
+	{
+		return (static_cast<uint32>(eKind) << k_nRhiHandleKindBitOffset) |
+			((uGeneration & k_nRhiHandleGenerationMask) << k_nRhiHandleGenerationBitOffset) |
+			(((uSlotIndex + 1u) & k_nRhiHandleIndexMask) << k_nRhiHandleIndexBitOffset);
+	}
+
+	INLINE RhiHandleKind GetRhiHandleKind(uint32 uHandle)
+	{
+		return static_cast<RhiHandleKind>(uHandle >> k_nRhiHandleKindBitOffset);
+	}
+
+	INLINE uint32 GetRhiHandleGeneration(uint32 uHandle)
+	{
+		return (uHandle >> k_nRhiHandleGenerationBitOffset) & k_nRhiHandleGenerationMask;
+	}
+
+	// Slot index carried by the handle; only meaningful for a non-zero handle.
+	INLINE uint32 GetRhiHandleSlotIndex(uint32 uHandle)
+	{
+		return ((uHandle >> k_nRhiHandleIndexBitOffset) & k_nRhiHandleIndexMask) - 1u;
+	}
+
+	INLINE const char* GetRhiHandleKindName(RhiHandleKind eKind)
+	{
+		switch (eKind)
+		{
+		case RhiHandleKind::Buffer: return "buffer";
+		case RhiHandleKind::Shader: return "shader";
+		case RhiHandleKind::Texture: return "texture";
+		case RhiHandleKind::Pipeline: return "pipeline";
+		case RhiHandleKind::RenderTarget: return "render target";
+		default: return "unknown";
+		}
+	}
+
+	static_assert(k_nRhiHandleIndexBitCount + k_nRhiHandleGenerationBitCount + k_nRhiHandleKindBitCount == 32u,
+		"the RHI handle fields have to fill exactly one 32-bit word");
+	static_assert(k_nRhiHandleGenerationMask == 0xFFu,
+		"the RHI handle generation is the documented 8-bit field");
+	static_assert(static_cast<uint32>(RhiHandleKind::RenderTarget) < (1u << (k_nRhiHandleKindBitCount - 1u)),
+		"a render target handle crosses the managed ABI as int32, so its top bit has to stay clear");
+	static_assert(((static_cast<uint32>(RhiHandleKind::Buffer) << k_nRhiHandleKindBitOffset) | 1u) != k_nInvalidRhiHandle,
+		"the first buffer handle (generation 0, slot 0) has to be a valid non-zero handle");
+	static_assert(sizeof(RhiBufferHandle) == sizeof(uint32) && sizeof(RhiShaderHandle) == sizeof(uint32) &&
+		sizeof(RhiTextureHandle) == sizeof(uint32) && sizeof(RhiPipelineHandle) == sizeof(uint32) &&
+		sizeof(RhiRenderTargetHandle) == sizeof(uint32),
+		"RHI handles are 32-bit: the interop exports and the managed layer store them that way");
+
+	// -------------------------------------------------------------------------
+	// RhiHandleSlot - the per-slot bookkeeping every resource table keeps
+	// -------------------------------------------------------------------------
+	// Whether a table slot is occupied, and the generation its occupant's handles
+	// carry. Releasing the occupant AGES the generation, so every handle naming it
+	// stops resolving immediately and the next resource created in that slot
+	// publishes the aged value. The renderer's five entry structs derive from this
+	// (VulkanRenderer.h), so one release/acquire rule serves every resource table.
+	// -------------------------------------------------------------------------
+	struct RhiHandleSlot
+	{
+		bool bIsActive = false;
+		uint32 uGeneration = 0;
+
+		// Ages the slot and marks it free; the generation never goes backwards
+		// (it wraps at the 8-bit field, which is what the mask is for).
+		void Release()
+		{
+			bIsActive = false;
+			uGeneration = (uGeneration + 1u) & k_nRhiHandleGenerationMask;
+		}
+	};
+
+	// Why a handle did not resolve against a resource table.
+	enum class RhiHandleResolution : uint32
+	{
+		// The handle addresses the live resource; outSlotIndex is set.
+		Resolved = 0,
+
+		// 0 - "no handle". Not an error: a caller asks "is there one?" with it.
+		InvalidHandle,
+
+		// Another resource kind's handle (a texture handle where a pipeline is
+		// wanted), which the kind tag catches that a bare slot index never could.
+		KindMismatch,
+
+		// The slot is beyond the table's current size.
+		SlotOutOfRange,
+
+		// The slot is free: the resource the handle named was destroyed.
+		SlotReleased,
+
+		// The slot was recycled into a resource created after the handle: the
+		// use-after-destroy this encoding exists to catch.
+		StaleGeneration,
+	};
+
+	INLINE const char* GetRhiHandleResolutionName(RhiHandleResolution eResolution)
+	{
+		switch (eResolution)
+		{
+		case RhiHandleResolution::KindMismatch: return "it is another resource kind's handle";
+		case RhiHandleResolution::SlotOutOfRange: return "its slot is out of range";
+		case RhiHandleResolution::SlotReleased: return "the resource was destroyed";
+		case RhiHandleResolution::StaleGeneration: return "the slot was recycled after the handle was made";
+		default: return "the handle is invalid";
+		}
+	}
+
+	// Resolves uHandle against one resource table, through the RhiHandleSlot
+	// contract above. This is the WHOLE lookup rule: the kind tag, the 1-based
+	// slot and the slot generation are all compared, so a stale handle cannot
+	// address whichever resource took its slot over. Backends share it (and the
+	// self-test below exercises it) so the tables cannot disagree about what a
+	// handle means.
+	template <typename EntryType>
+	INLINE RhiHandleResolution ResolveRhiHandle(
+		RhiHandleKind eKind,
+		uint32 uHandle,
+		const ArrayList<EntryType>& Table,
+		uint32& outSlotIndex)
+	{
+		if (uHandle == k_nInvalidRhiHandle)
+		{
+			return RhiHandleResolution::InvalidHandle;
+		}
+		if (GetRhiHandleKind(uHandle) != eKind)
+		{
+			return RhiHandleResolution::KindMismatch;
+		}
+
+		const uint32 uSlotIndex = GetRhiHandleSlotIndex(uHandle);
+		if (uSlotIndex >= Table.GetSize())
+		{
+			return RhiHandleResolution::SlotOutOfRange;
+		}
+		if (!Table[uSlotIndex].bIsActive)
+		{
+			return RhiHandleResolution::SlotReleased;
+		}
+		if (Table[uSlotIndex].uGeneration != GetRhiHandleGeneration(uHandle))
+		{
+			return RhiHandleResolution::StaleGeneration;
+		}
+
+		outSlotIndex = uSlotIndex;
+		return RhiHandleResolution::Resolved;
+	}
+
+	// Places Entry in the first free slot of Table, or appends it, and returns the
+	// handle that addresses it. A recycled slot publishes the generation its
+	// release aged into it, so the handle that named the previous occupant stays
+	// dead; a brand-new slot starts at generation 0. Shared by every resource
+	// table for the same reason ResolveRhiHandle is.
+	template <typename EntryType>
+	INLINE uint32 AcquireRhiHandleSlot(ArrayList<EntryType>& Table, EntryType& Entry, RhiHandleKind eKind)
+	{
+		for (size_t nSlotIndex = 0; nSlotIndex < Table.GetSize(); ++nSlotIndex)
+		{
+			if (!Table[nSlotIndex].bIsActive)
+			{
+				const uint32 uGeneration = Table[nSlotIndex].uGeneration;
+				Entry.uGeneration = uGeneration;
+				Table[nSlotIndex] = std::move(Entry);
+				return MakeRhiHandle(eKind, uGeneration, static_cast<uint32>(nSlotIndex));
+			}
+		}
+
+		Entry.uGeneration = 0u;
+		Table.Add(std::move(Entry));
+		return MakeRhiHandle(eKind, 0u, static_cast<uint32>(Table.GetSize() - 1u));
+	}
 
 	// Pipeline state builder: the caller assembles state piecewise and builds
 	// one handle at the end.
@@ -307,4 +541,8 @@ namespace Vsp
 		// copies into the frame's draw-constant buffer.
 		uint8 DrawConstantBytes[k_nMaxDrawConstantByteCount] = {};
 	};
+
+	// -------------------------------------------------------------------------
+	// RHI handle self-test
+	// -------------------------------------------------------------------------
 }

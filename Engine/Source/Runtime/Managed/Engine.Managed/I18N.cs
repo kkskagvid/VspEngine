@@ -17,46 +17,45 @@ namespace VspEngine
 	/// </summary>
 	internal static class I18NApi
 	{
-		private const string LibraryName = "EngineHost";
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspI18N_SetLocale([MarshalAs(UnmanagedType.LPUTF8Str)] string? localeCodeUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspI18N_GetLocale(byte[] bufferUtf8, int bufferCapacityBytes);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspI18N_SetFallbackLocale([MarshalAs(UnmanagedType.LPUTF8Str)] string? localeCodeUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspI18N_GetFallbackLocale(byte[] bufferUtf8, int bufferCapacityBytes);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspI18N_DetectSystemLocale(byte[] bufferUtf8, int bufferCapacityBytes);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspI18N_IsRightToLeft();
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspI18N_IsRightToLeftLocale([MarshalAs(UnmanagedType.LPUTF8Str)] string localeCodeUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspI18N_AddEntry(
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string localeCodeUtf8,
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string keyUtf8,
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string textUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspI18N_GetEntryCount();
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspI18N_ClearEntries();
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspI18N_TryTranslate(
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string keyUtf8, byte[] bufferUtf8, int bufferCapacityBytes);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspI18N_Translate(
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string keyUtf8, byte[] bufferUtf8, int bufferCapacityBytes);
 
@@ -69,21 +68,21 @@ namespace VspEngine
 		/// and squeeze every UTF-16 unit into one byte. The <c>string</c>
 		/// parameters are unaffected - they name their own marshalling.
 		/// </summary>
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
 		internal static extern int VspI18N_TryTranslateUtf16(
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string keyUtf8, [Out] char[] bufferUtf16, int bufferCapacityUnits);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
 		internal static extern int VspI18N_TranslateUtf16(
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string keyUtf8, [Out] char[] bufferUtf16, int bufferCapacityUnits);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspI18N_LoadCatalogFile([MarshalAs(UnmanagedType.LPUTF8Str)] string filePathUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspI18N_LoadCatalogDirectory([MarshalAs(UnmanagedType.LPUTF8Str)] string directoryPathUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspI18N_GetDefaultCatalogDirectory(byte[] bufferUtf8, int bufferCapacityBytes);
 	}
 

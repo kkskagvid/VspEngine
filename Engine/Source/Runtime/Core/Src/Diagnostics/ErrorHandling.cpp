@@ -2,6 +2,7 @@
 
 #include <ctime>
 
+#include "Core/Application.h"
 #include "Core/PlatformMisc.h"
 #include "Core/VspPathBuilder.h"
 #include "Core/Diagnostics/ErrorHandling.h"
@@ -22,15 +23,26 @@ namespace Vsp
 	// Where the fatal path writes a release run's collected log. The host sets
 	// it once; an empty value means "next to the executable", which is where a
 	// staged run keeps everything it writes.
-	static VspString& GetCrashLogDirectoryStorage()
+	static String& GetCrashLogDirectoryStorage()
 	{
-		static VspString s_sCrashLogDirectory;
+		static String s_sCrashLogDirectory;
 		return s_sCrashLogDirectory;
 	}
 
-	void SetCrashLogDirectory(const VspString& sDirectoryPath)
+	void SetCrashLogDirectory(const String& sDirectoryPath)
 	{
 		GetCrashLogDirectoryStorage() = sDirectoryPath;
+	}
+
+	// RE-ENTRANCY GUARD FOR THE FATAL PATH. The ordered teardown runs while the
+	// process is already on its way out, so a subsystem that fails DURING that
+	// teardown calls ProcessFailedExit again. The second call must report and
+	// terminate; running the teardown a second time would recurse through code
+	// that is half destroyed.
+	static bool& GetFatalExitInProgressStorage()
+	{
+		static bool s_bFatalExitInProgress = false;
+		return s_bFatalExitInProgress;
 	}
 
 	// A RELEASE build keeps its log in memory (MemoryOutputDevice) and writes it
@@ -50,7 +62,7 @@ namespace Vsp
 		// Launch checks it: a machine whose clock is out of range still gets the log.
 		const LoggingSettings& settings = EngineSettings::Get().Logging;
 
-		VspString sTimeStampText("unknown-time");
+		String sTimeStampText("unknown-time");
 		const time_t nNowTime = time(nullptr);
 		if (nNowTime != static_cast<time_t>(-1))
 		{
@@ -63,19 +75,19 @@ namespace Vsp
 			}
 		}
 
-		VspString sLogDirectory = GetCrashLogDirectoryStorage();
+		String sLogDirectory = GetCrashLogDirectoryStorage();
 		if (sLogDirectory.IsEmpty())
 		{
 			sLogDirectory = PlatformMisc::GetExecutableDirectoryPath();
 		}
 
 		// The crash file's SUFFIX is configuration too (logging.crashFileSuffix).
-		const VspString sLogFilePath = VspPathBuilder(sLogDirectory)
+		const String sLogFilePath = VspPathBuilder(sLogDirectory)
 			.ToPathWith(sTimeStampText + settings.sCrashFileSuffix);
 		pDeferredDevice->SaveToFile(sLogFilePath);
 	}
 
-	void ProcessFailedExit(const char* pTag, const VspString& sReason)
+	void ProcessFailedExit(const char* pTag, const String& sReason)
 	{
 		// 1. The fatal entry. Log::Write collects the recent history into a
 		//    crash report and forwards it to every registered backend, so the
@@ -86,20 +98,23 @@ namespace Vsp
 		Log::Flush();
 
 		// 2b. A release build's log lived in memory until now; save it, so the one
-		//     run that failed is the one run that leaves a log file behind.
+		//     run that failed is the one run that leaves a log file behind. This
+		//     MUST happen before the ordered teardown: the teardown removes the
+		//     logging backends and the output devices they write through.
 		SaveCollectedLogOnFailure();
 
 		// 3. The crash prompt, unless it was switched off (automation runs use
-		//    --silent, where a modal dialog would block a headless run).
+		//    --silent, where a modal dialog would block a headless run). It runs
+		//    while the engine is still alive, so the report can still be built.
 		if (Log::IsCrashPromptEnabled())
 		{
-			VspString sReport;
+			String sReport;
 			sReport.Append("A fatal error occurred and the engine will terminate.\n");
 			sReport.Append("========================================\n");
 			sReport.Append(sReason);
 			sReport.Append("\n========================================\n");
 
-			VspString sHistoryText;
+			String sHistoryText;
 			Log::CollectHistory(sHistoryText);
 			sReport.Append("Collected log history:\n");
 			sReport.Append(sHistoryText);
@@ -114,7 +129,33 @@ namespace Vsp
 			LOG_ERROR(kLogTag, "Process terminates here: '{}' is fatal.", pTag != nullptr ? pTag : "");
 		}
 
-		// 4. Terminate. The exit code is non-zero so a scheduled run (and the
+		// 4. ORDERED TEARDOWN, and only then the process goes away. A fatal error
+		//    is still a run ENDING, not a reason to skip the managed AppExit
+		//    notification, the script OnDestroy calls, the log flush and the
+		//    runtime close: Application::RequestExit(FatalError) asks the host to
+		//    run exactly that, synchronously, and returns once it has finished.
+		if (!GetFatalExitInProgressStorage())
+		{
+			GetFatalExitInProgressStorage() = true;
+
+			LOG_INFO(kLogTag, "A fatal error is ending the run; the ordered shutdown runs before the process exits.");
+			const bool bTeardownRan = Application::RequestExit(Application::ExitReason::FatalError);
+			if (!bTeardownRan)
+			{
+				// No host is installed (a unit test, a tool that links Core). There
+				// is nothing ordered to run, and the process still terminates.
+				LOG_WARNING(kLogTag, "No host shutdown handler is installed; the fatal path terminates without an ordered teardown.");
+			}
+		}
+		else
+		{
+			// The first fatal error is still tearing the run down. Reporting is
+			// all this call may do: re-entering the teardown would walk code that
+			// is already half destroyed.
+			LOG_ERROR(kLogTag, "A second fatal error was raised while the ordered shutdown was running; it is reported and the process terminates without re-entering the teardown.");
+		}
+
+		// 5. Terminate. The exit code is non-zero so a scheduled run (and the
 		//    acceptance script that watches it) sees the failure.
 		PlatformMisc::TerminateProcess(1);
 
@@ -129,6 +170,6 @@ namespace Vsp
 
 	void ProcessFailedExit(const char* pTag, const char* pReasonUtf8)
 	{
-		ProcessFailedExit(pTag, VspString(pReasonUtf8));
+		ProcessFailedExit(pTag, String(pReasonUtf8));
 	}
 }

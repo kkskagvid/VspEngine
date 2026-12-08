@@ -4,8 +4,8 @@
 #include <unicode/unistr.h>
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
-#include "Core/String/VspStringFormat.h"
+#include "Core/String/String.h"
+#include "Core/String/StringFormat.h"
 #include "Core/Templates/ArrayList.h"
 
 namespace Vsp
@@ -21,7 +21,7 @@ namespace Vsp
 	// Unicode rules the engine would otherwise have to write itself - code point
 	// access that never splits a surrogate pair, substring, search and comparison
 	// in code point order, and conversion to and from UTF-8 that always produces
-	// well-formed text. The engine's own VspString stays the UTF-8 type of the
+	// well-formed text. The engine's own String stays the UTF-8 type of the
 	// file system, of the log line and of the C ABI: the moment text is something
 	// a READER sees, it is a UnicodeString, and the two meet only at the edges
 	// (FromUtf8 / ToUtf8).
@@ -74,7 +74,7 @@ namespace Vsp
 		// the overloads accepting UTF-8 convert at the edge.
 		void SetLocale(const icu::Locale& Locale);
 		void SetLocale(const icu::UnicodeString& LocaleCode);
-		void SetLocale(const VspString& sLocaleCodeUtf8);
+		void SetLocale(const String& sLocaleCodeUtf8);
 
 		// The locale itself - the object ICU resolves language, script and
 		// country from.
@@ -82,19 +82,19 @@ namespace Vsp
 
 		// Its canonical name, as ICU spells it ("zh_CN"), in both string types.
 		icu::UnicodeString GetLocaleCode() const;
-		VspString GetLocaleCodeUtf8() const;
+		String GetLocaleCodeUtf8() const;
 
 		// The locale consulted when the current one has no entry for a key.
 		void SetFallbackLocale(const icu::Locale& Locale);
 		void SetFallbackLocale(const icu::UnicodeString& LocaleCode);
-		void SetFallbackLocale(const VspString& sLocaleCodeUtf8);
+		void SetFallbackLocale(const String& sLocaleCodeUtf8);
 		const icu::Locale& GetFallbackLocale() const { return m_FallbackLocale; }
 		icu::UnicodeString GetFallbackLocaleCode() const;
 
 		// The locale the operating system is configured for, asked of ICU
 		// (icu::Locale::getDefault()).
 		static icu::Locale DetectSystemLocale();
-		static VspString DetectSystemLocaleUtf8();
+		static String DetectSystemLocaleUtf8();
 
 		// True for locales written right to left (Arabic, Hebrew, Persian,
 		// Urdu, ...), which a layout has to mirror. The decision is made from the
@@ -107,7 +107,7 @@ namespace Vsp
 		// Adds or replaces one entry of one locale. The UTF-8 overload converts
 		// key and text through ICU.
 		bool AddEntry(const icu::Locale& Locale, const icu::UnicodeString& Key, const icu::UnicodeString& Text);
-		bool AddEntry(const VspString& sLocaleCodeUtf8, const VspString& sKeyUtf8, const VspString& sTextUtf8);
+		bool AddEntry(const String& sLocaleCodeUtf8, const String& sKeyUtf8, const String& sTextUtf8);
 
 		// Forgets every entry (the engine's shutdown path).
 		void ClearEntries();
@@ -120,28 +120,28 @@ namespace Vsp
 		// -------- Lookup --------
 		// True when the key resolves in the current locale or in the fallback.
 		bool TryTranslate(const icu::UnicodeString& Key, icu::UnicodeString& outText) const;
-		bool TryTranslate(const VspString& sKeyUtf8, icu::UnicodeString& outText) const;
+		bool TryTranslate(const String& sKeyUtf8, icu::UnicodeString& outText) const;
 
 		// The translation, the fallback's translation, or the key itself. This
 		// never returns an empty string for a non-empty key.
 		icu::UnicodeString Translate(const icu::UnicodeString& Key) const;
-		icu::UnicodeString Translate(const VspString& sKeyUtf8) const;
+		icu::UnicodeString Translate(const String& sKeyUtf8) const;
 
 		// The same result in the engine's UTF-8 string, for a caller that has to
 		// hand it to a file, a log line or the C ABI.
-		VspString TranslateUtf8(const VspString& sKeyUtf8) const;
+		String TranslateUtf8(const String& sKeyUtf8) const;
 
 		// Lookup followed by VspFormat, for catalogs that carry "{0}" style
 		// placeholders.
 		template <typename... ArgumentTypes>
 		icu::UnicodeString TranslateFormat(const icu::UnicodeString& Key, const ArgumentTypes&... arguments) const
 		{
-			const VspString sPatternUtf8 = ToUtf8(Translate(Key));
+			const String sPatternUtf8 = ToUtf8(Translate(Key));
 			return FromUtf8(VspFormat::Format(sPatternUtf8.GetData(), arguments...));
 		}
 
 		template <typename... ArgumentTypes>
-		icu::UnicodeString TranslateFormat(const VspString& sKeyUtf8, const ArgumentTypes&... arguments) const
+		icu::UnicodeString TranslateFormat(const String& sKeyUtf8, const ArgumentTypes&... arguments) const
 		{
 			return TranslateFormat(FromUtf8(sKeyUtf8), arguments...);
 		}
@@ -150,31 +150,31 @@ namespace Vsp
 		// Reads one catalog file. The locale it belongs to is taken from its
 		// "locale" member, or from the file's own name when that member is
 		// missing.
-		bool LoadCatalogFile(const VspString& sFilePathUtf8);
+		bool LoadCatalogFile(const String& sFilePathUtf8);
 
 		// Reads the catalog of the current and of the fallback locale out of a
 		// directory. ICU spells a locale canonically ("zh_CN") while a file is
 		// usually named the way its tag is written ("zh-CN"), so BOTH spellings
 		// are looked for. A locale without a file is not an error - the other
 		// one, and finally the keys themselves, carry the UI.
-		bool LoadCatalogDirectory(const VspString& sDirectoryPathUtf8);
+		bool LoadCatalogDirectory(const String& sDirectoryPathUtf8);
 
 		// The catalog file of one locale inside a directory, in either spelling;
 		// empty when neither exists.
-		static VspString FindCatalogFilePath(const VspString& sDirectoryPathUtf8, const icu::Locale& Locale);
+		static String FindCatalogFilePath(const String& sDirectoryPathUtf8, const icu::Locale& Locale);
 
 		// Where LoadCatalogDirectory looks by default:
 		// "<executable directory>/Locales".
-		static VspString GetDefaultCatalogDirectoryPath();
+		static String GetDefaultCatalogDirectoryPath();
 
 		// -------- Conversion (the engine's Unicode authority) --------
 		// UTF-8 in, UnicodeString out. Malformed bytes become U+FFFD rather than
 		// failing, so a conversion always produces well-formed text.
-		static icu::UnicodeString FromUtf8(const VspString& sTextUtf8);
+		static icu::UnicodeString FromUtf8(const String& sTextUtf8);
 		static icu::UnicodeString FromUtf8(const char* pTextUtf8);
 
 		// UnicodeString in, UTF-8 out (the engine's file/log/ABI encoding).
-		static VspString ToUtf8(const icu::UnicodeString& Text);
+		static String ToUtf8(const icu::UnicodeString& Text);
 
 	private:
 		// The registry in Core/EngineServices.h owns this service's storage and

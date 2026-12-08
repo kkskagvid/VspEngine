@@ -1,5 +1,6 @@
 #include "Core/RuntimePCH.h"
 
+#include <atomic>
 #include <mutex>
 
 #include "Core/PlatformMisc.h"
@@ -25,7 +26,14 @@ namespace Vsp
 		{
 			std::mutex Mutex;
 			ArrayList<EngineServiceEntry*> Entries;
-			bool bHasShutDown = false;
+
+			// Shutdown state. Two flags, not one: bIsShuttingDown is true only while
+			// ShutdownAll() is destroying services (a lookup then revives, so ordered
+			// teardown keeps working), bHasShutDown is true once the table is final
+			// (a lookup is then a caller lifetime bug: reported, never constructed).
+			// Both are atomic because the lock-free lookup path reads them.
+			std::atomic<bool> bIsShuttingDown{ false };
+			std::atomic<bool> bHasShutDown{ false };
 		};
 
 		ServiceTable& GetServiceTable()
@@ -94,7 +102,8 @@ namespace Vsp
 		std::lock_guard<std::mutex> lock(table.Mutex);
 
 		LOG_ERROR(kLogTag,
-			"The engine service '{}' was used after EngineServices::ShutdownAll(); it is created again.",
+			"The engine service '{}' was used while EngineServices::ShutdownAll() was destroying the services; "
+			"it is created again so ordered teardown can finish, and must be released by a later shutdown.",
 			Entry.pServiceName);
 
 		Entry.bIsDestroyed = false;
@@ -138,12 +147,16 @@ namespace Vsp
 		ServiceTable& table = GetServiceTable();
 		std::lock_guard<std::mutex> lock(table.Mutex);
 
-		if (table.bHasShutDown)
+		if (table.bHasShutDown.load())
 		{
 			LOG_WARNING(kLogTag, "ShutdownAll was called twice; the second call does nothing.");
 			return;
 		}
-		table.bHasShutDown = true;
+		if (table.bIsShuttingDown.exchange(true))
+		{
+			LOG_WARNING(kLogTag, "ShutdownAll re-entered while the services were being destroyed; the nested call does nothing.");
+			return;
+		}
 
 		// The count is reported BEFORE anything is destroyed: one of the services
 		// is the output-device registry the log backends write through, so the
@@ -186,6 +199,22 @@ namespace Vsp
 			// and that was already reported where it happened.
 			LOG_DEBUG(kLogTag, "{} of {} engine service(s) were destroyed.", uDestroyedCount, uLiveCount);
 		}
+
+		// The table is final now: a later lookup is reported and never creates.
+		table.bHasShutDown.store(true);
+		table.bIsShuttingDown.store(false);
+	}
+
+	void EngineServices::ReportPostShutdownAccess(const char* pServiceName)
+	{
+		// One line per service type: the caller has a lifetime bug, and the pointer it
+		// used is the useful part of the report. The fallback object it receives keeps
+		// the process alive instead of letting the lookup construct behind the host.
+		LOG_ERROR(kLogTag,
+			"The engine service '{}' was looked up after EngineServices::ShutdownAll(); the service is gone and "
+			"the caller receives a stable fallback object. Find the caller that still touches engine services "
+			"during or after shutdown.",
+			(pServiceName != nullptr) ? pServiceName : "EngineService");
 	}
 
 	uint32 EngineServices::GetLiveServiceCount()
@@ -207,6 +236,8 @@ namespace Vsp
 
 	bool EngineServices::HasShutDown()
 	{
-		return GetServiceTable().bHasShutDown;
+		// Lock-free: this is read on the hot lookup path, and a plain atomic load is
+		// enough because the flag only ever goes false -> true.
+		return GetServiceTable().bHasShutDown.load();
 	}
 }

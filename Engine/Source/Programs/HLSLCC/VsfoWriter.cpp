@@ -4,7 +4,7 @@
 #include <cstring>
 
 #include "ShaderOutputWriter.h"
-#include "VsfoFormat.h"
+#include "Core/VsfoFormat.h"
 
 namespace Hlslcc
 {

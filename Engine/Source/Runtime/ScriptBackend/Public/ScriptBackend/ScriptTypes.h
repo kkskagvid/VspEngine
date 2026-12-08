@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Core/Core.h"
-#include "Core/String/VspStringFormat.h"
+#include "Core/String/StringFormat.h"
 
 namespace Vsp
 {
@@ -46,7 +46,7 @@ namespace Vsp
 				: VspFormatSpec::Default;
 		}
 
-		static void Format(const VspFormatContext& context, VspString& out, const Position2D& value)
+		static void Format(const VspFormatContext& context, String& out, const Position2D& value)
 		{
 			if (context.eSpec == VspFormatSpec::FixedFloat)
 			{

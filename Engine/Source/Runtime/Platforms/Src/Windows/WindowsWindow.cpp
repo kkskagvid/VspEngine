@@ -83,7 +83,7 @@ namespace Vsp
         {
             LOG_ERROR(kLogTag, "The engine settings declare no window class-name suffix (window.classNameSuffix).");
         }
-        VspString className = properties.Title + settings.Window.sClassNameSuffix;
+        String className = properties.Title + settings.Window.sClassNameSuffix;
         m_ClassName = className;
 
         ArrayList<wchar_t> wideClassName = m_ClassName.ToWideText();
@@ -641,21 +641,34 @@ namespace Vsp
         case WM_CREATE:
             break;
 
-        case WM_DESTROY:
-        case WM_QUIT:
+        case WM_CLOSE:
         {
-            if (m_EventCallback)
+            // A close request ENDS THE RUN; it does not destroy the window. The
+            // engine's ordered teardown owns destruction (it releases the renderer
+            // and the managed runtime, and only then calls Window::Destroy()), so
+            // the close is reported once and the message is consumed here.
+            // Falling through to DefWindowProcW would DestroyWindow() immediately
+            // and skip that order - the bug this case used to have.
+            if (!m_bCloseEventDispatched)
             {
-                WindowCloseEvent e;
-                m_EventCallback(e);
+                m_bCloseEventDispatched = true;
+                if (m_EventCallback)
+                {
+                    WindowCloseEvent e;
+                    m_EventCallback(e);
+                }
             }
-            ::CloseWindow(hWnd);
-            break;
+            return 0;
         }
 
-        case WM_CLOSE:
+        case WM_DESTROY:
+        {
+            // The window is going away now: end this thread's message loop. The
+            // close was already reported from WM_CLOSE (a user close) or is not
+            // this path's business (the engine is already tearing down).
             PostQuitMessage(0);
-            break;
+            return 0;
+        }
 
         case WM_ENTERSIZEMOVE:
             // The user has grabbed the frame or an edge: Windows now runs its

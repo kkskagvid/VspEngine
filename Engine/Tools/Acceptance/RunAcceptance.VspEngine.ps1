@@ -51,7 +51,7 @@ if (-not $SkipBuild)
 
 if (-not (Test-Path (Join-Path $runDirectory "Launch_Game.exe")))
 {
-    Write-Host "Launch_Game.exe was not found in $runDirectory. Build the run tree first (CMake + the managed projects)." -ForegroundColor Red
+    Write-Host "Launch_Game.exe was not found in $runDirectory. Build VspEngine.slnx first." -ForegroundColor Red
     exit 1
 }
 

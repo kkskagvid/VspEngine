@@ -6,7 +6,8 @@ using VspEngine.Serialization;
 namespace VspEngine.Assets
 {
 	/// <summary>
-	/// THE SCENE-ASSET BACKEND FOR A SCENE.
+	/// THE SCENE DOCUMENT CODEC: the ONE encoding of a scene, and the default codec
+	/// <see cref="SceneAssetCodecs.Current"/> answers with.
 	///
 	/// A scene is saved as a scene asset, and a scene asset file is named
 	/// <c>.sceneasset</c> when a project wants to say what it is; the same document
@@ -14,16 +15,28 @@ namespace VspEngine.Assets
 	/// extensions name a scene, and <see cref="FileExtension"/> is the one a new
 	/// scene is given.
 	///
-	/// The engine's <see cref="SceneSerializer"/> owns the scene WALK and the
-	/// RESTORE; this class owns only the ENCODING. It turns a
-	/// <see cref="SceneRecord"/> into an <see cref="AssetDocument"/> - one
-	/// GameObject record per object, with the object's transform in both spaces -
-	/// and turns one back, so the JSON path and the .assets path describe the same
-	/// scene and share every line of the walking code.
+	/// THE DOCUMENT IS INDEX-BASED AND HAS ONE PARENT LINK. A GameObject record's
+	/// parent is the <c>parentIndex</c> member - its parent's POSITION in the
+	/// document's object list - and nothing else. There is no second, handle-based
+	/// parent member: a handle means nothing in another run, so a document that
+	/// carried one would be claiming a hierarchy it cannot restore.
 	///
-	/// It is registered through <see cref="SceneAssetCodecs.Current"/> when the
-	/// editor starts, which is what makes <c>SceneSerializer.SaveSceneAssets</c>
-	/// and <c>TryLoadSceneAssets</c> work.
+	/// WHAT A RECORD HOLDS:
+	///
+	///   * a game object's name, activation, layer and both transform spaces;
+	///   * its components, one typed record each: MeshFilter (with the mesh's
+	///     geometry inline, which is what makes a scene self-contained),
+	///     MeshRenderer (with its material: the shader NAME as the reference and the
+	///     values it overrides inline), Camera, DirectionalLight, Rigidbody,
+	///     BoxCollider/SphereCollider/MeshCollider, and a Script record the document
+	///     may name even though this build cannot attach one.
+	///
+	/// THE DOCUMENT IS VERSIONED. <c>assets.version</c> is the container's version
+	/// (<see cref="AssetDocument.CurrentVersion"/>) and <c>sections.scene.version</c>
+	/// is the SCENE's version (<see cref="SceneRecord.CurrentVersion"/>); a document
+	/// from a newer scene version is refused rather than silently written back as an
+	/// older one. A version 1 scene (the format before lights/bodies/colliders and
+	/// before the single parent link) still loads: it had no data this reader lost.
 	///
 	/// Nothing throws: a document it cannot read comes back as false with the
 	/// reason, which the caller logs.
@@ -35,12 +48,25 @@ namespace VspEngine.Assets
 		public const string GameObjectRecordType = "GameObject";
 		public const string SceneDocumentKind = "Scene";
 
-		/// <summary>
-		/// The extension a NEW scene file is given. The container's own extension
-		/// (<see cref="AssetDocumentFile.FileExtension"/>) is accepted too, so a
-		/// scene written by an older tool is still a scene.
-		/// </summary>
+		/// <summary>The extension a NEW scene file is given. The container's own extension is accepted too, so a scene written by an older tool is still a scene.</summary>
 		public const string FileExtension = ".sceneasset";
+
+		// Member names of the document, in one place: the writer and the reader must
+		// agree, and a name typed twice is a name that can drift.
+		private const string SceneSectionName = "scene";
+		private const string VersionMember = "version";
+		private const string ObjectCountMember = "objectCount";
+		private const string ParentIndexMember = "parentIndex";
+		private const string ComponentsMember = "components";
+		private const string ComponentTypeMember = "type";
+		private const string EnabledMember = "enabled";
+		private const string MaterialMember = "material";
+		private const string ShaderMember = "shader";
+		private const string PropertiesMember = "properties";
+		private const string KeywordsMember = "keywords";
+		private const string PropertyNameMember = "name";
+		private const string PropertyFloatMember = "float";
+		private const string PropertyVectorMember = "vector";
 
 		/// <summary>Whether an extension names a scene (either spelling).</summary>
 		public static bool IsSceneExtension(string? extension) =>
@@ -66,18 +92,22 @@ namespace VspEngine.Assets
 				Kind = SceneDocumentKind,
 			};
 
-			AssetSection sceneSection = new AssetSection { Name = "scene" };
-			sceneSection.Data.Set("objectCount", YamlValue.NewInteger(record.Objects.Count));
+			AssetSection sceneSection = new AssetSection { Name = SceneSectionName };
+			sceneSection.Data.Set(ObjectCountMember, YamlValue.NewInteger(record.Objects.Count));
+			// THE SCENE'S OWN VERSION, beside the container's: the envelope version says
+			// how the document is stored, this one says what the scene inside it means.
+			sceneSection.Data.Set(VersionMember, YamlValue.NewInteger(
+				record.Version > 0 ? record.Version : SceneRecord.CurrentVersion));
 			document.Sections.Add(sceneSection);
 
-			foreach (SceneObjectRecord objectRecord in record.Objects)
+			for (int objectIndex = 0; objectIndex < record.Objects.Count; ++objectIndex)
 			{
+				SceneObjectRecord objectRecord = record.Objects[objectIndex];
 				TransformRecord transform = objectRecord.Transform;
 
 				YamlValue data = YamlValue.NewMapping();
 				data.Set("activeSelf", YamlValue.NewBoolean(objectRecord.ActiveSelf));
 				data.Set("layer", YamlValue.NewInteger(objectRecord.Layer));
-				data.Set("parent", YamlValue.NewInteger((int)objectRecord.ParentGameObjectHandle));
 				data.Set("localPosition", WriteVector(transform.LocalPosition));
 				data.Set("localRotation", WriteVector(transform.LocalEulerAngles));
 				data.Set("localScale", WriteVector(transform.LocalScale));
@@ -86,10 +116,10 @@ namespace VspEngine.Assets
 				data.Set("worldScale", WriteVector(transform.WorldScale));
 				data.Set("localToWorld", WriteMatrix(transform.LocalToWorld));
 
-				// THE PARENT as a RECORD INDEX, which is the only parent link a file can
-				// carry: a handle means nothing in another run. "parent" is still written
-				// for a reader that predates this member, and is the live handle.
-				data.Set("parentIndex", YamlValue.NewInteger(objectRecord.ParentRecordIndex));
+				// THE PARENT as a RECORD INDEX, which is the ONLY parent link a file can
+				// carry: a handle means nothing in another run. This is the one member a
+				// reader uses; there is deliberately no handle-based twin.
+				data.Set(ParentIndexMember, YamlValue.NewInteger(objectRecord.ParentRecordIndex));
 
 				// WHAT THE OBJECT IS MADE OF: the components the engine rebuilt a scene
 				// from would otherwise be a scene of empty transforms.
@@ -100,7 +130,7 @@ namespace VspEngine.Assets
 					{
 						components.Add(WriteComponent(componentRecord));
 					}
-					data.Set("components", components);
+					data.Set(ComponentsMember, components);
 				}
 
 				document.Records.Add(new AssetRecord
@@ -132,7 +162,23 @@ namespace VspEngine.Assets
 				return false;
 			}
 
-			record.Version = document.Version;
+			// THE SCENE'S OWN VERSION. A document written before the version member
+			// existed is a version 1 scene; a document from the future is REFUSED, so
+			// this build never rewrites data it does not understand as older data.
+			int sceneVersion = SceneRecord.CurrentVersion;
+			AssetSection? sceneSection = FindSceneSection(document);
+			if (sceneSection == null || !ReadInteger(sceneSection.Data, VersionMember, out sceneVersion))
+			{
+				sceneVersion = 1;
+			}
+			if (sceneVersion < 1 || sceneVersion > SceneRecord.CurrentVersion)
+			{
+				errorText = "the scene document has version " + sceneVersion
+					+ ", but this build reads versions 1 to " + SceneRecord.CurrentVersion;
+				return false;
+			}
+			record.Version = sceneVersion;
+
 			foreach (AssetRecord assetRecord in document.Records)
 			{
 				if (assetRecord.RecordType != GameObjectRecordType)
@@ -148,8 +194,7 @@ namespace VspEngine.Assets
 					Name = assetRecord.Name,
 					ActiveSelf = ReadBoolean(data, "activeSelf", true),
 					Layer = ReadInteger(data, "layer", 0),
-					ParentGameObjectHandle = (uint)ReadInteger(data, "parent", 0),
-					ParentRecordIndex = ReadInteger(data, "parentIndex", -1),
+					ParentRecordIndex = ReadInteger(data, ParentIndexMember, -1),
 					Transform = new TransformRecord(
 						ReadVector(data, "localPosition", Vector3.Zero),
 						ReadVector(data, "localRotation", Vector3.Zero),
@@ -159,9 +204,10 @@ namespace VspEngine.Assets
 						ReadVector(data, "worldScale", Vector3.One),
 						ReadMatrix(data, "localToWorld")),
 				};
+
 				// A document may carry components this build does not know; the reader
 				// keeps the ones it does and the rest are left to whoever owns them.
-				YamlValue? componentsValue = data.GetMember("components");
+				YamlValue? componentsValue = data.GetMember(ComponentsMember);
 				if (componentsValue != null && componentsValue.IsSequence)
 				{
 					for (int componentIndex = 0; componentIndex < componentsValue.ItemCount; ++componentIndex)
@@ -177,23 +223,71 @@ namespace VspEngine.Assets
 				record.Objects.Add(objectRecord);
 			}
 
+			// THE PARENT LINKS, checked once the whole object list is known: an index
+			// that names no record, or the record itself, is not a hierarchy, so it is
+			// dropped to "scene root" (and said) rather than handed to the restore.
+			for (int objectIndex = 0; objectIndex < record.Objects.Count; ++objectIndex)
+			{
+				SceneObjectRecord objectRecord = record.Objects[objectIndex];
+				if (objectRecord.ParentRecordIndex == -1)
+				{
+					continue;
+				}
+				if (objectRecord.ParentRecordIndex < 0 ||
+					objectRecord.ParentRecordIndex >= record.Objects.Count ||
+					objectRecord.ParentRecordIndex == objectIndex)
+				{
+					Debug.LogWarning("SceneAssetCodec: '" + objectRecord.Name + "' names parent record "
+						+ objectRecord.ParentRecordIndex + ", which is not another object of the scene; it is read as a "
+						+ "scene root.");
+					objectRecord.ParentRecordIndex = -1;
+				}
+			}
+
 			return true;
 		}
+
+		/// <summary>The scene section of a document, or null when it has none.</summary>
+		private static AssetSection? FindSceneSection(AssetDocument document)
+		{
+			for (int sectionIndex = 0; sectionIndex < document.Sections.Count; ++sectionIndex)
+			{
+				if (string.Equals(document.Sections[sectionIndex].Name, SceneSectionName, StringComparison.Ordinal))
+				{
+					return document.Sections[sectionIndex];
+				}
+			}
+			return null;
+		}
+
+		// -----------------------------------------------------------------
+		// Components
+		// -----------------------------------------------------------------
 
 		/// <summary>Renders one component as the mapping a scene document stores it in.</summary>
 		private static YamlValue WriteComponent(SceneComponentRecord componentRecord)
 		{
 			YamlValue component = YamlValue.NewMapping();
-			component.Set("type", YamlValue.NewString(componentRecord.ComponentType));
+			component.Set(ComponentTypeMember, YamlValue.NewString(componentRecord.ComponentType));
 
 			switch (componentRecord.ComponentType)
 			{
 			case SceneComponentRecord.MeshFilterType:
+				WriteEnabled(component, componentRecord);
 				component.Set("meshName", YamlValue.NewString(componentRecord.MeshName));
 				component.Set("vertices", WriteVectorSequence(componentRecord.MeshVertices));
 				component.Set("normals", WriteVectorSequence(componentRecord.MeshNormals));
 				component.Set("uv", WriteVector2Sequence(componentRecord.MeshUv));
 				component.Set("triangles", WriteIntegerSequence(componentRecord.MeshTriangles));
+				break;
+
+			case SceneComponentRecord.MeshRendererType:
+				WriteEnabled(component, componentRecord);
+				component.Set("renderable", YamlValue.NewBoolean(componentRecord.RendererIsRenderable));
+				if (componentRecord.Material != null)
+				{
+					component.Set(MaterialMember, WriteMaterial(componentRecord.Material));
+				}
 				break;
 
 			case SceneComponentRecord.CameraType:
@@ -202,13 +296,109 @@ namespace VspEngine.Assets
 				component.Set("farClipPlane", YamlValue.NewNumber(componentRecord.CameraFarClipPlane));
 				break;
 
+			case SceneComponentRecord.DirectionalLightType:
+				WriteEnabled(component, componentRecord);
+				component.Set("direction", WriteVector(componentRecord.LightDirection));
+				component.Set("useTransformRotation", YamlValue.NewBoolean(componentRecord.LightUseTransformRotation));
+				component.Set("color", WriteVector(componentRecord.LightColor));
+				component.Set("intensity", YamlValue.NewNumber(componentRecord.LightIntensity));
+				component.Set("isMain", YamlValue.NewBoolean(componentRecord.LightIsMain));
+				break;
+
+			case SceneComponentRecord.RigidbodyType:
+				component.Set("mass", YamlValue.NewNumber(componentRecord.BodyMass));
+				component.Set("isKinematic", YamlValue.NewBoolean(componentRecord.BodyIsKinematic));
+				component.Set("useGravity", YamlValue.NewBoolean(componentRecord.BodyUseGravity));
+				component.Set("gravityScale", YamlValue.NewNumber(componentRecord.BodyGravityScale));
+				component.Set("freezeRotation", YamlValue.NewBoolean(componentRecord.BodyFreezeRotation));
+				component.Set("linearDrag", YamlValue.NewNumber(componentRecord.BodyLinearDrag));
+				component.Set("angularDrag", YamlValue.NewNumber(componentRecord.BodyAngularDrag));
+				break;
+
+			case SceneComponentRecord.BoxColliderType:
+				WriteColliderCommon(component, componentRecord);
+				component.Set("halfExtents", WriteVector(componentRecord.BoxHalfExtents));
+				break;
+
+			case SceneComponentRecord.SphereColliderType:
+				WriteColliderCommon(component, componentRecord);
+				component.Set("radius", YamlValue.NewNumber(componentRecord.SphereRadius));
+				break;
+
+			case SceneComponentRecord.MeshColliderType:
+				WriteColliderCommon(component, componentRecord);
+				// INFORMATIONAL: managed code cannot read the positions or indices of a
+				// mesh collider, so these counts are what the document can say about the
+				// shape it had. The restore creates the shape and reports the loss.
+				component.Set("meshVertexCount", YamlValue.NewInteger(componentRecord.MeshColliderVertexCount));
+				component.Set("meshTriangleCount", YamlValue.NewInteger(componentRecord.MeshColliderTriangleCount));
+				break;
+
+			case SceneComponentRecord.ScriptType:
+				component.Set("scriptType", YamlValue.NewString(componentRecord.ScriptTypeName));
+				break;
+
 			default:
-				// A renderer holds nothing of its own - it draws through the filter beside
-				// it - so its presence IS the record.
+				// A record whose kind this build does not know is written as its type
+				// alone: the document still says the object HAD it, and a newer reader
+				// can read back what its own writer put there.
 				break;
 			}
 
 			return component;
+		}
+
+		/// <summary>Writes the enable state of the component kinds that have one.</summary>
+		private static void WriteEnabled(YamlValue component, SceneComponentRecord componentRecord)
+		{
+			component.Set(EnabledMember, YamlValue.NewBoolean(componentRecord.Enabled));
+		}
+
+		/// <summary>Writes what every collider shape shares: placement and surface.</summary>
+		private static void WriteColliderCommon(YamlValue component, SceneComponentRecord componentRecord)
+		{
+			component.Set("center", WriteVector(componentRecord.ColliderCenter));
+			component.Set("restitution", YamlValue.NewNumber(componentRecord.ColliderRestitution));
+			component.Set("friction", YamlValue.NewNumber(componentRecord.ColliderFriction));
+		}
+
+		/// <summary>Writes a material: the shader it NAMES and the values it overrides.</summary>
+		private static YamlValue WriteMaterial(SceneMaterialRecord materialRecord)
+		{
+			YamlValue material = YamlValue.NewMapping();
+			material.Set(ShaderMember, YamlValue.NewString(materialRecord.ShaderName));
+
+			if (materialRecord.Properties.Count > 0)
+			{
+				YamlValue properties = YamlValue.NewSequence();
+				foreach (SceneMaterialPropertyRecord propertyRecord in materialRecord.Properties)
+				{
+					YamlValue property = YamlValue.NewMapping();
+					property.Set(PropertyNameMember, YamlValue.NewString(propertyRecord.Name));
+					if (propertyRecord.IsVector)
+					{
+						property.Set(PropertyVectorMember, WriteVector4(propertyRecord.VectorValue));
+					}
+					else
+					{
+						property.Set(PropertyFloatMember, YamlValue.NewNumber(propertyRecord.FloatValue));
+					}
+					properties.Add(property);
+				}
+				material.Set(PropertiesMember, properties);
+			}
+
+			if (materialRecord.Keywords.Count > 0)
+			{
+				YamlValue keywords = YamlValue.NewSequence();
+				foreach (string keyword in materialRecord.Keywords)
+				{
+					keywords.Add(YamlValue.NewString(keyword));
+				}
+				material.Set(KeywordsMember, keywords);
+			}
+
+			return material;
 		}
 
 		/// <summary>Reads one component back, or null for a mapping that names no component.</summary>
@@ -219,7 +409,7 @@ namespace VspEngine.Assets
 				return null;
 			}
 
-			string componentType = componentValue.GetMember("type")?.GetString() ?? string.Empty;
+			string componentType = componentValue.GetMember(ComponentTypeMember)?.GetString() ?? string.Empty;
 			if (string.IsNullOrEmpty(componentType))
 			{
 				return null;
@@ -229,6 +419,7 @@ namespace VspEngine.Assets
 			switch (componentType)
 			{
 			case SceneComponentRecord.MeshFilterType:
+				componentRecord.Enabled = ReadBoolean(componentValue, EnabledMember, true);
 				componentRecord.MeshName = componentValue.GetMember("meshName")?.GetString() ?? string.Empty;
 				componentRecord.MeshVertices = ReadVectorSequence(componentValue.GetMember("vertices"));
 				componentRecord.MeshNormals = ReadVectorSequence(componentValue.GetMember("normals"));
@@ -236,10 +427,55 @@ namespace VspEngine.Assets
 				componentRecord.MeshTriangles = ReadIntegerSequence(componentValue.GetMember("triangles"));
 				break;
 
+			case SceneComponentRecord.MeshRendererType:
+				componentRecord.Enabled = ReadBoolean(componentValue, EnabledMember, true);
+				componentRecord.RendererIsRenderable = ReadBoolean(componentValue, "renderable", true);
+				componentRecord.Material = ReadMaterial(componentValue.GetMember(MaterialMember));
+				break;
+
 			case SceneComponentRecord.CameraType:
 				componentRecord.CameraFieldOfView = ReadNumber(componentValue, "fieldOfView", 60.0f);
 				componentRecord.CameraNearClipPlane = ReadNumber(componentValue, "nearClipPlane", 0.1f);
 				componentRecord.CameraFarClipPlane = ReadNumber(componentValue, "farClipPlane", 1000.0f);
+				break;
+
+			case SceneComponentRecord.DirectionalLightType:
+				componentRecord.Enabled = ReadBoolean(componentValue, EnabledMember, true);
+				componentRecord.LightDirection = ReadVector(componentValue, "direction", new Vector3(0.0f, -1.0f, 0.0f));
+				componentRecord.LightUseTransformRotation = ReadBoolean(componentValue, "useTransformRotation", true);
+				componentRecord.LightColor = ReadVector(componentValue, "color", Vector3.One);
+				componentRecord.LightIntensity = ReadNumber(componentValue, "intensity", 1.0f);
+				componentRecord.LightIsMain = ReadBoolean(componentValue, "isMain", false);
+				break;
+
+			case SceneComponentRecord.RigidbodyType:
+				componentRecord.BodyMass = ReadNumber(componentValue, "mass", 1.0f);
+				componentRecord.BodyIsKinematic = ReadBoolean(componentValue, "isKinematic", false);
+				componentRecord.BodyUseGravity = ReadBoolean(componentValue, "useGravity", true);
+				componentRecord.BodyGravityScale = ReadNumber(componentValue, "gravityScale", 1.0f);
+				componentRecord.BodyFreezeRotation = ReadBoolean(componentValue, "freezeRotation", false);
+				componentRecord.BodyLinearDrag = ReadNumber(componentValue, "linearDrag", 0.0f);
+				componentRecord.BodyAngularDrag = ReadNumber(componentValue, "angularDrag", 0.05f);
+				break;
+
+			case SceneComponentRecord.BoxColliderType:
+				ReadColliderCommon(componentValue, componentRecord);
+				componentRecord.BoxHalfExtents = ReadVector(componentValue, "halfExtents", new Vector3(0.5f, 0.5f, 0.5f));
+				break;
+
+			case SceneComponentRecord.SphereColliderType:
+				ReadColliderCommon(componentValue, componentRecord);
+				componentRecord.SphereRadius = ReadNumber(componentValue, "radius", 0.5f);
+				break;
+
+			case SceneComponentRecord.MeshColliderType:
+				ReadColliderCommon(componentValue, componentRecord);
+				componentRecord.MeshColliderVertexCount = ReadInteger(componentValue, "meshVertexCount", 0);
+				componentRecord.MeshColliderTriangleCount = ReadInteger(componentValue, "meshTriangleCount", 0);
+				break;
+
+			case SceneComponentRecord.ScriptType:
+				componentRecord.ScriptTypeName = componentValue.GetMember("scriptType")?.GetString() ?? string.Empty;
 				break;
 
 			default:
@@ -250,6 +486,81 @@ namespace VspEngine.Assets
 
 			return componentRecord;
 		}
+
+		/// <summary>Reads what every collider shape shares: placement and surface.</summary>
+		private static void ReadColliderCommon(YamlValue componentValue, SceneComponentRecord componentRecord)
+		{
+			componentRecord.ColliderCenter = ReadVector(componentValue, "center", Vector3.Zero);
+			componentRecord.ColliderRestitution = ReadNumber(componentValue, "restitution", 0.0f);
+			componentRecord.ColliderFriction = ReadNumber(componentValue, "friction", 0.5f);
+		}
+
+		/// <summary>Reads a material mapping, or null when the renderer has none.</summary>
+		private static SceneMaterialRecord? ReadMaterial(YamlValue? materialValue)
+		{
+			if (materialValue == null || !materialValue.IsMapping)
+			{
+				return null;
+			}
+
+			SceneMaterialRecord materialRecord = new SceneMaterialRecord
+			{
+				ShaderName = materialValue.GetMember(ShaderMember)?.GetString() ?? string.Empty,
+			};
+
+			YamlValue? propertiesValue = materialValue.GetMember(PropertiesMember);
+			if (propertiesValue != null && propertiesValue.IsSequence)
+			{
+				for (int propertyIndex = 0; propertyIndex < propertiesValue.ItemCount; ++propertyIndex)
+				{
+					YamlValue? propertyValue = propertiesValue.GetItem(propertyIndex);
+					if (propertyValue == null || !propertyValue.IsMapping)
+					{
+						continue;
+					}
+
+					SceneMaterialPropertyRecord propertyRecord = new SceneMaterialPropertyRecord
+					{
+						Name = propertyValue.GetMember(PropertyNameMember)?.GetString() ?? string.Empty,
+					};
+					YamlValue? vectorValue = propertyValue.GetMember(PropertyVectorMember);
+					if (vectorValue != null && vectorValue.IsMapping)
+					{
+						propertyRecord.IsVector = true;
+						propertyRecord.VectorValue = ReadVector4(propertyValue, PropertyVectorMember, Vector4.Zero);
+					}
+					else
+					{
+						propertyRecord.IsVector = false;
+						propertyRecord.FloatValue = ReadNumber(propertyValue, PropertyFloatMember, 0.0f);
+					}
+
+					if (!string.IsNullOrEmpty(propertyRecord.Name))
+					{
+						materialRecord.Properties.Add(propertyRecord);
+					}
+				}
+			}
+
+			YamlValue? keywordsValue = materialValue.GetMember(KeywordsMember);
+			if (keywordsValue != null && keywordsValue.IsSequence)
+			{
+				for (int keywordIndex = 0; keywordIndex < keywordsValue.ItemCount; ++keywordIndex)
+				{
+					string keyword = keywordsValue.GetItem(keywordIndex)?.GetString() ?? string.Empty;
+					if (!string.IsNullOrEmpty(keyword))
+					{
+						materialRecord.Keywords.Add(keyword);
+					}
+				}
+			}
+
+			return materialRecord;
+		}
+
+		// -----------------------------------------------------------------
+		// Sequences
+		// -----------------------------------------------------------------
 
 		private static YamlValue WriteVectorSequence(Vector3[] values)
 		{
@@ -352,6 +663,15 @@ namespace VspEngine.Assets
 				.Set("z", YamlValue.NewNumber(value.Z));
 		}
 
+		private static YamlValue WriteVector4(Vector4 value)
+		{
+			return YamlValue.NewMapping()
+				.Set("x", YamlValue.NewNumber(value.X))
+				.Set("y", YamlValue.NewNumber(value.Y))
+				.Set("z", YamlValue.NewNumber(value.Z))
+				.Set("w", YamlValue.NewNumber(value.W));
+		}
+
 		private static Vector3 ReadVector(YamlValue data, string name, Vector3 fallback)
 		{
 			YamlValue? vector = data.GetMember(name);
@@ -364,6 +684,21 @@ namespace VspEngine.Assets
 				ReadNumber(vector, "x", fallback.X),
 				ReadNumber(vector, "y", fallback.Y),
 				ReadNumber(vector, "z", fallback.Z));
+		}
+
+		private static Vector4 ReadVector4(YamlValue data, string name, Vector4 fallback)
+		{
+			YamlValue? vector = data.GetMember(name);
+			if (vector == null || !vector.IsMapping)
+			{
+				return fallback;
+			}
+
+			return new Vector4(
+				ReadNumber(vector, "x", fallback.X),
+				ReadNumber(vector, "y", fallback.Y),
+				ReadNumber(vector, "z", fallback.Z),
+				ReadNumber(vector, "w", fallback.W));
 		}
 
 		/// <summary>
@@ -430,6 +765,17 @@ namespace VspEngine.Assets
 		{
 			YamlValue? value = mapping.GetMember(name);
 			return value != null && value.TryGetInteger(out int integer) ? integer : fallback;
+		}
+
+		private static bool ReadInteger(YamlValue mapping, string name, out int value)
+		{
+			YamlValue? member = mapping.GetMember(name);
+			if (member != null && member.TryGetInteger(out value))
+			{
+				return true;
+			}
+			value = 0;
+			return false;
 		}
 	}
 }

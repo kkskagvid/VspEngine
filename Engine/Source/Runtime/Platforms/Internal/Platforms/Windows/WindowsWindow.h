@@ -64,10 +64,15 @@ namespace Vsp
         HINSTANCE     m_HInstance = nullptr;
         HWND          m_HWnd = nullptr;
         HDC           m_HDC = nullptr;
-        VspString     m_ClassName;               ///< Cached window class name for unregistration
+        String     m_ClassName;               ///< Cached window class name for unregistration
 
         EventCallback    m_EventCallback;
         WindowProperties m_Properties;
+
+        // True once the close notification reached the owner. One close is one
+        // notification: a WM_CLOSE followed by the engine's own DestroyWindow()
+        // must not dispatch WindowCloseEvent twice.
+        bool             m_bCloseEventDispatched = false;
 
         // ── Saved windowed state (restored when leaving fullscreen) ────
         struct WindowedState

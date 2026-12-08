@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- The folders Visual Studio shows for Launch_Game: a mirror of the source tree. -->
+  <ItemGroup>
+    <Filter Include="Config">
+      <UniqueIdentifier>{D8DBDE10-6060-A02A-A90F-A327DF841D18}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Manifests">
+      <UniqueIdentifier>{02902708-64C2-BB02-FC51-077A57088423}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Launch">
+      <UniqueIdentifier>{01E8EB48-EE8E-54B2-C646-94A6921AB842}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Resource">
+      <UniqueIdentifier>{33840D46-8256-99BE-CC1E-C3F9A3ED3848}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src">
+      <UniqueIdentifier>{2A10A6EF-EE70-9B55-7FFE-D9E434C450F8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Windows">
+      <UniqueIdentifier>{1E336BB6-A1D4-ADE6-0B2E-559045AB9D89}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Src\LaunchHost.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Windows\LaunchEntry.cpp">
+      <Filter>Src\Windows</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Public\Launch\LaunchHost.h">
+      <Filter>Public\Launch</Filter>
+    </ClInclude>
+    <ClInclude Include="Resource\resource.h">
+      <Filter>Resource</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Resource\Launch.rc">
+      <Filter>Resource</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="Resource\LaunchIcon.ico">
+      <Filter>Resource</Filter>
+    </Image>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Manifests\game.manifest">
+      <Filter>Manifests</Filter>
+    </None>
+    <None Include="Config\Launch.runtimeconfig.json">
+      <Filter>Config</Filter>
+    </None>
+  </ItemGroup>
+</Project>

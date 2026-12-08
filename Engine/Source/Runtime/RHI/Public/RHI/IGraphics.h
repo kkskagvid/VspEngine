@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 #include "RHI/GpuAllocator.h"
 #include "RHI/RhiTypes.h"
 
@@ -134,7 +134,7 @@ namespace Vsp
 		virtual void SetBindlessTextureCapacityOverride(uint32 uCapacity) = 0;
 
 		// Saves the last presented framebuffer (BMP). Used by acceptance runs.
-		virtual bool CaptureFramebuffer(const VspString& sFilePath) = 0;
+		virtual bool CaptureFramebuffer(const String& sFilePath) = 0;
 
 		// One-line description of the device and API feature path, for the log.
 		virtual const char* GetDeviceDescription() const = 0;

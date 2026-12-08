@@ -20,7 +20,7 @@ namespace Vsp
 	// Executable / module handles
 	// -------------------------------------------------------------------------
 
-	VspString PlatformMisc::GetExecutableDirectoryPath()
+	String PlatformMisc::GetExecutableDirectoryPath()
 	{
 #if VSP_PLATFORM_WINDOWS
 		wchar_t sExecutablePathBuffer[2048] = {};
@@ -28,10 +28,10 @@ namespace Vsp
 		if (nLength == 0)
 		{
 			LOG_ERROR(kLogTag, "GetModuleFileNameW failed.");
-			return VspString();
+			return String();
 		}
 
-		VspString sExecutablePath(sExecutablePathBuffer);
+		String sExecutablePath(sExecutablePathBuffer);
 
 		// Search backwards for the final path separator.
 		for (size_t nIndex = sExecutablePath.GetByteLength(); nIndex > 0; --nIndex)
@@ -45,7 +45,7 @@ namespace Vsp
 		return sExecutablePath;
 #else
 		LOG_ERROR(kLogTag, "GetExecutableDirectoryPath is not implemented on this platform.");
-		return VspString();
+		return String();
 #endif
 	}
 
@@ -62,7 +62,7 @@ namespace Vsp
 	// Environment variables
 	// -------------------------------------------------------------------------
 
-	void PlatformMisc::SetEnvironmentVariableValue(const VspString& sName, const VspString& sValue)
+	void PlatformMisc::SetEnvironmentVariableValue(const String& sName, const String& sValue)
 	{
 #if VSP_PLATFORM_WINDOWS
 		::SetEnvironmentVariableW(sName.ToWideText().GetData(), sValue.ToWideText().GetData());
@@ -90,7 +90,7 @@ namespace Vsp
 	// File system
 	// -------------------------------------------------------------------------
 
-	FILE* PlatformMisc::OpenFileForReading(const VspString& sFilePath)
+	FILE* PlatformMisc::OpenFileForReading(const String& sFilePath)
 	{
 		if (sFilePath.IsEmpty())
 		{
@@ -99,8 +99,9 @@ namespace Vsp
 		}
 
 #if defined(_MSC_VER)
-		// fopen_s reports through its return value, which is what the engine's
-		// no-exception rule wants; the standard call is the only one elsewhere.
+		// fopen_s reports through its return value, which is what this boundary
+		// wants (exceptions are on, but this call has no reason to throw); the
+		// standard call is the only one elsewhere.
 		FILE* pFile = nullptr;
 		if (fopen_s(&pFile, sFilePath.GetData(), "rb") != 0)
 		{
@@ -112,7 +113,7 @@ namespace Vsp
 #endif
 	}
 
-	bool PlatformMisc::DoesFileExist(const VspString& sFilePath)
+	bool PlatformMisc::DoesFileExist(const String& sFilePath)
 	{
 		if (sFilePath.IsEmpty())
 		{
@@ -128,7 +129,7 @@ namespace Vsp
 #endif
 	}
 
-	bool PlatformMisc::DoesDirectoryExist(const VspString& sDirectoryPath)
+	bool PlatformMisc::DoesDirectoryExist(const String& sDirectoryPath)
 	{
 		if (sDirectoryPath.IsEmpty())
 		{
@@ -144,12 +145,12 @@ namespace Vsp
 #endif
 	}
 
-	VspString PlatformMisc::GetParentDirectoryPath(const VspString& sPath)
+	String PlatformMisc::GetParentDirectoryPath(const String& sPath)
 	{
 		const size_t nByteCount = sPath.GetByteLength();
 		if (nByteCount == 0)
 		{
-			return VspString();
+			return String();
 		}
 
 		// Walk back over a trailing separator first, so "C:\a\b\" and "C:\a\b"
@@ -167,7 +168,7 @@ namespace Vsp
 		}
 		if (nIndex == 0)
 		{
-			return VspString();   // Nothing but separators: there is no parent.
+			return String();   // Nothing but separators: there is no parent.
 		}
 
 		// Then walk back to the separator in front of that name. A drive root
@@ -185,7 +186,7 @@ namespace Vsp
 		}
 		if (nSeparatorIndex == 0)
 		{
-			return VspString();
+			return String();
 		}
 		if (nSeparatorIndex == 1)
 		{
@@ -198,7 +199,7 @@ namespace Vsp
 		return sPath.GetSubString(0, nSeparatorIndex - 1);
 	}
 
-	uint64 PlatformMisc::GetFileByteSize(const VspString& sFilePath)
+	uint64 PlatformMisc::GetFileByteSize(const String& sFilePath)
 	{
 		if (sFilePath.IsEmpty())
 		{
@@ -222,7 +223,7 @@ namespace Vsp
 #endif
 	}
 
-	bool PlatformMisc::DeleteFilePath(const VspString& sFilePath)
+	bool PlatformMisc::DeleteFilePath(const String& sFilePath)
 	{
 		if (sFilePath.IsEmpty())
 		{
@@ -254,7 +255,7 @@ namespace Vsp
 #endif
 	}
 
-	bool PlatformMisc::CreateDirectoryPath(const VspString& sDirectoryPath)
+	bool PlatformMisc::CreateDirectoryPath(const String& sDirectoryPath)
 	{
 		if (sDirectoryPath.IsEmpty())
 		{
@@ -286,7 +287,7 @@ namespace Vsp
 	// Dynamic libraries
 	// -------------------------------------------------------------------------
 
-	void* PlatformMisc::LoadDynamicLibrary(const VspString& sFilePath)
+	void* PlatformMisc::LoadDynamicLibrary(const String& sFilePath)
 	{
 #if VSP_PLATFORM_WINDOWS
 		void* pLibraryHandle = static_cast<void*>(::LoadLibraryW(sFilePath.ToWideText().GetData()));

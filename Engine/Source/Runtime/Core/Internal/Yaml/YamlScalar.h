@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 
 namespace Vsp
 {
@@ -34,6 +34,6 @@ namespace Vsp
 		// Appends a number the way the writer emits it: a whole number without a
 		// decimal point, anything else with enough significant digits to read back
 		// as the same double.
-		void AppendNumber(VspString& outText, double dValue);
+		void AppendNumber(String& outText, double dValue);
 	}
 }

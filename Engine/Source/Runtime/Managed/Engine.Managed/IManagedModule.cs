@@ -28,5 +28,20 @@ namespace VspEngine
 		/// in the engine log; it never fails the load.
 		/// </summary>
 		void OnLoad();
+
+		/// <summary>
+		/// Called once, when the run starts shutting down and BEFORE any script
+		/// instance is destroyed (NativeBridge.NotifyAppExit), in reverse load
+		/// order. This is where a module drops the bridges and static state that
+		/// must not outlive the run.
+		///
+		/// It has a DEFAULT implementation on purpose: the interface predates the
+		/// ordered-shutdown slot, and a module that owns nothing to release needs
+		/// no change. Throwing is contained by the bridge and reported in the
+		/// engine log; it never fails the shutdown.
+		/// </summary>
+		void OnUnload()
+		{
+		}
 	}
 }

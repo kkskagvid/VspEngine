@@ -1,0 +1,307 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- The folders Visual Studio shows for Core: a mirror of the source tree. -->
+  <ItemGroup>
+    <Filter Include="Internal\Yaml">
+      <UniqueIdentifier>{21D0661F-0BDD-81AA-3876-9F34A0BD41E1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Core">
+      <UniqueIdentifier>{C698F499-DC54-C9A8-4C74-D2C95EADEF61}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Core\Diagnostics">
+      <UniqueIdentifier>{EB1C5D45-5BD7-65CE-7AF6-33046901E430}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Core\Events">
+      <UniqueIdentifier>{1D38F479-88FC-CB38-64ED-2BA78ACE01C2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Core\Input">
+      <UniqueIdentifier>{10E6D509-BDBC-0A43-1524-54D40B8BC8EB}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Core\Json">
+      <UniqueIdentifier>{A0CC1A20-329C-3176-C21A-67DEB1ADF12C}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Core\Logging">
+      <UniqueIdentifier>{527EC387-3F5E-ABBA-C94C-3C5955F44883}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Core\Math">
+      <UniqueIdentifier>{8944CDE0-DD92-0CE2-EEAF-5F8F6C6FBB7C}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Core\Output">
+      <UniqueIdentifier>{6027C4B7-EE72-7482-2CD7-23C765B4DD89}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Core\String">
+      <UniqueIdentifier>{5CF1F515-7527-7F19-5625-16120FAA311E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Core\Templates">
+      <UniqueIdentifier>{CA84D2A0-583E-CAD6-523A-160B91AEFA96}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Core\Yaml">
+      <UniqueIdentifier>{22FFFE20-3949-B4C1-8BE4-2CB443D38EA4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src">
+      <UniqueIdentifier>{D063BA68-E111-77C9-133C-9AC49C8210EB}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Diagnostics">
+      <UniqueIdentifier>{C81488FB-37C7-1EB4-ACC8-596142021C27}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Events">
+      <UniqueIdentifier>{596365C8-3386-E401-13A5-6AF96730AD38}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Input">
+      <UniqueIdentifier>{CFEBDD25-1212-3402-E157-702C4E5B9855}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Json">
+      <UniqueIdentifier>{C88BE75D-CD29-0885-21AD-DA54C352B16C}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Logging">
+      <UniqueIdentifier>{5F6B76D6-DC64-2A64-7066-B4F7EB95E1B3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Math">
+      <UniqueIdentifier>{FDD7CC8B-FF51-9385-DE2F-9C3A64B8A2B1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Output">
+      <UniqueIdentifier>{19103314-4792-4E31-BC64-A442119F92A2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\String">
+      <UniqueIdentifier>{48A4DC43-1D09-E3D5-8B97-099F5AAC6DF9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Templates">
+      <UniqueIdentifier>{10237757-0023-152D-F42C-0FE4034D17DB}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Yaml">
+      <UniqueIdentifier>{8C0F422B-05DF-EF65-BC9F-F61DA1463788}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Src\Application.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Config.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Diagnostics\ErrorHandling.cpp">
+      <Filter>Src\Diagnostics</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\EngineServices.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\EngineSettings.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Events\EventDispatcher.cpp">
+      <Filter>Src\Events</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FileSystem.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Input\InputManager.cpp">
+      <Filter>Src\Input</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Jobs.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Json\JsonReader.cpp">
+      <Filter>Src\Json</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Logging\Log.cpp">
+      <Filter>Src\Logging</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Logging\LogBackend.cpp">
+      <Filter>Src\Logging</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Math\Mathf.cpp">
+      <Filter>Src\Math</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Math\Matrix4x4.cpp">
+      <Filter>Src\Math</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Math\Quaternion.cpp">
+      <Filter>Src\Math</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Output\OutputDevice.cpp">
+      <Filter>Src\Output</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Profiler.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\String\String.cpp">
+      <Filter>Src\String</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Templates\Allocator.cpp">
+      <Filter>Src\Templates</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Time.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Viewport.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VspPathBuilder.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Window.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Yaml\YamlReader.cpp">
+      <Filter>Src\Yaml</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Yaml\YamlScalar.cpp">
+      <Filter>Src\Yaml</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Yaml\YamlValue.cpp">
+      <Filter>Src\Yaml</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Yaml\YamlWriter.cpp">
+      <Filter>Src\Yaml</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Internal\Yaml\YamlScalar.h">
+      <Filter>Internal\Yaml</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Application.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Config.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Core.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Defines.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Diagnostics\ErrorHandling.h">
+      <Filter>Public\Core\Diagnostics</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\EngineServices.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\EngineSettings.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Events\Event.h">
+      <Filter>Public\Core\Events</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Events\EventDispatcher.h">
+      <Filter>Public\Core\Events</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Events\InputEvents.h">
+      <Filter>Public\Core\Events</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Events\WindowEvents.h">
+      <Filter>Public\Core\Events</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\FileSystem.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Input\CursorMode.h">
+      <Filter>Public\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Input\InputManager.h">
+      <Filter>Public\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Input\KeyCode.h">
+      <Filter>Public\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Jobs.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Json\JsonReader.h">
+      <Filter>Public\Core\Json</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Logging\Log.h">
+      <Filter>Public\Core\Logging</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Logging\LogBackend.h">
+      <Filter>Public\Core\Logging</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Math\Mathf.h">
+      <Filter>Public\Core\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Math\Matrix4x4.h">
+      <Filter>Public\Core\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Math\Quaternion.h">
+      <Filter>Public\Core\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Math\Simd.h">
+      <Filter>Public\Core\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Math\Vector2.h">
+      <Filter>Public\Core\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Math\Vector3.h">
+      <Filter>Public\Core\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Math\Vector4.h">
+      <Filter>Public\Core\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\NativeApi.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Output\OutputDevice.h">
+      <Filter>Public\Core\Output</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Platform.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\PlatformMisc.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Profiler.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\RuntimePCH.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\String\String.h">
+      <Filter>Public\Core\String</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\String\StringFormat.h">
+      <Filter>Public\Core\String</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Templates\Allocator.h">
+      <Filter>Public\Core\Templates</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Templates\ArrayList.h">
+      <Filter>Public\Core\Templates</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Templates\Callback.h">
+      <Filter>Public\Core\Templates</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Templates\Delegate.h">
+      <Filter>Public\Core\Templates</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Templates\VspObject.h">
+      <Filter>Public\Core\Templates</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Time.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Type.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Viewport.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\VsfoFormat.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\VspPathBuilder.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Window.h">
+      <Filter>Public\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Yaml\YamlReader.h">
+      <Filter>Public\Core\Yaml</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Yaml\YamlValue.h">
+      <Filter>Public\Core\Yaml</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Core\Yaml\YamlWriter.h">
+      <Filter>Public\Core\Yaml</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

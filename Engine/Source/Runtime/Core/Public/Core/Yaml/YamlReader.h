@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 #include "Core/Yaml/YamlValue.h"
 
 namespace Vsp
@@ -32,11 +32,11 @@ namespace Vsp
 		// Largest number of values (members + elements) one document may hold.
 		static constexpr uint32 k_nMaximumNodeCount = 65536;
 
-		static bool Parse(const char* pTextUtf8, YamlValue& outRoot, VspString& outErrorText);
+		static bool Parse(const char* pTextUtf8, YamlValue& outRoot, String& outErrorText);
 
 		// Reads a whole file and parses it. The file is read through
 		// Core/FileSystem, so the platform spelling of "read a text file" stays in
 		// one place; a read failure and a parse failure are reported differently.
-		static bool ParseFile(const VspString& sFilePath, YamlValue& outRoot, VspString& outErrorText);
+		static bool ParseFile(const String& sFilePath, YamlValue& outRoot, String& outErrorText);
 	};
 }

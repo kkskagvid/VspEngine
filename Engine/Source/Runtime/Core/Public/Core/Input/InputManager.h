@@ -224,8 +224,8 @@ namespace Vsp
 		bool m_bIsScriptedMouseInputEnabled = false;
 		uint32 m_nScriptedPositionHead = 0;
 		uint32 m_nScriptedPositionCount = 0;
-		float m_aScriptedPositionX[k_nScriptedPositionCount] = {};
-		float m_aScriptedPositionY[k_nScriptedPositionCount] = {};
+		float m_vScriptedPositionX[k_nScriptedPositionCount] = {};
+		float m_vScriptedPositionY[k_nScriptedPositionCount] = {};
 
 		float m_fMouseDeltaX = 0.0f;
 		float m_fMouseDeltaY = 0.0f;

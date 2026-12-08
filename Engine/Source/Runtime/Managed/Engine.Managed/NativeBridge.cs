@@ -61,6 +61,16 @@ namespace VspEngine
 		private static IGameModule? gameModule;
 		private static bool hasDiscoveredGameModules;
 
+		// The IManagedModule bootstraps this run instantiated, in load order. The
+		// ordered-shutdown notification calls their OnUnload exactly once and
+		// clears the list; nothing else keeps a module instance alive.
+		private static readonly List<IManagedModule> loadedModules = new List<IManagedModule>();
+
+		// The ordered-shutdown notification (M-12) is delivered EXACTLY ONCE per
+		// run; the guard is reset when a native host fetches the bridge table,
+		// which is the start of a run against this managed image.
+		private static bool hasNotifiedAppExit;
+
 		// True once the bridge's load context knows how to find a managed module next
 		// to the executable (see EnsureDependencyResolver); the handler must not be
 		// added twice, or the same module would be resolved twice.
@@ -75,29 +85,30 @@ namespace VspEngine
 		// therefore the pointers) alive for the whole process lifetime.
 		// -----------------------------------------------------------------
 
-		[UnmanagedFunctionPointer(CallingConvention.StdCall)]
+		// NO CallingConvention.StdCall ON THESE DELEGATES. The entry points are
+		// [UnmanagedCallersOnly], whose contract is the PLATFORM'S default unmanaged
+		// calling convention; an explicit StdCall override disagrees with that
+		// wherever the two differ. The default delegate marshalling is exactly the
+		// unmanaged convention the attribute promises, so the contract here is the
+		// ABSENCE of an override - and the native side's
+		// CORECLR_DELEGATE_CALLTYPE says the same thing from its end.
 		private delegate IntPtr CreateInstanceDelegate(int instanceId, uint gameObjectHandle, uint transformHandle, uint componentHandle, IntPtr typeNamePtr);
 
-		[UnmanagedFunctionPointer(CallingConvention.StdCall)]
 		private delegate int GetScriptTypeCountDelegate();
 
-		[UnmanagedFunctionPointer(CallingConvention.StdCall)]
 		private delegate void GetScriptTypeNameDelegate(int typeIndex, IntPtr buffer, int bufferCapacity);
 
-		[UnmanagedFunctionPointer(CallingConvention.StdCall)]
 		private delegate void CallLifecycleDelegate(IntPtr handlePtr);
 
-		[UnmanagedFunctionPointer(CallingConvention.StdCall)]
 		private delegate void CallLifecycleFixedStepDelegate(IntPtr handlePtr, float fixedDeltaTime);
 
-		[UnmanagedFunctionPointer(CallingConvention.StdCall)]
 		private delegate void CallRenderFrameDelegate();
 
-		[UnmanagedFunctionPointer(CallingConvention.StdCall)]
 		private delegate int LoadAssemblyDelegate(IntPtr assemblyPathPtr);
 
-		[UnmanagedFunctionPointer(CallingConvention.StdCall)]
 		private delegate void ReleaseRenderPipelineDelegate();
+
+		private delegate void NotifyAppExitDelegate(int exitReason);
 
 		private static readonly CreateInstanceDelegate s_CreateInstanceDelegate = CreateInstance;
 		private static readonly GetScriptTypeCountDelegate s_GetScriptTypeCountDelegate = GetScriptTypeCount;
@@ -111,44 +122,92 @@ namespace VspEngine
 		private static readonly CallRenderFrameDelegate s_CallRenderFrameDelegate = CallRenderFrame;
 		private static readonly LoadAssemblyDelegate s_LoadAssemblyDelegate = LoadAssembly;
 		private static readonly ReleaseRenderPipelineDelegate s_ReleaseRenderPipelineDelegate = ReleaseRenderPipeline;
+		private static readonly NotifyAppExitDelegate s_NotifyAppExitDelegate = NotifyAppExit;
+
+		// -----------------------------------------------------------------
+		// The bridge table (M-03)
+		// -----------------------------------------------------------------
+		// The table is SELF-DESCRIBING and its layout is mirrored, member for
+		// member, in DotnetHost/BridgeFunctions.h:
+		//
+		//     slot 0      protocol version (BridgeProtocolVersion)
+		//     slot 1      function-slot count (BridgeFunctionSlotCount)
+		//     slot 2 + n  function slot n, in the order of the table below
+		//
+		// The native side validates the version, the count and EVERY slot before
+		// it calls any of them, and refuses the bootstrap with one log line when
+		// they disagree with its own build - so an Engine.Managed.dll staged from
+		// another build fails loudly at startup instead of being called through a
+		// pointer that does not mean what the host thinks.
+
+		/// <summary>The bridge table protocol version this assembly implements.</summary>
+		public const int BridgeProtocolVersion = 2;
+
+		/// <summary>Header slots in front of the functions: [version][function slot count].</summary>
+		private const int BridgeHeaderSlotCount = 2;
+
+		/// <summary>Function slots this bridge fills.</summary>
+		public const int BridgeFunctionSlotCount = 13;
+
+		/// <summary>Total uintptr_t-wide table slots, header included.</summary>
+		public const int BridgeTableSlotCount = BridgeHeaderSlotCount + BridgeFunctionSlotCount;
 
 		/// <summary>
-		/// Fills the native entry-point table with pointers to every bridge
-		/// entry point, all taken from THIS (the single loaded) copy of
-		/// Engine.Managed.dll. Slot order (mirrored in
-		/// DotnetHost/BridgeFunctions.h):
-		///   0 CreateInstance, 1 GetScriptTypeCount, 2 GetScriptTypeName,
-		///   3 CallOnInit, 4 CallOnStart, 5 CallOnUpdate, 6 DestroyInstance,
-		///   7 CallRenderFrame, 8 LoadAssembly, 9 ReleaseRenderPipeline,
-		///   10 CallOnLateUpdate, 11 CallOnPhysicsUpdate.
+		/// Fills the native entry-point table with pointers to every bridge entry
+		/// point, all taken from THIS (the single loaded) copy of
+		/// Engine.Managed.dll, and returns the number of slots this bridge needs.
 		///
-		/// The last two are APPENDED on purpose: an existing slot keeps its index,
-		/// so the table a native host built against an older bridge still lines up
-		/// (and the native side refuses a table that is shorter than it needs).
+		/// The caller passes its table CAPACITY in slots (header included), so a
+		/// table that is too small is answered with the required size instead of
+		/// being overrun; the native host checks both numbers before using the
+		/// table.
 		///
 		/// Slot 8 used to mean "load THE game assembly". It now loads ANY assembly
 		/// of the manifest (the manifest names them in order, first = the engine),
 		/// so its signature and its index are unchanged but its meaning is not.
 		/// </summary>
 		[UnmanagedCallersOnly(EntryPoint = "GetBridgeFunctionTable")]
-		public static void GetBridgeFunctionTable(IntPtr tablePtr)
+		public static int GetBridgeFunctionTable(IntPtr tablePtr, int slotCapacity)
 		{
-			if (tablePtr == IntPtr.Zero)
-				return;
+			// A fetch means a native host is starting a run against this bridge:
+			// reset the one-shot shutdown guard so THIS run's AppExit is delivered.
+			hasNotifiedAppExit = false;
 
-			int slotIndex = 0;
-			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_CreateInstanceDelegate));
-			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_GetScriptTypeCountDelegate));
-			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_GetScriptTypeNameDelegate));
-			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_CallOnInitDelegate));
-			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_CallOnStartDelegate));
-			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_CallOnUpdateDelegate));
-			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_DestroyInstanceDelegate));
-			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_CallRenderFrameDelegate));
-			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_LoadAssemblyDelegate));
-			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_ReleaseRenderPipelineDelegate));
-			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_CallOnLateUpdateDelegate));
-			Marshal.WriteIntPtr(tablePtr, (slotIndex++) * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(s_CallOnPhysicsUpdateDelegate));
+			if (tablePtr == IntPtr.Zero || slotCapacity < BridgeHeaderSlotCount)
+			{
+				return BridgeTableSlotCount;
+			}
+
+			Marshal.WriteIntPtr(tablePtr, 0, new IntPtr(BridgeProtocolVersion));
+			Marshal.WriteIntPtr(tablePtr, IntPtr.Size, new IntPtr(BridgeFunctionSlotCount));
+
+			if (slotCapacity < BridgeTableSlotCount)
+			{
+				// The header above still tells the host WHAT it is talking to, which
+				// is what its refusal line reports.
+				return BridgeTableSlotCount;
+			}
+
+			int slotIndex = BridgeHeaderSlotCount;
+			WriteFunctionSlot(tablePtr, slotIndex++, s_CreateInstanceDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_GetScriptTypeCountDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_GetScriptTypeNameDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_CallOnInitDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_CallOnStartDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_CallOnUpdateDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_DestroyInstanceDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_CallRenderFrameDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_LoadAssemblyDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_ReleaseRenderPipelineDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_CallOnLateUpdateDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_CallOnPhysicsUpdateDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_NotifyAppExitDelegate);
+			return BridgeTableSlotCount;
+		}
+
+		private static void WriteFunctionSlot<TDelegate>(IntPtr tablePtr, int slotIndex, TDelegate entryPoint) where TDelegate : Delegate
+		{
+			Marshal.WriteIntPtr(tablePtr, slotIndex * IntPtr.Size, Marshal.GetFunctionPointerForDelegate(entryPoint));
 		}
 
 		/// <summary>
@@ -249,7 +308,15 @@ namespace VspEngine
 				try
 				{
 					IManagedModule? module = Activator.CreateInstance(candidateType, nonPublic: true) as IManagedModule;
-					module?.OnLoad();
+					if (module == null)
+					{
+						continue;
+					}
+					module.OnLoad();
+
+					// Kept so the ordered shutdown (NotifyAppExit) can call its
+					// OnUnload: the module instance exists exactly for this run.
+					loadedModules.Add(module);
 				}
 				catch (Exception exception)
 				{
@@ -498,30 +565,185 @@ namespace VspEngine
 				instance.OnHandlesAssigned(gameObjectHandle, transformHandle);
 				return instance.NativePtr;
 			}
-			catch
+			catch (Exception exception)
 			{
-				// Instance creation failures are contained here; the host sees
-				// a null handle and reports the failed type.
+				// Instance creation failures are contained here; the host sees a
+				// null handle and reports the failed type. The log line carries the
+				// managed exception so the reason is visible where the type is.
+				LogImpl.VspLog_Error("NativeBridge: creating the script instance failed: " + exception);
 				return IntPtr.Zero;
 			}
+		}
+
+		// -----------------------------------------------------------------
+		// Script exception containment (M-02)
+		// -----------------------------------------------------------------
+		// A lifecycle hook runs USER code inside an [UnmanagedCallersOnly] frame.
+		// An exception that escaped it would cross a native frame that has no
+		// knowledge of managed unwinding and take the process down, so every hook
+		// below contains its failures here.
+		//
+		// The reaction is scripting.exceptionPolicy, read through the engine's
+		// configuration facade (engine.yaml - the same document the native side
+		// reads, through the same loader):
+		//   "log"  (default) - report and keep the run going;
+		//   "stop"           - report and ask the run to END in order through the
+		//                      Application::RequestExit path (M-12), never by
+		//                      aborting the process.
+		//
+		// Every contained throw is counted per hook, and the log line carries the
+		// script type, the exception type and the stack, so a swallowed bug is
+		// still a bug report rather than silence.
+		private enum ScriptExceptionPolicy
+		{
+			Log,
+			Stop,
+		}
+
+		private static ScriptExceptionPolicy scriptExceptionPolicy = ScriptExceptionPolicy.Log;
+		private static bool hasReadScriptExceptionPolicy;
+
+		private static readonly Dictionary<string, int> lifecycleErrorCounts =
+			new Dictionary<string, int>(StringComparer.Ordinal);
+
+		/// <summary>
+		/// How many lifecycle exceptions the named hook has contained this run.
+		/// The count is what a run reports and what a self-test asserts; an unknown
+		/// hook name answers 0.
+		/// </summary>
+		public static int GetLifecycleErrorCount(string hookName)
+		{
+			if (string.IsNullOrEmpty(hookName))
+			{
+				return 0;
+			}
+			return lifecycleErrorCounts.TryGetValue(hookName, out int errorCount) ? errorCount : 0;
+		}
+
+		/// <summary>Every lifecycle exception contained since this run started.</summary>
+		public static int GetTotalLifecycleErrorCount()
+		{
+			int totalErrorCount = 0;
+			foreach (int errorCount in lifecycleErrorCounts.Values)
+			{
+				totalErrorCount += errorCount;
+			}
+			return totalErrorCount;
+		}
+
+		/// <summary>
+		/// The configured reaction to a contained script exception. Read once per
+		/// run; a missing or unknown value means "log", because silently stopping a
+		/// run on a configuration typo is worse than the typo.
+		/// </summary>
+		private static ScriptExceptionPolicy GetScriptExceptionPolicy()
+		{
+			if (hasReadScriptExceptionPolicy)
+			{
+				return scriptExceptionPolicy;
+			}
+
+			hasReadScriptExceptionPolicy = true;
+
+			string policyName = EngineConfiguration.GetString(
+				EngineConfiguration.EngineFileName, "scripting.exceptionPolicy");
+			if (string.IsNullOrEmpty(policyName) ||
+				string.Equals(policyName, "log", StringComparison.OrdinalIgnoreCase))
+			{
+				scriptExceptionPolicy = ScriptExceptionPolicy.Log;
+				return scriptExceptionPolicy;
+			}
+
+			if (string.Equals(policyName, "stop", StringComparison.OrdinalIgnoreCase))
+			{
+				scriptExceptionPolicy = ScriptExceptionPolicy.Stop;
+				return scriptExceptionPolicy;
+			}
+
+			LogImpl.VspLog_Error("NativeBridge: scripting.exceptionPolicy '" + policyName
+				+ "' is not 'log' or 'stop'; 'log' is used.");
+			scriptExceptionPolicy = ScriptExceptionPolicy.Log;
+			return scriptExceptionPolicy;
+		}
+
+		/// <summary>
+		/// Contains one exception thrown by a lifecycle hook: counts it, logs the
+		/// script type plus the exception's own type/message/stack (once per throw;
+		/// the counter shows how often the hook is failing), and takes the
+		/// configured action.
+		/// </summary>
+		private static void ContainLifecycleException(string hookName, IntPtr handlePtr, Exception exception)
+		{
+			lifecycleErrorCounts.TryGetValue(hookName, out int previousErrorCount);
+			lifecycleErrorCounts[hookName] = previousErrorCount + 1;
+
+			// exception.ToString() is the report: the exception type, the message
+			// and the stack frame in the user's script.
+			LogImpl.VspLog_Error("ScriptBehaviour." + hookName + " threw on '" + DescribeInstanceType(handlePtr)
+				+ "' (contained; " + (previousErrorCount + 1) + " error(s) in this hook): " + exception);
+
+			if (GetScriptExceptionPolicy() == ScriptExceptionPolicy.Stop)
+			{
+				LogImpl.VspLog_Error("NativeBridge: scripting.exceptionPolicy is 'stop'; requesting an orderly run exit.");
+				Application.RequestExit();
+			}
+		}
+
+		/// <summary>The managed type behind a live script handle, for a log line; guarded because the handle may be the very thing that is broken.</summary>
+		private static string DescribeInstanceType(IntPtr handlePtr)
+		{
+			try
+			{
+				GCHandle handle = GCHandle.FromIntPtr(handlePtr);
+				if (handle.Target is ScriptBehaviour instance)
+				{
+					return instance.GetType().FullName ?? instance.GetType().Name;
+				}
+			}
+			catch
+			{
+				// Fall through to the unknown-type answer.
+			}
+			return "<unknown script type>";
 		}
 
 		/// <summary>Invokes OnInit on the script instance addressed by its IntPtr.</summary>
 		public static void CallOnInit(IntPtr handlePtr)
 		{
-			GetInstanceFromHandle(handlePtr)?.OnInit();
+			try
+			{
+				GetInstanceFromHandle(handlePtr)?.OnInit();
+			}
+			catch (Exception exception)
+			{
+				ContainLifecycleException("OnInit", handlePtr, exception);
+			}
 		}
 
 		/// <summary>Invokes OnStart on the script instance addressed by its IntPtr.</summary>
 		public static void CallOnStart(IntPtr handlePtr)
 		{
-			GetInstanceFromHandle(handlePtr)?.OnStart();
+			try
+			{
+				GetInstanceFromHandle(handlePtr)?.OnStart();
+			}
+			catch (Exception exception)
+			{
+				ContainLifecycleException("OnStart", handlePtr, exception);
+			}
 		}
 
 		/// <summary>Invokes OnUpdate on the script instance addressed by its IntPtr.</summary>
 		public static void CallOnUpdate(IntPtr handlePtr)
 		{
-			GetInstanceFromHandle(handlePtr)?.OnUpdate();
+			try
+			{
+				GetInstanceFromHandle(handlePtr)?.OnUpdate();
+			}
+			catch (Exception exception)
+			{
+				ContainLifecycleException("OnUpdate", handlePtr, exception);
+			}
 		}
 
 		/// <summary>
@@ -530,7 +752,14 @@ namespace VspEngine
 		/// </summary>
 		public static void CallOnLateUpdate(IntPtr handlePtr)
 		{
-			GetInstanceFromHandle(handlePtr)?.OnLateUpdate();
+			try
+			{
+				GetInstanceFromHandle(handlePtr)?.OnLateUpdate();
+			}
+			catch (Exception exception)
+			{
+				ContainLifecycleException("OnLateUpdate", handlePtr, exception);
+			}
 		}
 
 		/// <summary>
@@ -539,24 +768,49 @@ namespace VspEngine
 		/// </summary>
 		public static void CallOnPhysicsUpdate(IntPtr handlePtr, float fixedDeltaTime)
 		{
-			GetInstanceFromHandle(handlePtr)?.OnPhysicsUpdate(fixedDeltaTime);
+			try
+			{
+				GetInstanceFromHandle(handlePtr)?.OnPhysicsUpdate(fixedDeltaTime);
+			}
+			catch (Exception exception)
+			{
+				ContainLifecycleException("OnPhysicsUpdate", handlePtr, exception);
+			}
 		}
 
 		/// <summary>
 		/// Invokes OnDestroy on the script instance and releases its GCHandle,
-		/// which drops the last managed reference to the instance.
+		/// which drops the last managed reference to the instance. The handle is
+		/// released even when the script's OnDestroy throws: a contained exception
+		/// must not also leak the pin.
 		/// </summary>
 		public static void DestroyInstance(IntPtr handlePtr)
 		{
 			if (handlePtr == IntPtr.Zero)
-				return;
-
-			GCHandle handle = GCHandle.FromIntPtr(handlePtr);
-			if (handle.Target is ScriptBehaviour instance)
 			{
-				instance.OnDestroy();
+				return;
 			}
-			handle.Free();
+
+			try
+			{
+				GCHandle handle = GCHandle.FromIntPtr(handlePtr);
+				try
+				{
+					if (handle.Target is ScriptBehaviour instance)
+					{
+						instance.OnDestroy();
+					}
+				}
+				catch (Exception exception)
+				{
+					ContainLifecycleException("OnDestroy", handlePtr, exception);
+				}
+				handle.Free();
+			}
+			catch (Exception exception)
+			{
+				ContainLifecycleException("DestroyInstance", handlePtr, exception);
+			}
 		}
 
 		/// <summary>
@@ -592,6 +846,62 @@ namespace VspEngine
 			catch (Exception exception)
 			{
 				LogImpl.VspLog_Error("RenderFrameDriver: " + exception.Message);
+			}
+		}
+
+		/// <summary>
+		/// THE ORDERED-SHUTDOWN NOTIFICATION (M-12). The native host calls it
+		/// exactly once, when the run starts shutting down and BEFORE any script
+		/// instance is destroyed, with the EngineHost exit reason. This is the
+		/// managed side's explicit teardown:
+		///
+		///   1. every loaded IManagedModule gets OnUnload (reverse load order);
+		///   2. the game module gets OnGameUnload explicitly - it used to be a side
+		///      effect of releasing the render pipeline, which made the game's
+		///      teardown depend on a renderer call;
+		///   3. the per-run discovery state is reset (the script-type cache and the
+		///      game-module discovery flag), so a second run in this process cannot
+		///      observe the first one's state.
+		///
+		/// It is IDEMPOTENT: the guard makes the second call a no-op, which is what
+		/// lets the ordered shutdown and the later render-pipeline release both run
+		/// OnGameUnload's owner without running the game's teardown twice. Every
+		/// module's failure is contained and reported; nothing throws out of here.
+		/// </summary>
+		public static void NotifyAppExit(int exitReason)
+		{
+			try
+			{
+				if (hasNotifiedAppExit)
+				{
+					return;
+				}
+				hasNotifiedAppExit = true;
+
+				LogImpl.VspLog_Info("NativeBridge: the run is ending (reason " + exitReason
+					+ "); running the managed module teardown.");
+
+				for (int index = loadedModules.Count - 1; index >= 0; --index)
+				{
+					try
+					{
+						loadedModules[index].OnUnload();
+					}
+					catch (Exception exception)
+					{
+						LogImpl.VspLog_Error("ManagedModule: OnUnload failed: " + exception);
+					}
+				}
+				loadedModules.Clear();
+
+				UnloadGameModule();
+
+				cachedScriptTypes = null;
+				hasDiscoveredGameModules = false;
+			}
+			catch (Exception exception)
+			{
+				LogImpl.VspLog_Error("NativeBridge: the AppExit notification failed: " + exception);
 			}
 		}
 

@@ -2,7 +2,7 @@
 
 #include "Core/VspPathBuilder.h"
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 #include "Core/Templates/ArrayList.h"
 
 namespace Vsp
@@ -71,10 +71,10 @@ namespace Vsp
 		// otherwise the search described above runs. Returns false when no file was
 		// found, when it could not be read, or when a required member is missing -
 		// the caller (EngineHost) refuses to run.
-		bool Initialize(const VspString& sExplicitFilePath);
+		bool Initialize(const String& sExplicitFilePath);
 
 		// Where the configuration was read from; empty while it was not found.
-		const VspString& GetConfigurationFilePath() const { return m_sConfigurationFilePath; }
+		const String& GetConfigurationFilePath() const { return m_sConfigurationFilePath; }
 
 		// True once a complete configuration file was read and validated.
 		bool IsLoaded() const { return m_bIsLoaded; }
@@ -82,106 +82,127 @@ namespace Vsp
 		// -------- Paths --------
 		// The executable directory every relative value is resolved against.
 		// Resolved when the configuration is read.
-		const VspString& GetExecutableDirectory() const { return m_sExecutableDirectory; }
+		const String& GetExecutableDirectory() const { return m_sExecutableDirectory; }
 
 		// The ENGINE ROOT the second form of a relative value is resolved against:
 		// the directory that holds "Engine" and "Assembly". A run started straight
 		// out of the build tree has its repository there, while a staged run has no
 		// such directory and keeps the path unchanged. Empty when no candidate was
 		// found.
-		const VspString& GetEngineRootDirectory() const { return m_sEngineRootDirectory; }
+		const String& GetEngineRootDirectory() const { return m_sEngineRootDirectory; }
 
 		// Resolves one configured relative path against the executable directory.
-		VspString Resolve(const VspString& sRelativePath) const;
-		VspString Resolve(const char* pRelativePath) const;
+		String Resolve(const String& sRelativePath) const;
+		String Resolve(const char* pRelativePath) const;
 
 		// Resolves it the way an ASSET is looked up: the path as the executable
 		// directory sees it first (the staged layout), then as the engine root sees
 		// it (the repository's own layout). The first form that EXISTS wins; when
 		// neither does, the first one is returned so the caller's error message
 		// names the place the build would have staged it.
-		VspString ResolveExisting(const VspString& sRelativePath, bool bIsDirectory) const;
+		String ResolveExisting(const String& sRelativePath, bool bIsDirectory) const;
 
-		// One configured path by NAME, for a caller that cannot include this header
-		// - the managed engine reads its directories through an export that forwards
-		// to this (see Interop/Src/PathsExport.cpp). Returns an empty string for a
-		// name this configuration does not have.
+		// One configured path by NAME. A caller that CAN include this header uses
+		// this form: it returns FALSE for a name this configuration does not have
+		// (a typo, a member that was renamed) and logs exactly one error saying so.
+		// An empty string is a legitimate answer for some members, so the return
+		// value is what distinguishes "no such name" from "an empty path".
 		//
 		// The names are the members this file documents: "executableDirectory",
 		// "shaderDirectory", "uiLayoutDirectory", "localeDirectory",
 		// "fontDirectory", "logDirectory", "configurationFile",
-		// "resourceDirectory", "launchConfiguration", "engineConfiguration".
-		VspString GetNamedPath(const char* pPathName) const;
+		// "resourceDirectory", "engineConfiguration", "engineAssembly",
+		// "gameAssembly", "runtimeConfig", "dotNetRoot".
+		//
+		// outPath is cleared before the lookup, so a failed lookup never leaves the
+		// caller's previous path in place.
+		bool TryGetNamedPath(const char* pPathName, String& outPath) const;
+
+		// The ABI/interop-compatible wrapper around TryGetNamedPath: the managed
+		// engine reaches named paths through Interop/Src/PathsExport.cpp, whose
+		// contract is "empty string when the name is unknown" rather than a bool.
+		// This form is DOCUMENTED AS LOSSY and exists for that boundary only;
+		// native code calls TryGetNamedPath instead. Keep the two in sync.
+		String GetNamedPath(const char* pPathName) const;
 
 		// Directory holding the log file of this run.
-		VspString GetLogDirectory() const;
+		String GetLogDirectory() const;
 
 		// -------- The engine's own configuration files --------
-		// Directory launch.yaml and engine.yaml are read from: the staged
-		// "Resource" directory next to the executable, or the repository's own
-		// copy (Engine/Resources/Resource) for a run started out of the build
-		// tree.
-		VspString ResolveResourceDirectory() const;
+		// Directory engine.yaml (and the subsystem documents render.yaml, ui.yaml
+		// and ui-native.yaml) are read from: the staged "Resource" directory next
+		// to the executable, or the repository's own copy
+		// (Engine/Resources/Resource) for a run started out of the build tree.
+		//
+		// launch.yaml USED TO LIVE HERE and is DELETED (M-13). The decision is
+		// deletion rather than loading: it was a dead document - staged and
+		// required as a path, but read by no native or managed code - and loading
+		// it would have created a SECOND source of truth for window, frame-budget
+		// and automation values that the Launch command line and engine.yaml
+		// already own. Its file, its required key, the path member and
+		// ResolveLaunchConfigurationPath() are all gone with it, so a deployment
+		// cannot edit a document that describes nothing. Run-level overrides stay
+		// on the launcher command line plus engine.yaml.
+		String ResolveResourceDirectory() const;
 
 		// <resource directory>/<file name>, the place a reader looks first.
-		VspString ResolveLaunchConfigurationPath() const;
-		VspString ResolveEngineConfigurationPath() const;
+		String ResolveEngineConfigurationPath() const;
 
 		// -------- The C# runtime --------
 		// The .NET root that actually holds a host directory: the first candidate
 		// that does, and the first one when none does (so the error message names
 		// the place the stager would have used).
-		VspString ResolveDotNetRoot() const;
+		String ResolveDotNetRoot() const;
 
 		// <DotNetRoot>/<dotNetHostDirectoryName>, which is where nethost.dll lives.
-		VspString ResolveDotNetHostDirectory() const;
+		String ResolveDotNetHostDirectory() const;
 
 		// Name of that directory ("host").
-		const VspString& GetDotNetHostDirectoryName() const { return m_sDotNetHostDirectoryName; }
+		const String& GetDotNetHostDirectoryName() const { return m_sDotNetHostDirectoryName; }
 
 		// Name of the native host library a script host loads out of that
 		// directory ("nethost.dll").
-		const VspString& GetDotNetHostLibraryFileName() const { return m_sDotNetHostLibraryFileName; }
+		const String& GetDotNetHostLibraryFileName() const { return m_sDotNetHostLibraryFileName; }
 
 		// The managed assemblies the host loads, and the runtime configuration it
 		// bootstraps CoreCLR with. Each is looked for in the executable directory
 		// and then under every configured assembly directory.
-		VspString ResolveEngineAssemblyPath() const;
-		VspString ResolveGameAssemblyPath() const;
-		VspString ResolveRuntimeConfigPath() const;
+		String ResolveEngineAssemblyPath() const;
+		String ResolveGameAssemblyPath() const;
+		String ResolveRuntimeConfigPath() const;
 
 		// The same lookup for ANY assembly file name: an assembly a run names rather
 		// than the configured game one is found the same way, so there is one rule
 		// about where an assembly lives.
-		VspString ResolveAssemblyPath(const VspString& sAssemblyFileName) const;
+		String ResolveAssemblyPath(const String& sAssemblyFileName) const;
 
 		// -------- The engine's assets --------
 		// Directory the shader containers are read from.
-		VspString ResolveShaderDirectory() const;
+		String ResolveShaderDirectory() const;
 
 		// File name extension a compiled shader container has.
-		const VspString& GetShaderContainerFileExtension() const { return m_sShaderContainerFileExtension; }
+		const String& GetShaderContainerFileExtension() const { return m_sShaderContainerFileExtension; }
 
 		// Directory a UI layout document is resolved against.
-		VspString ResolveUiLayoutDirectory() const;
+		String ResolveUiLayoutDirectory() const;
 
 		// Directory a localisation catalog is read from, and the extension its
 		// files have.
-		VspString ResolveLocaleDirectory() const;
-		const VspString& GetLocaleFileExtension() const { return m_sLocaleFileExtension; }
+		String ResolveLocaleDirectory() const;
+		const String& GetLocaleFileExtension() const { return m_sLocaleFileExtension; }
 
 		// Directory a shipped typeface is looked for in, and the directories tried
 		// when it holds none.
-		VspString ResolveFontDirectory() const;
-		const ArrayList<VspString>& GetFontDirectoryCandidates() const { return m_FontDirectoryCandidates; }
+		String ResolveFontDirectory() const;
+		const ArrayList<String>& GetFontDirectoryCandidates() const { return m_FontDirectoryCandidates; }
 
 		// Extensions a font file may have, and the well-known system fonts probed
 		// in order when no font was shipped.
-		const ArrayList<VspString>& GetFontFileExtensions() const { return m_FontFileExtensions; }
-		const ArrayList<VspString>& GetSystemFontFileNames() const { return m_SystemFontFileNames; }
+		const ArrayList<String>& GetFontFileExtensions() const { return m_FontFileExtensions; }
+		const ArrayList<String>& GetSystemFontFileNames() const { return m_SystemFontFileNames; }
 
 		// The Vulkan loader, tried in order.
-		const ArrayList<VspString>& GetVulkanLoaderPaths() const { return m_VulkanLoaderRelativePaths; }
+		const ArrayList<String>& GetVulkanLoaderPaths() const { return m_VulkanLoaderRelativePaths; }
 
 		// -------- The HLSL cross compiler --------
 		// What HLSLCC needs to find: the include roots that carry "vk/spirv.h",
@@ -189,15 +210,15 @@ namespace Vsp
 		// as <Vsp/...>. All of them are RESOLVED paths, ready to be probed.
 		struct HlslCompilerPaths
 		{
-			ArrayList<VspString> DxcIncludeRoots;
-			ArrayList<VspString> CompilerBinaryPaths;
-			ArrayList<VspString> BuiltinLibraryDirectories;
-			VspString BuiltinLibraryDirectoryName;
-			ArrayList<VspString> DxcRootEnvironmentVariables;
-			ArrayList<VspString> VulkanSdkEnvironmentVariables;
-			ArrayList<VspString> DxcIncludeSubdirectories;
-			ArrayList<VspString> VulkanSdkIncludeSubdirectories;
-			ArrayList<VspString> VulkanSdkBinarySubdirectories;
+			ArrayList<String> DxcIncludeRoots;
+			ArrayList<String> CompilerBinaryPaths;
+			ArrayList<String> BuiltinLibraryDirectories;
+			String BuiltinLibraryDirectoryName;
+			ArrayList<String> DxcRootEnvironmentVariables;
+			ArrayList<String> VulkanSdkEnvironmentVariables;
+			ArrayList<String> DxcIncludeSubdirectories;
+			ArrayList<String> VulkanSdkIncludeSubdirectories;
+			ArrayList<String> VulkanSdkBinarySubdirectories;
 		};
 
 		const HlslCompilerPaths& GetHlslCompilerPaths() const { return m_HlslCompilerPaths; }
@@ -217,40 +238,39 @@ namespace Vsp
 
 		// Finds the configuration file: the explicit path, the executable
 		// directory, then every ancestor up to k_nMaxAncestorSearchDepth.
-		bool FindConfigurationFile(const VspString& sExplicitFilePath, VspString& outFilePath) const;
+		bool FindConfigurationFile(const String& sExplicitFilePath, String& outFilePath) const;
 
 		// Reads the file into this configuration through Core/Config.h (dotted
 		// keys under the Config file name "VspPaths.yaml"). Returns false and fills
 		// outMissingKeys when a required member is absent or empty.
-		bool ReadConfiguration(const VspString& sFilePath, ArrayList<VspString>& outMissingKeys);
+		bool ReadConfiguration(const String& sFilePath, ArrayList<String>& outMissingKeys);
 
-		VspString m_sConfigurationFilePath;
-		VspString m_sExecutableDirectory;
-		VspString m_sEngineRootDirectory;
+		String m_sConfigurationFilePath;
+		String m_sExecutableDirectory;
+		String m_sEngineRootDirectory;
 		bool m_bIsLoaded = false;
 
-		VspString m_sDotNetHostDirectoryName;
-		VspString m_sDotNetHostLibraryFileName;
-		VspString m_sEngineAssemblyFileName;
-		VspString m_sGameAssemblyFileName;
-		VspString m_sRuntimeConfigFileName;
-		VspString m_sShaderDirectoryName;
-		VspString m_sShaderContainerFileExtension;
-		VspString m_sUiLayoutDirectoryName;
-		VspString m_sLocaleDirectoryName;
-		VspString m_sLocaleFileExtension;
-		VspString m_sFontDirectoryName;
-		VspString m_sLogDirectoryName;
-		VspString m_sResourceDirectoryName;
-		VspString m_sLaunchConfigurationFileName;
-		VspString m_sEngineConfigurationFileName;
+		String m_sDotNetHostDirectoryName;
+		String m_sDotNetHostLibraryFileName;
+		String m_sEngineAssemblyFileName;
+		String m_sGameAssemblyFileName;
+		String m_sRuntimeConfigFileName;
+		String m_sShaderDirectoryName;
+		String m_sShaderContainerFileExtension;
+		String m_sUiLayoutDirectoryName;
+		String m_sLocaleDirectoryName;
+		String m_sLocaleFileExtension;
+		String m_sFontDirectoryName;
+		String m_sLogDirectoryName;
+		String m_sResourceDirectoryName;
+		String m_sEngineConfigurationFileName;
 
-		ArrayList<VspString> m_DotNetRootCandidates;
-		ArrayList<VspString> m_AssemblyDirectoryCandidates;
-		ArrayList<VspString> m_FontDirectoryCandidates;
-		ArrayList<VspString> m_FontFileExtensions;
-		ArrayList<VspString> m_SystemFontFileNames;
-		ArrayList<VspString> m_VulkanLoaderRelativePaths;
+		ArrayList<String> m_DotNetRootCandidates;
+		ArrayList<String> m_AssemblyDirectoryCandidates;
+		ArrayList<String> m_FontDirectoryCandidates;
+		ArrayList<String> m_FontFileExtensions;
+		ArrayList<String> m_SystemFontFileNames;
+		ArrayList<String> m_VulkanLoaderRelativePaths;
 
 		HlslCompilerPaths m_HlslCompilerPaths;
 	};

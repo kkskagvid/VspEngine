@@ -10,122 +10,121 @@ namespace VspEngine
 	/// </summary>
 	internal static class NativeMathApi
 	{
-		private const string LibraryName = "EngineHost";
 
 		// ---- Vector2 ----
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Vector2Add([In] float[] left, [In] float[] right, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Vector2Subtract([In] float[] left, [In] float[] right, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Vector2Scale([In] float[] value, float scalar, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern float VspMath_Vector2Dot([In] float[] left, [In] float[] right);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern float VspMath_Vector2Length([In] float[] value);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMath_Vector2Normalize([In] float[] value, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Vector2Lerp([In] float[] from, [In] float[] to, float factor, [Out] float[] outValues);
 
 		// ---- Vector3 ----
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Vector3Add([In] float[] left, [In] float[] right, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Vector3Subtract([In] float[] left, [In] float[] right, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Vector3Scale([In] float[] value, float scalar, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern float VspMath_Vector3Dot([In] float[] left, [In] float[] right);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Vector3Cross([In] float[] left, [In] float[] right, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern float VspMath_Vector3Length([In] float[] value);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern float VspMath_Vector3Distance([In] float[] left, [In] float[] right);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMath_Vector3Normalize([In] float[] value, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Vector3Lerp([In] float[] from, [In] float[] to, float factor, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Vector3FromSpherical(float yawRadians, float pitchRadians, [Out] float[] outValues);
 
 		// ---- Vector4 ----
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Vector4Add([In] float[] left, [In] float[] right, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern float VspMath_Vector4Dot([In] float[] left, [In] float[] right);
 
 		// ---- Matrix4x4 (column-major, 16 floats) ----
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Matrix4x4Identity([Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Matrix4x4Multiply([In] float[] left, [In] float[] right, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMath_Matrix4x4Inverse([In] float[] value, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Matrix4x4Transpose([In] float[] value, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern float VspMath_Matrix4x4Determinant([In] float[] value);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Matrix4x4Trs([In] float[] position, [In] float[] eulerDegrees, [In] float[] scale, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Matrix4x4RotationEuler([In] float[] eulerDegrees, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Matrix4x4LookAt([In] float[] eye, [In] float[] target, [In] float[] up, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Matrix4x4Perspective(float fieldOfViewDegrees, float aspect, float near, float far, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Matrix4x4Orthographic(float halfHeight, float aspect, float near, float far, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Matrix4x4OrthographicPixelSpace(float width, float height, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Matrix4x4TransformPoint([In] float[] matrix, [In] float[] point, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_Matrix4x4TransformDirection([In] float[] matrix, [In] float[] direction, [Out] float[] outValues);
 
 		// ---- Quaternion ----
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_QuaternionFromEuler([In] float[] eulerDegrees, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_QuaternionToEuler([In] float[] quaternion, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_QuaternionMultiply([In] float[] left, [In] float[] right, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_QuaternionRotateVector([In] float[] quaternion, [In] float[] direction, [Out] float[] outValues);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspMath_QuaternionSlerp([In] float[] from, [In] float[] to, float factor, [Out] float[] outValues);
 	}
 

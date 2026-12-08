@@ -11,7 +11,6 @@ namespace VspEngine
 	/// </summary>
 	public static class ProfilerNative
 	{
-		private const string LibraryName = "EngineHost";
 
 		public readonly struct ZoneStat
 		{
@@ -33,17 +32,17 @@ namespace VspEngine
 			public double AverageMilliseconds { get; }
 		}
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		private static extern int VspProfiler_IsEnabled();
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		private static extern int VspProfiler_TryCapture(
 			out double outFrameMilliseconds,
 			out double outTotalProfiledMilliseconds,
 			out ulong outFrameIndex,
 			out int outZoneCount);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		private static extern int VspProfiler_GetZone(
 			int zoneIndex,
 			byte[] outNameUtf8,

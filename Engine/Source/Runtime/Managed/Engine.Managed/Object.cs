@@ -19,8 +19,16 @@ namespace VspEngine
 		/// </summary>
 		public uint NativeHandle { get; internal set; }
 
-		/// <summary>True while the handle still resolves to a live native object.</summary>
-		public bool IsValid => NativeHandle != 0;
+		/// <summary>
+		/// True while the handle still resolves to a live native object.
+		///
+		/// A non-zero handle is NOT enough: the native scene recycles slots and a
+		/// destroyed object's handle keeps its old value in every wrapper that still
+		/// holds it. The scene resolves kind+generation, so asking it is what makes
+		/// "another wrapper of the same destroyed object" report invalid too, instead
+		/// of forwarding calls the native side silently drops.
+		/// </summary>
+		public bool IsValid => NativeHandle != 0 && SceneImpl.VspObject_IsValid(NativeHandle) != 0;
 
 		/// <summary>Name stored on the native object.</summary>
 		public string Name

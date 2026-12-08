@@ -3,7 +3,7 @@
 #include <vector>
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 #include "Core/Yaml/YamlValue.h"
 
 namespace Vsp
@@ -37,45 +37,38 @@ namespace Vsp
 		// The directory a relative name resolves against. Empty (the default) means
 		// "the name is already a path", which is what a caller that resolved one
 		// itself wants.
-		static void SetRoot(const VspString& sRootDirectory);
-		static const VspString& GetRoot();
-		static VspString ResolvePath(const VspString& sResourceName);
+		static void SetRoot(const String& sRootDirectory);
+		static const String& GetRoot();
+		static String ResolvePath(const String& sResourceName);
 
 		// -------- Queries --------
-		static bool Exists(const VspString& sResourceName);
-		static uint64 GetByteSize(const VspString& sResourceName);
-		static bool Delete(const VspString& sResourceName);
+		static bool Exists(const String& sResourceName);
+		static uint64 GetByteSize(const String& sResourceName);
+		static bool Delete(const String& sResourceName);
 
 		// Makes sure a directory exists, parents included.
-		static bool CreateDirectory(const VspString& sResourceName);
+		static bool CreateDirectory(const String& sResourceName);
 
 		// -------- Text and bytes --------
-		static bool LoadText(const VspString& sResourceName, VspString& outText);
-		static bool SaveText(const VspString& sResourceName, const VspString& sText);
-		static bool LoadBytes(const VspString& sResourceName, std::vector<uint8>& outBytes);
-		static bool SaveBytes(const VspString& sResourceName, const void* pBytes, size_t nByteCount);
+		static bool LoadText(const String& sResourceName, String& outText);
+		static bool SaveText(const String& sResourceName, const String& sText);
+		static bool LoadBytes(const String& sResourceName, std::vector<uint8>& outBytes);
+		static bool SaveBytes(const String& sResourceName, const void* pBytes, size_t nByteCount);
 
 		// -------- Documents --------
 		// Reads a whole YAML configuration document. False when it cannot be read
 		// OR parsed (the parser reports the LINE NUMBER), with the reason logged;
 		// outValue is left empty.
-		static bool LoadYaml(const VspString& sResourceName, YamlValue& outValue);
+		static bool LoadYaml(const String& sResourceName, YamlValue& outValue);
 
 		// Writes the tree as a YAML document of the engine's configuration subset,
 		// replacing the file.
-		static bool SaveYaml(const VspString& sResourceName, const YamlValue& Value);
+		static bool SaveYaml(const String& sResourceName, const YamlValue& Value);
 
 		// CREATES a document: writes an empty mapping when the name is not there
 		// yet. False when the file ALREADY EXISTED (nothing was written) or could
 		// not be written - so a caller that just wants "a file to edit" can ignore
 		// the answer, and one that wants "only when new" reads it.
-		static bool CreateYamlDocument(const VspString& sResourceName);
-
-		// -------- Self-test --------
-		// Writes a document, reads it back and compares the two texts. Fills
-		// pOutUtf8 with one PASS/FAIL line per check plus a summary line, and
-		// returns the number of FAILED checks, or -1 when the report did not fit
-		// its buffer.
-		static int32 RunSelfTest(char* pOutUtf8, int32 nCapacityBytes);
+		static bool CreateYamlDocument(const String& sResourceName);
 	};
 }

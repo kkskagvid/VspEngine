@@ -33,7 +33,7 @@ namespace Vsp
 		m_dNumber = dValue;
 	}
 
-	void YamlValue::SetString(const VspString& sValue)
+	void YamlValue::SetString(const String& sValue)
 	{
 		SetNull();
 		m_eType = Type::String;
@@ -61,7 +61,7 @@ namespace Vsp
 		return m_Elements.Add(YamlValue());
 	}
 
-	YamlValue& YamlValue::AddMember(const VspString& sMemberName)
+	YamlValue& YamlValue::AddMember(const String& sMemberName)
 	{
 		m_eType = Type::Object;
 		m_MemberNames.Add(sMemberName);
@@ -74,9 +74,9 @@ namespace Vsp
 		return (uIndex < m_Elements.GetSize()) ? m_Elements[uIndex] : s_NullValue;
 	}
 
-	const VspString& YamlValue::GetMemberName(uint32 uIndex) const
+	const String& YamlValue::GetMemberName(uint32 uIndex) const
 	{
-		static const VspString s_EmptyName;
+		static const String s_EmptyName;
 		return (uIndex < m_MemberNames.GetSize()) ? m_MemberNames[uIndex] : s_EmptyName;
 	}
 
@@ -184,7 +184,7 @@ namespace Vsp
 		return true;
 	}
 
-	bool YamlValue::TryGetString(VspString& outValue) const
+	bool YamlValue::TryGetString(String& outValue) const
 	{
 		switch (m_eType)
 		{
@@ -196,14 +196,14 @@ namespace Vsp
 		{
 			// A scalar the parser called a number is still text to a caller that
 			// wants text; the spelling it gets is the subset's own number spelling.
-			VspString sText;
+			String sText;
 			YamlScalarDetail::AppendNumber(sText, m_dNumber);
 			outValue = sText;
 			return true;
 		}
 
 		case Type::Boolean:
-			outValue = m_bBoolean ? VspString("true") : VspString("false");
+			outValue = m_bBoolean ? String("true") : String("false");
 			return true;
 
 		default:
@@ -255,13 +255,13 @@ namespace Vsp
 		return uValue;
 	}
 
-	VspString YamlValue::GetMemberString(const char* pMemberName, const char* pFallback) const
+	String YamlValue::GetMemberString(const char* pMemberName, const char* pFallback) const
 	{
 		const YamlValue* pMember = FindMember(pMemberName);
-		VspString sValue;
+		String sValue;
 		if (pMember == nullptr || !pMember->TryGetString(sValue))
 		{
-			return VspString(pFallback);
+			return String(pFallback);
 		}
 		return sValue;
 	}

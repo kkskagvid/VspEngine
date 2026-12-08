@@ -2,8 +2,8 @@
 
 #include "Core/Core.h"
 #include "Core/Logging/LogBackend.h"
-#include "Core/String/VspString.h"
-#include "Core/String/VspStringFormat.h"
+#include "Core/String/String.h"
+#include "Core/String/StringFormat.h"
 
 namespace Vsp
 {
@@ -46,7 +46,7 @@ namespace Vsp
 		static void SetHistoryLimit(uint32 uMaxEntryCount);
 		static uint32 GetHistoryLimit();
 		static uint32 GetHistoryCount();
-		static void CollectHistory(VspString& outHistoryText);
+		static void CollectHistory(String& outHistoryText);
 
 		// -------- Crash prompt --------
 		static void SetCrashPromptEnabled(bool bEnabled);
@@ -54,14 +54,14 @@ namespace Vsp
 
 		// Builds the crash report a fatal error is presented with: the reason
 		// followed by the collected log history. ProcessFailedExit uses it.
-		static void CollectCrashReport(const VspString& sReason, VspString& outReportText);
+		static void CollectCrashReport(const String& sReason, String& outReportText);
 
 		// -------- Writing --------
-		static void Write(LogLevel eLevel, const char* pTag, const VspString& sMessage);
+		static void Write(LogLevel eLevel, const char* pTag, const String& sMessage);
 		static void Flush();
 
 	private:
-		static void AppendToHistory(const VspString& sLine);
+		static void AppendToHistory(const String& sLine);
 	};
 }
 

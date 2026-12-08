@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- The folders Visual Studio shows for ScriptBackend: a mirror of the source tree. -->
+  <ItemGroup>
+    <Filter Include="Public\ScriptBackend">
+      <UniqueIdentifier>{9B43ACD0-CDAB-B518-19F9-6E3878B6348F}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src">
+      <UniqueIdentifier>{7BF5E593-AD42-1B20-E34D-4F0BD96B0549}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\CSharp\Exports">
+      <UniqueIdentifier>{8AD49391-F2F9-C597-20AE-A3A20466EE98}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\CSharp\Host">
+      <UniqueIdentifier>{297C68A1-7892-7032-D1E1-319D8CECB38C}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Src\CSharp\Exports\AssetExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\CameraExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\ConfigExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\Cursor.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\DirectionalLightExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\I18NExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\Input.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\Interop.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\MathExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\MeshExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\NativeExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\PathsExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\PhysicsExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\ProfilerExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\ResourceExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\RhiExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\SceneExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\ScriptHost.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\TextExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Exports\UiExport.cpp">
+      <Filter>Src\CSharp\Exports</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\CSharp\Host\DotnetHost.cpp">
+      <Filter>Src\CSharp\Host</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ScriptBackend.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Public\ScriptBackend\BridgeFunctions.h">
+      <Filter>Public\ScriptBackend</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\ScriptBackend\Cursor.h">
+      <Filter>Public\ScriptBackend</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\ScriptBackend\DotnetHost.h">
+      <Filter>Public\ScriptBackend</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\ScriptBackend\Input.h">
+      <Filter>Public\ScriptBackend</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\ScriptBackend\Interop.h">
+      <Filter>Public\ScriptBackend</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\ScriptBackend\InteropExport.h">
+      <Filter>Public\ScriptBackend</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\ScriptBackend\ManagedScript.h">
+      <Filter>Public\ScriptBackend</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\ScriptBackend\ScriptBackend.h">
+      <Filter>Public\ScriptBackend</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\ScriptBackend\ScriptHost.h">
+      <Filter>Public\ScriptBackend</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\ScriptBackend\ScriptTypes.h">
+      <Filter>Public\ScriptBackend</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

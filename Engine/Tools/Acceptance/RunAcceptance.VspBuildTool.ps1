@@ -10,7 +10,7 @@
     without the editor, without a window and without staging a whole run directory.
 
     WHAT IT DOES
-      1. uses the VspBuildTool.exe and HLSLCC.exe the CMake build staged,
+      1. uses the VspBuildTool.exe and HLSLCC.exe the solution staged,
       2. runs the tool's SHADER-ONLY mode over the game's shader sources into a
          scratch directory and checks the containers, the manifest and the staged
          sources the engine loads,
@@ -38,22 +38,22 @@ Write-AcceptanceSection "VspBuildTool"
 
 if (-not $SkipBuild)
 {
-    # The tool and the compiler it runs are CMake targets now: the native tree is
-    # built once by CMake and staged into the run directory. This script checks
-    # what that build produced; there is no legacy VCXPROJ/MSBuild step here.
-    Write-Host "VspBuildTool: using the tool and compiler the CMake build staged in $runDirectory."
+    # The tool and the compiler it runs are projects of VspEngine.slnx: the native
+    # tree is built once by the solution and staged into the run directory. This
+    # script checks what that build produced.
+    Write-Host "VspBuildTool: using the tool and compiler the solution staged in $runDirectory."
 }
 
 $buildToolPath = Join-Path $runDirectory "VspBuildTool.exe"
 $hlslccPath = Join-Path $runDirectory "HLSLCC.exe"
 if (-not (Test-Path $buildToolPath))
 {
-    Write-Host "VspBuildTool.exe was not found in $runDirectory. Build the run tree first (CMake)." -ForegroundColor Red
+    Write-Host "VspBuildTool.exe was not found in $runDirectory. Build VspEngine.slnx first." -ForegroundColor Red
     exit 1
 }
 if (-not (Test-Path $hlslccPath))
 {
-    Write-Host "HLSLCC.exe was not found in $runDirectory. Build the run tree first (CMake)." -ForegroundColor Red
+    Write-Host "HLSLCC.exe was not found in $runDirectory. Build VspEngine.slnx first." -ForegroundColor Red
     exit 1
 }
 

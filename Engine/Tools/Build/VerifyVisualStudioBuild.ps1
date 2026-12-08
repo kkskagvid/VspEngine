@@ -4,15 +4,9 @@
     directory.
 
 .DESCRIPTION
-    This repository used to be built by two independent tools: CMake produced
-    the native runtime (EngineHost.dll, the Launch executables, HLSLCC and
-    VspBuildTool) and the .NET SDK produced the managed assemblies, and both
-    staged their outputs into the flat run tree
-    Engine/Binaries/<Configuration>.
-
-    VspEngine.slnx now describes both halves as one mixed C++/C# Visual Studio
+    VspEngine.slnx describes both halves as one mixed C++/C# Visual Studio
     solution: the native sources are static libraries that the solution
-    aggregates into EngineHost.dll and the executables, while Engine.Managed,
+    aggregates into Engine.Native.dll and the executables, while Engine.Managed,
     Engine.Managed.UI, Engine.Managed.Profiler, Editor, GameAssembly, VspTests,
     Engine.BuildTool and VspBuildTool build through the .NET SDK and stage into
     the same run tree.
@@ -20,7 +14,7 @@
     This script is the acceptance for that claim, because a green MSBuild exit
     code is not enough on its own. A solution can compile yet still leak its
     binaries into per-project bin/obj directories, forget a content folder,
-    stage an older assembly, or produce an EngineHost.dll that cannot load. So
+    stage an older assembly, or produce an Engine.Native.dll that cannot load. So
     the verifier checks the three things a broken solution gets wrong, in the
     order the failure would hurt:
 
@@ -508,7 +502,7 @@ if ($buildFailed)
 else
 {
     $requiredFiles = @(
-        "EngineHost.dll",
+        "Engine.Native.dll",
         "Launch_Game.exe",
         "Launch_Editor.exe",
         "HLSLCC.exe",
@@ -522,8 +516,10 @@ else
         "game.manifest",
         "editor.manifest",
         "Resource/engine.yaml",
-        "Resource/launch.yaml",
-        "Config/VspPaths.yaml"
+        "Config/VspPaths.yaml",
+        "Shaders/SceneView.vsfo",
+        "Shaders/UiQuad.vsfo",
+        "Shaders/LitCube.vsfo"
     )
     $requiredDirectories = @(
         "Shaders",
@@ -581,6 +577,42 @@ else
         if ($present) { $presentText = "yes" }
         $line = "  {0,-42} {1,-6} {2,-8} {3}" -f ($directory + "/"), "dir", $presentText, $detail
         if ($present) { Write-Host $line } else { Write-Host $line -ForegroundColor Red }
+    }
+
+    # ONE BUILD DESCRIPTION, ONE LIBRARY LOCATION: the solution links its static
+    # libraries from Engine/Intermediate/Object/<Configuration>_x64/lib. A lib/
+    # directory inside the run directory is residue of the removed second build
+    # description, and it could silently satisfy a link with stale archives.
+    $staleLibraryDirectory = Join-Path -Path $runDirectory -ChildPath "lib"
+    if (Test-Path -Path $staleLibraryDirectory -PathType Container)
+    {
+        Add-Failure ("The run directory holds a stale static-library directory (" + $staleLibraryDirectory + "). Static libraries belong in Engine/Intermediate/Object/<Configuration>_x64/lib; a lib/ inside the run directory is residue of the removed second build description and could satisfy a link with stale archives.")
+    }
+    else
+    {
+        Add-Pass "The run directory holds no stale static-library directory (lib/)."
+    }
+
+    # THE MANAGED P/INVOKE SURFACE. Both sides of the C ABI are hand-maintained,
+    # and neither compiler checks the contract between them. The same check the
+    # EngineHost post-build runs is repeated here as an independent, named step so
+    # a verification report says whether the surface matched on this build.
+    $interopSurfaceScript = Join-Path -Path $PSScriptRoot -ChildPath "VerifyInteropSurface.ps1"
+    if (-not (Test-Path -Path $interopSurfaceScript -PathType Leaf))
+    {
+        Add-Failure ("The interop surface check script is missing: " + $interopSurfaceScript)
+    }
+    else
+    {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $interopSurfaceScript -RepositoryRoot $repositoryRoot -Quiet
+        if ($LASTEXITCODE -ne 0)
+        {
+            Add-Failure "The native interop exports and the managed P/Invoke declarations do not match (name/arity; see the check output above)."
+        }
+        else
+        {
+            Add-Pass "The native interop exports and the managed P/Invoke declarations match in name and arity."
+        }
     }
 
     if ($missingArtifacts.Count -eq 0)

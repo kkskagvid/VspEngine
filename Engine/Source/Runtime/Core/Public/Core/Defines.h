@@ -4,7 +4,7 @@
 // RUNTIME_API
 // ---------------------------------------------------------------------------
 // The runtime is built as a set of STATIC libraries that are aggregated into
-// the one dynamic library of the project, EngineHost.dll. A class that lives
+// the one dynamic library of the project, Engine.Native.dll. A class that lives
 // in a static library therefore needs no import/export decoration: the linker
 // resolves it inside the same final image. The macro is kept because every
 // public class of the runtime names it, and because a platform that does need

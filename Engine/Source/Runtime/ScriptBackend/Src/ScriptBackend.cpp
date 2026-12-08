@@ -1,11 +1,16 @@
 #include "Core/RuntimePCH.h"
 
+#include <cstring>
+
 #include "Core/EngineServices.h"
-#include "DotnetHost/DotnetHost.h"
+#include "Core/Logging/Log.h"
+#include "Core/String/StringFormat.h"
+#include "ScriptBackend/DotnetHost.h"
 #include "ScriptBackend/ScriptBackend.h"
 
 namespace Vsp
 {
+	static constexpr const char* kLogTag = "ScriptBackend";
 	// -------------------------------------------------------------------------
 	// This translation unit is the SEAM of the C++/C# decoupling.
 	//
@@ -49,16 +54,16 @@ namespace Vsp
 	}
 
 	bool ScriptBackend::Initialize(
-		const VspString& sRuntimeConfigPath,
-		const VspString& sDotNetRootPath,
-		const VspString& sBootstrapAssemblyPath,
-		VspString& outErrorText)
+		const String& sRuntimeConfigPath,
+		const String& sDotNetRootPath,
+		const String& sBootstrapAssemblyPath,
+		String& outErrorText)
 	{
 		return DotnetHost::Get().Initialize(
 			sRuntimeConfigPath, sDotNetRootPath, sBootstrapAssemblyPath, outErrorText);
 	}
 
-	bool ScriptBackend::LoadAssembly(const VspString& sAssemblyPath, VspString& outErrorText)
+	bool ScriptBackend::LoadAssembly(const String& sAssemblyPath, String& outErrorText)
 	{
 		return DotnetHost::Get().LoadAssembly(sAssemblyPath, outErrorText);
 	}
@@ -101,12 +106,12 @@ namespace Vsp
 		return pBridge->GetScriptTypeCount();
 	}
 
-	VspString ScriptBackend::GetScriptTypeName(int32 nTypeIndex) const
+	String ScriptBackend::GetScriptTypeName(int32 nTypeIndex) const
 	{
 		const BridgeFunctions* pBridge = GetReadyBridge();
 		if (pBridge == nullptr || pBridge->GetScriptTypeName == nullptr || nTypeIndex < 0)
 		{
-			return VspString();
+			return String();
 		}
 
 		// The managed side writes a UTF-16 type name into the buffer the caller
@@ -114,7 +119,7 @@ namespace Vsp
 		// the managed bridge contract says.
 		wchar_t sTypeNameBuffer[512] = {};
 		pBridge->GetScriptTypeName(nTypeIndex, sTypeNameBuffer, 512);
-		return VspString(sTypeNameBuffer);
+		return String(sTypeNameBuffer);
 	}
 
 	void* ScriptBackend::CreateScriptInstance(
@@ -122,7 +127,7 @@ namespace Vsp
 		uint32 uGameObjectHandle,
 		uint32 uTransformHandle,
 		uint32 uComponentHandle,
-		const VspString& sTypeName) const
+		const String& sTypeName) const
 	{
 		const BridgeFunctions* pBridge = GetReadyBridge();
 		if (pBridge == nullptr || pBridge->CreateInstance == nullptr)
@@ -189,6 +194,15 @@ namespace Vsp
 		if (pBridge != nullptr && pBridge->DestroyInstance != nullptr && pManagedHandle != nullptr)
 		{
 			pBridge->DestroyInstance(pManagedHandle);
+		}
+	}
+
+	void ScriptBackend::NotifyAppExit(int32 nExitReason)
+	{
+		const BridgeFunctions* pBridge = GetReadyBridge();
+		if (pBridge != nullptr && pBridge->NotifyAppExit != nullptr)
+		{
+			pBridge->NotifyAppExit(nExitReason);
 		}
 	}
 }

@@ -6,7 +6,7 @@
       Every managed project of this repository is one MODULE: a class library with
       no runtimeconfig of its own (the C++ host supplies Launch.runtimeconfig.json
       and starts CoreCLR through hostfxr), built for net10.0/x64 and staged next to
-      EngineHost.dll and the Launch executables in Engine/Binaries/<Configuration>/.
+      Engine.Native.dll and the Launch executables in Engine/Binaries/<Configuration>/.
 
       This file is imported by Engine/Source/Runtime/Managed/Directory.Build.props
       (so every project under Managed/ inherits it) and by
@@ -48,7 +48,7 @@
         <!--
           Engine/ is THREE levels above this file (Engine/Source/Runtime/Managed),
           and every managed assembly of a run is staged in
-          Engine/Binaries/<Configuration>, next to EngineHost.dll and the Launch
+          Engine/Binaries/<Configuration>, next to Engine.Native.dll and the Launch
           executables that host them.
         -->
         <EngineRoot>$(MSBuildThisFileDirectory)..\..\..\</EngineRoot>

@@ -1,18 +1,21 @@
 #pragma once
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 
 namespace Vsp
 {
 	// -------------------------------------------------------------------------
 	// EngineSettings
 	// -------------------------------------------------------------------------
-	// The TYPED view of Resource/engine.yaml. Every business value the native
-	// runtime needs is declared here and READ from the file - there is no
-	// built-in default in this header or in the code that uses it. Load()
-	// validates every required key and reports the missing ones; the host
-	// refuses to initialize when it returns false.
+	// The TYPED view of Resource/engine.yaml, plus the typed view of the
+	// subsystem documents (render.yaml, ui-native.yaml) validated ONCE by
+	// Resource/SubsystemConfig.cpp. Every business value the native runtime
+	// needs is declared here and READ from the files - there is no built-in
+	// default in this header or in the code that uses it. Load() validates every
+	// required engine.yaml key and reports the missing ones;
+	// LoadAndValidateSubsystemConfigs() fills Subsystem and reports every missing
+	// subsystem key at once. The host refuses to initialize when either fails.
 	//
 	// The managed modules read the same document through the VspConfig_* C ABI
 	// (Interop/Src/ConfigExport.cpp) - one file, one schema, both sides of the
@@ -34,16 +37,16 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 	struct WindowSettings
 	{
-		VspString sTitle;
-		VspString sClassNameSuffix;
+		String sTitle;
+		String sClassNameSuffix;
 		uint32 uWidth = 0;
 		uint32 uHeight = 0;
 	};
 
 	struct GraphicsSettings
 	{
-		VspString sBackend;
-		VspString sEngineName;
+		String sBackend;
+		String sEngineName;
 
 		// The three capacities the bindless texture array may be allocated with,
 		// smallest first, and the optional DIAGNOSTIC cap (0 = choose from the
@@ -91,7 +94,7 @@ namespace Vsp
 		bool bDefaultFreezeRotation = false;
 		bool bDefaultKinematic = false;
 
-		VspString sColliderDefaultShape;
+		String sColliderDefaultShape;
 		float fColliderHalfExtentX = 0.0f;
 		float fColliderHalfExtentY = 0.0f;
 		float fColliderHalfExtentZ = 0.0f;
@@ -134,9 +137,9 @@ namespace Vsp
 		bool bEnableConsole = false;
 		bool bEnableDebug = false;
 
-		VspString sFileExtension;
-		VspString sCrashFileSuffix;
-		VspString sTimeStampFormat;
+		String sFileExtension;
+		String sCrashFileSuffix;
+		String sTimeStampFormat;
 	};
 
 	// The SCRIPT BACKEND's settings: the .NET host layout and the managed
@@ -145,11 +148,17 @@ namespace Vsp
 	// type and member are named after the layer they configure.
 	struct ScriptBackendSettings
 	{
-		VspString sHostDirectoryName;
-		VspString sNetHostLibraryFileName;
-		VspString sBootstrapTypeName;
-		VspString sBootstrapMethodName;
+		String sHostDirectoryName;
+		String sNetHostLibraryFileName;
+		String sBootstrapTypeName;
+		String sBootstrapMethodName;
 		uint32 uBridgeFunctionCount = 0;
+
+		// The managed bridge's protocol revision (scripting.bridgeProtocolVersion).
+		// The host and the managed runtime exchange it at Initialize and refuse a
+		// mismatch, so a stale Engine.Managed.dll reports itself instead of being
+		// called with a contract it was not built against.
+		uint32 uBridgeProtocolVersion = 0;
 	};
 
 	struct RenderSettings
@@ -171,6 +180,106 @@ namespace Vsp
 		uint32 uResizeCursorGapMilliseconds = 0;
 	};
 
+	// -------------------------------------------------------------------------
+	// The subsystem documents: render.yaml and ui-native.yaml
+	// -------------------------------------------------------------------------
+	// These are the typed values Resource/SubsystemConfig.cpp parses and
+	// validates once, during EngineHost_Initialize, before any renderer or UI
+	// service is created. They live HERE (Core) rather than next to the validator
+	// because the modules that need them - RHI, VulkanRHI, Render, UI - all link
+	// Core, while RHI and VulkanRHI must not depend on Resource (Resource
+	// depends on RHI; a second edge would be a cycle). One validated read, one
+	// typed store, and a missing required key refuses the run instead of leaving
+	// a zero limit that silently disables a subsystem.
+	//
+	// ui.yaml has no native typed copy on purpose: its theme/text/widget values
+	// are read by managed code through the configuration ABI. The validator still
+	// checks every key that document is required to carry, so a broken ui.yaml is
+	// refused at startup rather than answered with zeros on first paint.
+	// -------------------------------------------------------------------------
+
+	// The typed view of Resource/render.yaml (the RHI/renderer's own policy).
+	// Every limit below is REQUIRED to be present and greater than zero: a
+	// zero limit is a renderer that records nothing, so the validator refuses it.
+	struct RenderLimits
+	{
+		// Frame command recording (rhi.*): the number of commands a frame may
+		// record and the per-draw/material constant slots it may set.
+		uint32 uMaxRecordedCommands = 0;
+		uint32 uMaxDrawConstantBufferCount = 0;
+		uint32 uMaxPipelineBuilderCount = 0;
+
+		// GPU memory blocks (rhi.gpuAllocator.*): the allocator's block policy.
+		uint32 uGpuAllocatorDefaultBlockBytes = 0;
+		uint32 uGpuAllocatorMinimumBlockBytes = 0;
+		uint32 uGpuAllocatorMaximumAutoBlockBytes = 0;
+
+		// Swapchain buffering (rhi.swapChain.preferredImageCount).
+		uint32 uPreferredSwapChainImageCount = 0;
+
+		// Physical-device ranking (rhi.deviceSelection.*). preferredDeviceName is
+		// allowed to be empty ("no name preference"); the KEY is still required.
+		bool bPreferDiscreteGpu = false;
+		String sPreferredDeviceName;
+
+		// The UI renderer's image ceilings (uiRenderer.*).
+		uint32 uUiMaxVertexCount = 0;
+		uint32 uUiMaxIndexCount = 0;
+
+		// Shadow distance used when a frame's camera gives none (shadows.*).
+		float fShadowFallbackRadius = 0.0f;
+	};
+
+	// The typed view of Resource/ui-native.yaml (the native UI's metrics and
+	// limits). The metrics that may legitimately be zero (paddings, width/height
+	// values, the Auto size mode) are presence-checked only; every CAPACITY is
+	// required to be greater than zero.
+	struct UiLimits
+	{
+		// -------- layout --------
+		float fDefaultPaddingLeft = 0.0f;
+		float fDefaultPaddingTop = 0.0f;
+		float fDefaultPaddingRight = 0.0f;
+		float fDefaultPaddingBottom = 0.0f;
+		float fDefaultSpacing = 0.0f;
+		uint32 uDefaultWidthMode = 0;
+		float fDefaultWidthValue = 0.0f;
+		uint32 uDefaultHeightMode = 0;
+		float fDefaultHeightValue = 0.0f;
+		uint32 uMaxWidgetCount = 0;
+		uint32 uLayoutTextPoolByteCount = 0;
+
+		// -------- draw list --------
+		uint32 uDrawListMaxCommandCount = 0;
+		uint32 uDrawListTextPoolByteCount = 0;
+
+		// -------- immediate-mode command buffer --------
+		uint32 uWidgetCommandMaxCommandCount = 0;
+		uint32 uWidgetCommandTextPoolByteCount = 0;
+
+		// -------- frame event queues --------
+		uint32 uMaxQueuedPointerEventCount = 0;
+		uint32 uMaxQueuedEventCount = 0;
+
+		// -------- font --------
+		uint32 uFontAtlasSize = 0;
+		float fFontMinimumPixelSize = 0.0f;
+		float fFontMaximumPixelSize = 0.0f;
+	};
+
+	// The two documents together, as the one validated object the rest of the
+	// engine reads.
+	struct SubsystemConfig
+	{
+		RenderLimits Render;
+		UiLimits Ui;
+
+		// True once LoadAndValidateSubsystemConfigs() accepted every document. A
+		// consumer that sees false is reading configuration the host should have
+		// refused to start on; it reports that instead of using zero limits.
+		bool bIsValidated = false;
+	};
+
 	class RUNTIME_API EngineSettings
 	{
 	public:
@@ -179,7 +288,7 @@ namespace Vsp
 
 		// Reads engine.yaml (already loaded into Config) and validates every
 		// required key. False names what is missing; the host refuses to run.
-		bool Load(const VspString& sFileName, VspString& outErrorText);
+		bool Load(const String& sFileName, String& outErrorText);
 
 		bool IsLoaded() const { return m_bIsLoaded; }
 
@@ -193,6 +302,13 @@ namespace Vsp
 		ScriptBackendSettings ScriptBackend;
 		RenderSettings Render;
 		AutomationSettings Automation;
+
+		// Filled by Resource/SubsystemConfig.cpp (LoadAndValidateSubsystemConfigs),
+		// NOT by Load(): engine.yaml and the subsystem documents have separate
+		// validators because they have separate owners and lifetimes. Valid after a
+		// successful LoadAndValidateSubsystemConfigs; the host refuses to run
+		// otherwise, so a consumer never sees the zero-initialized struct.
+		SubsystemConfig Subsystem;
 
 	private:
 		friend class EngineServices;

@@ -10,7 +10,7 @@
     would cost the whole demo.
 
     WHAT IT DOES
-      1. uses the HLSLCC.exe the CMake build staged (with the HLSLCCLib it links),
+      1. uses the HLSLCC.exe the solution staged (with the HLSLCCLib it links),
       2. compiles every .vsf the run ships - the game two and the engine six,
          INCLUDING SceneView.vsf, which the engine's built-in pipeline draws the
          scene with, and MultiviewProbe.vsf, which the multiview self-test draws
@@ -38,17 +38,16 @@ Write-AcceptanceSection "HLSLCC"
 
 if (-not $SkipBuild)
 {
-    # The compiler and its library are a CMake target now: the native tree is
-    # built once by CMake (see the repository CMakeLists.txt) and staged into the
-    # run directory with the engine. This script only checks what that build
-    # produced, so there is no legacy VCXPROJ/MSBuild step left to run here.
-    Write-Host "HLSLCC: using the compiler the CMake build staged in $runDirectory."
+    # The compiler and its library are two projects of VspEngine.slnx: the native
+    # tree is built once by the solution and staged into the run directory with
+    # the engine. This script only checks what that build produced.
+    Write-Host "HLSLCC: using the compiler the solution staged in $runDirectory."
 }
 
 $hlslccPath = Join-Path $runDirectory "HLSLCC.exe"
 if (-not (Test-Path $hlslccPath))
 {
-    Write-Host "HLSLCC.exe was not found in $runDirectory. Build the run tree first (CMake)." -ForegroundColor Red
+    Write-Host "HLSLCC.exe was not found in $runDirectory. Build VspEngine.slnx first." -ForegroundColor Red
     exit 1
 }
 

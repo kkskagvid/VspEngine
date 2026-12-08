@@ -3,7 +3,7 @@
 #include <cstdio>
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 #include "Core/Templates/ArrayList.h"
 
 namespace Vsp
@@ -28,7 +28,7 @@ namespace Vsp
 		virtual bool IsOpen() const { return true; }
 
 		// Writes the given text to the device.
-		virtual void Write(const VspString& sContent) = 0;
+		virtual void Write(const String& sContent) = 0;
 
 		// Pushes any buffered content out (no-op for unbuffered devices).
 		virtual void Flush() {}
@@ -38,7 +38,7 @@ namespace Vsp
 		// there is nothing left to save. A device that keeps its text in memory
 		// overrides this, which is what lets the fatal-exit path flush a RELEASE
 		// run's collected log without knowing which device it is.
-		virtual bool SaveToFile(const VspString& sFilePath) { (void)sFilePath; return false; }
+		virtual bool SaveToFile(const String& sFilePath) { (void)sFilePath; return false; }
 	};
 
 	// Writes into the debugger's output window (OutputDebugStringA).
@@ -46,7 +46,7 @@ namespace Vsp
 	{
 	public:
 		const char* GetDeviceName() const override { return "Debug"; }
-		void Write(const VspString& sContent) override;
+		void Write(const String& sContent) override;
 	};
 
 	// Writes to the process standard output stream.
@@ -54,34 +54,34 @@ namespace Vsp
 	{
 	public:
 		const char* GetDeviceName() const override { return "Console"; }
-		void Write(const VspString& sContent) override;
+		void Write(const String& sContent) override;
 		void Flush() override;
 	};
 
 	// Writes to a UTF-8 text file. Open() (re)opens the target path; a failed
 	// open leaves the device closed and writes are discarded.
 #pragma warning(push)
-#pragma warning(disable : 4251)   // VspString member: header-only template.
+#pragma warning(disable : 4251)   // String member: header-only template.
 	class RUNTIME_API FileOutputDevice : public OutputDevice
 	{
 	public:
 		FileOutputDevice() = default;
-		explicit FileOutputDevice(const VspString& sFilePath) { Open(sFilePath); }
+		explicit FileOutputDevice(const String& sFilePath) { Open(sFilePath); }
 
 		~FileOutputDevice() override { Close(); }
 
-		bool Open(const VspString& sFilePath);
+		bool Open(const String& sFilePath);
 		void Close();
 		bool IsOpen() const override { return m_pFile != nullptr; }
-		const VspString& GetFilePath() const { return m_FilePath; }
+		const String& GetFilePath() const { return m_FilePath; }
 
 		const char* GetDeviceName() const override { return "File"; }
-		void Write(const VspString& sContent) override;
+		void Write(const String& sContent) override;
 		void Flush() override;
 
 	private:
 		FILE* m_pFile = nullptr;
-		VspString m_FilePath;
+		String m_FilePath;
 	};
 #pragma warning(pop)
 
@@ -98,7 +98,7 @@ namespace Vsp
 	// was written just before it.
 	// -------------------------------------------------------------------------
 #pragma warning(push)
-#pragma warning(disable : 4251)   // VspString member: header-only template.
+#pragma warning(disable : 4251)   // String member: header-only template.
 	class RUNTIME_API MemoryOutputDevice : public OutputDevice
 	{
 	public:
@@ -106,13 +106,13 @@ namespace Vsp
 		static constexpr uint32 k_nDefaultCapacityBytes = 1u << 20;   // 1 MiB
 
 		const char* GetDeviceName() const override { return "Memory"; }
-		void Write(const VspString& sContent) override;
+		void Write(const String& sContent) override;
 
 		// Writes what has been collected to sFilePath. False when there is nothing
 		// to write or the file could not be opened.
-		bool SaveToFile(const VspString& sFilePath) override;
+		bool SaveToFile(const String& sFilePath) override;
 
-		const VspString& GetContent() const { return m_sContent; }
+		const String& GetContent() const { return m_sContent; }
 		bool IsEmpty() const { return m_sContent.IsEmpty(); }
 		void Clear() { m_sContent.Clear(); }
 
@@ -123,7 +123,7 @@ namespace Vsp
 		// Drops the oldest text until at most m_uCapacityBytes remain.
 		void TrimToCapacity();
 
-		VspString m_sContent;
+		String m_sContent;
 		uint32 m_uCapacityBytes = k_nDefaultCapacityBytes;
 	};
 #pragma warning(pop)
@@ -145,7 +145,7 @@ namespace Vsp
 		void RegisterDevice(OutputDevice* pDevice);
 		uint32 GetDeviceCount() const;
 		OutputDevice* GetDeviceAt(uint32 uIndex) const;
-		OutputDevice* FindDeviceByName(const VspString& sDeviceName) const;
+		OutputDevice* FindDeviceByName(const String& sDeviceName) const;
 
 	private:
 		// The registry in Core/EngineServices.h owns this service's storage and

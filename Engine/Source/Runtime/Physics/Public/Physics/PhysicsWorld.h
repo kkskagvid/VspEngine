@@ -4,7 +4,7 @@
 #include "Core/Templates/ArrayList.h"
 #include "Core/Math/Vector3.h"
 #include "Physics/CollisionDetection.h"
-#include "World/PhysicsTypes.h"
+#include "Resource/Scene/PhysicsTypes.h"
 
 namespace Vsp
 {
@@ -58,12 +58,30 @@ namespace Vsp
 	// The world owns no objects of its own: it is a service over Classes/Scene,
 	// and a collider or a body that was destroyed simply stops being gathered.
 	//
-	// DOCUMENTED SIMPLIFICATIONS of this first simulation step, so a reader knows
-	// where the model ends:
-	//   * contacts are resolved with LINEAR impulses only - a contact never
-	//     torques a body, so an object turns only through its angular velocity.
-	//     A resting box therefore cannot tip over, which is what keeps the demo's
-	//     spinning cube stable;
+	// BODY SPACE (M-07). A body is SIMULATED IN WORLD SPACE: the gather reads the
+	// body's world position and world rotation out of the transform's parent chain,
+	// the integrate step moves that world place, and WriteBodyTransform /
+	// WriteBodyRotation turn the result back into the LOCAL values a scene and a
+	// renderer read by applying the inverse of the parent's world transform. A body
+	// under a translated, rotated or scaled parent therefore falls straight down in
+	// the world instead of along the parent's own axes. A scene ROOT body has no
+	// chain to undo, so it is read and written in local space directly: that is
+	// exactly the values it always had, and it keeps the root path free of a matrix
+	// round trip.
+	//
+	// DOCUMENTED SIMPLIFICATIONS of this simulation step, so a reader knows where
+	// the model ends:
+	//   * a contact resolves ROTATION only when BOTH sides are dynamic bodies: the
+	//     impulse is then applied at the contact POINT, so two movable objects
+	//     exchange spin. A contact against static geometry (a level mesh, a
+	//     collider with no body) is resolved LINEARLY: the level cannot receive the
+	//     equal and opposite torque, and keeping those contacts linear is what
+	//     lets a body rest on the level without spinning itself awake (it is also
+	//     what keeps the demo's spinning cube stable on the ground plate);
+	//   * a body's angular inertia is the solid-sphere approximation of its
+	//     largest gathered collider, because a box's real inertia is a tensor and
+	//     this solver keeps one scalar per body. It bounds the response by the
+	//     body's size rather than reproducing its exact tensor;
 	//   * a mesh collider is level geometry: mesh-against-mesh pairs have no
 	//     narrowphase and are counted in uSkippedPairCount instead;
 	//   * the broadphase is a plain sweep over all pairs, which is right for the
@@ -196,6 +214,17 @@ namespace Vsp
 			float fAngularDrag = 0.0f;
 			float fRestingSeconds = 0.0f;
 
+			// Inertia about the body's own centre: the sum of the gathered
+			// colliders' approximations (fBodyInertia) and its reciprocal, which is
+			// what the contact response multiplies an angular impulse by. Zero means
+			// the body takes no torque (no collider, no mass, or a frozen rotation).
+			float fBodyInertia = 0.0f;
+			float fInverseInertia = 0.0f;
+
+			// True when the transform has a live parent, i.e. the values above are in
+			// WORLD space and the write-back goes through the parent chain.
+			bool bHasParent = false;
+
 			bool bUseGravity = true;
 			bool bIsKinematic = false;
 			bool bFreezeRotation = false;
@@ -242,8 +271,24 @@ namespace Vsp
 		void FinishBodies(float fDeltaSeconds);
 
 		// Writes a body's place into the transform it drives. Called as soon as a
-		// position changes, so a later collider lookup sees where the body is.
+		// position changes, so a later collider lookup sees where the body is. A
+		// body under a parent is integrated in world space and written back through
+		// the parent's world-to-local matrix (M-07).
 		void WriteBodyTransform(const BodyState& state);
+
+		// Writes a body's rotation into the transform it drives, through the parent
+		// chain for a parented body and directly for a root; a body with frozen
+		// rotation keeps the rotation it was given.
+		void WriteBodyRotation(const BodyState& state);
+
+		// True when the transform belongs to a game object with a live parent, i.e.
+		// the body has to be gathered and written in world space.
+		bool DoesTransformHaveParent(NativeObjectHandle uTransformHandle) const;
+
+		// Derives each body's fInverseInertia from the colliders gathered this step.
+		// A body with no collider keeps an inertia of zero, which turns the angular
+		// response off for it exactly as before this contract existed.
+		void FinishBodyInertia();
 
 		// The state of one collider, by handle; an empty state when the step did
 		// not gather it.

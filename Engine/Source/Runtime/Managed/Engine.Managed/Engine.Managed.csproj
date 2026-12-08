@@ -13,7 +13,7 @@
       Engine.Managed.dll is the managed base library and the ONLY assembly that
       declares DllImport: every native export the engine's wrapper layer calls is
       declared here. They all bind to the intermediate SCRIPT BACKEND C ABI - the
-      native side Runtime/ScriptBackend owns and Runtime/Interop implements - and
+      native side Runtime/ScriptBackend owns and implements - and
       to the single dynamic library the engine builds, "EngineHost". The UI
       wrapper (Engine.Managed.UI) reaches those declarations across the assembly
       boundary rather than declaring its own - that is what makes "no DllImport
@@ -39,12 +39,30 @@
       folder the runtime loads shaders from. HLSLCC turns them into the container
       the engine reads.
 
-      The step is skipped (without failing the build) while HLSLCC.exe has not been
-      built yet, so the build works in any project order.
+      THE STEP IS PART OF THE BUILD. HLSLCC.vcxproj is a build dependency of this
+      project in VspEngine.slnx, so the compiler exists by the time this runs. A
+      compiler error now FAILS the build instead of leaving a run directory with
+      no .vsfo - the failure that used to surface as an empty window at run time.
+      The assertion below fails the build when a .vsf source has no container.
+
+      The explicit opt-out for a docs-only build is -p:VspSkipShaderCompilation=true;
+      a normal build must not use it.
     -->
-    <Target Name="CompileEngineShaders" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
-        <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(EngineRoot)Tools\Build\CompileShaders.ps1&quot; -ShaderSourceDirectory &quot;$(EngineRoot)Resources\Shaders\Runtime&quot; -OutputDirectory &quot;$(EngineBinariesRoot)Shaders&quot;"
-              ContinueOnError="true" />
+    <Target Name="CompileEngineShaders" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true' and '$(VspSkipShaderCompilation)' != 'true'">
+        <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(EngineRoot)Tools\Build\CompileShaders.ps1&quot; -ShaderSourceDirectory &quot;$(EngineRoot)Resources\Shaders\Runtime&quot; -OutputDirectory &quot;$(EngineBinariesRoot)Shaders&quot;" />
+    </Target>
+
+    <!--
+      THE POST-BUILD ARTIFACT ASSERTION: every .vsf the engine ships must have
+      produced its .vsfo container in the run directory's Shaders folder. A
+      successful build that shipped no shaders is exactly what this blocks.
+    -->
+    <Target Name="AssertEngineShaderArtifacts" AfterTargets="CompileEngineShaders" Condition="'$(DesignTimeBuild)' != 'true' and '$(VspSkipShaderCompilation)' != 'true'">
+        <ItemGroup>
+            <EngineShaderSource Include="$(EngineRoot)Resources\Shaders\Runtime\**\*.vsf" />
+        </ItemGroup>
+        <Error Condition="!Exists('$(EngineBinariesRoot)Shaders\%(EngineShaderSource.Filename).vsfo')"
+               Text="The engine shader '%(EngineShaderSource.Identity)' produced no .vsfo container in $(EngineBinariesRoot)Shaders. Shader compilation is part of the build; set VspSkipShaderCompilation=true only for a docs-only build." />
     </Target>
 
 </Project>

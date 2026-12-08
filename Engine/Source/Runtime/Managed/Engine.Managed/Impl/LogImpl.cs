@@ -20,21 +20,20 @@ namespace VspEngine
 		/// The native library every declaration below binds to. Each module names it
 		/// itself, so a module is read - and compiled - on its own.
 		/// </summary>
-		private const string LibraryName = "EngineHost";
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspLog_Message([MarshalAs(UnmanagedType.LPUTF8Str)] string message);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspLog_Debug([MarshalAs(UnmanagedType.LPUTF8Str)] string message);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspLog_Info([MarshalAs(UnmanagedType.LPUTF8Str)] string message);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspLog_Warning([MarshalAs(UnmanagedType.LPUTF8Str)] string message);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspLog_Error([MarshalAs(UnmanagedType.LPUTF8Str)] string message);
 	}
 }

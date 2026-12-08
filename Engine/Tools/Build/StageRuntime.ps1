@@ -4,9 +4,8 @@
 
 .DESCRIPTION
     This script is the single implementation of the run-directory staging step.
-    CMake/StageRuntime.cmake is a thin wrapper that calls it, and the Visual
-    Studio build calls it from EngineHost.vcxproj's post-build step, so both
-    build systems stage exactly the same tree.
+    The Visual Studio build calls it from Engine.Native.vcxproj's post-build step,
+    so every build stages exactly the same tree.
 
     Content staged into -RunDirectory (every source is OPTIONAL; a missing
     source produces a note instead of a failure):
@@ -29,7 +28,7 @@
 
     Two source trees stage into Config/ and Locales/; when both provide a file
     with the same name the later tree wins (Assembly content overrides the
-    engine's defaults), which is the copy order the CMake file always used.
+    engine's defaults), which is the copy order staging has always used.
 
     The pre-YAML JSON configuration documents are removed from the run
     directory: the exact legacy name list below, plus every *.json in the
@@ -63,12 +62,9 @@
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Build\StageRuntime.ps1 -RepositoryRoot . -RunDirectory Engine\Binaries\Debug -Configuration Debug
 
-.EXAMPLE
-    cmake -DENGINE_RUN_DIR=Engine\Binaries\Debug -DENGINE_SOURCE_DIR=. -DCONFIG=Debug -P CMake\StageRuntime.cmake
-
 .NOTES
-    Keep this script and CMake/StageRuntime.cmake in sync: the CMake file only
-    forwards its -D arguments to this script.
+    This script is the ONLY implementation of the staging step: there is no
+    second copy of the copy plan to keep in sync.
 #>
 [CmdletBinding()]
 param(
@@ -90,7 +86,7 @@ $script:keptFileCount = 0
 $script:removedDocumentCount = 0
 
 # destination path -> @{ Source; Destination; Tree } ; a later tree overrides an
-# earlier one for the same destination, exactly like the CMake file's copy order.
+# earlier one for the same destination, exactly the staging copy order.
 $script:stagePlan = @{}
 $script:stageTreeDestinations = @{}
 $script:stageTreeOrder = New-Object System.Collections.ArrayList
@@ -363,6 +359,18 @@ try {
     )
     foreach ($legacyDocument in $legacyDocuments) {
         Remove-LegacyDocument -Path (Join-Path $runDirectory $legacyDocument)
+    }
+
+    # launch.yaml: DELETED configuration (M-13, GAP-02). The Resource tree above is
+    # staged whole, so there is no file entry to remove any more - but a run
+    # directory staged BEFORE the removal still carries a copy, and a deployment
+    # could keep editing a document nothing reads. This is the staging-side half of
+    # the deletion: the stale copy is removed from the run directory.
+    $deadLaunchConfigurationPath = Join-Path $runDirectory "Resource\launch.yaml"
+    if (Test-Path -LiteralPath $deadLaunchConfigurationPath -PathType Leaf) {
+        Remove-Item -LiteralPath $deadLaunchConfigurationPath -Force
+        $script:removedDocumentCount++
+        Write-StageMessage "removed the dead configuration document '$deadLaunchConfigurationPath'."
     }
 
     $configurationDirectories = @(

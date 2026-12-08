@@ -20,30 +20,26 @@ namespace VspEngine
 		/// The native library every declaration below binds to. Each module names it
 		/// itself, so a module is read - and compiled - on its own.
 		/// </summary>
-		private const string LibraryName = "EngineHost";
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspResource_SetRoot(string rootUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspResource_Exists(string resourceNameUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern ulong VspResource_GetByteSize(string resourceNameUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspResource_Delete(string resourceNameUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspResource_CreateDirectory(string resourceNameUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspResource_LoadText(string resourceNameUtf8, byte[] bufferUtf8, int bufferCapacityBytes);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspResource_SaveText(string resourceNameUtf8, string textUtf8);
-
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-		internal static extern int VspResource_RunSelfTest(byte[] bufferUtf8, int bufferCapacityBytes);
 	}
 }

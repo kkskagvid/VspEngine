@@ -39,9 +39,9 @@ function Get-RepositoryRoot
     return (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
 }
 
-# The tree a build fills. Empty means the standard build tree: CMake stages the
-# native runtime (EngineHost.dll, the Launch executables) and the managed build
-# stages its assemblies and content in Engine/Binaries/<Configuration>.
+# The tree a build fills. Empty means the standard build tree: the Visual Studio
+# build stages the native runtime (Engine.Native.dll, the Launch executables) and the
+# managed projects stage their assemblies and content in Engine/Binaries/<Configuration>.
 function Resolve-OutputRoot([string]$outputRoot, [string]$repositoryRoot)
 {
     if (-not $outputRoot)
@@ -63,12 +63,13 @@ function Get-RunDirectory([string]$outputRoot, [string]$configuration, [string]$
 # ---------------------------------------------------------------------------
 # Building
 # ---------------------------------------------------------------------------
-# There is no MSBuild solution any more. The managed modules are SDK-style
-# projects under Engine/Source/Runtime/Managed (and Assembly/ for the game) and
-# are built with the .NET SDK; the native runtime (EngineHost.dll, the Launch
-# executables, HLSLCC and VspBuildTool) is built by CMake into the same run
-# directory. An acceptance script therefore BUILDS THE MANAGED PROJECTS and
-# CHECKS WHAT THE BUILD TREE ALREADY HOLDS for the native side.
+# VspEngine.slnx plus MSBuild/VspEngine.props IS the build description: the
+# solution builds the native runtime (Engine.Native.dll, the Launch executables,
+# HLSLCC and VspBuildTool) and the SDK-style managed projects under
+# Engine/Source/Runtime/Managed, Engine/Source/Programs and Engine/Source/Tests (and Assembly/ for the game) into the same run
+# directory. An acceptance script BUILDS THE MANAGED PROJECTS through the .NET
+# SDK on top of that tree and CHECKS WHAT THE BUILD TREE ALREADY HOLDS for the
+# native side.
 
 # Builds one MANAGED project into the run directory. The project's own
 # Managed.Build.props stages its assembly (and the assemblies it references) into
@@ -87,8 +88,8 @@ function Invoke-ManagedProjectBuild
     # a multi-process MSBuild starts worker nodes that talk to the main process over
     # named pipes, and the sandbox this project runs in refuses those pipes, so a
     # nested-node build fails with MSB4276 (SDK resolver unavailable) and zero
-    # compiler errors. CMake/Managed.cmake documents the same limitation for its
-    # own dotnet invocations; an in-process build needs none of those pipes.
+    # compiler errors. The build tool's own dotnet invocations hit the same
+    # limitation; an in-process build needs none of those pipes.
     & dotnet build $ProjectPath -c $Configuration ("-p:EngineBinariesRoot=" + $RunDirectory + "\") -m:1 /v:m /nologo
     if ($LASTEXITCODE -ne 0)
     {

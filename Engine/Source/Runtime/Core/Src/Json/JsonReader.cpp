@@ -39,7 +39,7 @@ namespace Vsp
 		m_dNumber = dValue;
 	}
 
-	void JsonValue::SetString(const VspString& sValue)
+	void JsonValue::SetString(const String& sValue)
 	{
 		SetNull();
 		m_eType = Type::String;
@@ -67,7 +67,7 @@ namespace Vsp
 		return m_Elements.Add(JsonValue());
 	}
 
-	JsonValue& JsonValue::AddMember(const VspString& sMemberName)
+	JsonValue& JsonValue::AddMember(const String& sMemberName)
 	{
 		m_eType = Type::Object;
 		m_MemberNames.Add(sMemberName);
@@ -80,9 +80,9 @@ namespace Vsp
 		return (uIndex < m_Elements.GetSize()) ? m_Elements[uIndex] : s_NullValue;
 	}
 
-	const VspString& JsonValue::GetMemberName(uint32 uIndex) const
+	const String& JsonValue::GetMemberName(uint32 uIndex) const
 	{
-		static const VspString s_EmptyName;
+		static const String s_EmptyName;
 		return (uIndex < m_MemberNames.GetSize()) ? m_MemberNames[uIndex] : s_EmptyName;
 	}
 
@@ -156,12 +156,12 @@ namespace Vsp
 		return (pMember->m_dNumber >= 0.0) ? pMember->GetUInt32() : uFallback;
 	}
 
-	VspString JsonValue::GetMemberString(const char* pMemberName, const char* pFallback) const
+	String JsonValue::GetMemberString(const char* pMemberName, const char* pFallback) const
 	{
 		const JsonValue* pMember = FindMember(pMemberName);
 		return (pMember != nullptr && pMember->m_eType == Type::String)
 			? pMember->m_sText
-			: VspString(pFallback);
+			: String(pFallback);
 	}
 
 	// -------------------------------------------------------------------------
@@ -187,7 +187,7 @@ namespace Vsp
 			bool ParseValue(JsonValue& outValue, uint32 uDepth);
 			bool ParseObject(JsonValue& outValue, uint32 uDepth);
 			bool ParseArray(JsonValue& outValue, uint32 uDepth);
-			bool ParseString(VspString& outText);
+			bool ParseString(String& outText);
 			bool ParseNumber(JsonValue& outValue);
 			bool ParseLiteral(const char* pLiteral);
 			bool Fail(const char* pMessage, std::string& outErrorText);
@@ -229,7 +229,7 @@ namespace Vsp
 			return true;
 		}
 
-		bool JsonParser::ParseString(VspString& outText)
+		bool JsonParser::ParseString(String& outText)
 		{
 			if (*m_pCursor != '"')
 			{
@@ -283,7 +283,7 @@ namespace Vsp
 			}
 			++m_pCursor;
 
-			outText = VspString(sText);
+			outText = String(sText);
 			return true;
 		}
 
@@ -325,7 +325,7 @@ namespace Vsp
 			{
 				SkipWhitespace();
 
-				VspString sMemberName;
+				String sMemberName;
 				if (!ParseString(sMemberName))
 				{
 					return false;
@@ -413,7 +413,7 @@ namespace Vsp
 
 			case '"':
 			{
-				VspString sText;
+				String sText;
 				if (!ParseString(sText))
 				{
 					return false;
@@ -461,7 +461,7 @@ namespace Vsp
 		}
 	}
 
-	bool JsonReader::Parse(const char* pTextUtf8, JsonValue& outRoot, VspString& outErrorText)
+	bool JsonReader::Parse(const char* pTextUtf8, JsonValue& outRoot, String& outErrorText)
 	{
 		outErrorText = nullptr;
 		if (pTextUtf8 == nullptr)
@@ -474,13 +474,13 @@ namespace Vsp
 		std::string sErrorText;
 		if (!parser.Parse(sErrorText))
 		{
-			outErrorText = VspString(sErrorText);
+			outErrorText = String(sErrorText);
 			return false;
 		}
 		return true;
 	}
 
-	bool JsonReader::ParseFile(const VspString& sFilePath, JsonValue& outRoot, VspString& outErrorText)
+	bool JsonReader::ParseFile(const String& sFilePath, JsonValue& outRoot, String& outErrorText)
 	{
 		outErrorText = nullptr;
 

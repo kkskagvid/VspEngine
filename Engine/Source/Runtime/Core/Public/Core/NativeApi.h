@@ -15,14 +15,14 @@ namespace Vsp
 
 	// Loads the dynamic library at the given path; nullptr on failure (the
 	// error is already logged).
-	inline void* LoadNativeLibrary(const VspString& sFilePath)
+	inline void* LoadNativeLibrary(const String& sFilePath)
 	{
 		return PlatformMisc::LoadDynamicLibrary(sFilePath);
 	}
 
 	// Resolves an exported function by name; nullptr when the export is
 	// missing.
-	inline void* GetNativeProcAddress(void* pLibraryHandle, const VspString& sFunctionName)
+	inline void* GetNativeProcAddress(void* pLibraryHandle, const String& sFunctionName)
 	{
 		return PlatformMisc::GetDynamicLibraryFunction(pLibraryHandle, sFunctionName.GetData());
 	}

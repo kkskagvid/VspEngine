@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    ScriptBackend - the ONE script boundary of the runtime: the engine-facing script API, the .NET hosting
+    that bootstraps CoreCLR through nethost/hostfxr (Src/CSharp/Host) and the flat C exports, adapters and
+    script-instance/scene binding the managed side calls (Src/CSharp/Exports).
+
+    The C# hosting and the export sources are grouped here because they are two halves of the same ABI; the
+    DOMAIN operations they reach stay in their owning libraries. The host links this archive with
+    /WHOLEARCHIVE so the P/Invoke-only exports survive a Release link.
+  -->
+
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{7BFE36DE-BE24-D980-4034-77A795E27C62}</ProjectGuid>
+    <RootNamespace>VspScriptBackend</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>ENGINE_ENABLE_PROFILER=1;U_STATIC_IMPLEMENTATION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(VspRuntimeRoot)ScriptBackend\Public;$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)Resource\Public;$(VspRuntimeRoot)RHI\Public;$(VspRuntimeRoot)Renderer\Public;$(VspRuntimeRoot)Physics\Public;$(VspThirdPartyRoot)FreeType2\freetype-2.14.3\include;$(VspThirdPartyRoot)dotnet\runtime10.0.10;$(VspThirdPartyRoot)ICU\icu4c-77_1\include;$(VspThirdPartyRoot)fmt\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <ClCompile Include="Src\CSharp\Exports\AssetExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\CameraExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\ConfigExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\Cursor.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\DirectionalLightExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\I18NExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\Input.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\Interop.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\MathExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\MeshExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\NativeExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\PathsExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\PhysicsExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\ProfilerExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\ResourceExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\RhiExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\SceneExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\ScriptHost.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\TextExport.cpp" />
+    <ClCompile Include="Src\CSharp\Exports\UiExport.cpp" />
+    <ClCompile Include="Src\CSharp\Host\DotnetHost.cpp" />
+    <ClCompile Include="Src\ScriptBackend.cpp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ClInclude Include="Public\ScriptBackend\BridgeFunctions.h" />
+    <ClInclude Include="Public\ScriptBackend\Cursor.h" />
+    <ClInclude Include="Public\ScriptBackend\DotnetHost.h" />
+    <ClInclude Include="Public\ScriptBackend\Input.h" />
+    <ClInclude Include="Public\ScriptBackend\Interop.h" />
+    <ClInclude Include="Public\ScriptBackend\InteropExport.h" />
+    <ClInclude Include="Public\ScriptBackend\ManagedScript.h" />
+    <ClInclude Include="Public\ScriptBackend\ScriptBackend.h" />
+    <ClInclude Include="Public\ScriptBackend\ScriptHost.h" />
+    <ClInclude Include="Public\ScriptBackend\ScriptTypes.h" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\Core.vcxproj">
+      <Project>{39EB890A-96A4-1FCA-4255-BC8C17235E90}</Project>
+      <!-- Build ORDER only: the link line is explicit, so a referenced library is not
+           injected a second time. -->
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\Resource\Resource.vcxproj">
+      <Project>{43ABC41D-0C21-D8B5-C378-9B991A82282A}</Project>
+      <!-- Build ORDER only: the link line is explicit, so a referenced library is not
+           injected a second time. -->
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\RHI\RHI.vcxproj">
+      <Project>{C510F48C-D8AC-89A8-E6AA-45B096DF9021}</Project>
+      <!-- Build ORDER only: the link line is explicit, so a referenced library is not
+           injected a second time. -->
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\Renderer\Renderer.vcxproj">
+      <Project>{8116D6E7-231B-D2D9-B159-B813DA94B180}</Project>
+      <!-- Build ORDER only: the link line is explicit, so a referenced library is not
+           injected a second time. -->
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\Physics\Physics.vcxproj">
+      <Project>{FB167178-3186-1E60-B634-21984133154E}</Project>
+      <!-- Build ORDER only: the link line is explicit, so a referenced library is not
+           injected a second time. -->
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

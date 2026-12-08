@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- The folders Visual Studio shows for RHI: a mirror of the source tree. -->
+  <ItemGroup>
+    <Filter Include="Internal\RHI\Vulkan">
+      <UniqueIdentifier>{F6CD72CE-C052-4E54-9C13-CEDBAC006374}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\RHI">
+      <UniqueIdentifier>{2EC23C7C-FCF9-D257-EAAA-CE56B385E8E4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src">
+      <UniqueIdentifier>{07F6B7DF-4133-043F-9E52-FC2626EC98AA}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Rhi">
+      <UniqueIdentifier>{8CCA4774-3642-E271-3944-762FEA7A5821}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Vulkan">
+      <UniqueIdentifier>{69F696EC-22D0-94ED-1078-DFC6D6EDAD3B}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Src\Rhi\GraphicsBackendFactory.cpp">
+      <Filter>Src\Rhi</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Rhi\RenderCore.cpp">
+      <Filter>Src\Rhi</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ShaderBindings.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Vulkan\VulkanBuffer.cpp">
+      <Filter>Src\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Vulkan\VulkanDescriptors.cpp">
+      <Filter>Src\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Vulkan\VulkanDevice.cpp">
+      <Filter>Src\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Vulkan\VulkanGpuAllocator.cpp">
+      <Filter>Src\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Vulkan\VulkanImage.cpp">
+      <Filter>Src\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Vulkan\VulkanInstance.cpp">
+      <Filter>Src\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Vulkan\VulkanPipeline.cpp">
+      <Filter>Src\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Vulkan\VulkanRenderer.cpp">
+      <Filter>Src\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Vulkan\VulkanRenderTarget.cpp">
+      <Filter>Src\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Vulkan\VulkanRHI.cpp">
+      <Filter>Src\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Vulkan\VulkanSwapChain.cpp">
+      <Filter>Src\Vulkan</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Internal\RHI\Vulkan\VulkanBuffer.h">
+      <Filter>Internal\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\RHI\Vulkan\VulkanDescriptors.h">
+      <Filter>Internal\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\RHI\Vulkan\VulkanDevice.h">
+      <Filter>Internal\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\RHI\Vulkan\VulkanGpuAllocator.h">
+      <Filter>Internal\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\RHI\Vulkan\VulkanImage.h">
+      <Filter>Internal\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\RHI\Vulkan\VulkanInstance.h">
+      <Filter>Internal\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\RHI\Vulkan\VulkanPipeline.h">
+      <Filter>Internal\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\RHI\Vulkan\VulkanRenderer.h">
+      <Filter>Internal\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\RHI\Vulkan\VulkanRenderTarget.h">
+      <Filter>Internal\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\RHI\Vulkan\VulkanRHI.h">
+      <Filter>Internal\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\RHI\Vulkan\VulkanSwapChain.h">
+      <Filter>Internal\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\RHI\GpuAllocator.h">
+      <Filter>Public\RHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\RHI\GraphicsBackendFactory.h">
+      <Filter>Public\RHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\RHI\IGraphics.h">
+      <Filter>Public\RHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\RHI\RenderCore.h">
+      <Filter>Public\RHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\RHI\RhiTypes.h">
+      <Filter>Public\RHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\RHI\ShaderBindings.h">
+      <Filter>Public\RHI</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

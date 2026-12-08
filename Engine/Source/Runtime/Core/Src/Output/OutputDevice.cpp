@@ -15,7 +15,7 @@ namespace Vsp
 	// DebugOutputDevice
 	// =========================================================================
 
-	void DebugOutputDevice::Write(const VspString& sContent)
+	void DebugOutputDevice::Write(const String& sContent)
 	{
 		PlatformMisc::WriteToDebugOutput(sContent.GetData());
 	}
@@ -24,7 +24,7 @@ namespace Vsp
 	// ConsoleOutputDevice
 	// =========================================================================
 
-	void ConsoleOutputDevice::Write(const VspString& sContent)
+	void ConsoleOutputDevice::Write(const String& sContent)
 	{
 		fwrite(sContent.GetData(), 1, sContent.GetByteLength(), stdout);
 	}
@@ -38,7 +38,7 @@ namespace Vsp
 	// FileOutputDevice
 	// =========================================================================
 
-	bool FileOutputDevice::Open(const VspString& sFilePath)
+	bool FileOutputDevice::Open(const String& sFilePath)
 	{
 		Close();
 
@@ -74,7 +74,7 @@ namespace Vsp
 		}
 	}
 
-	void FileOutputDevice::Write(const VspString& sContent)
+	void FileOutputDevice::Write(const String& sContent)
 	{
 		if (m_pFile != nullptr)
 		{
@@ -118,13 +118,13 @@ namespace Vsp
 		m_sContent = m_sContent.GetSubString(nExcessByteCount, m_uCapacityBytes);
 	}
 
-	void MemoryOutputDevice::Write(const VspString& sContent)
+	void MemoryOutputDevice::Write(const String& sContent)
 	{
 		m_sContent.Append(sContent);
 		TrimToCapacity();
 	}
 
-	bool MemoryOutputDevice::SaveToFile(const VspString& sFilePath)
+	bool MemoryOutputDevice::SaveToFile(const String& sFilePath)
 	{
 		if (m_sContent.IsEmpty())
 		{
@@ -204,7 +204,7 @@ namespace Vsp
 		return m_Devices[uIndex];
 	}
 
-	OutputDevice* OutputDeviceRegistry::FindDeviceByName(const VspString& sDeviceName) const
+	OutputDevice* OutputDeviceRegistry::FindDeviceByName(const String& sDeviceName) const
 	{
 		for (size_t nIndex = 0; nIndex < m_Devices.GetSize(); ++nIndex)
 		{

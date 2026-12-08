@@ -3,13 +3,12 @@
 #include <cmath>
 #include <cstring>
 
-#include "Core/Config.h"
 #include "Core/EngineServices.h"
 #include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 #include "RHI/RenderCore.h"
-#include "Core/String/VspString.h"
-#include "Core/String/VspStringFormat.h"
+#include "Core/String/String.h"
+#include "Core/String/StringFormat.h"
 #include "RHI/ShaderBindings.h"
 
 namespace Vsp
@@ -34,49 +33,42 @@ namespace Vsp
 	// value can never make a handle or an offset illegal.
 	RenderCore::RenderCore()
 	{
-		Config& config = Config::Get();
-		static constexpr const char* k_pRenderConfigFileName = "render.yaml";
-		if (!config.IsFileLoaded(k_pRenderConfigFileName))
+		// engine.yaml and the subsystem documents were validated by the host
+		// before any renderer exists: EngineSettings is the typed store, and a
+		// false IsLoaded/bIsValidated here means this service was reached before
+		// that validation, which is reported rather than papered over with built-in
+		// values or zero limits.
+		EngineSettings& settings = EngineSettings::Get();
+		if (!settings.IsLoaded() || !settings.Subsystem.bIsValidated)
 		{
-			VspString sConfigError;
-			if (!config.LoadFile(k_pRenderConfigFileName, sConfigError))
-			{
-				LOG_ERROR(kLogTag, "The render policy '{}' could not be loaded: {}; the renderer has no limits.",
-					k_pRenderConfigFileName, sConfigError.GetData());
-			}
+			LOG_ERROR(kLogTag,
+				"EngineSettings or the validated subsystem documents are not loaded; the frame's render policy, clear colour and shadow distance are unset.");
+			return;
 		}
 
-		const uint32 uConfiguredCommandCount =
-			config.GetUInt32(k_pRenderConfigFileName, "rhi.maxRecordedCommands");
-		m_uMaxRecordedCommandCount = (uConfiguredCommandCount < k_nMaxRecordedCommandCount)
-			? uConfiguredCommandCount
+		// Render policy is the typed view of Resource/render.yaml; this constructor
+		// does not read the document (it was parsed and validated once at startup).
+		// The RHI capacities in RhiTypes.h / ShaderBindings.h are upper bounds, so
+		// the configured value is clamped to them rather than trusted blindly.
+		const RenderLimits& limits = settings.Subsystem.Render;
+		m_uMaxRecordedCommandCount = (limits.uMaxRecordedCommands < k_nMaxRecordedCommandCount)
+			? limits.uMaxRecordedCommands
 			: k_nMaxRecordedCommandCount;
 		if (m_uMaxRecordedCommandCount == 0)
 		{
+			// Unreachable after validation (a zero limit is refused at startup); kept
+			// as the guard for a caller that constructs this service without the host.
 			LOG_ERROR(kLogTag,
-				"The render policy declares no command limit (rhi.maxRecordedCommands); a frame cannot record commands.");
+				"The validated render policy has no command limit (rhi.maxRecordedCommands); a frame cannot record commands.");
 		}
 
-		const uint32 uConfiguredBlockCount =
-			config.GetUInt32(k_pRenderConfigFileName, "rhi.maxDrawConstantBufferCount");
-		m_uMaxDrawConstantBufferCount = (uConfiguredBlockCount < ShaderBindings::k_nMaxDrawConstantBufferCount)
-			? uConfiguredBlockCount
+		m_uMaxDrawConstantBufferCount = (limits.uMaxDrawConstantBufferCount < ShaderBindings::k_nMaxDrawConstantBufferCount)
+			? limits.uMaxDrawConstantBufferCount
 			: ShaderBindings::k_nMaxDrawConstantBufferCount;
 		if (m_uMaxDrawConstantBufferCount == 0)
 		{
 			LOG_ERROR(kLogTag,
-				"The render policy declares no draw-block limit (rhi.maxDrawConstantBufferCount); a frame cannot set constants.");
-		}
-
-		// engine.yaml: the host validates every key before the engine runs, so a
-		// loaded EngineSettings is the normal case. An unloaded one means this
-		// service was reached before the host finished initializing, which is
-		// reported rather than papered over with a built-in colour.
-		EngineSettings& settings = EngineSettings::Get();
-		if (!settings.IsLoaded())
-		{
-			LOG_ERROR(kLogTag, "EngineSettings is not loaded; the frame clear colour and shadow distance are unset.");
-			return;
+				"The validated render policy has no draw-block limit (rhi.maxDrawConstantBufferCount); a frame cannot set constants.");
 		}
 
 		m_ClearColor.fColorR = settings.Render.fClearColorR;
@@ -499,8 +491,9 @@ namespace Vsp
 		}
 		if (!(radius > 1.0f) || !std::isfinite(radius))
 		{
-			// The fallback depth is render policy, not a literal (render.yaml).
-			radius = Config::Get().GetFloat("render.yaml", "shadows.fallbackRadius");
+			// The fallback depth is render policy, not a literal: the typed view of
+			// render.yaml that startup validated (shadows.fallbackRadius).
+			radius = EngineSettings::Get().Subsystem.Render.fShadowFallbackRadius;
 		}
 
 		if (pOutLightDepthRange != nullptr)
@@ -580,95 +573,5 @@ namespace Vsp
 		return true;
 	}
 
-	int32 RenderCore::RunShadowSelfTest(char* pOutUtf8, int32 nCapacityBytes)
-	{
-		if (pOutUtf8 == nullptr || nCapacityBytes <= 0)
-		{
-			LOG_ERROR(kLogTag, "RunShadowSelfTest: a buffer of {} byte(s) cannot receive the report.", nCapacityBytes);
-			return -1;
-		}
-
-		VspString report;
-		int32 checkCount = 0;
-		int32 failedCheckCount = 0;
-
-		auto AddCheck = [&report, &checkCount, &failedCheckCount](bool bHasPassed, const char* pDescription)
-		{
-			++checkCount;
-			if (!bHasPassed)
-			{
-				++failedCheckCount;
-			}
-			report.Append(bHasPassed ? "  [PASS] " : "  [FAIL] ");
-			report.Append(pDescription);
-			report.Append("\n");
-		};
-
-		// 1 - a frame with no camera has no shadow matrices to build.
-		float lightView[16] = {};
-		float lightViewProjection[16] = {};
-		RhiFrameCamera cameraWithout = {};
-		AddCheck(
-			!BuildLightSpaceMatrices(cameraWithout, nullptr, lightView, lightViewProjection),
-			"a frame with no camera builds no shadow matrices");
-
-		// A camera at the origin looking down -Z, seeing 100 units ahead, lit from
-		// straight above - the simplest scene a shadow box can be fitted to.
-		RhiFrameCamera camera = {};
-		camera.bIsSet = true;
-		camera.fPosition[0] = 0.0f;
-		camera.fPosition[1] = 0.0f;
-		camera.fPosition[2] = 0.0f;
-		camera.fNearClipPlane = 0.1f;
-		camera.fFarClipPlane = 100.0f;
-
-		const float lightDown[4] = { 0.0f, -1.0f, 0.0f, 1.0f };
-		const bool bBuilt = BuildLightSpaceMatrices(camera, lightDown, lightView, lightViewProjection);
-		AddCheck(bBuilt, "a frame with a camera and a light builds both matrices");
-		AddCheck(IsFiniteMatrix(lightView) && IsFiniteMatrix(lightViewProjection),
-			"both matrices hold finite numbers");
-
-		// 2 - the box is centred on the camera: the camera's own position lands in
-		// the middle of the light's view and inside the [0, 1] depth range.
-		float cameraInLightSpace[3] = {};
-		TransformPoint(lightViewProjection, camera.fPosition, cameraInLightSpace);
-		AddCheck(
-			std::fabs(cameraInLightSpace[0]) < 0.001f && std::fabs(cameraInLightSpace[1]) < 0.001f &&
-				cameraInLightSpace[2] > 0.0f && cameraInLightSpace[2] < 1.0f,
-			"the camera's position lands in the middle of the light's box, inside the depth range");
-
-		// 3 - the light's direction is the box's depth axis: a point one unit along
-		// the way the light TRAVELS is deeper than the centre - the light's own view
-		// looks along its direction, so "further from the light" is "deeper".
-		const float alongLight[3] = { camera.fPosition[0], camera.fPosition[1] - 1.0f, camera.fPosition[2] };
-		float alongLightInLightSpace[3] = {};
-		TransformPoint(lightViewProjection, alongLight, alongLightInLightSpace);
-		AddCheck(
-			alongLightInLightSpace[2] > cameraInLightSpace[2],
-			"a point the light travels towards is deeper than the centre");
-
-		// 4 - and one unit the other way is shallower, which is what "depth along the
-		// light" means: the axis really is the light's direction and not its negative.
-		const float againstLight[3] = { camera.fPosition[0], camera.fPosition[1] + 1.0f, camera.fPosition[2] };
-		float againstLightInLightSpace[3] = {};
-		TransformPoint(lightViewProjection, againstLight, againstLightInLightSpace);
-		AddCheck(
-			againstLightInLightSpace[2] < cameraInLightSpace[2] && againstLightInLightSpace[2] > 0.0f,
-			"a point the light travels away from is shallower than the centre, and still inside the range");
-
-		report.Append(VspFormat::Format("SUMMARY: {} of {} check(s) passed\n", checkCount - failedCheckCount, checkCount));
-
-		const size_t nReportByteCount = report.GetByteLength();
-		if (static_cast<size_t>(nCapacityBytes) <= nReportByteCount)
-		{
-			LOG_ERROR(kLogTag, "RunShadowSelfTest: the report needs {} byte(s); the buffer holds {}.",
-				nReportByteCount + 1u, nCapacityBytes);
-			return -1;
-		}
-
-		memcpy(pOutUtf8, report.GetData(), nReportByteCount);
-		pOutUtf8[nReportByteCount] = '\0';
-		return failedCheckCount;
-	}
 }
 

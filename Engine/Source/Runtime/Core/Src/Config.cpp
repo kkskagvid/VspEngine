@@ -94,12 +94,12 @@ namespace Vsp
 		return EngineServices::GetService<Config>("Config");
 	}
 
-	void Config::SetDirectory(const VspString& sDirectory)
+	void Config::SetDirectory(const String& sDirectory)
 	{
 		m_sDirectory = sDirectory;
 	}
 
-	Config::LoadedFile* Config::FindFile(const VspString& sFileName)
+	Config::LoadedFile* Config::FindFile(const String& sFileName)
 	{
 		for (size_t nIndex = 0; nIndex < m_Files.GetSize(); ++nIndex)
 		{
@@ -111,7 +111,7 @@ namespace Vsp
 		return nullptr;
 	}
 
-	const Config::LoadedFile* Config::FindFile(const VspString& sFileName) const
+	const Config::LoadedFile* Config::FindFile(const String& sFileName) const
 	{
 		for (size_t nIndex = 0; nIndex < m_Files.GetSize(); ++nIndex)
 		{
@@ -123,9 +123,9 @@ namespace Vsp
 		return nullptr;
 	}
 
-	bool Config::LoadFile(const VspString& sFileName, VspString& outErrorText)
+	bool Config::LoadFile(const String& sFileName, String& outErrorText)
 	{
-		VspString sFilePath = sFileName;
+		String sFilePath = sFileName;
 		if (!m_sDirectory.IsEmpty())
 		{
 			sFilePath = m_sDirectory;
@@ -142,7 +142,7 @@ namespace Vsp
 		return LoadFileAtPath(sFileName, sFilePath, outErrorText);
 	}
 
-	bool Config::LoadFileAtPath(const VspString& sFileName, const VspString& sFilePath, VspString& outErrorText)
+	bool Config::LoadFileAtPath(const String& sFileName, const String& sFilePath, String& outErrorText)
 	{
 		YamlValue root;
 		if (!YamlReader::ParseFile(sFilePath, root, outErrorText))
@@ -171,18 +171,18 @@ namespace Vsp
 		return true;
 	}
 
-	bool Config::IsFileLoaded(const VspString& sFileName) const
+	bool Config::IsFileLoaded(const String& sFileName) const
 	{
 		return FindFile(sFileName) != nullptr;
 	}
 
-	VspString Config::GetSourcePath(const VspString& sFileName) const
+	String Config::GetSourcePath(const String& sFileName) const
 	{
 		const LoadedFile* pFile = FindFile(sFileName);
-		return (pFile != nullptr) ? pFile->sSourcePath : VspString();
+		return (pFile != nullptr) ? pFile->sSourcePath : String();
 	}
 
-	const YamlValue* Config::FindValue(const VspString& sFileName, const char* pKey) const
+	const YamlValue* Config::FindValue(const String& sFileName, const char* pKey) const
 	{
 		const LoadedFile* pFile = FindFile(sFileName);
 		if (pFile == nullptr)
@@ -192,9 +192,9 @@ namespace Vsp
 		return WalkPath(pFile->Root, pKey);
 	}
 
-	void Config::ReportMissing(const VspString& sFileName, const char* pKey) const
+	void Config::ReportMissing(const String& sFileName, const char* pKey) const
 	{
-		VspString sQualified = sFileName + ":" + VspString(pKey);
+		String sQualified = sFileName + ":" + String(pKey);
 		for (size_t nIndex = 0; nIndex < m_ReportedMissingKeys.GetSize(); ++nIndex)
 		{
 			if (m_ReportedMissingKeys[nIndex].Equals(sQualified))
@@ -207,25 +207,25 @@ namespace Vsp
 			sQualified.GetData(), sFileName.GetData());
 	}
 
-	bool Config::Has(const VspString& sFileName, const char* pKey) const
+	bool Config::Has(const String& sFileName, const char* pKey) const
 	{
 		const YamlValue* pValue = FindValue(sFileName, pKey);
 		return pValue != nullptr && pValue->IsValid();
 	}
 
-	VspString Config::GetString(const VspString& sFileName, const char* pKey) const
+	String Config::GetString(const String& sFileName, const char* pKey) const
 	{
 		const YamlValue* pValue = FindValue(sFileName, pKey);
-		VspString sValue;
+		String sValue;
 		if (pValue == nullptr || !pValue->TryGetString(sValue))
 		{
 			ReportMissing(sFileName, pKey);
-			return VspString();
+			return String();
 		}
 		return sValue;
 	}
 
-	int32 Config::GetInt(const VspString& sFileName, const char* pKey) const
+	int32 Config::GetInt(const String& sFileName, const char* pKey) const
 	{
 		const YamlValue* pValue = FindValue(sFileName, pKey);
 		int32 nValue = 0;
@@ -237,7 +237,7 @@ namespace Vsp
 		return nValue;
 	}
 
-	uint32 Config::GetUInt32(const VspString& sFileName, const char* pKey) const
+	uint32 Config::GetUInt32(const String& sFileName, const char* pKey) const
 	{
 		const YamlValue* pValue = FindValue(sFileName, pKey);
 		uint32 uValue = 0;
@@ -249,7 +249,7 @@ namespace Vsp
 		return uValue;
 	}
 
-	float Config::GetFloat(const VspString& sFileName, const char* pKey) const
+	float Config::GetFloat(const String& sFileName, const char* pKey) const
 	{
 		const YamlValue* pValue = FindValue(sFileName, pKey);
 		float fValue = 0.0f;
@@ -261,7 +261,7 @@ namespace Vsp
 		return fValue;
 	}
 
-	bool Config::GetBool(const VspString& sFileName, const char* pKey) const
+	bool Config::GetBool(const String& sFileName, const char* pKey) const
 	{
 		const YamlValue* pValue = FindValue(sFileName, pKey);
 		bool bValue = false;
@@ -273,9 +273,9 @@ namespace Vsp
 		return bValue;
 	}
 
-	ArrayList<VspString> Config::GetStringArray(const VspString& sFileName, const char* pKey) const
+	ArrayList<String> Config::GetStringArray(const String& sFileName, const char* pKey) const
 	{
-		ArrayList<VspString> values;
+		ArrayList<String> values;
 		const YamlValue* pValue = FindValue(sFileName, pKey);
 		if (pValue == nullptr || !pValue->IsArray())
 		{
@@ -284,7 +284,7 @@ namespace Vsp
 		}
 		for (uint32 uIndex = 0; uIndex < pValue->GetElementCount(); ++uIndex)
 		{
-			VspString sValue;
+			String sValue;
 			if (pValue->GetElement(uIndex).TryGetString(sValue))
 			{
 				values.Add(sValue);
@@ -293,7 +293,7 @@ namespace Vsp
 		return values;
 	}
 
-	ArrayList<int32> Config::GetIntArray(const VspString& sFileName, const char* pKey) const
+	ArrayList<int32> Config::GetIntArray(const String& sFileName, const char* pKey) const
 	{
 		ArrayList<int32> values;
 		const YamlValue* pValue = FindValue(sFileName, pKey);
@@ -313,7 +313,7 @@ namespace Vsp
 		return values;
 	}
 
-	ArrayList<float> Config::GetFloatArray(const VspString& sFileName, const char* pKey) const
+	ArrayList<float> Config::GetFloatArray(const String& sFileName, const char* pKey) const
 	{
 		ArrayList<float> values;
 		const YamlValue* pValue = FindValue(sFileName, pKey);

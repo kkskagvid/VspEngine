@@ -42,7 +42,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\..\Runtime\Managed\Engine.BuildTool\Engine.BuildTool.csproj" />
+        <ProjectReference Include="..\Engine.BuildTool\Engine.BuildTool.csproj" />
     </ItemGroup>
 
 </Project>

@@ -2,19 +2,32 @@
 
 #include "Core/Core.h"
 #include "Core/Logging/Log.h"
-#include "Core/String/VspString.h"
-#include "Core/String/VspStringFormat.h"
+#include "Core/String/String.h"
+#include "Core/String/StringFormat.h"
 
 // -------------------------------------------------------------------------
 // The engine's error handling rule
 // -------------------------------------------------------------------------
-// The runtime never throws (the whole DLL is built with /EHs-c- and
-// _HAS_EXCEPTIONS=0), so every failure travels through a return value. Two
-// kinds of failure exist, and each has exactly ONE prescribed reaction:
+// THE BUILD HAS EXCEPTIONS ENABLED (/EHsc). That is the policy: the C++
+// runtime, the standard library and the compiler's own runtime turn allocation
+// failures and library errors into exceptions, and the shared props file builds
+// every project with /EHsc rather than pretending otherwise. What this header
+// rules is the BOUNDARY, not the language:
+//
+//   * an exception must NEVER cross a C ABI boundary the engine exports or
+//     imports - EngineHost_*, the managed bridge's [UnmanagedCallersOnly]
+//     entries, the Interop CSHARP_EXPORT surface. Those callers have no
+//     contract for unwinding a C++ frame;
+//   * the managed bridge contains a managed script's exception at the hook that
+//     called it (NativeBridge's lifecycle hooks log it and keep going, or
+//     request an orderly exit under scripting.exceptionPolicy = "stop");
+//   * a C++ failure the engine can REPORT still travels through a return value
+//     or a logged reason. Two kinds of failure exist, and each has exactly ONE
+//     prescribed reaction:
 //
 //   NON-FATAL - the operation failed, the engine can keep running.
 //       * function returns a value  -> log the reason, then return the EMPTY
-//         value: nullptr, 0, false, an invalid handle, an empty VspString.
+//         value: nullptr, 0, false, an invalid handle, an empty String.
 //       * function returns nothing  -> log the reason, then return.
 //     Use VSP_RETURN_EMPTY / VSP_RETURN_VOID (or write the two steps out by
 //     hand; the macros only exist so the rule stays enforceable by reading).
@@ -23,8 +36,11 @@
 //     managed runtime, a corrupt shader container, an allocation the engine
 //     needs to make progress).
 //     -> log the reason, then call ProcessFailedExit(), which reports the
-//        collected log history and terminates the process with a non-zero
-//        exit code. A fatal path never returns.
+//        collected log history, runs the ORDERED TEARDOWN (managed AppExit
+//        notification, script destruction, log flush, runtime close) and only
+//        then terminates the process with a non-zero exit code. A fatal path
+//        never returns. A fatal error raised DURING that teardown does not
+//        recurse: it is reported and the process terminates.
 //     Use VSP_FATAL_ERROR.
 //
 // Logging convenience wrappers for the non-fatal case live here too, so a
@@ -53,18 +69,27 @@ namespace Vsp
 	//      history into a crash report),
 	//   2. flushing every backend, so the message has reached the log file
 	//      before the process goes away,
-	//   3. showing the crash prompt when prompts are enabled,
-	//   4. terminating the process with a non-zero exit code.
+	//   3. saving a RELEASE build's in-memory log,
+	//   4. showing the crash prompt when prompts are enabled,
+	//   5. asking the host for the ORDERED TEARDOWN
+	//      (Application::RequestExit(ExitReason::FatalError)), which runs the
+	//      managed AppExit notification, the script destruction, the log flush
+	//      and the runtime close exactly as a normal exit does, and returns only
+	//      once the teardown has finished,
+	//   6. terminating the process with a non-zero exit code.
 	//
 	// The function never returns; every call site can be read as "the engine
-	// stops here". It is declared [[noreturn]] so the compiler agrees.
+	// stops here". It is declared [[noreturn]] so the compiler agrees. The
+	// teardown is guarded against re-entrancy: a second fatal error raised while
+	// the first one is tearing down is reported and the process terminates
+	// without running the teardown again.
 	// -------------------------------------------------------------------------
 	//
 	// It is EXPORTED because the host's own fatal path is one of its callers: a
 	// run that cannot initialize the engine has nothing left to return to.
-	[[noreturn]] RUNTIME_API void ProcessFailedExit(const char* pTag, const VspString& sReason);
+	[[noreturn]] RUNTIME_API void ProcessFailedExit(const char* pTag, const String& sReason);
 
-	// Convenience overload so a literal reason needs no VspString around it.
+	// Convenience overload so a literal reason needs no String around it.
 	[[noreturn]] RUNTIME_API void ProcessFailedExit(const char* pTag, const char* pReasonUtf8);
 
 	// Where a RELEASE run's in-memory log is saved when the fatal path is taken.
@@ -72,7 +97,7 @@ namespace Vsp
 	// path itself is configuration owned by the host; EngineHost sets it from
 	// the Resource module's path service during startup. Empty keeps the
 	// executable directory.
-	RUNTIME_API void SetCrashLogDirectory(const VspString& sDirectoryPath);
+	RUNTIME_API void SetCrashLogDirectory(const String& sDirectoryPath);
 }
 
 // Logs at Error level. Used for a non-fatal failure that the caller reports

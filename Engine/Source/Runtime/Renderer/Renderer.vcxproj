@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    Renderer (formerly Render) - GraphicsSystem and its non-owning active backend, the managed-driven
+    pipeline builders, the mesh component views, UIRenderer and the native UI.
+
+    The native UI is a subsection of this module, not a library of its own: Public/Renderer/UI holds the
+    layout, draw-list, text and widget contracts and Src/UI their implementation (FreeType rasterization,
+    text registry, native UI API). Managed Engine.Managed.UI still composes the visible interface.
+    The project GUID is the one the Render project had, so the rename is a rename.
+  -->
+
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{8116D6E7-231B-D2D9-B159-B813DA94B180}</ProjectGuid>
+    <RootNamespace>VspRenderer</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>ENGINE_ENABLE_PROFILER=1;U_STATIC_IMPLEMENTATION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(VspRuntimeRoot)Renderer\Public;$(VspRuntimeRoot)Renderer\Internal;$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)Resource\Public;$(VspRuntimeRoot)RHI\Public;$(VspThirdPartyRoot)FreeType2\freetype-2.14.3\include;$(VspThirdPartyRoot)ICU\icu4c-77_1\include;$(VspThirdPartyRoot)fmt\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <ClCompile Include="Src\GraphicsSystem.cpp" />
+    <ClCompile Include="Src\MeshFilter.cpp" />
+    <ClCompile Include="Src\MeshRenderer.cpp" />
+    <ClCompile Include="Src\UI\DrawList.cpp" />
+    <ClCompile Include="Src\UI\Font.cpp" />
+    <ClCompile Include="Src\UI\NativeUiSettings.cpp" />
+    <ClCompile Include="Src\UI\TextSystem.cpp" />
+    <ClCompile Include="Src\UI\UiFrame.cpp" />
+    <ClCompile Include="Src\UI\UILayout.cpp" />
+    <ClCompile Include="Src\UI\WidgetCommand.cpp" />
+    <ClCompile Include="Src\UIRenderer.cpp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ClInclude Include="Internal\Renderer\UI\NativeUiSettings.h" />
+    <ClInclude Include="Public\Renderer\GraphicsSystem.h" />
+    <ClInclude Include="Public\Renderer\MeshFilter.h" />
+    <ClInclude Include="Public\Renderer\MeshRenderer.h" />
+    <ClInclude Include="Public\Renderer\UI\DrawList.h" />
+    <ClInclude Include="Public\Renderer\UI\Font.h" />
+    <ClInclude Include="Public\Renderer\UI\TextSystem.h" />
+    <ClInclude Include="Public\Renderer\UI\UiFrame.h" />
+    <ClInclude Include="Public\Renderer\UI\UILayout.h" />
+    <ClInclude Include="Public\Renderer\UI\WidgetCommand.h" />
+    <ClInclude Include="Public\Renderer\UIRenderer.h" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\Core.vcxproj">
+      <Project>{39EB890A-96A4-1FCA-4255-BC8C17235E90}</Project>
+      <!-- Build ORDER only: the link line is explicit, so a referenced library is not
+           injected a second time. -->
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\Resource\Resource.vcxproj">
+      <Project>{43ABC41D-0C21-D8B5-C378-9B991A82282A}</Project>
+      <!-- Build ORDER only: the link line is explicit, so a referenced library is not
+           injected a second time. -->
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\RHI\RHI.vcxproj">
+      <Project>{C510F48C-D8AC-89A8-E6AA-45B096DF9021}</Project>
+      <!-- Build ORDER only: the link line is explicit, so a referenced library is not
+           injected a second time. -->
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

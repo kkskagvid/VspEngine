@@ -17,7 +17,7 @@ namespace Vsp
 		// what every document in the repository uses.
 		constexpr const char* k_pIndent = "  ";
 
-		void AppendIndent(VspString& outText, uint32 uDepth)
+		void AppendIndent(String& outText, uint32 uDepth)
 		{
 			for (uint32 uLevel = 0; uLevel < uDepth; ++uLevel)
 			{
@@ -29,7 +29,7 @@ namespace Vsp
 		// meaning: it would read back as a bool/null/number, it is empty, it has
 		// edge whitespace, it starts with an indicator character, or it holds the
 		// two sequences a plain scalar may not contain (": " and " #").
-		bool NeedsQuoting(const VspString& sValue)
+		bool NeedsQuoting(const String& sValue)
 		{
 			const char* pText = sValue.GetData();
 			const size_t nByteCount = sValue.GetByteLength();
@@ -97,7 +97,7 @@ namespace Vsp
 			return false;
 		}
 
-		void AppendEscapedString(VspString& outText, const VspString& sValue)
+		void AppendEscapedString(String& outText, const String& sValue)
 		{
 			outText.Append("\"");
 
@@ -132,14 +132,14 @@ namespace Vsp
 			outText.Append("\"");
 		}
 
-		void AppendScalar(VspString& outText, const YamlValue& Value);
+		void AppendScalar(String& outText, const YamlValue& Value);
 
-		void AppendMapping(VspString& outText, const YamlValue& Value, uint32 uDepth);
-		void AppendSequence(VspString& outText, const YamlValue& Value, uint32 uDepth);
+		void AppendMapping(String& outText, const YamlValue& Value, uint32 uDepth);
+		void AppendSequence(String& outText, const YamlValue& Value, uint32 uDepth);
 
 		// Appends the ':' and the value of a member whose key is already on the
 		// line. uDepth is the member's own depth; a nested block goes one deeper.
-		void AppendMappingValue(VspString& outText, const YamlValue& Value, uint32 uDepth)
+		void AppendMappingValue(String& outText, const YamlValue& Value, uint32 uDepth)
 		{
 			if (Value.IsObject())
 			{
@@ -170,7 +170,7 @@ namespace Vsp
 			outText.Append("\n");
 		}
 
-		void AppendMember(VspString& outText, const VspString& sName, const YamlValue& Value, uint32 uDepth)
+		void AppendMember(String& outText, const String& sName, const YamlValue& Value, uint32 uDepth)
 		{
 			AppendIndent(outText, uDepth);
 			if (NeedsQuoting(sName))
@@ -184,7 +184,7 @@ namespace Vsp
 			AppendMappingValue(outText, Value, uDepth);
 		}
 
-		void AppendMapping(VspString& outText, const YamlValue& Value, uint32 uDepth)
+		void AppendMapping(String& outText, const YamlValue& Value, uint32 uDepth)
 		{
 			if (uDepth > YamlWriter::k_nMaximumDepth)
 			{
@@ -200,7 +200,7 @@ namespace Vsp
 			}
 		}
 
-		void AppendSequence(VspString& outText, const YamlValue& Value, uint32 uDepth)
+		void AppendSequence(String& outText, const YamlValue& Value, uint32 uDepth)
 		{
 			if (uDepth > YamlWriter::k_nMaximumDepth)
 			{
@@ -220,7 +220,7 @@ namespace Vsp
 					// are indented two spaces beyond the dash.
 					AppendIndent(outText, uDepth);
 					outText.Append("- ");
-					const VspString& sFirstName = element.GetMemberName(0);
+					const String& sFirstName = element.GetMemberName(0);
 					if (NeedsQuoting(sFirstName))
 					{
 						AppendEscapedString(outText, sFirstName);
@@ -255,7 +255,7 @@ namespace Vsp
 			}
 		}
 
-		void AppendScalar(VspString& outText, const YamlValue& Value)
+		void AppendScalar(String& outText, const YamlValue& Value)
 		{
 			switch (Value.GetType())
 			{
@@ -285,7 +285,7 @@ namespace Vsp
 		}
 	}
 
-	void YamlWriter::Write(const YamlValue& Value, VspString& outText)
+	void YamlWriter::Write(const YamlValue& Value, String& outText)
 	{
 		outText.Clear();
 
@@ -325,9 +325,9 @@ namespace Vsp
 		}
 	}
 
-	bool YamlWriter::WriteFile(const VspString& sFilePath, const YamlValue& Value)
+	bool YamlWriter::WriteFile(const String& sFilePath, const YamlValue& Value)
 	{
-		VspString sText;
+		String sText;
 		Write(Value, sText);
 
 		const std::string sUtf8(sText.GetData(), sText.GetByteLength());

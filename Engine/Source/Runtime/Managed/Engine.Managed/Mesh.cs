@@ -17,59 +17,58 @@ namespace VspEngine
 	/// </summary>
 	internal static class MeshApi
 	{
-		private const string LibraryName = "EngineHost";
 
 		// ---- Creation / lifetime ----
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMesh_Create([MarshalAs(UnmanagedType.LPUTF8Str)] string nameUtf8);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_Destroy(uint meshHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_IsValid(uint meshHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspScene_GetLiveMeshCount();
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspScene_GetMeshHandle(uint liveMeshIndex);
 
 		// ---- Counts / clearing ----
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMesh_GetVertexCount(uint meshHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMesh_GetTriangleCount(uint meshHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_Clear(uint meshHandle);
 
 		// ---- One vertex at a time ----
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_GetVertexPosition(uint meshHandle, uint vertexIndex, [Out] float[] outPositionXyz);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_SetVertexPosition(
 			uint meshHandle, uint vertexIndex, float positionX, float positionY, float positionZ);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_GetVertexNormal(uint meshHandle, uint vertexIndex, [Out] float[] outNormalXyz);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_SetVertexNormal(
 			uint meshHandle, uint vertexIndex, float normalX, float normalY, float normalZ);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_GetVertexTextureCoordinate(
 			uint meshHandle, uint vertexIndex, [Out] float[] outTextureCoordinateXy);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_SetVertexTextureCoordinate(
 			uint meshHandle, uint vertexIndex, float textureCoordinateU, float textureCoordinateV);
 
 		/// <summary>Appends a vertex; the result is its index, or -1 when it could not be added.</summary>
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_AddVertex(
 			uint meshHandle,
 			float positionX, float positionY, float positionZ,
@@ -77,49 +76,49 @@ namespace VspEngine
 			float textureCoordinateU, float textureCoordinateV);
 
 		// ---- Triangles ----
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_GetTriangle(uint meshHandle, uint triangleIndex, [Out] uint[] outVertexIndices);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_SetTriangle(
 			uint meshHandle, uint triangleIndex, uint vertexIndexA, uint vertexIndexB, uint vertexIndexC);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_AddTriangle(
 			uint meshHandle, uint vertexIndexA, uint vertexIndexB, uint vertexIndexC);
 
 		// ---- Bulk arrays: the whole mesh in one call ----
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMesh_CopyVertexPositions(
 			uint meshHandle, [Out] float[] outPositionsXyz, uint maximumVertexCount);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMesh_CopyVertexNormals(
 			uint meshHandle, [Out] float[] outNormalsXyz, uint maximumVertexCount);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMesh_CopyVertexTextureCoordinates(
 			uint meshHandle, [Out] float[] outTextureCoordinatesXy, uint maximumVertexCount);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMesh_CopyTriangles(
 			uint meshHandle, [Out] uint[] outVertexIndices, uint maximumTriangleCount);
 
 		// ---- Derived data ----
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_RecalculateNormals(uint meshHandle);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspMesh_GetBounds(uint meshHandle, [Out] float[] outMinimumXyz, [Out] float[] outMaximumXyz);
 
 		// ---- Generators ----
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMesh_CreateCube(float size);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMesh_CreatePlane(float width, float depth, uint subdivisionX, uint subdivisionZ);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspMesh_CreateSphere(float radius, uint segmentCount, uint ringCount);
 	}
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 #include "Core/Templates/ArrayList.h"
 
 namespace Vsp
@@ -46,51 +46,51 @@ namespace Vsp
 		VspPathBuilder() = default;
 
 		// A builder that starts from the given directory (or any path text).
-		explicit VspPathBuilder(const VspString& sBasePath);
+		explicit VspPathBuilder(const String& sBasePath);
 
 		// Starts a path from a directory (or any path text). An empty directory
 		// yields an empty builder, which every accessor reports as unusable.
-		void Reset(const VspString& sBasePath);
+		void Reset(const String& sBasePath);
 
 		// Appends one component, resolved against what is already there: a
 		// component may itself carry separators and ".." segments
 		// ("..\..\Binaries\dotnet"), which is exactly how a configuration writes a
 		// layout relative to the executable.
-		void Append(const VspString& sRelativeComponent);
+		void Append(const String& sRelativeComponent);
 
 		// Appends a component only when the value is not empty.
-		void AppendIfNotEmpty(const VspString& sRelativeComponent);
+		void AppendIfNotEmpty(const String& sRelativeComponent);
 
 		// The path built so far, with every ".." folded away; empty when the
 		// builder has no base.
-		VspString ToPath() const;
+		String ToPath() const;
 
 		// The path with one more component appended, which is the usual way a
 		// caller turns a directory into a file path.
-		VspString ToPathWith(const VspString& sRelativeComponent) const;
+		String ToPathWith(const String& sRelativeComponent) const;
 
 	private:
 		// One component of the path being built, in the order it was appended.
 		struct PathComponent
 		{
-			VspString sText;
+			String sText;
 		};
 
 		// Splits a value on both separators and resolves "." and ".." against what
 		// is already there. One component may therefore contribute many - or take
 		// several away.
-		void AppendRelativeText(const VspString& sRelativeText);
+		void AppendRelativeText(const String& sRelativeText);
 
 		// Joins the components with the platform separator, keeping the prefix
 		// (a drive letter, a UNC share or a leading separator) if the base had one.
-		VspString JoinComponents() const;
+		String JoinComponents() const;
 
 		// True when the base path is absolute, so the built path can be too.
 		bool m_bIsAbsolute = false;
 
 		// Root the built path starts from: empty, or a drive/UNC prefix such as
 		// "C:" or "\\server\share".
-		VspString m_sRootText;
+		String m_sRootText;
 
 		ArrayList<PathComponent> m_Components;
 	};

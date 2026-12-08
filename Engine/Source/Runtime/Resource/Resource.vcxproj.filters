@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- The folders Visual Studio shows for Resource: a mirror of the source tree. -->
+  <ItemGroup>
+    <Filter Include="Public\Resource">
+      <UniqueIdentifier>{BE77C456-AA59-BB75-0105-949FB4F55E8E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Public\Resource\Scene">
+      <UniqueIdentifier>{3B003B84-8C1D-FF0D-2791-E3DABBE2C496}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src">
+      <UniqueIdentifier>{01E0784B-2858-AD95-5134-B1B1362115C9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Scene">
+      <UniqueIdentifier>{B0817722-773C-F137-7A2A-633485F63792}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Src\I18N.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Resource.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\Camera.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\Collider.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\CollisionTypes.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\Component.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\DirectionalLight.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\GameObject.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\Material.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\Mesh.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\Object.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\Rigidbody.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\Scene.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\Shader.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\ShaderContainer.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\ShaderReflection.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Scene\Transform.cpp">
+      <Filter>Src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\ShaderLibrary.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\SubsystemConfig.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\VspPaths.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Public\Resource\I18N.h">
+      <Filter>Public\Resource</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Resource.h">
+      <Filter>Public\Resource</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\Camera.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\Collider.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\CollisionTypes.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\Component.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\DirectionalLight.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\GameObject.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\Material.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\Mesh.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\Object.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\PhysicsTypes.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\Rigidbody.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\Scene.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\Shader.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\ShaderContainer.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\ShaderReflection.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\Scene\Transform.h">
+      <Filter>Public\Resource\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\ShaderLibrary.h">
+      <Filter>Public\Resource</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\SubsystemConfig.h">
+      <Filter>Public\Resource</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\Resource\VspPaths.h">
+      <Filter>Public\Resource</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

@@ -2,7 +2,7 @@
 
 #include "Core/Core.h"
 #include "Core/Output/OutputDevice.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 
 namespace Vsp
 {
@@ -29,7 +29,7 @@ namespace Vsp
 		virtual ~LogBackend() = default;
 
 		// Receives one fully formatted line (without a trailing newline).
-		virtual void WriteLogEntry(LogLevel eLevel, const char* pTag, const VspString& sLine) = 0;
+		virtual void WriteLogEntry(LogLevel eLevel, const char* pTag, const String& sLine) = 0;
 
 		virtual void Flush() {}
 	};
@@ -48,7 +48,7 @@ namespace Vsp
 		{
 		}
 
-		void WriteLogEntry(LogLevel eLevel, const char* pTag, const VspString& sLine) override
+		void WriteLogEntry(LogLevel eLevel, const char* pTag, const String& sLine) override
 		{
 			if (m_pDevice == nullptr || !m_pDevice->IsOpen())
 			{
@@ -56,7 +56,7 @@ namespace Vsp
 			}
 
 			m_pDevice->Write(sLine);
-			m_pDevice->Write(VspString("\n"));
+			m_pDevice->Write(String("\n"));
 		}
 
 		void Flush() override

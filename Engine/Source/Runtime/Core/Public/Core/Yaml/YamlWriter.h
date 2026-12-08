@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 #include "Core/Yaml/YamlValue.h"
 
 namespace Vsp
@@ -33,10 +33,10 @@ namespace Vsp
 			"# VspEngine configuration (YAML). JSON is deprecated; see docs/Yaml-Configuration.md.";
 
 		// Writes the tree into outText, replacing what it held.
-		static void Write(const YamlValue& Value, VspString& outText);
+		static void Write(const YamlValue& Value, String& outText);
 
 		// Writes the tree to a file, replacing it, through Core/FileSystem - so the
 		// platform spelling of "write a whole file" stays in one place.
-		static bool WriteFile(const VspString& sFilePath, const YamlValue& Value);
+		static bool WriteFile(const String& sFilePath, const YamlValue& Value);
 	};
 }

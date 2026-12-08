@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project>
     <!--
-      Every managed project under Engine/Source/Runtime/{Managed,Editor,Tests} is
-      one module and shares the same build contract. See Managed.Build.props.
+      Every managed project under Engine/Source/Runtime/Managed - the three runtime
+      assemblies - is one module and shares the same build contract. See
+      Managed.Build.props. The editor, the build-tool library and the tests are
+      product projects and live outside this group (Engine/Source/Programs and
+      Engine/Source/Tests); each imports the same contract from its own
+      Directory.Build.props.
     -->
     <Import Project="$(MSBuildThisFileDirectory)Managed.Build.props" />
 </Project>

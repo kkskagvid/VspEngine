@@ -59,7 +59,7 @@ namespace Vsp
 	// Conversion
 	// -------------------------------------------------------------------------
 
-	icu::UnicodeString I18N::FromUtf8(const VspString& sTextUtf8)
+	icu::UnicodeString I18N::FromUtf8(const String& sTextUtf8)
 	{
 		if (sTextUtf8.IsEmpty())
 		{
@@ -82,16 +82,16 @@ namespace Vsp
 		return icu::UnicodeString::fromUTF8(icu::StringPiece(pTextUtf8, -1));
 	}
 
-	VspString I18N::ToUtf8(const icu::UnicodeString& Text)
+	String I18N::ToUtf8(const icu::UnicodeString& Text)
 	{
 		if (Text.isEmpty())
 		{
-			return VspString();
+			return String();
 		}
 
 		std::string utf8Bytes;
 		Text.toUTF8String(utf8Bytes);
-		return VspString(utf8Bytes.data(), utf8Bytes.size());
+		return String(utf8Bytes.data(), utf8Bytes.size());
 	}
 
 	// -------------------------------------------------------------------------
@@ -112,7 +112,7 @@ namespace Vsp
 		SetLocale(icu::Locale(ToUtf8(LocaleCode).GetData()));
 	}
 
-	void I18N::SetLocale(const VspString& sLocaleCodeUtf8)
+	void I18N::SetLocale(const String& sLocaleCodeUtf8)
 	{
 		SetLocale(icu::Locale(sLocaleCodeUtf8.GetData()));
 	}
@@ -122,9 +122,9 @@ namespace Vsp
 		return icu::UnicodeString::fromUTF8(m_Locale.getName());
 	}
 
-	VspString I18N::GetLocaleCodeUtf8() const
+	String I18N::GetLocaleCodeUtf8() const
 	{
-		return VspString(m_Locale.getName());
+		return String(m_Locale.getName());
 	}
 
 	void I18N::SetFallbackLocale(const icu::Locale& Locale)
@@ -137,7 +137,7 @@ namespace Vsp
 		SetFallbackLocale(icu::Locale(ToUtf8(LocaleCode).GetData()));
 	}
 
-	void I18N::SetFallbackLocale(const VspString& sLocaleCodeUtf8)
+	void I18N::SetFallbackLocale(const String& sLocaleCodeUtf8)
 	{
 		SetFallbackLocale(icu::Locale(sLocaleCodeUtf8.GetData()));
 	}
@@ -154,7 +154,7 @@ namespace Vsp
 		return icu::Locale::getDefault();
 	}
 
-	VspString I18N::DetectSystemLocaleUtf8()
+	String I18N::DetectSystemLocaleUtf8()
 	{
 		return ToUtf8(icu::UnicodeString::fromUTF8(DetectSystemLocale().getName()));
 	}
@@ -230,7 +230,7 @@ namespace Vsp
 		return true;
 	}
 
-	bool I18N::AddEntry(const VspString& sLocaleCodeUtf8, const VspString& sKeyUtf8, const VspString& sTextUtf8)
+	bool I18N::AddEntry(const String& sLocaleCodeUtf8, const String& sKeyUtf8, const String& sTextUtf8)
 	{
 		return AddEntry(icu::Locale(sLocaleCodeUtf8.GetData()), FromUtf8(sKeyUtf8), FromUtf8(sTextUtf8));
 	}
@@ -295,7 +295,7 @@ namespace Vsp
 		return false;
 	}
 
-	bool I18N::TryTranslate(const VspString& sKeyUtf8, icu::UnicodeString& outText) const
+	bool I18N::TryTranslate(const String& sKeyUtf8, icu::UnicodeString& outText) const
 	{
 		return TryTranslate(FromUtf8(sKeyUtf8), outText);
 	}
@@ -319,12 +319,12 @@ namespace Vsp
 		return Key;
 	}
 
-	icu::UnicodeString I18N::Translate(const VspString& sKeyUtf8) const
+	icu::UnicodeString I18N::Translate(const String& sKeyUtf8) const
 	{
 		return Translate(FromUtf8(sKeyUtf8));
 	}
 
-	VspString I18N::TranslateUtf8(const VspString& sKeyUtf8) const
+	String I18N::TranslateUtf8(const String& sKeyUtf8) const
 	{
 		return ToUtf8(Translate(sKeyUtf8));
 	}
@@ -359,49 +359,49 @@ namespace Vsp
 	// ("zh_CN.yaml"), then the same name with dashes ("zh-CN.yaml"). Empty when
 	// neither exists. The extension is configuration (Resource/VspPaths.h) and is
 	// .yaml for the configuration format this engine reads.
-	VspString I18N::FindCatalogFilePath(const VspString& sDirectoryPathUtf8, const icu::Locale& Locale)
+	String I18N::FindCatalogFilePath(const String& sDirectoryPathUtf8, const icu::Locale& Locale)
 	{
-		const VspString sCanonicalCode(Locale.getName());
-		VspString sDashedCode(sCanonicalCode);
+		const String sCanonicalCode(Locale.getName());
+		String sDashedCode(sCanonicalCode);
 		for (size_t nByteIndex = 0; nByteIndex < sDashedCode.GetByteLength(); ++nByteIndex)
 		{
 			if (sDashedCode.GetData()[nByteIndex] == '_')
 			{
-				// VspString is immutable through GetData(), so the dashed form is
+				// String is immutable through GetData(), so the dashed form is
 				// built by copying the pieces around every separator.
 				sDashedCode = sDashedCode.GetSubString(0, nByteIndex) + "-"
 					+ sDashedCode.GetSubString(nByteIndex + 1, sDashedCode.GetByteLength() - nByteIndex - 1);
 			}
 		}
 
-		const VspString& sFileExtension = VspPaths::Get().GetLocaleFileExtension();
-		const VspString sCandidates[2] =
+		const String& sFileExtension = VspPaths::Get().GetLocaleFileExtension();
+		const String sCandidates[2] =
 		{
 			VspPathBuilder(sDirectoryPathUtf8).ToPathWith(sCanonicalCode + sFileExtension),
 			VspPathBuilder(sDirectoryPathUtf8).ToPathWith(sDashedCode + sFileExtension),
 		};
 
-		for (const VspString& sCandidatePath : sCandidates)
+		for (const String& sCandidatePath : sCandidates)
 		{
 			if (PlatformMisc::DoesFileExist(sCandidatePath))
 			{
 				return sCandidatePath;
 			}
 		}
-		return VspString();
+		return String();
 	}
 
-	VspString I18N::GetDefaultCatalogDirectoryPath()
+	String I18N::GetDefaultCatalogDirectoryPath()
 	{
 		// The directory's NAME is configuration, not code: VspPaths resolves it
 		// against the executable directory (see Common/VspPaths.h).
 		return VspPaths::Get().ResolveLocaleDirectory();
 	}
 
-	bool I18N::LoadCatalogFile(const VspString& sFilePathUtf8)
+	bool I18N::LoadCatalogFile(const String& sFilePathUtf8)
 	{
 		YamlValue root;
-		VspString sParseError;
+		String sParseError;
 		if (!YamlReader::ParseFile(sFilePathUtf8, root, sParseError))
 		{
 			VSP_RETURN_EMPTY(false, kLogTag, "The catalog '{}' could not be read: {}",
@@ -416,7 +416,7 @@ namespace Vsp
 		// The locale comes from the "locale" member; a file that does not name
 		// one is filed under the current locale, which is the useful default for
 		// a hand-written catalog. ICU parses whatever the file says.
-		const VspString sDeclaredLocaleCode = root.GetMemberString("locale", "");
+		const String sDeclaredLocaleCode = root.GetMemberString("locale", "");
 		icu::Locale catalogLocale(sDeclaredLocaleCode.GetData());
 		if (sDeclaredLocaleCode.IsEmpty() || catalogLocale.isBogus())
 		{
@@ -434,7 +434,7 @@ namespace Vsp
 		uint32 uLoadedCount = 0;
 		for (uint32 uMemberIndex = 0; uMemberIndex < entries.GetMemberCount(); ++uMemberIndex)
 		{
-			const VspString& sKey = entries.GetMemberName(uMemberIndex);
+			const String& sKey = entries.GetMemberName(uMemberIndex);
 			const YamlValue& textValue = entries.GetMember(uMemberIndex);
 			if (!textValue.IsValid())
 			{
@@ -443,7 +443,7 @@ namespace Vsp
 
 			// A non-string scalar is stringified rather than dropped, so a catalog
 			// may hold numbers (ui.limit: 10) without a second syntax.
-			VspString sTextUtf8;
+			String sTextUtf8;
 			if (!textValue.TryGetString(sTextUtf8))
 			{
 				continue;
@@ -460,7 +460,7 @@ namespace Vsp
 		return true;
 	}
 
-	bool I18N::LoadCatalogDirectory(const VspString& sDirectoryPathUtf8)
+	bool I18N::LoadCatalogDirectory(const String& sDirectoryPathUtf8)
 	{
 		if (sDirectoryPathUtf8.IsEmpty())
 		{
@@ -482,7 +482,7 @@ namespace Vsp
 			// usually named the way the tag is written ("zh-CN"). Both spellings
 			// are looked for, so a translator names the file whichever way they
 			// think of the locale.
-			const VspString sFilePath = FindCatalogFilePath(sDirectoryPathUtf8, locale);
+			const String sFilePath = FindCatalogFilePath(sDirectoryPathUtf8, locale);
 			if (sFilePath.IsEmpty())
 			{
 				// A missing catalog is a normal state, not a failure: the other

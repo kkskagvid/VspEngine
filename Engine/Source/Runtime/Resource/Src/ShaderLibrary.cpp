@@ -2,16 +2,20 @@
 
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
-#include "World/Scene.h"
+#include "Resource/Scene/Scene.h"
+#include "Core/FileSystem.h"
 #include "Core/PlatformMisc.h"
 #include "Core/VspPathBuilder.h"
 #include "Resource/VspPaths.h"
 #include "Core/EngineServices.h"
 #include "Core/Json/JsonReader.h"
 #include "Core/Logging/Log.h"
+#include "Core/String/StringFormat.h"
+#include "Core/VsfoFormat.h"
 #include "RHI/ShaderBindings.h"
-#include "World/ShaderContainer.h"
+#include "Resource/Scene/ShaderContainer.h"
 #include "Resource/ShaderLibrary.h"
 
 namespace Vsp
@@ -28,10 +32,10 @@ namespace Vsp
 	// instead of failing later inside the driver.
 	// -------------------------------------------------------------------------
 	static bool ValidateStageBindings(
-		const VspString& sShaderName,
+		const String& sShaderName,
 		const char* pStageName,
 		const Shader::StageModule& stage,
-		VspString& outErrorText)
+		String& outErrorText)
 	{
 		char sMessage[512] = {};
 
@@ -166,16 +170,63 @@ namespace Vsp
 		m_sShaderDirectory = VspPaths::Get().ResolveShaderDirectory();
 	}
 
-	const ShaderLibrary::Entry* ShaderLibrary::FindEntry(const VspString& sShaderName) const
+	// -------------------------------------------------------------------------
+	// Cache entries
+	// -------------------------------------------------------------------------
+	// An entry is keyed by BOTH names: the file name the caller uses (the asset's
+	// identity on disk) and the name the container gives the shader (the asset's
+	// identity inside the scene). Matching either is what makes "load by file name"
+	// and "reload by metadata name" the same cache line instead of two shaders.
+	// -------------------------------------------------------------------------
+
+	const ShaderLibrary::Entry* ShaderLibrary::FindEntry(const String& sShaderName) const
 	{
 		for (size_t nEntryIndex = 0; nEntryIndex < m_Entries.GetSize(); ++nEntryIndex)
 		{
-			if (m_Entries[nEntryIndex].sName.Equals(sShaderName))
+			if (m_Entries[nEntryIndex].sFileName.Equals(sShaderName) ||
+				m_Entries[nEntryIndex].sShaderName.Equals(sShaderName))
 			{
 				return &m_Entries[nEntryIndex];
 			}
 		}
 		return nullptr;
+	}
+
+	ShaderLibrary::Entry* ShaderLibrary::FindMutableEntry(const String& sShaderName)
+	{
+		// The const overload does the search; this one only drops the const so the
+		// entry can be released (the cast is safe: the array really is ours).
+		return const_cast<Entry*>(FindEntry(sShaderName));
+	}
+
+	bool ShaderLibrary::IsEntryLive(const Entry& entry) const
+	{
+		const Shader* pShader = Scene::Get().FindShader(entry.uShaderHandle);
+		if (pShader == nullptr)
+		{
+			return false;   // Destroyed, or the scene was cleared under the cache.
+		}
+
+		// The scene owns the object, so the handle alone is not enough: a recycled
+		// slot is a DIFFERENT shader, and answering with it would hand the caller
+		// somebody else's metadata. The container name is what an entry is keyed by,
+		// so that is what a hit has to match.
+		return pShader->GetShaderName().Equals(entry.sShaderName);
+	}
+
+	void ShaderLibrary::ReleaseEntry(Entry& entry)
+	{
+		const NativeObjectHandle uShaderHandle = entry.uShaderHandle;
+		Scene::Get().DestroyShader(uShaderHandle);
+
+		for (size_t nEntryIndex = 0; nEntryIndex < m_Entries.GetSize(); ++nEntryIndex)
+		{
+			if (m_Entries[nEntryIndex].uShaderHandle == uShaderHandle)
+			{
+				m_Entries.RemoveAt(nEntryIndex);
+				return;
+			}
+		}
 	}
 
 	// -------------------------------------------------------------------------
@@ -226,15 +277,37 @@ namespace Vsp
 		return &pass;
 	}
 
-	NativeObjectHandle ShaderLibrary::LoadShader(const VspString& sShaderName, VspString& outErrorText)
+	NativeObjectHandle ShaderLibrary::LoadShader(const String& sShaderName, String& outErrorText)
 	{
 		outErrorText = nullptr;
+
+		if (m_sShaderDirectory.IsEmpty())
+		{
+			UseDefaultShaderDirectory();
+		}
+
+		// ONE FILE, ONE SCENE SHADER. A live asset is answered from the cache, so a
+		// second direct load cannot produce a second object for the same asset. A
+		// cache line whose scene shader is gone (destroyed, or a cleared scene) is
+		// released first, so "load/destroy/load" really produces two distinct
+		// handles (M-08).
+		if (const Entry* pCachedEntry = FindEntry(sShaderName))
+		{
+			if (IsEntryLive(*pCachedEntry))
+			{
+				return pCachedEntry->uShaderHandle;
+			}
+			if (Entry* pStaleEntry = FindMutableEntry(sShaderName))
+			{
+				ReleaseEntry(*pStaleEntry);
+			}
+		}
 
 		// The shader is ONE file: the container HLSLCC wrote, holding every
 		// module of every kept variant together with its reflection. The engine
 		// reads nothing else, so a game ships a single asset per shader. Its
 		// directory and its extension are configuration (Common/VspPaths.h).
-		const VspString sContainerPath = VspPathBuilder(m_sShaderDirectory)
+		const String sContainerPath = VspPathBuilder(m_sShaderDirectory)
 			.ToPathWith(sShaderName + VspPaths::Get().GetShaderContainerFileExtension());
 
 		ShaderContainer container;
@@ -245,19 +318,34 @@ namespace Vsp
 
 		const JsonValue& metadata = container.GetMetadata();
 
+		// The scene object - and the cache key - is named by the CONTAINER, not by the
+		// caller's file name: that is the asset's identity, and it is what a reload
+		// has to be able to find. The caller's name is kept beside it so the same
+		// asset can also be asked for by file name.
+		const String sContainerShaderName = metadata.GetMemberString("name", sShaderName.GetData());
+
 		Scene& scene = Scene::Get();
-		const NativeObjectHandle uShaderHandle = scene.CreateShader(metadata.GetMemberString("name", sShaderName.GetData()));
+		const NativeObjectHandle uShaderHandle = scene.CreateShader(sContainerShaderName);
 		if (uShaderHandle == k_nInvalidObjectHandle)
 		{
 			outErrorText = "the scene refused a shader slot for '" + sShaderName + "'";
 			return k_nInvalidObjectHandle;
 		}
 
+		// EVERY failure from here on releases the scene shader it just created: a
+		// loop of bad loads must leave the live shader count flat, not leak a slot
+		// per attempt (M-08).
+		auto failLoad = [&](const String& sReason) -> NativeObjectHandle
+		{
+			scene.DestroyShader(uShaderHandle);
+			outErrorText = sReason;
+			return k_nInvalidObjectHandle;
+		};
+
 		Shader* pShader = scene.FindShader(uShaderHandle);
 		if (pShader == nullptr)
 		{
-			outErrorText = "the shader object vanished while loading '" + sShaderName + "'";
-			return k_nInvalidObjectHandle;
+			return failLoad("the shader object vanished while loading '" + sShaderName + "'");
 		}
 
 		pShader->SetRenderQueue(metadata.GetMemberUInt32("renderQueue", 2000));
@@ -274,7 +362,7 @@ namespace Vsp
 			strncpy_s(property.DisplayName, sizeof(property.DisplayName),
 				propertyJson.GetMemberString("displayName", "").GetData(), _TRUNCATE);
 
-			const VspString sType = propertyJson.GetMemberString("type", "Float");
+			const String sType = propertyJson.GetMemberString("type", "Float");
 			if (sType.Equals("Vector"))       { property.eType = Shader::PropertyType::Vector; }
 			else if (sType.Equals("Color"))   { property.eType = Shader::PropertyType::Color; }
 			else if (sType.Equals("Texture")) { property.eType = Shader::PropertyType::Texture; }
@@ -298,7 +386,7 @@ namespace Vsp
 			Shader::KeywordGroup group;
 			strncpy_s(group.Name, sizeof(group.Name), groupJson.GetMemberString("name", "").GetData(), _TRUNCATE);
 
-			const VspString sKind = groupJson.GetMemberString("kind", "variant");
+			const String sKind = groupJson.GetMemberString("kind", "variant");
 			if (sKind.Equals("variant_local"))             { group.eKind = Shader::KeywordKind::VariantLocal; }
 			else if (sKind.Equals("multi_variant"))        { group.eKind = Shader::KeywordKind::MultiVariant; }
 			else if (sKind.Equals("multi_variant_local"))  { group.eKind = Shader::KeywordKind::MultiVariantLocal; }
@@ -380,16 +468,14 @@ namespace Vsp
 			Shader::VariantModule* pVariant = FindOrAddVariant(*pShader, pEntry->uVariantIndex);
 			if (pVariant == nullptr)
 			{
-				outErrorText = "the shader '" + sShaderName + "' describes more variants than the engine keeps";
-				return k_nInvalidObjectHandle;
+				return failLoad("the shader '" + sShaderName + "' describes more variants than the engine keeps");
 			}
 
 			const uint32 uPassIndex = pEntry->uPassIndex;
 			Shader::PassModule* pPass = FindOrAddPass(*pVariant, uPassIndex);
 			if (pPass == nullptr)
 			{
-				outErrorText = "the shader '" + sShaderName + "' describes more passes than the engine keeps";
-				return k_nInvalidObjectHandle;
+				return failLoad("the shader '" + sShaderName + "' describes more passes than the engine keeps");
 			}
 
 			strncpy_s(pPass->Name, sizeof(pPass->Name), pEntry->PassName, _TRUNCATE);
@@ -405,8 +491,7 @@ namespace Vsp
 			stage.SpirvWords.assign(pEntry->pSpirvWords, pEntry->pSpirvWords + pEntry->uSpirvWordCount);
 			if (stage.SpirvWords[0] != 0x07230203u)
 			{
-				outErrorText = "the '" + sShaderName + "' container holds a module that is not SPIR-V";
-				return k_nInvalidObjectHandle;
+				return failLoad("the '" + sShaderName + "' container holds a module that is not SPIR-V");
 			}
 
 			// The bindings HLSLCC assigned to this stage. Every stage of every
@@ -429,8 +514,7 @@ namespace Vsp
 					snprintf(sMessage, sizeof(sMessage),
 						"the shader '%s' declares more than %u resources in its %s stage",
 						sShaderName.GetData(), Shader::k_nMaxStageResourceCount, pEntry->StageName);
-					outErrorText = sMessage;
-					return k_nInvalidObjectHandle;
+					return failLoad(sMessage);
 				}
 			}
 
@@ -453,25 +537,24 @@ namespace Vsp
 					snprintf(sMessage, sizeof(sMessage),
 						"the shader '%s' declares more than %u uniform blocks in its %s stage",
 						sShaderName.GetData(), Shader::k_nMaxStageConstantBufferCount, pEntry->StageName);
-					outErrorText = sMessage;
-					return k_nInvalidObjectHandle;
+					return failLoad(sMessage);
 				}
 			}
 
 			if (!ValidateStageBindings(sShaderName, pEntry->StageName, stage, outErrorText))
 			{
-				return k_nInvalidObjectHandle;
+				return failLoad(outErrorText);
 			}
 		}
 
 		if (!pShader->IsValid())
 		{
-			outErrorText = "the shader '" + sShaderName + "' container holds no module";
-			return k_nInvalidObjectHandle;
+			return failLoad("the shader '" + sShaderName + "' container holds no module");
 		}
 
 		Entry entry;
-		entry.sName = sShaderName;
+		entry.sFileName = sShaderName;
+		entry.sShaderName = sContainerShaderName;
 		entry.uShaderHandle = uShaderHandle;
 		m_Entries.Add(entry);
 
@@ -484,14 +567,24 @@ namespace Vsp
 	}
 
 
-	NativeObjectHandle ShaderLibrary::FindOrLoadShader(const VspString& sShaderName, VspString& outErrorText)
+	NativeObjectHandle ShaderLibrary::FindOrLoadShader(const String& sShaderName, String& outErrorText)
 	{
 		outErrorText = nullptr;
 
-		const Entry* pEntry = FindEntry(sShaderName);
-		if (pEntry != nullptr && Scene::Get().FindShader(pEntry->uShaderHandle) != nullptr)
+		// A cache hit has to be VALIDATED against the live scene object: the scene
+		// owns the object, so anything that destroyed it (a DestroyShader, a
+		// Scene::Clear) makes the cache line stale, and a stale line must reload
+		// rather than answer with a handle nobody can resolve.
+		if (const Entry* pEntry = FindEntry(sShaderName))
 		{
-			return pEntry->uShaderHandle;
+			if (IsEntryLive(*pEntry))
+			{
+				return pEntry->uShaderHandle;
+			}
+			if (Entry* pStaleEntry = FindMutableEntry(sShaderName))
+			{
+				ReleaseEntry(*pStaleEntry);
+			}
 		}
 
 		if (m_sShaderDirectory.IsEmpty())
@@ -501,7 +594,7 @@ namespace Vsp
 		return LoadShader(sShaderName, outErrorText);
 	}
 
-	NativeObjectHandle ShaderLibrary::CreateMaterial(NativeObjectHandle uShaderHandle, VspString& outErrorText)
+	NativeObjectHandle ShaderLibrary::CreateMaterial(NativeObjectHandle uShaderHandle, String& outErrorText)
 	{
 		outErrorText = nullptr;
 
@@ -511,5 +604,70 @@ namespace Vsp
 			outErrorText = "the scene refused to create a material";
 		}
 		return uMaterialHandle;
+	}
+
+	// -------------------------------------------------------------------------
+	// Lifetime and invalidation
+	// -------------------------------------------------------------------------
+
+	bool ShaderLibrary::DestroyShader(NativeObjectHandle uShaderHandle)
+	{
+		// The cache line goes FIRST, whatever the scene says: a shader the library
+		// loaded is never left cached after the caller released its handle.
+		for (size_t nEntryIndex = 0; nEntryIndex < m_Entries.GetSize(); ++nEntryIndex)
+		{
+			if (m_Entries[nEntryIndex].uShaderHandle == uShaderHandle)
+			{
+				m_Entries.RemoveAt(nEntryIndex);
+				break;
+			}
+		}
+
+		// A handle the library did not load (a scene shader created directly) is
+		// still destroyed: the scene is the owner, and "destroy this handle" is the
+		// caller's request. A handle that is not live is answered false.
+		return Scene::Get().DestroyShader(uShaderHandle);
+	}
+
+	bool ShaderLibrary::InvalidateShader(const String& sShaderName)
+	{
+		Entry* pEntry = FindMutableEntry(sShaderName);
+		if (pEntry == nullptr)
+		{
+			return false;
+		}
+
+		ReleaseEntry(*pEntry);
+		return true;
+	}
+
+	NativeObjectHandle ShaderLibrary::ReloadShader(const String& sShaderName, String& outErrorText)
+	{
+		outErrorText = nullptr;
+
+		// Invalidate one name, then read it again. The old scene shader is destroyed
+		// BEFORE the load, so a changed .vsfo produces a new object with new metadata
+		// instead of the caller being handed the cached, stale one.
+		InvalidateShader(sShaderName);
+
+		if (m_sShaderDirectory.IsEmpty())
+		{
+			UseDefaultShaderDirectory();
+		}
+		return LoadShader(sShaderName, outErrorText);
+	}
+
+	void ShaderLibrary::ClearCache()
+	{
+		// Clearing the MAP is not clearing the CACHE: the scene shaders the entries
+		// named are the resources, and forgetting them would leave unremovable
+		// objects in the scene (M-08). They are destroyed here, so their handles stop
+		// resolving exactly like any other destroyed handle.
+		Scene& scene = Scene::Get();
+		for (size_t nEntryIndex = 0; nEntryIndex < m_Entries.GetSize(); ++nEntryIndex)
+		{
+			scene.DestroyShader(m_Entries[nEntryIndex].uShaderHandle);
+		}
+		m_Entries.Clear();
 	}
 }

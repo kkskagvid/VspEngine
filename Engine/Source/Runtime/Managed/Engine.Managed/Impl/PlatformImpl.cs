@@ -20,18 +20,17 @@ namespace VspEngine
 		/// The native library every declaration below binds to. Each module names it
 		/// itself, so a module is read - and compiled - on its own.
 		/// </summary>
-		private const string LibraryName = "EngineHost";
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspPlatform_GetExecutableDirectoryUtf8(byte[] bufferUtf8, int bufferCapacityBytes);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspPaths_GetPathUtf8(
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string pathNameUtf8,
 			byte[] bufferUtf8,
 			int bufferCapacityBytes);
 
-		[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspPaths_GetConfigurationFilePathUtf8(byte[] bufferUtf8, int bufferCapacityBytes);
 	}
 }

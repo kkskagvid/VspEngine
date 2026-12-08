@@ -3,17 +3,16 @@
   <!--
     HLSLCC - the HLSL cross compiler command line that the build pipeline (and an editor shader rebuild) invokes.
 
-    This is the Visual Studio project of the module. Engine/Source/Programs/HLSLCC/CMakeLists.txt builds the
-    same sources as the CMake target of the same name, so the two build systems produce the
-    same libraries and fill the same run directory.
+    This is the Visual Studio project of the module: the ONE description of how the
+    module builds, where its outputs go and what it depends on.
 
     Everything the module SHARES with every other native project - the toolset contract, the
     output directories and the third-party include/library paths - lives in
     MSBuild/VspEngine.props. This file names only what is unique to the module: its sources,
     the modules it DEPENDS on, and the defines and libraries that dependency implies. The
     include directories below are the module's own Public/Internal folders plus the PUBLIC
-    folders and third-party include paths of its dependencies - exactly what CMake PUBLIC
-    include propagation gives the target.
+    folders and third-party include paths of its dependencies - the same propagation an
+    imported library target gives the target.
   -->
 
   <ItemGroup Label="ProjectConfigurations">
@@ -107,7 +106,6 @@
     <ClInclude Include="ShaderSourceInjector.h" />
     <ClInclude Include="SpirvBindingAssigner.h" />
     <ClInclude Include="SpirvReflectionReader.h" />
-    <ClInclude Include="VsfoFormat.h" />
     <ClInclude Include="VsfoWriter.h" />
     <ClInclude Include="VspShaderFile.h" />
   </ItemGroup>

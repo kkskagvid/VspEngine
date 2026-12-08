@@ -21,19 +21,19 @@ namespace Vsp
 		bool RequireString(
 			Config& config,
 			const char* pKey,
-			VspString& outValue,
-			ArrayList<VspString>& outMissingKeys)
+			String& outValue,
+			ArrayList<String>& outMissingKeys)
 		{
 			if (!config.Has(k_pConfigFileKey, pKey))
 			{
-				outMissingKeys.Add(VspString(pKey));
+				outMissingKeys.Add(String(pKey));
 				return false;
 			}
 
-			const VspString sValue = config.GetString(k_pConfigFileKey, pKey);
+			const String sValue = config.GetString(k_pConfigFileKey, pKey);
 			if (sValue.IsEmpty())
 			{
-				outMissingKeys.Add(VspString(pKey));
+				outMissingKeys.Add(String(pKey));
 				return false;
 			}
 
@@ -44,19 +44,19 @@ namespace Vsp
 		bool RequireStringArray(
 			Config& config,
 			const char* pKey,
-			ArrayList<VspString>& outValues,
-			ArrayList<VspString>& outMissingKeys)
+			ArrayList<String>& outValues,
+			ArrayList<String>& outMissingKeys)
 		{
 			if (!config.Has(k_pConfigFileKey, pKey))
 			{
-				outMissingKeys.Add(VspString(pKey));
+				outMissingKeys.Add(String(pKey));
 				return false;
 			}
 
-			const ArrayList<VspString> values = config.GetStringArray(k_pConfigFileKey, pKey);
+			const ArrayList<String> values = config.GetStringArray(k_pConfigFileKey, pKey);
 			if (values.IsEmpty())
 			{
-				outMissingKeys.Add(VspString(pKey));
+				outMissingKeys.Add(String(pKey));
 				return false;
 			}
 
@@ -77,9 +77,9 @@ namespace Vsp
 	// Reading the configuration
 	// -------------------------------------------------------------------------
 
-	bool VspPaths::FindConfigurationFile(const VspString& sExplicitFilePath, VspString& outFilePath) const
+	bool VspPaths::FindConfigurationFile(const String& sExplicitFilePath, String& outFilePath) const
 	{
-		outFilePath = VspString();
+		outFilePath = String();
 
 		// 1. An explicit path wins: it is what a build tool or a test hands over.
 		if (!sExplicitFilePath.IsEmpty())
@@ -98,7 +98,7 @@ namespace Vsp
 		}
 
 		// 2. The copy next to the executable: what a staged run directory ships.
-		const VspString sBesideExecutable = VspPathBuilder(m_sExecutableDirectory).ToPathWith(k_pConfigurationFileName);
+		const String sBesideExecutable = VspPathBuilder(m_sExecutableDirectory).ToPathWith(k_pConfigurationFileName);
 		if (PlatformMisc::DoesFileExist(sBesideExecutable))
 		{
 			outFilePath = sBesideExecutable;
@@ -107,19 +107,19 @@ namespace Vsp
 
 		// 3. The copy the REPOSITORY keeps, found by walking up: a run started
 		//    straight out of the build tree has no copy of its own.
-		VspString sAncestorDirectory = m_sExecutableDirectory;
+		String sAncestorDirectory = m_sExecutableDirectory;
 		for (uint32 uDepth = 0; uDepth < k_nMaxAncestorSearchDepth; ++uDepth)
 		{
 			VspPathBuilder candidate(sAncestorDirectory);
 			candidate.Append(k_pRepositoryConfigurationRelativePath);
-			const VspString sCandidatePath = candidate.ToPathWith(k_pConfigurationFileName);
+			const String sCandidatePath = candidate.ToPathWith(k_pConfigurationFileName);
 			if (PlatformMisc::DoesFileExist(sCandidatePath))
 			{
 				outFilePath = sCandidatePath;
 				return true;
 			}
 
-			const VspString sParentDirectory = PlatformMisc::GetParentDirectoryPath(sAncestorDirectory);
+			const String sParentDirectory = PlatformMisc::GetParentDirectoryPath(sAncestorDirectory);
 			if (sParentDirectory.IsEmpty() || sParentDirectory.Equals(sAncestorDirectory))
 			{
 				break;   // The walk reached the root.
@@ -130,14 +130,14 @@ namespace Vsp
 		return false;
 	}
 
-	bool VspPaths::Initialize(const VspString& sExplicitFilePath)
+	bool VspPaths::Initialize(const String& sExplicitFilePath)
 	{
 		m_bIsLoaded = false;
-		m_sConfigurationFilePath = VspString();
+		m_sConfigurationFilePath = String();
 		m_sExecutableDirectory = PlatformMisc::GetExecutableDirectoryPath();
 		ResolveEngineRootDirectory();
 
-		VspString sFilePath;
+		String sFilePath;
 		if (!FindConfigurationFile(sExplicitFilePath, sFilePath))
 		{
 			LOG_ERROR(kLogTag,
@@ -151,7 +151,7 @@ namespace Vsp
 		// other module reads the SAME parsed copy through Config rather than
 		// re-parsing the file (or shipping a second set of defaults).
 		Config& config = Config::Get();
-		VspString sErrorText;
+		String sErrorText;
 		if (!config.LoadFileAtPath(k_pConfigFileKey, sFilePath, sErrorText))
 		{
 			LOG_ERROR(kLogTag, "The path configuration '{}' could not be read: {}",
@@ -159,10 +159,10 @@ namespace Vsp
 			return false;
 		}
 
-		ArrayList<VspString> missingKeys;
+		ArrayList<String> missingKeys;
 		if (!ReadConfiguration(sFilePath, missingKeys))
 		{
-			VspString sMissingList;
+			String sMissingList;
 			for (size_t nKeyIndex = 0; nKeyIndex < missingKeys.GetSize(); ++nKeyIndex)
 			{
 				if (!sMissingList.IsEmpty())
@@ -184,7 +184,7 @@ namespace Vsp
 		return true;
 	}
 
-	bool VspPaths::ReadConfiguration(const VspString& sFilePath, ArrayList<VspString>& outMissingKeys)
+	bool VspPaths::ReadConfiguration(const String& sFilePath, ArrayList<String>& outMissingKeys)
 	{
 		outMissingKeys.Clear();
 		Config& config = Config::Get();
@@ -211,17 +211,19 @@ namespace Vsp
 		RequireString(config, "paths.logDirectoryName", m_sLogDirectoryName, outMissingKeys);
 
 		// -------- The engine's own configuration files --------
+		// launch.yaml has NO key here: the document is deleted rather than loaded
+		// (see the decision note in VspPaths.h), so the path configuration cannot
+		// name a file nothing reads.
 		RequireString(config, "paths.resourceDirectoryName", m_sResourceDirectoryName, outMissingKeys);
-		RequireString(config, "paths.launchConfigurationFileName", m_sLaunchConfigurationFileName, outMissingKeys);
 		RequireString(config, "paths.engineConfigurationFileName", m_sEngineConfigurationFileName, outMissingKeys);
 		RequireStringArray(config, "paths.vulkanLoaderRelativePaths", m_VulkanLoaderRelativePaths, outMissingKeys);
 
 		// -------- The HLSL cross compiler --------
 		// Read RAW here and RESOLVE below: a configured path is relative to the
 		// executable directory, and the compiler consumes ready-to-probe paths.
-		ArrayList<VspString> rawDxcIncludeRoots;
-		ArrayList<VspString> rawCompilerBinaryPaths;
-		ArrayList<VspString> rawBuiltinLibraryDirectories;
+		ArrayList<String> rawDxcIncludeRoots;
+		ArrayList<String> rawCompilerBinaryPaths;
+		ArrayList<String> rawBuiltinLibraryDirectories;
 		RequireStringArray(config, "paths.hlslCompiler.dxcIncludeRoots", rawDxcIncludeRoots, outMissingKeys);
 		RequireStringArray(config, "paths.hlslCompiler.compilerBinaryRelativePaths", rawCompilerBinaryPaths, outMissingKeys);
 		RequireStringArray(config, "paths.hlslCompiler.builtinLibraryRelativePaths", rawBuiltinLibraryDirectories, outMissingKeys);
@@ -264,11 +266,11 @@ namespace Vsp
 	// Resolving
 	// -------------------------------------------------------------------------
 
-	VspString VspPaths::Resolve(const VspString& sRelativePath) const
+	String VspPaths::Resolve(const String& sRelativePath) const
 	{
 		if (sRelativePath.IsEmpty())
 		{
-			return VspString();
+			return String();
 		}
 		if (m_sExecutableDirectory.IsEmpty())
 		{
@@ -280,21 +282,21 @@ namespace Vsp
 		return builder.ToPath();
 	}
 
-	VspString VspPaths::Resolve(const char* pRelativePath) const
+	String VspPaths::Resolve(const char* pRelativePath) const
 	{
-		return Resolve(VspString(pRelativePath));
+		return Resolve(String(pRelativePath));
 	}
 
-	VspString VspPaths::ResolveExisting(const VspString& sRelativePath, bool bIsDirectory) const
+	String VspPaths::ResolveExisting(const String& sRelativePath, bool bIsDirectory) const
 	{
 		if (sRelativePath.IsEmpty())
 		{
-			return VspString();
+			return String();
 		}
 
 		// The form the executable directory gives it: that is where a staged run
 		// keeps the asset.
-		const VspString sBesideExecutable = Resolve(sRelativePath);
+		const String sBesideExecutable = Resolve(sRelativePath);
 		const bool bExistsBesideExecutable = bIsDirectory
 			? PlatformMisc::DoesDirectoryExist(sBesideExecutable)
 			: PlatformMisc::DoesFileExist(sBesideExecutable);
@@ -310,7 +312,7 @@ namespace Vsp
 		{
 			VspPathBuilder rootBuilder(m_sEngineRootDirectory);
 			rootBuilder.Append(sRelativePath);
-			const VspString sUnderEngineRoot = rootBuilder.ToPath();
+			const String sUnderEngineRoot = rootBuilder.ToPath();
 
 			const bool bExistsUnderEngineRoot = bIsDirectory
 				? PlatformMisc::DoesDirectoryExist(sUnderEngineRoot)
@@ -328,7 +330,7 @@ namespace Vsp
 
 	void VspPaths::ResolveEngineRootDirectory()
 	{
-		m_sEngineRootDirectory = VspString();
+		m_sEngineRootDirectory = String();
 		if (m_sExecutableDirectory.IsEmpty())
 		{
 			return;
@@ -338,7 +340,7 @@ namespace Vsp
 		// tree ("Engine") AND the game's ("Assembly"). A run directory has neither,
 		// so the walk simply ends without an answer and every path keeps the
 		// executable-relative form.
-		VspString sCandidateDirectory = m_sExecutableDirectory;
+		String sCandidateDirectory = m_sExecutableDirectory;
 		for (uint32 uDepth = 0; uDepth < k_nMaxAncestorSearchDepth; ++uDepth)
 		{
 			const bool bHasEngineDirectory =
@@ -351,7 +353,7 @@ namespace Vsp
 				return;
 			}
 
-			const VspString sParentDirectory = PlatformMisc::GetParentDirectoryPath(sCandidateDirectory);
+			const String sParentDirectory = PlatformMisc::GetParentDirectoryPath(sCandidateDirectory);
 			if (sParentDirectory.IsEmpty() || sParentDirectory.Equals(sCandidateDirectory))
 			{
 				return;
@@ -360,85 +362,111 @@ namespace Vsp
 		}
 	}
 
-	VspString VspPaths::GetNamedPath(const char* pPathName) const
+	String VspPaths::GetNamedPath(const char* pPathName) const
 	{
-		if (pPathName == nullptr)
+		// The ABI/interop wrapper (see the header): the export's contract is an
+		// empty string for an unknown name, so the bool is deliberately dropped
+		// here. TryGetNamedPath logs the one error; this form adds none.
+		String sPath;
+		TryGetNamedPath(pPathName, sPath);
+		return sPath;
+	}
+
+	bool VspPaths::TryGetNamedPath(const char* pPathName, String& outPath) const
+	{
+		outPath = String();
+
+		if (pPathName == nullptr || pPathName[0] == '\0')
 		{
-			return VspString();
+			// One error, like any other unknown name: an empty name cannot match a
+			// member either, and the caller learns it from the return value.
+			LOG_ERROR(kLogTag, "A named-path lookup was asked for no name; the path configuration has no such member.");
+			return false;
 		}
 
-		const VspString sPathName(pPathName);
+		const String sPathName(pPathName);
 		if (sPathName.Equals("executableDirectory"))
 		{
-			return m_sExecutableDirectory;
+			outPath = m_sExecutableDirectory;
+			return true;
 		}
 		if (sPathName.Equals("configurationFile"))
 		{
-			return m_sConfigurationFilePath;
+			outPath = m_sConfigurationFilePath;
+			return true;
 		}
 		if (sPathName.Equals("shaderDirectory"))
 		{
-			return ResolveShaderDirectory();
+			outPath = ResolveShaderDirectory();
+			return true;
 		}
 		if (sPathName.Equals("uiLayoutDirectory"))
 		{
-			return ResolveUiLayoutDirectory();
+			outPath = ResolveUiLayoutDirectory();
+			return true;
 		}
 		if (sPathName.Equals("localeDirectory"))
 		{
-			return ResolveLocaleDirectory();
+			outPath = ResolveLocaleDirectory();
+			return true;
 		}
 		if (sPathName.Equals("fontDirectory"))
 		{
-			return ResolveFontDirectory();
+			outPath = ResolveFontDirectory();
+			return true;
 		}
 		if (sPathName.Equals("logDirectory"))
 		{
-			return GetLogDirectory();
+			outPath = GetLogDirectory();
+			return true;
 		}
 		if (sPathName.Equals("resourceDirectory"))
 		{
-			return ResolveResourceDirectory();
-		}
-		if (sPathName.Equals("launchConfiguration"))
-		{
-			return ResolveLaunchConfigurationPath();
+			outPath = ResolveResourceDirectory();
+			return true;
 		}
 		if (sPathName.Equals("engineConfiguration"))
 		{
-			return ResolveEngineConfigurationPath();
+			outPath = ResolveEngineConfigurationPath();
+			return true;
 		}
 		if (sPathName.Equals("engineAssembly"))
 		{
-			return ResolveEngineAssemblyPath();
+			outPath = ResolveEngineAssemblyPath();
+			return true;
 		}
 		if (sPathName.Equals("gameAssembly"))
 		{
-			return ResolveGameAssemblyPath();
+			outPath = ResolveGameAssemblyPath();
+			return true;
 		}
 		if (sPathName.Equals("runtimeConfig"))
 		{
-			return ResolveRuntimeConfigPath();
+			outPath = ResolveRuntimeConfigPath();
+			return true;
 		}
 		if (sPathName.Equals("dotNetRoot"))
 		{
-			return ResolveDotNetRoot();
+			outPath = ResolveDotNetRoot();
+			return true;
 		}
 
-		LOG_WARNING(kLogTag, "The path configuration has no member called '{}'.", pPathName);
-		return VspString();
+		LOG_ERROR(kLogTag,
+			"The path configuration has no member called '{}'; ask for a name VspPaths.h documents (an added path needs a member here).",
+			pPathName);
+		return false;
 	}
 
-	VspString VspPaths::GetLogDirectory() const
+	String VspPaths::GetLogDirectory() const
 	{
 		return Resolve(m_sLogDirectoryName);
 	}
 
-	VspString VspPaths::ResolveDotNetRoot() const
+	String VspPaths::ResolveDotNetRoot() const
 	{
 		for (size_t nCandidateIndex = 0; nCandidateIndex < m_DotNetRootCandidates.GetSize(); ++nCandidateIndex)
 		{
-			const VspString sCandidateRoot = Resolve(m_DotNetRootCandidates[nCandidateIndex]);
+			const String sCandidateRoot = Resolve(m_DotNetRootCandidates[nCandidateIndex]);
 
 			VspPathBuilder hostProbe(sCandidateRoot);
 			hostProbe.Append(m_sDotNetHostDirectoryName);
@@ -451,20 +479,20 @@ namespace Vsp
 		// Nothing matched. Every candidate is configuration; returning the first
 		// one anyway would hand back a path nothing lives at. The caller reports
 		// the empty answer (the run cannot start without a .NET runtime).
-		return VspString();
+		return String();
 	}
 
-	VspString VspPaths::ResolveDotNetHostDirectory() const
+	String VspPaths::ResolveDotNetHostDirectory() const
 	{
 		VspPathBuilder builder(ResolveDotNetRoot());
 		builder.Append(m_sDotNetHostDirectoryName);
 		return builder.ToPath();
 	}
 
-	VspString VspPaths::ResolveEngineAssemblyPath() const
+	String VspPaths::ResolveEngineAssemblyPath() const
 	{
 		// The executable directory first: that is where a staged run keeps it.
-		const VspString sBesideExecutable =
+		const String sBesideExecutable =
 			VspPathBuilder(m_sExecutableDirectory).ToPathWith(m_sEngineAssemblyFileName);
 		if (PlatformMisc::DoesFileExist(sBesideExecutable))
 		{
@@ -474,7 +502,7 @@ namespace Vsp
 		for (size_t nDirectoryIndex = 0; nDirectoryIndex < m_AssemblyDirectoryCandidates.GetSize(); ++nDirectoryIndex)
 		{
 			VspPathBuilder builder(Resolve(m_AssemblyDirectoryCandidates[nDirectoryIndex]));
-			const VspString sCandidatePath = builder.ToPathWith(m_sEngineAssemblyFileName);
+			const String sCandidatePath = builder.ToPathWith(m_sEngineAssemblyFileName);
 			if (PlatformMisc::DoesFileExist(sCandidatePath))
 			{
 				return sCandidatePath;
@@ -485,14 +513,14 @@ namespace Vsp
 		return sBesideExecutable;
 	}
 
-	VspString VspPaths::ResolveGameAssemblyPath() const
+	String VspPaths::ResolveGameAssemblyPath() const
 	{
 		return ResolveAssemblyPath(m_sGameAssemblyFileName);
 	}
 
-	VspString VspPaths::ResolveAssemblyPath(const VspString& sAssemblyFileName) const
+	String VspPaths::ResolveAssemblyPath(const String& sAssemblyFileName) const
 	{
-		const VspString sBesideExecutable =
+		const String sBesideExecutable =
 			VspPathBuilder(m_sExecutableDirectory).ToPathWith(sAssemblyFileName);
 		if (PlatformMisc::DoesFileExist(sBesideExecutable))
 		{
@@ -502,7 +530,7 @@ namespace Vsp
 		for (size_t nDirectoryIndex = 0; nDirectoryIndex < m_AssemblyDirectoryCandidates.GetSize(); ++nDirectoryIndex)
 		{
 			VspPathBuilder builder(Resolve(m_AssemblyDirectoryCandidates[nDirectoryIndex]));
-			const VspString sCandidatePath = builder.ToPathWith(sAssemblyFileName);
+			const String sCandidatePath = builder.ToPathWith(sAssemblyFileName);
 			if (PlatformMisc::DoesFileExist(sCandidatePath))
 			{
 				return sCandidatePath;
@@ -512,9 +540,9 @@ namespace Vsp
 		return sBesideExecutable;
 	}
 
-	VspString VspPaths::ResolveRuntimeConfigPath() const
+	String VspPaths::ResolveRuntimeConfigPath() const
 	{
-		const VspString sBesideExecutable =
+		const String sBesideExecutable =
 			VspPathBuilder(m_sExecutableDirectory).ToPathWith(m_sRuntimeConfigFileName);
 		if (PlatformMisc::DoesFileExist(sBesideExecutable))
 		{
@@ -524,7 +552,7 @@ namespace Vsp
 		for (size_t nDirectoryIndex = 0; nDirectoryIndex < m_AssemblyDirectoryCandidates.GetSize(); ++nDirectoryIndex)
 		{
 			VspPathBuilder builder(Resolve(m_AssemblyDirectoryCandidates[nDirectoryIndex]));
-			const VspString sCandidatePath = builder.ToPathWith(m_sRuntimeConfigFileName);
+			const String sCandidatePath = builder.ToPathWith(m_sRuntimeConfigFileName);
 			if (PlatformMisc::DoesFileExist(sCandidatePath))
 			{
 				return sCandidatePath;
@@ -534,37 +562,32 @@ namespace Vsp
 		return sBesideExecutable;
 	}
 
-	VspString VspPaths::ResolveShaderDirectory() const
+	String VspPaths::ResolveShaderDirectory() const
 	{
 		return ResolveExisting(m_sShaderDirectoryName, true);
 	}
 
-	VspString VspPaths::ResolveUiLayoutDirectory() const
+	String VspPaths::ResolveUiLayoutDirectory() const
 	{
 		return ResolveExisting(m_sUiLayoutDirectoryName, true);
 	}
 
-	VspString VspPaths::ResolveLocaleDirectory() const
+	String VspPaths::ResolveLocaleDirectory() const
 	{
 		return ResolveExisting(m_sLocaleDirectoryName, true);
 	}
 
-	VspString VspPaths::ResolveFontDirectory() const
+	String VspPaths::ResolveFontDirectory() const
 	{
 		return ResolveExisting(m_sFontDirectoryName, true);
 	}
 
-	VspString VspPaths::ResolveResourceDirectory() const
+	String VspPaths::ResolveResourceDirectory() const
 	{
 		return ResolveExisting(m_sResourceDirectoryName, true);
 	}
 
-	VspString VspPaths::ResolveLaunchConfigurationPath() const
-	{
-		return VspPathBuilder(ResolveResourceDirectory()).ToPathWith(m_sLaunchConfigurationFileName);
-	}
-
-	VspString VspPaths::ResolveEngineConfigurationPath() const
+	String VspPaths::ResolveEngineConfigurationPath() const
 	{
 		return VspPathBuilder(ResolveResourceDirectory()).ToPathWith(m_sEngineConfigurationFileName);
 	}

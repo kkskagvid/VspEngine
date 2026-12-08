@@ -78,6 +78,14 @@ namespace VspBuildTool
 		public bool m_bVerbose;
 		public bool m_bShowHelp;
 
+		/// <summary>
+		/// Skip the HLSLCC shader step in the "all"/"build" commands. The shader
+		/// step is part of a normal build (the runtime loads only Shaders/*.vsfo, so
+		/// a build without it ships an empty window); this is the EXPLICIT opt-out
+		/// for a docs-only build, never the default.
+		/// </summary>
+		public bool m_bSkipShaders;
+
 		/// <summary>A one-line reason the arguments are unusable; empty when they are fine.</summary>
 		public string m_sErrorText = string.Empty;
 	}
@@ -247,6 +255,9 @@ namespace VspBuildTool
 					case "--dry-run":
 						arguments.m_bDryRun = true;
 						break;
+					case "--no-shaders":
+						arguments.m_bSkipShaders = true;
+						break;
 					default:
 						arguments.m_sErrorText = "unknown option '" + argument + "'";
 						return arguments;
@@ -349,7 +360,9 @@ namespace VspBuildTool
 			for (int nLevel = 0; nLevel < 16 && candidateDirectory.Length > 0; ++nLevel)
 			{
 				// The repository root is the directory that holds BOTH source trees the
-				// tool builds: Engine/Source/Runtime and Assembly. The path configuration
+				// tool builds: Engine/Source/Runtime (the seven modules, the Engine.Native
+				// image and the managed runtime group) and Assembly (the game). The launchers,
+				// the editor, Programs/ and Tests/ live beside Runtime there. The path configuration
 				// is NOT a marker for it - it lives at Engine/Resources/Config - so a walk
 				// that required one would never succeed in the repository layout.
 				if (Directory.Exists(Path.Combine(candidateDirectory, "Engine", "Source", "Runtime")) &&
@@ -397,10 +410,10 @@ COMMANDS
   compile    Compile the configured projects (managed via dotnet, native via MSBuild).
   stage      Copy the built binaries, managed assemblies, content and shaders
              into the run directory (Engine/Binaries/<Configuration>).
-  build      compile, then stage.
+  build      compile, stage and compile the shaders.
   pack       Copy the staged run directory into the project's package directory
              (Project/Config.yaml packaging settings) and write the package manifest.
-  all        import, compile, stage and pack, in that order.
+  all        import, compile, stage, shaders and pack, in that order.
   shaders    Compile the project's shaders and exit (no staging).
 
 OPTIONS
@@ -419,6 +432,9 @@ OPTIONS
   --clean                 Delete the run directory before staging.
   --list                  Print the plan; write nothing.
   --dry-run               Report what import/pack would do; write nothing.
+  --no-shaders            Skip the shader step of build/all (docs-only builds;
+                          a normal build compiles its shaders and fails if one
+                          does not produce a .vsfo container).
   --verbose               Log every step.
   --help                  Show this help.");
 

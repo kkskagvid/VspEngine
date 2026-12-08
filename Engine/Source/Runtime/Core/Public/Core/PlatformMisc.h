@@ -3,7 +3,7 @@
 #include <cstdio>
 
 #include "Core/Core.h"
-#include "Core/String/VspString.h"
+#include "Core/String/String.h"
 
 namespace Vsp
 {
@@ -21,14 +21,14 @@ namespace Vsp
 	public:
 		// Returns the directory containing the current executable, without a
 		// trailing separator. Empty when it cannot be determined.
-		static VspString GetExecutableDirectoryPath();
+		static String GetExecutableDirectoryPath();
 
 		// The executable module's own handle (used e.g. for icon resources
 		// and the Vulkan window surface).
 		static void* GetProcessModuleHandle();
 
 		// -------- Process environment variables --------
-		static void SetEnvironmentVariableValue(const VspString& sName, const VspString& sValue);
+		static void SetEnvironmentVariableValue(const String& sName, const String& sValue);
 
 		// Reads a narrow environment variable. Returns the number of
 		// characters copied (excluding the null terminator); 0 means the
@@ -38,39 +38,39 @@ namespace Vsp
 		// -------- File system --------
 		// True when the path addresses an existing file. Used for the startup
 		// probes that locate the shipped .NET runtime.
-		static bool DoesFileExist(const VspString& sFilePath);
+		static bool DoesFileExist(const String& sFilePath);
 
 		// True when the path addresses an existing directory. Used by the search
 		// that walks up from the executable looking for its configuration file.
-		static bool DoesDirectoryExist(const VspString& sDirectoryPath);
+		static bool DoesDirectoryExist(const String& sDirectoryPath);
 
 		// The directory that contains the given path ("C:\a\b.txt" -> "C:\a");
 		// empty when the path has no directory part to walk up to. It is a plain
 		// text operation on purpose: it is what lets a search walk up from the
 		// executable without asking the file system whether each step exists.
-		static VspString GetParentDirectoryPath(const VspString& sPath);
+		static String GetParentDirectoryPath(const String& sPath);
 
 		// Opens a file for BINARY READING, or returns nullptr (with a log line
 		// when the path is unusable). The spelling of the call is the platform's
 		// business - fopen_s is MSVC/Annex K only - so every reader in the engine
 		// opens its file through here instead of naming one itself.
-		static FILE* OpenFileForReading(const VspString& sFilePath);
+		static FILE* OpenFileForReading(const String& sFilePath);
 
 		// Size of the file in bytes, or 0 when it cannot be read. A ZERO IS NOT
 		// "EMPTY": the caller that cares about the difference asks DoesFileExist
 		// first, and the reader that only needs the bytes does not have to.
-		static uint64 GetFileByteSize(const VspString& sFilePath);
+		static uint64 GetFileByteSize(const String& sFilePath);
 
 		// Removes a file. False when it was not there or the platform refused.
-		static bool DeleteFilePath(const VspString& sFilePath);
+		static bool DeleteFilePath(const String& sFilePath);
 
 		// Creates ONE directory. A path whose parent does not exist fails, which is
 		// the honest answer: creating the whole chain is the caller's decision, and
 		// Common/FileSystem is where that loop lives.
-		static bool CreateDirectoryPath(const VspString& sDirectoryPath);
+		static bool CreateDirectoryPath(const String& sDirectoryPath);
 
 		// -------- Dynamic library loading (DLL / shared object) --------
-		static void* LoadDynamicLibrary(const VspString& sFilePath);
+		static void* LoadDynamicLibrary(const String& sFilePath);
 		static void UnloadDynamicLibrary(void* pLibraryHandle);
 		static void* GetDynamicLibraryFunction(void* pLibraryHandle, const char* pFunctionName);
 
