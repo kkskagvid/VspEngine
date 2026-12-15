@@ -26,10 +26,6 @@ namespace VspEditor
 	/// </summary>
 	public sealed class EditorGameModule : IGameModule
 	{
-		// The pipeline this host installs when the run has none. It is remembered so
-		// taking it away releases exactly what was installed.
-		private static RenderPipeline? installedFallbackPipeline;
-
 		/// <summary>
 		/// Starts the editor. Called once by the engine, after this assembly loaded and
 		/// before the first frame.
@@ -58,47 +54,8 @@ namespace VspEditor
 			// and changing it would be the editor editing without being asked.
 			SeedEmptyScene();
 
-			// THE EDITOR'S OWN FRAME. A run whose application is the editor has no game
-			// pipeline, so nothing would render the scene behind the editor's windows.
-			// Installing the engine's built-in pipeline is what gives the window a scene
-			// to show; it is installed HERE, and not by a game that merely opened the
-			// editor over its own run, because a game's pipeline is the one that should
-			// draw a game's scene.
-			InstallRenderPipeline();
-
 			Debug.Log("Editor: running as the APPLICATION (the game assembly is Editor.dll): there is "
 				+ "no game above it, so the editor's own windows are the whole interface.");
-		}
-
-		/// <summary>
-		/// Gives the run a pipeline ONLY IF THE PROJECT HAS NONE: the editor does not
-		/// have a rendering pipeline of its own, so it renders with the project's - and
-		/// what it installs here is the ENGINE's BUILT-IN one, which is the fallback every
-		/// run shares (<see cref="VspEngine.Rendering.BuiltinRenderPipeline"/>).
-		///
-		/// Reading <see cref="RenderPipelineManager.ActivePipeline"/> is what asks the
-		/// question: its getter builds the pipeline a project registered as its default,
-		/// so a project that HAS one is used and none is installed over it.
-		/// </summary>
-		private static void InstallRenderPipeline()
-		{
-			if (installedFallbackPipeline != null)
-			{
-				return;
-			}
-
-			if (RenderPipelineManager.ActivePipeline != null)
-			{
-				Debug.Log("Editor: the run renders with the PROJECT's own pipeline ('"
-					+ RenderPipelineManager.ActivePipeline.GetType().Name + "'); the editor draws no frame of its own.");
-				return;
-			}
-
-			installedFallbackPipeline = new BuiltinRenderPipeline();
-			RenderPipelineManager.ActivePipeline = installedFallbackPipeline;
-
-			Debug.Log("Editor: the project installed no rendering pipeline, so the run is framed by the ENGINE'S "
-				+ "BUILT-IN pipeline (it draws the scene's meshes from the scene's main camera).");
 		}
 
 		/// <summary>
@@ -193,18 +150,6 @@ namespace VspEditor
 		/// </summary>
 		public void OnGameUnload()
 		{
-			// The pipeline goes first: releasing it gives back the targets it made while
-			// the graphics device is still alive.
-			if (installedFallbackPipeline != null)
-			{
-				if (ReferenceEquals(RenderPipelineManager.ActivePipeline, installedFallbackPipeline))
-				{
-					// The manager disposes the pipeline it replaces, which is this one.
-					RenderPipelineManager.ActivePipeline = null;
-				}
-				installedFallbackPipeline = null;
-			}
-
 			EditorApplication.Shutdown();
 		}
 	}

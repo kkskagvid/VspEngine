@@ -2,8 +2,8 @@
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <!--
     ScriptBackend - the ONE script boundary of the runtime: the engine-facing script API, the .NET hosting
-    that bootstraps CoreCLR through nethost/hostfxr (Src/CSharp/Host) and the flat C exports, adapters and
-    script-instance/scene binding the managed side calls (Src/CSharp/Exports).
+    that bootstraps CoreCLR through nethost/hostfxr (Src/CSharp/Host), the flat C exports and their text
+    rasterization support, adapters and script-instance/scene binding the managed side calls.
 
     The C# hosting and the export sources are grouped here because they are two halves of the same ABI; the
     DOMAIN operations they reach stay in their owning libraries. The host links this archive with
@@ -62,7 +62,7 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <PreprocessorDefinitions>ENGINE_ENABLE_PROFILER=1;U_STATIC_IMPLEMENTATION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(VspRuntimeRoot)ScriptBackend\Public;$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)Resource\Public;$(VspRuntimeRoot)RHI\Public;$(VspRuntimeRoot)Renderer\Public;$(VspRuntimeRoot)Physics\Public;$(VspThirdPartyRoot)FreeType2\freetype-2.14.3\include;$(VspThirdPartyRoot)dotnet\runtime10.0.10;$(VspThirdPartyRoot)ICU\icu4c-77_1\include;$(VspThirdPartyRoot)fmt\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(VspRuntimeRoot)ScriptBackend\Public;$(VspRuntimeRoot)ScriptBackend\Internal;$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)Resource\Public;$(VspRuntimeRoot)RHI\Public;$(VspRuntimeRoot)Renderer\Public;$(VspRuntimeRoot)Physics\Public;$(VspThirdPartyRoot)FreeType2\freetype-2.14.3\include;$(VspThirdPartyRoot)dotnet\runtime10.0.10;$(VspThirdPartyRoot)ICU\icu4c-77_1\include;$(VspThirdPartyRoot)fmt\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
 
@@ -86,12 +86,15 @@
     <ClCompile Include="Src\CSharp\Exports\SceneExport.cpp" />
     <ClCompile Include="Src\CSharp\Exports\ScriptHost.cpp" />
     <ClCompile Include="Src\CSharp\Exports\TextExport.cpp" />
-    <ClCompile Include="Src\CSharp\Exports\UiExport.cpp" />
+    <ClCompile Include="Src\UI\Font.cpp" />
+    <ClCompile Include="Src\UI\NativeTextSettings.cpp" />
+    <ClCompile Include="Src\UI\TextSystem.cpp" />
     <ClCompile Include="Src\CSharp\Host\DotnetHost.cpp" />
     <ClCompile Include="Src\ScriptBackend.cpp" />
   </ItemGroup>
 
   <ItemGroup>
+    <ClInclude Include="Internal\ScriptBackend\UI\NativeTextSettings.h" />
     <ClInclude Include="Public\ScriptBackend\BridgeFunctions.h" />
     <ClInclude Include="Public\ScriptBackend\Cursor.h" />
     <ClInclude Include="Public\ScriptBackend\DotnetHost.h" />
@@ -102,6 +105,8 @@
     <ClInclude Include="Public\ScriptBackend\ScriptBackend.h" />
     <ClInclude Include="Public\ScriptBackend\ScriptHost.h" />
     <ClInclude Include="Public\ScriptBackend\ScriptTypes.h" />
+    <ClInclude Include="Public\ScriptBackend\UI\Font.h" />
+    <ClInclude Include="Public\ScriptBackend\UI\TextSystem.h" />
   </ItemGroup>
 
   <ItemGroup>

@@ -24,6 +24,8 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.VspEditor.ps1
 #>
 param(
+    # These runs rely on Debug Launch automation to exit after a fixed frame count.
+    [ValidateSet("Debug")]
     [string]$Configuration = "Debug",
     [string]$Platform = "x64",
     [switch]$SkipBuild,
@@ -97,7 +99,7 @@ function Add-EditorFailure([string]$description)
 #
 # F5 (0x74) starts a play session and F6 (0x75) ends it: the play controls are what
 # this run drives from the keyboard, and starting a session is also what asks
-# VspBuildTool for the shaders the session runs with.
+# BuildTool for the shaders the session runs with.
 $standaloneArguments = @(
     "--silent", "--frames=180", "--fixed-delta-time=16.6667",
     "--key", "0x74:0", "--key", "0x75:0")
@@ -193,8 +195,8 @@ foreach ($suiteCheck in $suiteChecks)
 $standaloneChecks = @(
     @{ Pattern = "Editor: running as the APPLICATION"; Description = "the editor reporting that it is the application" },
     @{ Pattern = "Editor: hierarchy [1-9][0-9]* object.s. .deepest parent chain 1 level.s.."; Description = "the hierarchy showing a parented scene" },
-    @{ Pattern = "Editor: the scene changed, so the shaders were recompiled through VspBuildTool: [1-9][0-9]* shader file.s. into .* .exit 0."; Description = "the shaders recompiled when the scene changed" },
-    @{ Pattern = "Editor: a play session started, so the shaders were recompiled through VspBuildTool: [1-9][0-9]* shader file.s. into .* .exit 0."; Description = "the shaders recompiled when a play session started" },
+    @{ Pattern = "Editor: the scene changed, so the shaders were recompiled through BuildTool: [1-9][0-9]* shader file.s. into .* .exit 0."; Description = "the shaders recompiled when the scene changed" },
+    @{ Pattern = "Editor: a play session started, so the shaders were recompiled through BuildTool: [1-9][0-9]* shader file.s. into .* .exit 0."; Description = "the shaders recompiled when a play session started" },
     @{ Pattern = "Editor: the play control was triggered from the keyboard .F5.; the simulation is now playing"; Description = "the play control starting a session from the keyboard" },
     @{ Pattern = "Editor: the play control was triggered from the keyboard .F6.; the session it ended ran [1-9][0-9]* frame.s."; Description = "the play control stopping a session that ran" })
 foreach ($standaloneCheck in $standaloneChecks)

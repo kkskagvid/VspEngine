@@ -16,7 +16,7 @@
     <ClCompile Include="Src\DllMain.cpp">
       <Filter>Src</Filter>
     </ClCompile>
-    <ClCompile Include="Src\Engine.cpp">
+    <ClCompile Include="Src\GameEngine.cpp">
       <Filter>Src</Filter>
     </ClCompile>
     <ClCompile Include="Src\EngineHost.cpp">
@@ -27,7 +27,7 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="Internal\Engine.Native\EngineInstance.h">
+    <ClInclude Include="Internal\Engine.Native\GameEngine.h">
       <Filter>Internal\Engine.Native</Filter>
     </ClInclude>
     <ClInclude Include="Internal\Engine.Native\WindowHost.h">

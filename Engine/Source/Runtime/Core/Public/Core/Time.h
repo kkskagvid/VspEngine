@@ -33,8 +33,6 @@ namespace Vsp
 	class RUNTIME_API Time
 	{
 	public:
-		// The stall clamp and the frame-rate smoothing weight are configuration
-		// (engine.yaml "time"); no default is built into this class.
 
 		// The process-wide clock.
 		static Time& Get();

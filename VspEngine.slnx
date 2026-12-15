@@ -22,7 +22,7 @@
     <Project Path="Engine/Source/Launch/Launch_Editor.vcxproj" Id="e80d9b13-97ae-34be-1b77-b15aabe2e63a">
       <BuildDependency Project="Assembly/Assembly.csproj" />
       <BuildDependency Project="Engine/Source/Editor/Editor.csproj" />
-      <BuildDependency Project="Engine/Source/Programs/VspBuildTool.Managed/VspBuildTool.Managed.csproj" />
+      <BuildDependency Project="Engine/Source/Programs/BuildTool/BuildTool.csproj" />
       <BuildDependency Project="Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj" />
     </Project>
     <Project Path="Engine/Source/Launch/Launch_Game.vcxproj" Id="7bf9d653-b7cb-b772-d178-bcad68044172">
@@ -35,12 +35,9 @@
     <Project Path="Engine/Source/Editor/Editor.csproj">
       <Platform Project="x64" />
     </Project>
-    <Project Path="Engine/Source/Programs/Engine.BuildTool/Engine.BuildTool.csproj">
-      <Platform Project="x64" />
-    </Project>
     <Project Path="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" Id="16b1695b-eeec-046e-da33-2de36d47917b" />
     <Project Path="Engine/Source/Programs/HLSLCC/HLSLCCLib.vcxproj" Id="c6120f30-7a8c-33cb-92d1-1f17134e1814" />
-    <Project Path="Engine/Source/Programs/VspBuildTool.Managed/VspBuildTool.Managed.csproj">
+    <Project Path="Engine/Source/Programs/BuildTool/BuildTool.csproj">
       <Platform Project="x64" />
     </Project>
   </Folder>

@@ -65,7 +65,7 @@ function Get-RunDirectory([string]$outputRoot, [string]$configuration, [string]$
 # ---------------------------------------------------------------------------
 # VspEngine.slnx plus MSBuild/VspEngine.props IS the build description: the
 # solution builds the native runtime (Engine.Native.dll, the Launch executables,
-# HLSLCC and VspBuildTool) and the SDK-style managed projects under
+# HLSLCC and BuildTool) and the SDK-style managed projects under
 # Engine/Source/Runtime/Managed, Engine/Source/Programs and Engine/Source/Tests (and Assembly/ for the game) into the same run
 # directory. An acceptance script BUILDS THE MANAGED PROJECTS through the .NET
 # SDK on top of that tree and CHECKS WHAT THE BUILD TREE ALREADY HOLDS for the

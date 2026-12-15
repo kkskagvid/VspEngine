@@ -212,13 +212,6 @@ namespace Vsp
 		// lifetime, so it has to be able to construct it.
 		friend class EngineServices;
 
-		// Reads its policy once, on first use, from the TYPED settings the host
-		// validated before any renderer existed: the frame CLEAR COLOUR and the
-		// default SHADOW DISTANCE come from Core/EngineSettings (engine.yaml
-		// render section), and the command / draw-block limits and the shadow
-		// fallback radius are EngineSettings::Subsystem.Render (the validated view
-		// of Resource/render.yaml - this class never opens the document). No value
-		// is spelled in this class.
 		RenderCore();
 
 		// Appends one command, dropping it (with a single warning) once the
@@ -274,9 +267,6 @@ namespace Vsp
 		// over-long frame degrades instead of corrupting the list.
 		RhiCommand m_DiscardedCommand;
 
-		// Render policy from the validated render.yaml typed view: the command
-		// ceiling a frame may record, and the per-draw/material block slots a frame
-		// may set (the engine's documented capacities are the upper bounds).
 		uint32 m_uMaxRecordedCommandCount = 0;
 		uint32 m_uMaxDrawConstantBufferCount = 0;
 	};

@@ -12,25 +12,7 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 	// The engine's external configuration files, parsed and cached.
 	//
-	// THE RULE THIS CLASS EXISTS FOR: business values and strings do NOT live in
-	// engine code. They live in YAML files next to the executable
-	// (Resource/engine.yaml, VspPaths.yaml, ...), and the code reads them by
-	// dotted key. A key that is missing is reported ONCE and answered with the
-	// empty/zero value - there is no silent built-in fallback, so a deleted or
-	// mistyped member cannot make the engine run with a value nobody chose.
-	// Startup validates the REQUIRED keys (EngineSettings::Load) and refuses to
-	// run when one is absent. A document that is not valid YAML is refused with
-	// the LINE NUMBER of the mistake (Core/Yaml/YamlReader).
-	//
-	// Layout: one Config holds the parsed documents, addressed by FILE NAME
-	// (e.g. "engine.yaml"). Keys are dotted paths into the document:
-	//
-	//     "window.width"            object member
-	//     "graphics.backends[0]"    array element
-	//     "physics.gravity[1]"      nested array
-	//
-	// The document format is the frozen subset in docs/Yaml-Configuration.md.
-	// -------------------------------------------------------------------------
+	// Keys can address nested members and array entries, such as assemblies[0].
 	class RUNTIME_API Config
 	{
 	public:
@@ -49,6 +31,8 @@ namespace Vsp
 		// stored under.
 		bool LoadFileAtPath(const String& sFileName, const String& sFilePath, String& outErrorText);
 
+		// Register an in-memory document with the same lookup rules as a file.
+		void SetDocument(const String& sFileName, const YamlValue& root, const String& sSourcePath = String());
 		bool IsFileLoaded(const String& sFileName) const;
 		String GetSourcePath(const String& sFileName) const;
 

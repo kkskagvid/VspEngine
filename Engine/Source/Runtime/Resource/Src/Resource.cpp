@@ -5,7 +5,7 @@
 #include "Resource/Resource.h"
 #include "Core/FileSystem.h"
 #include "Core/PlatformMisc.h"
-#include "Core/VspPathBuilder.h"
+#include <filesystem>
 #include "Core/Yaml/YamlReader.h"
 #include "Core/Yaml/YamlWriter.h"
 #include "Core/Logging/Log.h"
@@ -54,7 +54,7 @@ namespace Vsp
 			return sResourceName;
 		}
 
-		return VspPathBuilder(sRoot).ToPathWith(sResourceName);
+		return String((std::filesystem::path(sRoot.ToWideText().GetData()) / sResourceName.ToWideText().GetData()).lexically_normal().c_str());
 	}
 
 	bool Resource::Exists(const String& sResourceName)

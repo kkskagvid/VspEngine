@@ -2,7 +2,7 @@
 
 #include "Core/Time.h"
 #include "Core/EngineServices.h"
-#include "Core/EngineSettings.h"
+#include "Core/PlatformMisc.h"
 
 namespace Vsp
 {
@@ -16,10 +16,8 @@ namespace Vsp
 
 	Time::Time()
 	{
-		// The clock's policy is configuration (engine.yaml "time").
-		const TimeSettings& settings = EngineSettings::Get().Time;
-		m_fMaximumDeltaSeconds = settings.fMaximumDeltaSeconds;
-		m_fFrameRateSmoothingWeight = settings.fFrameRateSmoothingWeight;
+		m_fMaximumDeltaSeconds = HighResolutionTimer::k_fMaximumDeltaSeconds;
+		m_fFrameRateSmoothingWeight = 0.1f;
 	}
 
 	void Time::AdvanceFrame(float fUnscaledDeltaSeconds)
@@ -103,7 +101,7 @@ namespace Vsp
 		// useful answer to "no value".
 		m_fMaximumDeltaSeconds = (fMaximumDeltaSeconds > 0.0f)
 			? fMaximumDeltaSeconds
-			: EngineSettings::Get().Time.fMaximumDeltaSeconds;
+			: HighResolutionTimer::k_fMaximumDeltaSeconds;
 	}
 
 	void Time::UpdateFramesPerSecond(float fFrameSeconds)

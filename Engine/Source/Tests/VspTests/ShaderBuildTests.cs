@@ -11,9 +11,9 @@ namespace VspTests
 	/// <summary>
 	/// ASKS THE SHADER BUILD TO ANSWER FOR ITSELF.
 	///
-	/// THE ROADMAP'S ITEM 2 IS TWO FACTS: VspBuildTool compiles shaders, and the
+	/// THE ROADMAP'S ITEM 2 IS TWO FACTS: BuildTool compiles shaders, and the
 	/// editor recompiles them when the scene changes or a game is playtested. The
-	/// first fact is the build tool's own acceptance run (RunAcceptance.VspBuildTool.ps1,
+	/// first fact is the build tool's own acceptance run (RunAcceptance.BuildTool.ps1,
 	/// which really runs the compiler); what is checked HERE is the editor's half,
 	/// headlessly - because it is the half that decides WHEN a build happens:
 	///

@@ -26,6 +26,11 @@ namespace VspEngine.Rendering
 		/// </summary>
 		public virtual Camera? Camera => null;
 
+		public virtual bool DrawSky => true;
+
+		// Runs before gathering the draw list, choosing the camera and allocating frame targets.
+		public virtual void PrepareFrame() { }
+
 		/// <summary>
 		/// The POST-PROCESSING chain the frame runs after this pipeline's own
 		/// passes, or null for a pipeline that draws straight into the frame.

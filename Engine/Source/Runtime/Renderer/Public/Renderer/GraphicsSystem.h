@@ -130,10 +130,6 @@ namespace Vsp
 		// lifetime, so it has to be able to construct it.
 		friend class EngineServices;
 
-		// Reads the renderer's builder policy from EngineSettings::Subsystem.Render
-		// (the validated view of Resource/render.yaml) once, on first use
-		// (rhi.maxPipelineBuilderCount clamped to the documented capacity
-		// k_nMaxPipelineBuilderCount); it does not open the document.
 		GraphicsSystem();
 
 		// One open pipeline-state assembly.

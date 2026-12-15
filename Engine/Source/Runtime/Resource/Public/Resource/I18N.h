@@ -46,8 +46,6 @@ namespace Vsp
 	//       ui.button.start: "开始"
 	//       ui.hud.fps: "帧率 {0}"
 	//
-	// The extension is configuration (VspPaths paths.localeFileExtension).
-	//
 	// TranslateFormat() looks the key up and then runs the text through
 	// VspFormat, so a catalog can carry "{0}" placeholders that the caller fills
 	// in - which is what keeps word order a property of the translation. The

@@ -2,7 +2,6 @@
 
 #include <vector>
 
-#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 #include "RHI/Vulkan/VulkanSwapChain.h"
 
@@ -109,19 +108,7 @@ namespace Vsp
 		VkPresentModeKHR presentMode = ChoosePresentMode(physicalDevice, surface);
 		VkExtent2D extent = ChooseExtent(capabilities, m_Extent.width, m_Extent.height);
 
-		// How many images the swapchain keeps is buffering POLICY (render.yaml
-		// rhi.swapChain.preferredImageCount, validated once at startup and carried
-		// in EngineSettings); the surface's own minimum and maximum still bound it,
-		// because a driver that cannot hold the configured count must not be asked
-		// for it.
-		const EngineSettings& settings = EngineSettings::Get();
-		if (!settings.Subsystem.bIsValidated)
-		{
-			LOG_ERROR(kLogTag, "The validated subsystem documents are not loaded; the swapchain has no image-count policy.");
-			return false;
-		}
-		const uint32 uPreferredImageCount = settings.Subsystem.Render.uPreferredSwapChainImageCount;
-
+		constexpr uint32 uPreferredImageCount = 3;
 		uint32 nImageCount = (uPreferredImageCount > capabilities.minImageCount)
 			? uPreferredImageCount
 			: capabilities.minImageCount;

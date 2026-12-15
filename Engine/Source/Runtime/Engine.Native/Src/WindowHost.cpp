@@ -7,7 +7,6 @@
 #include "Engine.Native/WindowHost.h"
 #include "Core/Application.h"
 #include "Core/Input/InputManager.h"
-#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 #include "Core/String/StringFormat.h"
 #include "Core/Templates/Delegate.h"
@@ -15,14 +14,6 @@
 namespace Vsp
 {
 	static constexpr const char* kLogTag = "WindowHost";
-
-	WindowHost::WindowHost(const WindowHostArguments& args)
-		: WindowHost(args, WindowProperties(
-			EngineSettings::Get().Window.sTitle,
-			EngineSettings::Get().Window.uWidth,
-			EngineSettings::Get().Window.uHeight))
-	{
-	}
 
 	WindowHost::WindowHost(const WindowHostArguments& args, const WindowProperties& windowProperties)
 	{

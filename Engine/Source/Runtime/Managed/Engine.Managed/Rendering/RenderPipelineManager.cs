@@ -11,12 +11,7 @@ namespace VspEngine.Rendering
 	/// frame in the wrapped graphics API, hands the context to the active
 	/// pipeline and makes sure the frame gets closed.
 	///
-	/// The engine ships NO pipeline of its own: rendering, and with it every
-	/// shader load, belongs to the game assembly, which installs its pipeline
-	/// through <see cref="ActivePipeline"/> or
-	/// <see cref="SetDefaultPipelineFactory"/>. Until a game installs one, a
-	/// frame is opened and closed without any draw command, which leaves the
-	/// window cleared.
+	/// The built-in renderer loads project assets unless the game installs a custom pipeline.
 	/// </summary>
 	public static class RenderPipelineManager
 	{
@@ -47,13 +42,13 @@ namespace VspEngine.Rendering
 		private static int frameTargetHeight;
 
 		/// <summary>
-		/// The pipeline the next frame runs; null until a game installs one. The
+		/// The pipeline the next frame runs. The
 		/// getter builds the pipeline the game registered as its default, so a
 		/// game can keep a fresh pipeline per graphics device.
 		/// </summary>
 		public static RenderPipeline? ActivePipeline
 		{
-			get => activePipeline ??= defaultPipelineFactory?.Invoke();
+			get => activePipeline ??= defaultPipelineFactory?.Invoke() ?? new BuiltinRenderPipeline();
 			set
 			{
 				if (!ReferenceEquals(activePipeline, value))
@@ -81,10 +76,11 @@ namespace VspEngine.Rendering
 		/// </summary>
 		public static Action<ScriptableRenderContext, Camera?>? FramePrepassHook { get; set; }
 
+		public static event Action<ScriptableRenderContext>? BeforeFrame;
+
 		/// <summary>
 		/// Sets the factory used while no pipeline was installed explicitly. A game
-		/// assembly calls this during startup to install its own default; the
-		/// engine never installs one by itself.
+		/// assembly calls this during startup to install its own default; null restores the built-in renderer.
 		/// </summary>
 		public static void SetDefaultPipelineFactory(Func<RenderPipeline>? pipelineFactory)
 		{
@@ -104,6 +100,9 @@ namespace VspEngine.Rendering
 		/// </summary>
 		public static void Render()
 		{
+			RenderPipeline? pipeline = ActivePipeline;
+			try { pipeline?.PrepareFrame(); }
+			catch (Exception error) { Debug.LogError($"Pipeline preparation failed. {error.Message}"); }
 			GatherDrawItems();
 
 			// THE FRAME'S LIGHT is the SCENE's: the main directional light the scene
@@ -111,11 +110,11 @@ namespace VspEngine.Rendering
 			// A scene with no directional light is lit by nothing, which is what makes
 			// "the scene must have a Directional Light to be lit" true rather than a
 			// default nobody asked for.
+			renderContext.BeginFrame(frameDrawItems, RhiApi.VspRhi_GetBackbufferWidth(), RhiApi.VspRhi_GetBackbufferHeight());
+			try { BeforeFrame?.Invoke(renderContext); }
+			catch (Exception error) { Debug.LogError($"Scene preparation failed. {error.Message}"); }
 			ResolveFrameLight();
 
-			renderContext.BeginFrame(frameDrawItems, RhiApi.VspRhi_GetBackbufferWidth(), RhiApi.VspRhi_GetBackbufferHeight());
-
-			RenderPipeline? pipeline = ActivePipeline;
 			CommandBuffer commandBuffer = renderContext.CommandBuffer;
 
 			// The camera the frame is looked at with. Asking a pipeline for it is what
@@ -164,7 +163,7 @@ namespace VspEngine.Rendering
 			RenderTarget sceneTarget = frameTarget!;
 			commandBuffer.SetRenderTarget(sceneTarget, RenderSettings.BackgroundColor);
 			commandBuffer.BeginRenderPass(RenderSettings.BackgroundColor);
-			if (frameCamera != null)
+			if (frameCamera != null && pipeline?.DrawSky != false)
 			{
 				SkyboxRenderer.DrawSky(commandBuffer);
 			}
@@ -217,7 +216,7 @@ namespace VspEngine.Rendering
 			// sky is painted into it before the first thing the game draws - so the sky
 			// is behind everything, whatever the pipeline does.
 			commandBuffer.BeginRenderPass(RenderSettings.BackgroundColor);
-			if (frameCamera != null)
+			if (frameCamera != null && pipeline?.DrawSky != false)
 			{
 				SkyboxRenderer.DrawSky(commandBuffer);
 			}

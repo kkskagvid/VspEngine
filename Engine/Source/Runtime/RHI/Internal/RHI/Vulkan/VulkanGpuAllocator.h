@@ -62,11 +62,6 @@ namespace Vsp
 		void SetBlockByteSize(uint64 uBlockByteSize) override;
 		uint64 GetBlockByteSize() const override;
 
-		// The block-size POLICY (render.yaml rhi.gpuAllocator section): the size a
-		// new block is requested with, the smallest a tuned block may be and the
-		// largest one this allocator grows automatically. There is no built-in
-		// number: a zero member leaves the allocator unable to grow blocks, which it
-		// reports. Must be called before the first allocation.
 		void SetBlockSizeLimits(
 			VkDeviceSize nDefaultBlockByteSize,
 			VkDeviceSize nMinimumBlockByteSize,

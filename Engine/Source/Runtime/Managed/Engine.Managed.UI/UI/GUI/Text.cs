@@ -32,7 +32,7 @@ namespace VspEngine.UI
 	/// player name, a debug readout).
 	///
 	/// Shaping and rasterization happen in the NATIVE text service
-	/// (<c>Core/Text</c>): this element asks its font to lay the string out into
+	/// (the native text service): this element asks its font to lay the string out into
 	/// glyph quads and pushes them into the frame's draw list. The layout is
 	/// cached and only redone when the string, the size, the font or the
 	/// alignment actually changed, so a static label costs one native call for

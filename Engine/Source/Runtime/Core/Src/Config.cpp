@@ -152,23 +152,21 @@ namespace Vsp
 			return false;
 		}
 
-		LoadedFile* pExisting = FindFile(sFileName);
-		if (pExisting == nullptr)
-		{
-			LoadedFile entry;
-			entry.sFileName = sFileName;
-			entry.sSourcePath = sFilePath;
-			entry.Root = root;
-			m_Files.Add(entry);
-		}
-		else
-		{
-			pExisting->sSourcePath = sFilePath;
-			pExisting->Root = root;
-		}
-
+		SetDocument(sFileName, root, sFilePath);
 		LOG_INFO(kLogTag, "Configuration loaded: {} ('{}').", sFileName.GetData(), sFilePath.GetData());
 		return true;
+	}
+
+	void Config::SetDocument(const String& sFileName, const YamlValue& root, const String& sSourcePath)
+	{
+		LoadedFile* entry = FindFile(sFileName);
+		if (!entry)
+		{
+			entry = &m_Files.Emplace();
+			entry->sFileName = sFileName;
+		}
+		entry->sSourcePath = sSourcePath;
+		entry->Root = root;
 	}
 
 	bool Config::IsFileLoaded(const String& sFileName) const

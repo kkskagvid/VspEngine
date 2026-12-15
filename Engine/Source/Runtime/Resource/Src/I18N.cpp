@@ -8,8 +8,7 @@
 #include <unicode/unistr.h>
 
 #include "Core/PlatformMisc.h"
-#include "Core/VspPathBuilder.h"
-#include "Resource/VspPaths.h"
+#include "Core/Application.h"
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "Core/EngineServices.h"
 #include "Core/Yaml/YamlReader.h"
@@ -355,10 +354,6 @@ namespace Vsp
 	// Loading
 	// -------------------------------------------------------------------------
 
-	// The path of the catalog file for one locale: ICU's canonical name first
-	// ("zh_CN.yaml"), then the same name with dashes ("zh-CN.yaml"). Empty when
-	// neither exists. The extension is configuration (Resource/VspPaths.h) and is
-	// .yaml for the configuration format this engine reads.
 	String I18N::FindCatalogFilePath(const String& sDirectoryPathUtf8, const icu::Locale& Locale)
 	{
 		const String sCanonicalCode(Locale.getName());
@@ -374,11 +369,11 @@ namespace Vsp
 			}
 		}
 
-		const String& sFileExtension = VspPaths::Get().GetLocaleFileExtension();
+		const String sFileExtension(".yaml");
 		const String sCandidates[2] =
 		{
-			VspPathBuilder(sDirectoryPathUtf8).ToPathWith(sCanonicalCode + sFileExtension),
-			VspPathBuilder(sDirectoryPathUtf8).ToPathWith(sDashedCode + sFileExtension),
+			sDirectoryPathUtf8 + "/" + sCanonicalCode + sFileExtension,
+			sDirectoryPathUtf8 + "/" + sDashedCode + sFileExtension,
 		};
 
 		for (const String& sCandidatePath : sCandidates)
@@ -393,9 +388,7 @@ namespace Vsp
 
 	String I18N::GetDefaultCatalogDirectoryPath()
 	{
-		// The directory's NAME is configuration, not code: VspPaths resolves it
-		// against the executable directory (see Common/VspPaths.h).
-		return VspPaths::Get().ResolveLocaleDirectory();
+		return Application::GetPath("localeDirectory");
 	}
 
 	bool I18N::LoadCatalogFile(const String& sFilePathUtf8)

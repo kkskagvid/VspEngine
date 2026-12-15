@@ -70,7 +70,6 @@
     <ClCompile Include="Src\Config.cpp" />
     <ClCompile Include="Src\Diagnostics\ErrorHandling.cpp" />
     <ClCompile Include="Src\EngineServices.cpp" />
-    <ClCompile Include="Src\EngineSettings.cpp" />
     <ClCompile Include="Src\Events\EventDispatcher.cpp" />
     <ClCompile Include="Src\FileSystem.cpp" />
     <ClCompile Include="Src\Input\InputManager.cpp" />
@@ -87,7 +86,6 @@
     <ClCompile Include="Src\Templates\Allocator.cpp" />
     <ClCompile Include="Src\Time.cpp" />
     <ClCompile Include="Src\Viewport.cpp" />
-    <ClCompile Include="Src\VspPathBuilder.cpp" />
     <ClCompile Include="Src\Window.cpp" />
     <ClCompile Include="Src\Yaml\YamlReader.cpp" />
     <ClCompile Include="Src\Yaml\YamlScalar.cpp" />
@@ -103,7 +101,6 @@
     <ClInclude Include="Public\Core\Defines.h" />
     <ClInclude Include="Public\Core\Diagnostics\ErrorHandling.h" />
     <ClInclude Include="Public\Core\EngineServices.h" />
-    <ClInclude Include="Public\Core\EngineSettings.h" />
     <ClInclude Include="Public\Core\Events\Event.h" />
     <ClInclude Include="Public\Core\Events\EventDispatcher.h" />
     <ClInclude Include="Public\Core\Events\InputEvents.h" />
@@ -140,7 +137,6 @@
     <ClInclude Include="Public\Core\Type.h" />
     <ClInclude Include="Public\Core\Viewport.h" />
     <ClInclude Include="Public\Core\VsfoFormat.h" />
-    <ClInclude Include="Public\Core\VspPathBuilder.h" />
     <ClInclude Include="Public\Core\Window.h" />
     <ClInclude Include="Public\Core\Yaml\YamlReader.h" />
     <ClInclude Include="Public\Core\Yaml\YamlValue.h" />

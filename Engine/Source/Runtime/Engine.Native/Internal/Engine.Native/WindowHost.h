@@ -25,7 +25,6 @@ namespace Vsp
 	class RUNTIME_API WindowHost
 	{
 	public:
-		WindowHost(const WindowHostArguments& args);
 		WindowHost(const WindowHostArguments& args, const WindowProperties& windowProperties);
 		bool IsRunning() { return m_IsRunning; }
 

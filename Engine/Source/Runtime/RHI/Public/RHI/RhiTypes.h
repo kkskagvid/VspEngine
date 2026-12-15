@@ -261,12 +261,6 @@ namespace Vsp
 		return MakeRhiHandle(eKind, 0u, static_cast<uint32>(Table.GetSize() - 1u));
 	}
 
-	// Pipeline state builder: the caller assembles state piecewise and builds
-	// one handle at the end.
-	//
-	// CAPACITY, not policy: the number of builders a run may hold open is a
-	// renderer tunable (render.yaml "rhi.maxPipelineBuilderCount") and is clamped
-	// to this documented ceiling so the handle arithmetic stays well-defined.
 	static constexpr uint32 k_nMaxPipelineBuilderCount = 16;
 
 	// CAPACITY, not policy: a graphics pipeline's vertex attribute table is a
@@ -280,9 +274,6 @@ namespace Vsp
 	// ShaderBindings::k_nDrawConstantBufferByteSize).
 	static constexpr uint32 k_nMaxDrawConstantByteCount = 256;
 
-	// CAPACITY, not policy: one recorded command is a fixed-size POD value, and
-	// the number a frame may record is the renderer's business (render.yaml
-	// "rhi.maxRecordedCommands"), clamped to this documented ceiling.
 	static constexpr uint32 k_nMaxRecordedCommandCount = 4096;
 
 	// The most views one MULTIVIEW render target of this engine may have. The

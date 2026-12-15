@@ -44,8 +44,6 @@ namespace Vsp
 	class RUNTIME_API Camera : public NativeObject
 	{
 	public:
-		// Camera defaults (projection, lens, clip planes, clamps) are
-		// configuration (engine.yaml "camera"); no literal lives here.
 		Camera();
 
 		// -------- The scene's main camera --------
@@ -129,10 +127,6 @@ namespace Vsp
 		// half of a visibility test.
 		bool IsPointVisible(float fWorldX, float fWorldY, float fWorldZ) const;
 
-		// Puts every PAYLOAD field back to the value the constructor gives it - the
-		// projection and lens defaults from engine.yaml, and "not the main camera"
-		// - so a recycled slot starts as a brand-new camera; the slot generation is
-		// kept (see NativeObject).
 		void Reset();
 
 	private:

@@ -1,4 +1,5 @@
 #include "Core/RuntimePCH.h"
+#include "Core/Application.h"
 
 #include "Core/Time.h"
 
@@ -8,7 +9,6 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
-#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 #include "RHI/ShaderBindings.h"
 #include "RHI/Vulkan/VulkanRenderer.h"
@@ -37,11 +37,6 @@ namespace Vsp
 		float fUnscaledDeltaTime = 0.0f;
 	};
 
-	// The per-draw constant buffer's size is RUNTIME policy: one slot per block
-	// the frame may set (render.yaml rhi.maxDrawConstantBufferCount), each slot as
-	// large as the range the binding covers (the 256-byte ShaderBindings
-	// contract). It is computed in Initialize() and kept in
-	// m_nDrawConstantBufferByteSize.
 
 	// Range one slot of the frame's user block pool covers: the same range every
 	// uniform block is bound with, so a block that fits a draw block fits a pool
@@ -143,113 +138,31 @@ namespace Vsp
 
 	bool VulkanRenderer::Initialize(void* pNativeWindowHandle)
 	{
-		// THE RUN'S POLICY, not literals: engine.yaml owns the window and graphics
-		// settings, render.yaml the renderer's own limits. A renderer that cannot
-		// read them reports the failure and refuses to start.
-		EngineSettings& settings = EngineSettings::Get();
-		if (!settings.IsLoaded())
-		{
-			LOG_ERROR(kLogTag, "EngineSettings is not loaded; the renderer cannot be configured.");
-			return false;
-		}
-
 		// 1. Context facade (instance + surface + device), then the swapchain
 		//    and the per-frame resources.
-		if (!m_Context.Initialize(settings.Window.sTitle, pNativeWindowHandle))
+		if (!m_Context.Initialize(Application::GetWindowTitle(), pNativeWindowHandle))
 		{
 			// Device below Vulkan 1.3 lands here: the context has already
 			// logged the "Unsupported device" details through the Log module.
 			return false;
 		}
 
-		// FRAMES IN FLIGHT: a graphics setting (engine.yaml), clamped to the
-		// documented capacity of the fixed per-frame arrays.
-		m_nFramesInFlight = settings.Graphics.uFramesInFlight;
-		if (m_nFramesInFlight == 0)
-		{
-			LOG_ERROR(kLogTag, "graphics.framesInFlight is 0; the renderer needs at least one frame in flight.");
-			return false;
-		}
-		if (m_nFramesInFlight > k_nMaxFramesInFlight)
-		{
-			LOG_WARNING(kLogTag, "graphics.framesInFlight is {}; the renderer is built for at most {}, which is used.",
-				m_nFramesInFlight, k_nMaxFramesInFlight);
-			m_nFramesInFlight = k_nMaxFramesInFlight;
-		}
-
-		// RENDER POLICY: the per-frame constant-block slots and therefore the size
-		// of the buffers that hold them — render.yaml, parsed and validated once at
-		// startup and carried in EngineSettings as typed values. This path no
-		// longer opens the document.
-		if (!settings.Subsystem.bIsValidated)
-		{
-			LOG_ERROR(kLogTag, "The validated subsystem documents are not loaded; the renderer has no draw-constant policy.");
-			return false;
-		}
-		m_uMaxDrawConstantBufferCount = settings.Subsystem.Render.uMaxDrawConstantBufferCount;
-		if (m_uMaxDrawConstantBufferCount == 0)
-		{
-			// Unreachable after validation (a zero limit is refused at startup).
-			LOG_ERROR(kLogTag, "rhi.maxDrawConstantBufferCount is 0; the renderer cannot bind any draw constants.");
-			return false;
-		}
-		if (m_uMaxDrawConstantBufferCount > ShaderBindings::k_nMaxDrawConstantBufferCount)
-		{
-			LOG_WARNING(kLogTag, "rhi.maxDrawConstantBufferCount is {}; the engine's documented ceiling is {}, which is used.",
-				m_uMaxDrawConstantBufferCount, ShaderBindings::k_nMaxDrawConstantBufferCount);
-			m_uMaxDrawConstantBufferCount = ShaderBindings::k_nMaxDrawConstantBufferCount;
-		}
+		m_nFramesInFlight = 2;
+		m_uMaxDrawConstantBufferCount = ShaderBindings::k_nMaxDrawConstantBufferCount;
 		m_nDrawConstantBufferByteSize =
 			static_cast<VkDeviceSize>(m_uMaxDrawConstantBufferCount) *
 			static_cast<VkDeviceSize>(ShaderBindings::k_nDrawConstantBufferByteSize);
 
-		if (!m_SwapChain.Initialize(m_Context, settings.Window.uWidth, settings.Window.uHeight)) return false;
+		if (!m_SwapChain.Initialize(m_Context, Application::GetWindowWidth(), Application::GetWindowHeight())) return false;
 		if (!CreateFrameResources()) return false;
 
 		// 2. Bindless descriptors: layout + pool + one set per frame. The
 		//    texture slots stay empty until the managed render pipeline creates
 		//    its textures through CreateTexture.
 		//
-		//    THE CAPACITY LADDER IS CONFIGURED (engine.yaml
-		//    graphics.bindlessCapacities) and the CHOSEN capacity is the largest
-		//    ladder value the device's own two limits can hold. A device that
-		//    cannot hold even the smallest configured capacity cannot run this
-		//    bindless engine and is refused here by name.
-		const GraphicsSettings& graphics = settings.Graphics;
-		const uint32 uBindlessCapacities[3] =
-		{
-			graphics.uBindlessCapacitySmall,
-			graphics.uBindlessCapacityMedium,
-			graphics.uBindlessCapacityLarge,
-		};
-		if (uBindlessCapacities[0] == 0 ||
-			uBindlessCapacities[1] <= uBindlessCapacities[0] ||
-			uBindlessCapacities[2] <= uBindlessCapacities[1] ||
-			uBindlessCapacities[2] > ShaderBindings::k_nMaxBindlessTextureCount)
-		{
-			LOG_ERROR(kLogTag,
-				"graphics.bindlessCapacities must be three increasing counts ending at or below the {} slot layout ceiling; "
-				"the configuration names [{}, {}, {}].",
-				ShaderBindings::k_nMaxBindlessTextureCount,
-				uBindlessCapacities[0], uBindlessCapacities[1], uBindlessCapacities[2]);
-			return false;
-		}
-
 		const VulkanDeviceProperties& deviceProperties = m_Context.GetDeviceProperties();
-		const uint32 uDeviceSampledImageLimit =
-			(deviceProperties.uMaxPerStageSampledImages < deviceProperties.uMaxDescriptorSetSampledImages)
-				? deviceProperties.uMaxPerStageSampledImages
-				: deviceProperties.uMaxDescriptorSetSampledImages;
-
-		m_nBindlessTextureCapacity = 0;
-		for (int32 nCapacityIndex = 2; nCapacityIndex >= 0; --nCapacityIndex)
-		{
-			if (uDeviceSampledImageLimit >= uBindlessCapacities[nCapacityIndex])
-			{
-				m_nBindlessTextureCapacity = uBindlessCapacities[nCapacityIndex];
-				break;
-			}
-		}
+		m_nBindlessTextureCapacity = ShaderBindings::ChooseBindlessTextureCapacity(
+			deviceProperties.uMaxPerStageSampledImages, deviceProperties.uMaxDescriptorSetSampledImages);
 		if (m_nBindlessTextureCapacity == 0u)
 		{
 			LOG_ERROR(kLogTag,
@@ -258,31 +171,15 @@ namespace Vsp
 				deviceProperties.sDeviceName,
 				deviceProperties.uMaxPerStageSampledImages,
 				deviceProperties.uMaxDescriptorSetSampledImages,
-				uBindlessCapacities[0]);
+				ShaderBindings::k_nBindlessTextureCapacitySmall);
 			return false;
 		}
 
-		// A capacity a configuration or a run forced caps what the device would
-		// have chosen. It must be one of the CONFIGURED ladder values: a number
-		// outside the ladder would allocate a set the layout was not described
-		// for. The run's own override (the Launch command line) wins over the
-		// engine.yaml one.
-		if (m_nBindlessTextureCapacityOverride == 0u)
-		{
-			m_nBindlessTextureCapacityOverride = graphics.uBindlessCapacityOverride;
-		}
 		if (m_nBindlessTextureCapacityOverride != 0u)
 		{
-			const bool bIsConfiguredCapacity =
-				m_nBindlessTextureCapacityOverride == uBindlessCapacities[0] ||
-				m_nBindlessTextureCapacityOverride == uBindlessCapacities[1] ||
-				m_nBindlessTextureCapacityOverride == uBindlessCapacities[2];
-			if (!bIsConfiguredCapacity)
+			if (!ShaderBindings::IsBindlessTextureCapacity(m_nBindlessTextureCapacityOverride))
 			{
-				LOG_ERROR(kLogTag,
-					"The bindless texture capacity override {} is not one of the configured capacities [{}, {}, {}].",
-					m_nBindlessTextureCapacityOverride,
-					uBindlessCapacities[0], uBindlessCapacities[1], uBindlessCapacities[2]);
+				LOG_ERROR(kLogTag, "Invalid bindless texture capacity override {}.", m_nBindlessTextureCapacityOverride);
 				return false;
 			}
 

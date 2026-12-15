@@ -5,7 +5,7 @@
 // and PassFragment by default) into one SPIR-V module per stage plus a
 // reflection document. The compiler itself lives in the HLSLCC library, which
 // THIS TOOL links - the engine does not: it loads the containers the tool wrote
-// (VspCore/Graphics/ShaderLibrary), and the editor asks VspBuildTool to run the
+// (VspCore/Graphics/ShaderLibrary), and the editor asks BuildTool to run the
 // tool when a scene changes or a game is playtested.
 //
 // See CommandLine.h for the accepted arguments.

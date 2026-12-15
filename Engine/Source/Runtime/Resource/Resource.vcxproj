@@ -85,8 +85,6 @@
     <ClCompile Include="Src\Scene\ShaderReflection.cpp" />
     <ClCompile Include="Src\Scene\Transform.cpp" />
     <ClCompile Include="Src\ShaderLibrary.cpp" />
-    <ClCompile Include="Src\SubsystemConfig.cpp" />
-    <ClCompile Include="Src\VspPaths.cpp" />
   </ItemGroup>
 
   <ItemGroup>
@@ -109,8 +107,6 @@
     <ClInclude Include="Public\Resource\Scene\ShaderReflection.h" />
     <ClInclude Include="Public\Resource\Scene\Transform.h" />
     <ClInclude Include="Public\Resource\ShaderLibrary.h" />
-    <ClInclude Include="Public\Resource\SubsystemConfig.h" />
-    <ClInclude Include="Public\Resource\VspPaths.h" />
   </ItemGroup>
 
   <ItemGroup>

@@ -91,13 +91,13 @@
 
   <ItemGroup>
     <ClCompile Include="Src\DllMain.cpp" />
-    <ClCompile Include="Src\Engine.cpp" />
+    <ClCompile Include="Src\GameEngine.cpp" />
     <ClCompile Include="Src\EngineHost.cpp" />
     <ClCompile Include="Src\WindowHost.cpp" />
   </ItemGroup>
 
   <ItemGroup>
-    <ClInclude Include="Internal\Engine.Native\EngineInstance.h" />
+    <ClInclude Include="Internal\Engine.Native\GameEngine.h" />
     <ClInclude Include="Internal\Engine.Native\WindowHost.h" />
     <ClInclude Include="Public\Engine.Native\EngineHost.h" />
   </ItemGroup>

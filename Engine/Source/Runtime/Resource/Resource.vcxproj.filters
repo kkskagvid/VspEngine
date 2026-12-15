@@ -70,12 +70,6 @@
     <ClCompile Include="Src\ShaderLibrary.cpp">
       <Filter>Src</Filter>
     </ClCompile>
-    <ClCompile Include="Src\SubsystemConfig.cpp">
-      <Filter>Src</Filter>
-    </ClCompile>
-    <ClCompile Include="Src\VspPaths.cpp">
-      <Filter>Src</Filter>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Public\Resource\I18N.h">
@@ -133,12 +127,6 @@
       <Filter>Public\Resource\Scene</Filter>
     </ClInclude>
     <ClInclude Include="Public\Resource\ShaderLibrary.h">
-      <Filter>Public\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Resource\SubsystemConfig.h">
-      <Filter>Public\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Resource\VspPaths.h">
       <Filter>Public\Resource</Filter>
     </ClInclude>
   </ItemGroup>

@@ -1,12 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <!--
-    Launch_Game - the game application shell: loads Engine.Native.dll with LoadLibrary, reads game.manifest and
-    runs the loop through the eight EngineHost_* entry points.
-
-    It links NOTHING from the runtime: the host reference is build order only. The project owns the shared
-    Win32 entry point, the icon/resource script and the manifest and runtimeconfig it stages next to itself.
-  -->
+  <!-- The launcher forwards the command line and manifest name to Engine.Native.dll. -->
 
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">

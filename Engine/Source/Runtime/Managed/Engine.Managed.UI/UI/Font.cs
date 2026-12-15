@@ -5,7 +5,7 @@ namespace VspEngine.UI
 {
 	/// <summary>
 	/// A loaded font: the managed handle of a face the NATIVE text service owns
-	/// (<c>Core/Text</c> in EngineHost), plus the coverage atlas that face produces
+	/// (the native text service), plus the coverage atlas that face produces
 	/// as a <see cref="Texture2D"/> a UI shader can sample.
 	///
 	/// Face, shaping and rasterization all live natively: this class only carries

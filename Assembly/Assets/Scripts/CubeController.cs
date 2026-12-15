@@ -37,6 +37,7 @@ namespace Assembly
 	/// </summary>
 	public sealed class CubeController : ScriptBehaviour
 	{
+		private Material? cubeSurface;
 		/// <summary>
 		/// The demo's project parameters, read from Config/DemoProject.yaml. Every
 		/// value below - the speed, the spin, the drop height, the size and the
@@ -199,10 +200,17 @@ namespace Assembly
 				meshFilter.Mesh = Mesh.CreateCube(cubeSize);
 			}
 
-			if (MeshRenderer.Create(GameObject) == null)
+			var renderer = MeshRenderer.Create(GameObject);
+			if (renderer == null)
 			{
 				Debug.LogError("CubeController: the cube's mesh renderer could not be created, so nothing that "
 					+ "draws the scene's components can draw the cube.");
+			}
+
+			else
+			{
+				cubeSurface = DemoScene.CreateSurface(project.CubeColor * project.SceneBaseColor);
+				renderer.Material = cubeSurface;
 			}
 
 			physicsBody.Mass = project.CubeMass;
@@ -461,6 +469,7 @@ namespace Assembly
 
 		public override void OnDestroy()
 		{
+			cubeSurface?.Destroy();
 			Debug.Log("CubeController: OnDestroy");
 		}
 

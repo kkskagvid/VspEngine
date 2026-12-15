@@ -59,16 +59,11 @@ namespace VspEditor
 		private const int AddComponentDropdownId = 9500;
 		private const int AddComponentButtonId = 9501;
 
-		// WHAT the inspector can add and which meshes it can assign are the editor's
-		// configuration (Resource/editor.yaml, "catalog"); the ids stay code.
-		private static readonly string[] AddableComponents =
-			EngineConfiguration.GetStringArray(EngineConfiguration.EditorFileName, "catalog.addableComponents");
+		private static readonly string[] AddableComponents = new[] { "Mesh Filter", "Mesh Renderer", "Camera", "Directional Light", "Box Collider", "Sphere Collider", "Rigidbody" };
 
-		private static readonly string[] BuiltinMeshNames =
-			EngineConfiguration.GetStringArray(EngineConfiguration.EditorFileName, "catalog.builtinMeshNames");
+		private static readonly string[] BuiltinMeshNames = new[] { "Cube", "Sphere", "Plane" };
 
-		private static readonly float AxisLetterWidth =
-			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.inspectorAxisLetterWidth");
+		private static readonly float AxisLetterWidth = 12f;
 
 		private readonly List<Collider> colliderBuffer = new List<Collider>(4);
 

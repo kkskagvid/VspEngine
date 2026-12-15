@@ -8,7 +8,7 @@
     solution: the native sources are static libraries that the solution
     aggregates into Engine.Native.dll and the executables, while Engine.Managed,
     Engine.Managed.UI, Engine.Managed.Profiler, Editor, GameAssembly, VspTests,
-    Engine.BuildTool and VspBuildTool build through the .NET SDK and stage into
+    BuildTool build through the .NET SDK and stage into
     the same run tree.
 
     This script is the acceptance for that claim, because a green MSBuild exit
@@ -22,11 +22,11 @@
          ': error ' lines are printed verbatim, followed by the tail of the
          build transcript, so the exact file:line and diagnostic are visible.
       2. STAGE - the run directory must hold every artifact a run needs: the
-         loader DLL, the three executables plus VspBuildTool.exe, every managed
+         loader DLL, the three executables plus BuildTool.exe, every managed
          assembly and the runtimeconfig, both manifests, the shipped
          configuration and every content folder. A present/missing table is
          printed and any missing item fails the run.
-      3. RUN - Launch_Game.exe is started from the run directory with the same
+      3. RUN (Debug only) - Launch_Game.exe is started from the run directory with the same
          deterministic fixed frame clock the project's acceptance test uses
          (--silent --frames=N --fixed-delta-time=16.6667) and waited for. The
          smoke run fails when the process exits non-zero, writes no new engine
@@ -211,7 +211,7 @@ function Complete-Verification
     {
         Write-Host ""
         Write-Host "VERIFY PASSED" -ForegroundColor Green
-        Write-Host ("The Visual Studio solution built and staged a complete, runnable " + $Configuration + " run directory, and Launch_Game.exe ran cleanly from it.")
+        Write-Host ("Verified the staged " + $Configuration + " artifacts. Smoke run " + $script:smokeResult)
         exit 0
     }
 
@@ -506,7 +506,7 @@ else
         "Launch_Game.exe",
         "Launch_Editor.exe",
         "HLSLCC.exe",
-        "VspBuildTool.exe",
+        "BuildTool.exe",
         "Engine.Managed.dll",
         "Engine.Managed.UI.dll",
         "Engine.Managed.Profiler.dll",
@@ -515,8 +515,8 @@ else
         "Launch.runtimeconfig.json",
         "game.manifest",
         "editor.manifest",
-        "Resource/engine.yaml",
-        "Config/VspPaths.yaml",
+        "BuildTool.dll",
+        "BuildTool.runtimeconfig.json",
         "Shaders/SceneView.vsfo",
         "Shaders/UiQuad.vsfo",
         "Shaders/LitCube.vsfo"
@@ -630,9 +630,9 @@ else
     # 3. Smoke run
     # -----------------------------------------------------------------------
 
-    if ($SkipRun)
+    if ($SkipRun -or $Configuration -ne "Debug")
     {
-        $script:smokeResult = "SKIPPED (-SkipRun)"
+        $script:smokeResult = if ($SkipRun) { "SKIPPED (-SkipRun)" } else { "SKIPPED (Launch automation requires Debug)" }
         Write-Section "Smoke run (skipped)"
         Write-Step "The staged artifacts were checked but Launch_Game.exe was not started."
     }

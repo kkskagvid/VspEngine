@@ -39,8 +39,6 @@ namespace Vsp
 	class RUNTIME_API Collider : public NativeObject
 	{
 	public:
-		// Defaults come from engine.yaml ("physics.collider"); no literal is
-		// built into this class.
 		Collider();
 
 		// Triangles one mesh collider may carry. A level mesh is built once and
@@ -115,10 +113,6 @@ namespace Vsp
 		// The owner's world matrix, column-major, 16 floats.
 		void GetOwnerWorldMatrix(float* pOutMatrix16) const;
 
-		// Puts every PAYLOAD field back to the value the constructor gives it - the
-		// shape, size, mesh and surface defaults from engine.yaml - so a recycled
-		// slot starts as a brand-new collider; the slot generation is kept (see
-		// NativeObject).
 		void Reset();
 
 	private:

@@ -4,7 +4,7 @@
 #include <cstdio>
 
 #include "NativeTestDeclarations.h"
-#include "Core/EngineSettings.h"
+#include "Core/Application.h"
 #include "Physics/PhysicsWorld.h"
 
 namespace
@@ -31,14 +31,35 @@ int main()
 {
 	int32 nFailedCheckCount = 0;
 
-	// A run reads these from engine.yaml; the standalone test image has no staged
-	// configuration, so it states the physics defaults its probes rely on.
-	Vsp::PhysicsSettings& physics = Vsp::EngineSettings::Get().Physics;
-	physics.fMaximumStepSeconds = 0.1f;
-	physics.fSleepDelaySeconds = 1.0f;
-	physics.fSleepSpeedThreshold = 0.05f;
-	physics.fSleepAngularSpeedThreshold = 0.05f;
-	physics.fMinimumMass = 0.0001f;
+#if defined(_WIN32)
+	Vsp::ApplicationArguments args;
+	if (!Vsp::Application::ProcessArguments(
+		LR"(game.exe --title "Two words" --width=900 --frames 3 --fatal-exit --fixed-delta-time=16 --silent --no-cursor-lock --key 0x41:50 --key=66:10 --mouse -5:4:20 --resize 800x600 --capture "2:C:\out dir\frame.png" --height 600 --log-directory logs --dotnet-root=runtime --runtime-config host.json)", args)
+		|| !args.sWindowTitle.Equals("Two words") || args.uWindowWidth != 900 || args.uWindowHeight != 600
+		|| !args.sLogDirectory.Equals("logs") || !args.sDotNetRootPath.Equals("runtime")
+		|| !args.sRuntimeConfigPath.Equals("host.json")
+#if VSP_ENGINE_DEBUG
+		|| !args.bFatalExit
+		|| args.uMaxFrameCount != 3 || args.fFixedDeltaSeconds != 0.016f || args.bShowErrorDialog || args.bAllowCursorLock
+		|| args.KeySimulationSteps.GetSize() != 2 || args.KeySimulationSteps[0].uVirtualKeyCode != 65
+		|| args.KeySimulationSteps[1].uStartMilliseconds != 1150
+		|| args.MouseSimulationSteps.GetSize() != 1 || args.MouseSimulationSteps[0].nClientX != -5
+		|| args.MouseSimulationSteps[0].uStartMilliseconds != 20
+		|| args.ResizeSimulationSteps.GetSize() != 1 || args.ResizeSimulationSteps[0].uClientWidth != 800
+		|| args.FrameCaptures.GetSize() != 1 || !args.FrameCaptures[0].sFilePath.Equals(R"(C:\out dir\frame.png)")
+#else
+		|| args.bFatalExit || args.uMaxFrameCount != 0 || args.fFixedDeltaSeconds != 0.0f
+		|| !args.bShowErrorDialog || !args.bAllowCursorLock
+		|| !args.KeySimulationSteps.IsEmpty() || !args.MouseSimulationSteps.IsEmpty()
+		|| !args.ResizeSimulationSteps.IsEmpty() || !args.FrameCaptures.IsEmpty()
+#endif
+		)
+	{
+		std::printf("Application argument processing failed\n");
+		++nFailedCheckCount;
+	}
+#endif
+
 	Vsp::PhysicsWorld::Get().SetSolverIterationCount(8);
 
 	RunOne("Resource", Vsp::RunResourceSelfTest, nFailedCheckCount);

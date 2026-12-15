@@ -8,7 +8,7 @@ namespace VspEngine.UI
 	/// <see cref="Font"/> is the managed facade meant to be used.
 	///
 	/// Every function takes the 1-based font handle the native
-	/// <c>Core/Text/TextSystem</c> handed out; 0 always means "invalid", and the
+	/// <c>ScriptBackend/UI/TextSystem</c> handed out; 0 always means "invalid", and the
 	/// native side logs the reason before returning an empty result.
 	/// </summary>
 	internal static class TextApi

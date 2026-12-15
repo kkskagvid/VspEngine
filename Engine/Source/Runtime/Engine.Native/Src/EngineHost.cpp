@@ -15,7 +15,6 @@
 #include "Core/Config.h"
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "Core/EngineServices.h"
-#include "Core/EngineSettings.h"
 #include "Core/Jobs.h"
 #include "Core/Logging/Log.h"
 #include "Core/Logging/LogBackend.h"
@@ -24,14 +23,11 @@
 #include "Core/Profiler.h"
 #include "Core/String/String.h"
 #include "Core/String/StringFormat.h"
-#include "Core/VspPathBuilder.h"
-#include "Engine.Native/EngineInstance.h"
+#include "Engine.Native/GameEngine.h"
 #include "ScriptBackend/ScriptHost.h"
 #include "RHI/RenderCore.h"
 #include "ScriptBackend/ScriptBackend.h"
 #include "Platforms/Platforms.h"
-#include "Resource/SubsystemConfig.h"
-#include "Resource/VspPaths.h"
 
 #pragma warning(disable : 4996)   // localtime: standard call; result is checked.
 
@@ -41,37 +37,24 @@ namespace
 
 	struct HostContext
 	{
-		Vsp::GameEngineConfig Config;
+		enum class State
+		{
+			Created,
+			Initializing,
+			Running,
+			ExitRequested,
+			ShuttingDown,
+			Stopped,
+		};
+
+		Vsp::ApplicationArguments Config;
 		Vsp::ArrayList<Vsp::String> Assemblies;
 
 		std::unique_ptr<Vsp::GameEngine> pEngine;
 
-		Vsp::String sPathConfigurationPath;
-		Vsp::String sLogDirectoryPath;
-
-		// The automation schedule exactly as the shell passed it. The DEFAULT
-		// cursor offsets are not the shell's business: Initialize assigns them
-		// from engine.yaml (automation.*) after the configuration is loaded.
-		Vsp::ArrayList<EngineHostInputStep> RawInputSteps;
-		Vsp::ArrayList<uint32> RawCaptureFrames;
-		Vsp::ArrayList<Vsp::String> RawCapturePaths;
-
-		bool bInitialized = false;
-		bool bShutdown = false;
-
-		// ---- The one shutdown entry (M-12) --------------------------------
-		// Set by EngineHost_RequestExit (which every exit path calls) and read by
-		// EngineHost_Tick before it decides to end the run.
-		bool bExitRequested = false;
+		bool bLaunched = false;
+		State CurrentState = State::Created;
 		int32 nExitReason = ENGINEHOST_EXIT_REASON_UNKNOWN;
-
-		// The managed AppExit notification is delivered exactly once; this is the
-		// flag that makes a second request a no-op.
-		bool bShutdownStarted = false;
-
-		// True while the ordered teardown is running: a fatal error raised during
-		// teardown must be reported, not re-entered.
-		bool bTearingDown = false;
 	};
 
 	// -------- Logging backends ------------------------------------------------
@@ -90,7 +73,7 @@ namespace
 	Vsp::OutputDeviceLogBackend* g_pFileLogBackend = nullptr;
 	Vsp::OutputDeviceLogBackend* g_pMemoryLogBackend = nullptr;
 
-	void InitializeLogging(const Vsp::EngineSettings& settings, const Vsp::String& sLogDirectoryPath)
+	void InitializeLogging(const Vsp::String& sLogDirectoryPath)
 	{
 		static Vsp::FileOutputDevice s_FileOutputDevice;
 		static Vsp::MemoryOutputDevice s_MemoryOutputDevice;
@@ -99,29 +82,20 @@ namespace
 		static Vsp::OutputDeviceLogBackend s_MemoryLogBackend(&s_MemoryOutputDevice);
 #if !defined(NDEBUG)
 		static Vsp::OutputDeviceLogBackend s_DebugLogBackend(GetDeviceRegistry().FindDeviceByName("Debug"));
-		if (settings.Logging.bEnableDebug)
-		{
-			Vsp::Log::AddBackend(&s_DebugLogBackend);
-			g_pDebugLogBackend = &s_DebugLogBackend;
-		}
+		Vsp::Log::AddBackend(&s_DebugLogBackend);
+		g_pDebugLogBackend = &s_DebugLogBackend;
 #endif
-		if (settings.Logging.bEnableConsole)
-		{
-			Vsp::Log::AddBackend(&s_ConsoleLogBackend);
-			g_pConsoleLogBackend = &s_ConsoleLogBackend;
-		}
+		Vsp::Log::AddBackend(&s_ConsoleLogBackend);
+		g_pConsoleLogBackend = &s_ConsoleLogBackend;
 		Vsp::Log::AddBackend(&s_MemoryLogBackend);
 		g_pMemoryLogBackend = &s_MemoryLogBackend;
 		GetDeviceRegistry().RegisterDevice(&s_MemoryOutputDevice);
 
-		if (!settings.Logging.bEnableFile || sLogDirectoryPath.IsEmpty())
+		if (sLogDirectoryPath.IsEmpty())
 		{
 			return;
 		}
 
-		// The log file's NAME is configuration too: the timestamp format and the
-		// file extension come from engine.yaml (logging.timeStampFormat /
-		// logging.fileExtension).
 		Vsp::String sTimeStampText("unknown-time");
 		const time_t nNowTime = time(nullptr);
 		if (nNowTime != static_cast<time_t>(-1))
@@ -129,7 +103,7 @@ namespace
 			const tm* pLocalTime = localtime(&nNowTime);
 			if (pLocalTime != nullptr)
 			{
-				sTimeStampText = Vsp::VspFormat::Format(settings.Logging.sTimeStampFormat.GetData(),
+				sTimeStampText = Vsp::VspFormat::Format("{:04}-{:02}-{:02}-{:02}-{:02}-{:02}",
 					pLocalTime->tm_year + 1900, pLocalTime->tm_mon + 1, pLocalTime->tm_mday,
 					pLocalTime->tm_hour, pLocalTime->tm_min, pLocalTime->tm_sec);
 			}
@@ -137,9 +111,9 @@ namespace
 
 		const uint64 uProcessId = Vsp::PlatformMisc::GetCurrentProcessId();
 		const Vsp::String sLogFileName = uProcessId != 0
-			? Vsp::VspFormat::Format("{}-{}{}", sTimeStampText.GetData(), uProcessId, settings.Logging.sFileExtension.GetData())
-			: sTimeStampText + settings.Logging.sFileExtension;
-		const Vsp::String sLogFilePath = Vsp::VspPathBuilder(sLogDirectoryPath).ToPathWith(sLogFileName);
+			? Vsp::VspFormat::Format("{}-{}.log", sTimeStampText.GetData(), uProcessId)
+			: sTimeStampText + ".log";
+		const Vsp::String sLogFilePath = sLogDirectoryPath + "/" + sLogFileName;
 		if (s_FileOutputDevice.Open(sLogFilePath))
 		{
 			Vsp::Log::AddBackend(&s_FileLogBackend);
@@ -148,71 +122,6 @@ namespace
 		else
 		{
 			LOG_WARNING(kLogTag, "Failed to open the log file {}; file logging is disabled.", sLogFilePath.GetData());
-		}
-	}
-
-	// Copies the shell's POD schedule into the engine's typed schedule. A step
-	// without an explicit start gets the configured default cursor and gap, so
-	// those timings live in engine.yaml (automation.*), not in the shell.
-	void ApplyAutomationSchedule(HostContext& host)
-	{
-		const Vsp::EngineSettings& settings = Vsp::EngineSettings::Get();
-		const Vsp::AutomationSettings& automation = settings.Automation;
-
-		uint32 uKeyCursor = automation.uKeyCursorMilliseconds;
-		uint32 uMouseCursor = automation.uMouseCursorMilliseconds;
-		uint32 uResizeCursor = automation.uResizeCursorMilliseconds;
-
-		for (size_t nIndex = 0; nIndex < host.RawInputSteps.GetSize(); ++nIndex)
-		{
-			const EngineHostInputStep& step = host.RawInputSteps[nIndex];
-			switch (step.type)
-			{
-			case 0u:
-			{
-				const uint32 uStart = (step.startMilliseconds != UINT32_MAX) ? step.startMilliseconds : uKeyCursor;
-				Vsp::GameEngineConfig::KeySimulationStep keyStep;
-				keyStep.uVirtualKeyCode = step.valueA;
-				keyStep.uHoldMilliseconds = step.valueB;
-				keyStep.uStartMilliseconds = uStart;
-				host.Config.KeySimulationSteps.Add(keyStep);
-				uKeyCursor = uStart + step.valueB + automation.uKeyCursorGapMilliseconds;
-				break;
-			}
-			case 1u:
-			{
-				const uint32 uStart = (step.startMilliseconds != UINT32_MAX) ? step.startMilliseconds : uMouseCursor;
-				Vsp::GameEngineConfig::MouseSimulationStep mouseStep;
-				mouseStep.nClientX = static_cast<int32>(step.valueA);
-				mouseStep.nClientY = static_cast<int32>(step.valueB);
-				mouseStep.uStartMilliseconds = uStart;
-				mouseStep.bHasExplicitStartTime = true;
-				host.Config.MouseSimulationSteps.Add(mouseStep);
-				uMouseCursor = uStart + automation.uMouseCursorGapMilliseconds;
-				break;
-			}
-			case 2u:
-			{
-				const uint32 uStart = (step.startMilliseconds != UINT32_MAX) ? step.startMilliseconds : uResizeCursor;
-				Vsp::GameEngineConfig::ResizeSimulationStep resizeStep;
-				resizeStep.uClientWidth = step.valueA;
-				resizeStep.uClientHeight = step.valueB;
-				resizeStep.uStartMilliseconds = uStart;
-				host.Config.ResizeSimulationSteps.Add(resizeStep);
-				uResizeCursor = uStart + automation.uResizeCursorGapMilliseconds;
-				break;
-			}
-			default:
-				break;
-			}
-		}
-
-		for (size_t nIndex = 0; nIndex < host.RawCaptureFrames.GetSize(); ++nIndex)
-		{
-			Vsp::GameEngineConfig::FrameCapture frameCapture;
-			frameCapture.uFrameIndex = host.RawCaptureFrames[nIndex];
-			frameCapture.sFilePath = host.RawCapturePaths[nIndex];
-			host.Config.FrameCaptures.Add(frameCapture);
 		}
 	}
 
@@ -270,14 +179,14 @@ namespace
 	// shutdown log and the managed AppExit notification report.
 	void RecordExitRequest(HostContext* pInstance, EngineHostExitReason eReason)
 	{
-		if (pInstance == nullptr || pInstance->bShutdown)
+		if (pInstance == nullptr || pInstance->CurrentState >= HostContext::State::ShuttingDown)
 		{
 			return;
 		}
 
-		if (!pInstance->bExitRequested)
+		if (pInstance->CurrentState != HostContext::State::ExitRequested)
 		{
-			pInstance->bExitRequested = true;
+			pInstance->CurrentState = HostContext::State::ExitRequested;
 			pInstance->nExitReason = static_cast<int32>(eReason);
 			LOG_INFO(kLogTag, "Exit requested (reason: {}).", GetExitReasonName(pInstance->nExitReason));
 		}
@@ -291,12 +200,10 @@ namespace
 	// destructor).
 	void NotifyShutdownStarted(HostContext* pInstance)
 	{
-		if (pInstance == nullptr || pInstance->bShutdownStarted)
+		if (pInstance == nullptr)
 		{
 			return;
 		}
-		pInstance->bShutdownStarted = true;
-
 		LOG_INFO(kLogTag, "Ordered shutdown started (reason: {}).", GetExitReasonName(pInstance->nExitReason));
 		Vsp::ScriptBackend::Get().NotifyAppExit(pInstance->nExitReason);
 	}
@@ -319,6 +226,46 @@ namespace
 }
 
 extern "C" {
+
+int EngineHost_Run(const wchar_t* commandLine, const char* manifestFileName)
+{
+	if (!commandLine || !manifestFileName) return 1;
+	EngineHostHandle host = EngineHost_Create(nullptr);
+	if (!host) return 1;
+
+	auto& context = *reinterpret_cast<HostContext*>(host);
+	context.bLaunched = true;
+	auto& options = context.Config;
+	Vsp::String error;
+	auto& config = Vsp::Config::Get();
+	const auto manifest = Vsp::Application::ResolvePath(manifestFileName);
+	bool ok = Vsp::Application::ProcessArguments(commandLine, options) &&
+		config.LoadFileAtPath(manifestFileName, manifest, error);
+	if (ok)
+	{
+		const auto assemblies = config.GetStringArray(manifestFileName, "assemblies");
+		ok = !assemblies.IsEmpty();
+		for (size_t i = 0; ok && i < assemblies.GetSize(); ++i)
+		{
+			ok = !assemblies[i].IsEmpty() &&
+				EngineHost_LoadAssembly(host, Vsp::Application::ResolvePath(assemblies[i]).GetData());
+		}
+	}
+	if (!ok)
+	{
+		fprintf(stderr, "Cannot start from %s. %s\n", manifest.GetData(), error.GetData());
+	}
+	else if ((ok = EngineHost_Initialize(host)))
+	{
+#if VSP_ENGINE_DEBUG
+		if (options.bFatalExit)
+			EngineHost_SimulateFatalError(host, "simulated fatal error from the launch command line");
+#endif
+		while (EngineHost_Tick(host)) {}
+	}
+	EngineHost_Destroy(host);
+	return ok ? 0 : 1;
+}
 
 EngineHostHandle EngineHost_Create(const EngineHostConfig* pConfig)
 {
@@ -362,25 +309,23 @@ EngineHostHandle EngineHost_Create(const EngineHostConfig* pConfig)
 		}
 		pInstance->Config.sRuntimeConfigPath = CopyString(pConfig->runtimeConfigPathUtf8);
 		pInstance->Config.sDotNetRootPath = CopyString(pConfig->dotNetRootPathUtf8);
-		pInstance->sPathConfigurationPath = CopyString(pConfig->pathConfigurationPathUtf8);
-		pInstance->sLogDirectoryPath = CopyString(pConfig->logDirectoryUtf8);
-		Vsp::Log::SetCrashPromptEnabled(pConfig->showErrorDialog != 0u);
+		pInstance->Config.sLogDirectory = CopyString(pConfig->logDirectoryUtf8);
+		pInstance->Config.bShowErrorDialog = pConfig->showErrorDialog != 0u;
 
-		// The schedule is RECORDED as passed. The default cursors are applied by
-		// Initialize once engine.yaml's automation section has been read.
 		if (pConfig->inputSteps != nullptr)
 		{
 			for (uint32_t uStepIndex = 0; uStepIndex < pConfig->inputStepCount; ++uStepIndex)
 			{
-				pInstance->RawInputSteps.Add(pConfig->inputSteps[uStepIndex]);
+				const auto& step = pConfig->inputSteps[uStepIndex];
+				pInstance->Config.AddInputStep(step.type, step.valueA, step.valueB, step.startMilliseconds);
 			}
 		}
 		if (pConfig->frameCaptures != nullptr)
 		{
 			for (uint32_t uCaptureIndex = 0; uCaptureIndex < pConfig->frameCaptureCount; ++uCaptureIndex)
 			{
-				pInstance->RawCaptureFrames.Add(pConfig->frameCaptures[uCaptureIndex].frameIndex);
-				pInstance->RawCapturePaths.Add(CopyString(pConfig->frameCaptures[uCaptureIndex].filePathUtf8));
+				const auto& capture = pConfig->frameCaptures[uCaptureIndex];
+				pInstance->Config.FrameCaptures.Add({ capture.frameIndex, CopyString(capture.filePathUtf8) });
 			}
 		}
 	}
@@ -397,7 +342,7 @@ bool EngineHost_LoadAssembly(EngineHostHandle handle, const char* pPathUtf8)
 		return false;
 	}
 
-	if (pInstance->bShutdown)
+	if (pInstance->CurrentState >= HostContext::State::ShuttingDown)
 	{
 		LOG_ERROR(kLogTag, "LoadAssembly: the host is already shut down.");
 		return false;
@@ -408,7 +353,7 @@ bool EngineHost_LoadAssembly(EngineHostHandle handle, const char* pPathUtf8)
 	// Before initialization the manifest is only RECORDED: the managed runtime
 	// does not exist yet. Initialize loads the list in order, after Interop is
 	// registered.
-	if (!pInstance->bInitialized)
+	if (pInstance->CurrentState != HostContext::State::Running)
 	{
 		pInstance->Assemblies.Add(sAssemblyPath);
 		return true;
@@ -430,88 +375,28 @@ bool EngineHost_Initialize(EngineHostHandle handle)
 	{
 		return false;
 	}
-	if (pInstance->bInitialized)
+	if (pInstance->CurrentState != HostContext::State::Created)
 	{
-		LOG_WARNING(kLogTag, "Initialize called twice; the second call is ignored.");
-		return true;
-	}
-	if (pInstance->bShutdown)
-	{
-		LOG_ERROR(kLogTag, "Initialize: the host is already shut down.");
+		LOG_ERROR(kLogTag, "Initialize requires a newly created host.");
 		return false;
 	}
+
+	pInstance->CurrentState = HostContext::State::Initializing;
 
 	// THE ONE SHUTDOWN ENTRY IS REGISTERED BEFORE ANY SUBSYSTEM STARTS, so a
 	// fatal error raised during initialization still runs through the ordered
 	// teardown (which treats a half-initialized host as a host with nothing but
 	// the parts it started to tear down). EngineHost_Shutdown clears it again.
 	Vsp::Application::SetExitRequestHandler(&HandleApplicationExitRequest, pInstance);
-
-	// ---- 1. Core ----------------------------------------------------------
-	// The path configuration is read first because the log file, the resource
-	// directory, the .NET root and engine.yaml itself come out of it. A run
-	// without VspPaths.yaml is refused: every path is configuration now, so
-	// there is no built-in fallback to run with.
-	if (!Vsp::VspPaths::Get().Initialize(pInstance->sPathConfigurationPath) ||
-		!Vsp::VspPaths::Get().IsLoaded())
+	if (!Vsp::Application::SetEnvironment(pInstance->Config, pInstance->bLaunched))
 	{
-		const char* pReason = "VspPaths.yaml could not be read; every path is configuration and the run cannot start.";
-		LOG_ERROR(kLogTag, "{}", pReason);
+		LOG_ERROR(kLogTag, "Could not set the working directory to the executable directory.");
 		return false;
 	}
-
-	// engine.yaml: the typed native settings. Missing required keys are listed
-	// and the run is refused (no silent built-in defaults).
-	Vsp::Config::Get().SetDirectory(Vsp::VspPaths::Get().ResolveResourceDirectory());
-	Vsp::String sConfigError;
-	if (!Vsp::Config::Get().LoadFile("engine.yaml", sConfigError) ||
-		!Vsp::EngineSettings::Get().Load("engine.yaml", sConfigError))
-	{
-		LOG_ERROR(kLogTag, "engine.yaml could not be loaded: {}", sConfigError.GetData());
-		return false;
-	}
-
-	if (!Vsp::EngineSettings::Get().Graphics.sBackend.Equals("vulkan"))
-	{
-		LOG_ERROR(kLogTag, "the configured graphics backend '{}' is not available.",
-			Vsp::EngineSettings::Get().Graphics.sBackend.GetData());
-		return false;
-	}
-
-	// SUBSYSTEM CONFIGURATION (M-13) is loaded and validated ONCE here - before
-	// any renderer or UI service exists - and a failure names EVERY missing key in
-	// one report rather than failing module by module at first use. The validator
-	// logs nothing itself, so this is the one message.
-	Vsp::String sSubsystemConfigReport;
-	if (!Vsp::LoadAndValidateSubsystemConfigs(sSubsystemConfigReport))
-	{
-		LOG_ERROR(kLogTag, "Subsystem configuration is incomplete: {}", sSubsystemConfigReport.GetData());
-		return false;
-	}
-
-	// The host's configuration (window overrides, frame budget) is applied over
-	// the standing values from engine.yaml.
-	if (pInstance->Config.sWindowTitle.IsEmpty())
-	{
-		pInstance->Config.sWindowTitle = Vsp::EngineSettings::Get().Window.sTitle;
-	}
-	if (pInstance->Config.uWindowWidth == 0u)
-	{
-		pInstance->Config.uWindowWidth = Vsp::EngineSettings::Get().Window.uWidth;
-	}
-	if (pInstance->Config.uWindowHeight == 0u)
-	{
-		pInstance->Config.uWindowHeight = Vsp::EngineSettings::Get().Window.uHeight;
-	}
-	pInstance->Config.uBindlessTextureCapacity = Vsp::EngineSettings::Get().Graphics.uBindlessCapacityOverride;
-	ApplyAutomationSchedule(*pInstance);
-
-	if (pInstance->sLogDirectoryPath.IsEmpty())
-	{
-		pInstance->sLogDirectoryPath = Vsp::VspPaths::Get().GetLogDirectory();
-	}
-	InitializeLogging(Vsp::EngineSettings::Get(), pInstance->sLogDirectoryPath);
-	Vsp::SetCrashLogDirectory(pInstance->sLogDirectoryPath);
+	Vsp::Log::SetCrashPromptEnabled(pInstance->Config.bShowErrorDialog);
+	Vsp::Config::Get().SetDirectory(Vsp::Application::GetPath("resourceDirectory"));
+	InitializeLogging(pInstance->Config.sLogDirectory);
+	Vsp::SetCrashLogDirectory(pInstance->Config.sLogDirectory);
 	LOG_INFO(kLogTag, "Core initialized.");
 
 	// ---- 2. Platforms -----------------------------------------------------
@@ -519,7 +404,7 @@ bool EngineHost_Initialize(EngineHostHandle handle)
 	LOG_INFO(kLogTag, "Platforms initialized.");
 
 	// ---- 3. Jobs ----------------------------------------------------------
-	if (!Vsp::JobSystem::Get().Initialize(Vsp::EngineSettings::Get().Jobs.uWorkerCount))
+	if (!Vsp::JobSystem::Get().Initialize(0u))
 	{
 		LOG_ERROR(kLogTag, "The job system could not start.");
 		return false;
@@ -537,37 +422,10 @@ bool EngineHost_Initialize(EngineHostHandle handle)
 	// ---- 6. Resource (the path service and the loading layer) ------------
 	// The path service was read at the top because logging needs it; the
 	// resource layer is reported here, before the world, as the lifecycle says.
-	LOG_INFO(kLogTag, "Resource initialized (root: {}).",
-		Vsp::VspPaths::Get().GetEngineRootDirectory().GetData());
-
-	// ---- 7. RHI, World, Physics, Render, ScriptBackend, Interop -----------
-	// The instance creates the window (RHI needs it), selects the Vulkan
-	// backend, initializes the scene/physics, attaches Render, starts the
-	// managed runtime and creates the script instances. It follows the same
-	// order and logs each step.
-	pInstance->Config.Assemblies = pInstance->Assemblies;
-	if (!pInstance->Config.sRuntimeConfigPath.IsEmpty())
-	{
-		// keep the explicit path
-	}
-	else
-	{
-		pInstance->Config.sRuntimeConfigPath = Vsp::VspPaths::Get().ResolveRuntimeConfigPath();
-	}
-	if (pInstance->Config.sDotNetRootPath.IsEmpty())
-	{
-		pInstance->Config.sDotNetRootPath = Vsp::VspPaths::Get().ResolveDotNetRoot();
-	}
-	if (pInstance->Config.sDotNetRootPath.IsEmpty())
-	{
-		const char* pReason = "No .NET runtime root was found (VspPaths.yaml dotNetRootCandidates); the managed runtime cannot start.";
-		LOG_ERROR(kLogTag, "{}", pReason);
-		return false;
-	}
 
 	pInstance->pEngine = std::make_unique<Vsp::GameEngine>();
 	Vsp::String sErrorText;
-	if (!pInstance->pEngine->Initialize(pInstance->Config, sErrorText))
+	if (!pInstance->pEngine->Initialize(pInstance->Config, pInstance->Assemblies, sErrorText))
 	{
 		LOG_ERROR(kLogTag, "Engine initialization failed: {}", sErrorText.GetData());
 		Vsp::Log::Flush();
@@ -575,7 +433,7 @@ bool EngineHost_Initialize(EngineHostHandle handle)
 		return false;
 	}
 
-	pInstance->bInitialized = true;
+	pInstance->CurrentState = HostContext::State::Running;
 	LOG_INFO(kLogTag, "EngineHost initialized.");
 	return true;
 }
@@ -583,7 +441,16 @@ bool EngineHost_Initialize(EngineHostHandle handle)
 bool EngineHost_Tick(EngineHostHandle handle)
 {
 	HostContext* pInstance = reinterpret_cast<HostContext*>(handle);
-	if (pInstance == nullptr || !pInstance->bInitialized || pInstance->bShutdown || pInstance->pEngine == nullptr)
+	if (pInstance == nullptr)
+	{
+		return false;
+	}
+	if (pInstance->CurrentState == HostContext::State::ExitRequested)
+	{
+		EngineHost_Shutdown(handle);
+		return false;
+	}
+	if (pInstance->CurrentState != HostContext::State::Running || pInstance->pEngine == nullptr)
 	{
 		return false;
 	}
@@ -599,7 +466,7 @@ bool EngineHost_Tick(EngineHostHandle handle)
 	// the managed runtime close all happen here, so a caller that stops at the
 	// first false cannot skip teardown (and a later EngineHost_Shutdown is an
 	// idempotent no-op).
-	if (!pInstance->bExitRequested)
+	if (pInstance->CurrentState != HostContext::State::ExitRequested)
 	{
 		// The engine stopped for a reason none of the exit paths recorded (a
 		// platform window that died without a close event, for example).
@@ -613,7 +480,7 @@ bool EngineHost_Tick(EngineHostHandle handle)
 bool EngineHost_RequestExit(EngineHostHandle handle, EngineHostExitReason reason)
 {
 	HostContext* pInstance = reinterpret_cast<HostContext*>(handle);
-	if (pInstance == nullptr || pInstance->bShutdown)
+	if (pInstance == nullptr || pInstance->CurrentState >= HostContext::State::ShuttingDown)
 	{
 		return false;
 	}
@@ -625,15 +492,9 @@ bool EngineHost_RequestExit(EngineHostHandle handle, EngineHostExitReason reason
 	// AppExit notification, the script destruction, the log flush and the runtime
 	// close have all happened, and only then may the process terminate. A fatal
 	// error raised while the teardown is already running must not recurse, which
-	// is what bTearingDown refuses.
+	// is what the ShuttingDown state refuses.
 	if (reason == ENGINEHOST_EXIT_REASON_FATAL_ERROR)
 	{
-		if (pInstance->bTearingDown)
-		{
-			LOG_ERROR(kLogTag, "EngineHost_RequestExit: a fatal error arrived while the ordered shutdown is already running; the teardown is not re-entered.");
-			return false;
-		}
-
 		LOG_INFO(kLogTag, "The ordered shutdown runs synchronously before the process exits (fatal error).");
 		EngineHost_Shutdown(handle);
 		return true;
@@ -659,12 +520,11 @@ void EngineHost_SimulateFatalError(EngineHostHandle handle, const char* pReasonU
 void EngineHost_Shutdown(EngineHostHandle handle)
 {
 	HostContext* pInstance = reinterpret_cast<HostContext*>(handle);
-	if (pInstance == nullptr || pInstance->bShutdown)
+	if (pInstance == nullptr || pInstance->CurrentState >= HostContext::State::ShuttingDown)
 	{
 		return;
 	}
-	pInstance->bShutdown = true;
-	pInstance->bTearingDown = true;
+	pInstance->CurrentState = HostContext::State::ShuttingDown;
 
 	// THE MANAGED APPEXIT NOTIFICATION COMES FIRST, before the engine instance
 	// (and with it every script instance) is destroyed: the managed side releases
@@ -725,7 +585,7 @@ void EngineHost_Shutdown(EngineHostHandle handle)
 	// the host (a fatal error during process teardown would otherwise call into
 	// deleted state). The ordered teardown has already run.
 	Vsp::Application::SetExitRequestHandler(nullptr, nullptr);
-	pInstance->bTearingDown = false;
+	pInstance->CurrentState = HostContext::State::Stopped;
 }
 
 void EngineHost_Destroy(EngineHostHandle handle)
@@ -735,7 +595,7 @@ void EngineHost_Destroy(EngineHostHandle handle)
 	{
 		return;
 	}
-	if (!pInstance->bShutdown)
+	if (pInstance->CurrentState != HostContext::State::Stopped)
 	{
 		EngineHost_Shutdown(handle);
 	}

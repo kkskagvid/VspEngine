@@ -55,6 +55,8 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.ps1 -Configuration Release
 #>
 param(
+    # These runs rely on Debug Launch automation to exit after a fixed frame count.
+    [ValidateSet("Debug")]
     [string]$Configuration = "Debug",
     [string]$Platform = "x64",
     [switch]$SkipBuild,
@@ -286,9 +288,9 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # ... AND THE TOOL THE EDITOR DRIVES compiles a project's shaders itself: the editor
-# asks VspBuildTool for a build when the scene changes or a game is playtested, so
+# asks BuildTool for a build when the scene changes or a game is playtested, so
 # the tool's own shader mode is checked with its own run before the editor uses it.
-& (Join-Path $PSScriptRoot "RunAcceptance.VspBuildTool.ps1") -Configuration $Configuration -Platform $Platform -OutputRoot $OutputRoot -SkipBuild
+& (Join-Path $PSScriptRoot "RunAcceptance.BuildTool.ps1") -Configuration $Configuration -Platform $Platform -OutputRoot $OutputRoot -SkipBuild
 if ($LASTEXITCODE -ne 0) {
     Write-Error "The build tool's shader compilation failed."
     exit 1
@@ -1147,9 +1149,9 @@ if (-not (Select-String -Path $editorLog.FullName -Pattern "Editor: read the pro
 
 # THE SHADERS THE RUN LOADS ARE THE PROJECT'S, and the editor keeps them that way: the
 # scene the host created is a scene the shaders had never been built for, so the editor
-# asked VspBuildTool for a build before it went on drawing.
-if (-not (Select-String -Path $editorLog.FullName -Pattern "Editor: the scene changed, so the shaders were recompiled through VspBuildTool: [1-9][0-9]* shader file\(s\) into .* \(exit 0\)")) {
-    $editorCheckFailures += "the shaders being recompiled through VspBuildTool when the scene changed"
+# asked BuildTool for a build before it went on drawing.
+if (-not (Select-String -Path $editorLog.FullName -Pattern "Editor: the scene changed, so the shaders were recompiled through BuildTool: [1-9][0-9]* shader file\(s\) into .* \(exit 0\)")) {
+    $editorCheckFailures += "the shaders being recompiled through BuildTool when the scene changed"
 }
 
 if ($editorCheckFailures.Count -gt 0) {
@@ -1209,11 +1211,11 @@ if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: hierarch
 # THE SHADERS ARE BUILT FOR BOTH TRIGGERS the roadmap names, and BOTH are the editor's
 # own lines: the scene the host created is a scene the shaders had never been built for,
 # and F5 started a play session that needs the shaders it will run with.
-if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: the scene changed, so the shaders were recompiled through VspBuildTool: [1-9][0-9]* shader file\(s\) into .* \(exit 0\)")) {
-    $standaloneFailures += "the shaders being recompiled through VspBuildTool when the scene changed"
+if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: the scene changed, so the shaders were recompiled through BuildTool: [1-9][0-9]* shader file\(s\) into .* \(exit 0\)")) {
+    $standaloneFailures += "the shaders being recompiled through BuildTool when the scene changed"
 }
-if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: a play session started, so the shaders were recompiled through VspBuildTool: [1-9][0-9]* shader file\(s\) into .* \(exit 0\)")) {
-    $standaloneFailures += "the shaders being recompiled through VspBuildTool when a play session started"
+if (-not (Select-String -Path $standaloneLog.FullName -Pattern "Editor: a play session started, so the shaders were recompiled through BuildTool: [1-9][0-9]* shader file\(s\) into .* \(exit 0\)")) {
+    $standaloneFailures += "the shaders being recompiled through BuildTool when a play session started"
 }
 
 # THE PLAY CONTROLS ANSWERED, and the assertion is the EDITOR'S OWN line, not the

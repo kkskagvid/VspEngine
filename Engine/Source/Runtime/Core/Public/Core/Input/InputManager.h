@@ -163,12 +163,6 @@ namespace Vsp
 		// must not do.
 		void ForgetMousePosition();
 
-		// -------- Scripted mouse input (automation) --------
-		// A run whose pointer positions are SCHEDULED (--mouse, or the same steps in
-		// launch.yaml) is driven BY that schedule. A hand on the mouse would make
-		// the run depend on the machine it started on, so while scripted input is
-		// active a mouse message that is not one of the schedule's own positions
-		// updates nothing: the schedule is the input.
 		void SetScriptedMouseInputEnabled(bool bIsEnabled);
 
 		// Names a position the schedule is about to post, so the message it

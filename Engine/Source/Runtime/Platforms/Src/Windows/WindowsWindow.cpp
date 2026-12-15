@@ -9,7 +9,6 @@
 
 #include <Windowsx.h>
 
-#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 #include "Core/Window.h"
 #include "Core/Events/WindowEvents.h"
@@ -75,16 +74,7 @@ namespace Vsp
 
         m_HInstance = ::GetModuleHandleW(nullptr);
 
-        // The class-name SUFFIX is deployment data (engine.yaml window section):
-        // a project that runs two builds side by side names them differently
-        // there instead of editing the platform layer.
-        const EngineSettings& settings = EngineSettings::Get();
-        if (settings.Window.sClassNameSuffix.IsEmpty())
-        {
-            LOG_ERROR(kLogTag, "The engine settings declare no window class-name suffix (window.classNameSuffix).");
-        }
-        String className = properties.Title + settings.Window.sClassNameSuffix;
-        m_ClassName = className;
+        m_ClassName = properties.Title + " Window Class";
 
         ArrayList<wchar_t> wideClassName = m_ClassName.ToWideText();
         ArrayList<wchar_t> wideWindowTitle = properties.Title.ToWideText();
@@ -110,7 +100,7 @@ namespace Vsp
         }
 
         LOG_INFO(kLogTag, "Registered window class '{}' (hInstance {:#x}).",
-            className.GetData(), reinterpret_cast<uintptr_t>(m_HInstance));
+            m_ClassName.GetData(), reinterpret_cast<uintptr_t>(m_HInstance));
 
         DWORD windowStyle = 0;
         DWORD windowExStyle = WS_EX_APPWINDOW | WS_EX_WINDOWEDGE;

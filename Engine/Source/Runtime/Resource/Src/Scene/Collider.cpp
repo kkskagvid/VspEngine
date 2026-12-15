@@ -6,39 +6,17 @@
 #include "Resource/Scene/Collider.h"
 #include "Resource/Scene/Scene.h"
 #include "Resource/Scene/Transform.h"
-#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 
 namespace Vsp
 {
 	Collider::Collider()
 	{
-		// The collider's defaults are configuration (engine.yaml
-		// "physics.collider"): shape, box half extents, sphere radius, surface.
-		const PhysicsSettings& settings = EngineSettings::Get().Physics;
-		const String& sShape = settings.sColliderDefaultShape;
-
-		if (sShape.Equals("Sphere"))
-		{
-			m_eShape = ColliderShape::Sphere;
-		}
-		else if (sShape.Equals("Mesh"))
-		{
-			m_eShape = ColliderShape::Mesh;
-		}
-		else if (sShape.Equals("Box"))
-		{
-			m_eShape = ColliderShape::Box;
-		}
-		else
-		{
-			LOG_ERROR("Collider", "Unknown default collider shape '{}'; Box is used.", sShape.GetData());
-		}
-
-		m_BoxHalfExtents = Vector3(settings.fColliderHalfExtentX, settings.fColliderHalfExtentY, settings.fColliderHalfExtentZ);
-		m_fSphereRadius = settings.fColliderSphereRadius;
-		m_fRestitution = settings.fColliderRestitution;
-		m_fFriction = settings.fColliderFriction;
+		m_eShape = ColliderShape::Box;
+		m_BoxHalfExtents = Vector3(0.5f, 0.5f, 0.5f);
+		m_fSphereRadius = 0.5f;
+		m_fRestitution = 0.0f;
+		m_fFriction = 0.5f;
 	}
 
 	static constexpr const char* kLogTag = "Collider";
@@ -73,11 +51,6 @@ namespace Vsp
 
 	void Collider::Reset()
 	{
-		// The shape, the size, the mesh and the surface are all payload: a
-		// recycled slot must not inherit the previous occupant's collider. The
-		// defaults are what the constructor read from engine.yaml, and the mesh
-		// arrays are emptied rather than copied from the defaults so the slot does
-		// not keep the previous geometry alive.
 		const Collider defaults;
 		m_uOwnerGameObjectHandle = defaults.m_uOwnerGameObjectHandle;
 		m_eShape = defaults.m_eShape;

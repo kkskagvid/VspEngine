@@ -1,0 +1,10 @@
+sky: true
+shadowResolution: 1024
+shadowDistance: 24
+bloomIntensity: 0.35
+bloomThreshold: 0.72
+passes:
+  - name: Opaque
+    shader: Surface3D
+    pass: Forward
+    ambient: 0.32

@@ -2,20 +2,11 @@
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <!-- The folders Visual Studio shows for Renderer: a mirror of the source tree. -->
   <ItemGroup>
-    <Filter Include="Internal\Renderer\UI">
-      <UniqueIdentifier>{E8A28918-B719-7754-C9B2-15EFDB5F51D7}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Public\Renderer">
       <UniqueIdentifier>{3BE59708-CCDB-5D40-BB40-DEE026A9CF39}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Public\Renderer\UI">
-      <UniqueIdentifier>{D7235C6E-2B4C-9221-9621-A090EA9E9B12}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Src">
       <UniqueIdentifier>{29598701-3F24-83F8-CC33-882E827906AE}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Src\UI">
-      <UniqueIdentifier>{92FD6911-EB3B-A6D7-C7BD-372605BD890B}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -28,35 +19,8 @@
     <ClCompile Include="Src\MeshRenderer.cpp">
       <Filter>Src</Filter>
     </ClCompile>
-    <ClCompile Include="Src\UI\DrawList.cpp">
-      <Filter>Src\UI</Filter>
-    </ClCompile>
-    <ClCompile Include="Src\UI\Font.cpp">
-      <Filter>Src\UI</Filter>
-    </ClCompile>
-    <ClCompile Include="Src\UI\NativeUiSettings.cpp">
-      <Filter>Src\UI</Filter>
-    </ClCompile>
-    <ClCompile Include="Src\UI\TextSystem.cpp">
-      <Filter>Src\UI</Filter>
-    </ClCompile>
-    <ClCompile Include="Src\UI\UiFrame.cpp">
-      <Filter>Src\UI</Filter>
-    </ClCompile>
-    <ClCompile Include="Src\UI\UILayout.cpp">
-      <Filter>Src\UI</Filter>
-    </ClCompile>
-    <ClCompile Include="Src\UI\WidgetCommand.cpp">
-      <Filter>Src\UI</Filter>
-    </ClCompile>
-    <ClCompile Include="Src\UIRenderer.cpp">
-      <Filter>Src</Filter>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="Internal\Renderer\UI\NativeUiSettings.h">
-      <Filter>Internal\Renderer\UI</Filter>
-    </ClInclude>
     <ClInclude Include="Public\Renderer\GraphicsSystem.h">
       <Filter>Public\Renderer</Filter>
     </ClInclude>
@@ -64,27 +28,6 @@
       <Filter>Public\Renderer</Filter>
     </ClInclude>
     <ClInclude Include="Public\Renderer\MeshRenderer.h">
-      <Filter>Public\Renderer</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Renderer\UI\DrawList.h">
-      <Filter>Public\Renderer\UI</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Renderer\UI\Font.h">
-      <Filter>Public\Renderer\UI</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Renderer\UI\TextSystem.h">
-      <Filter>Public\Renderer\UI</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Renderer\UI\UiFrame.h">
-      <Filter>Public\Renderer\UI</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Renderer\UI\UILayout.h">
-      <Filter>Public\Renderer\UI</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Renderer\UI\WidgetCommand.h">
-      <Filter>Public\Renderer\UI</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Renderer\UIRenderer.h">
       <Filter>Public\Renderer</Filter>
     </ClInclude>
   </ItemGroup>

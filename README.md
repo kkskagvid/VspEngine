@@ -13,8 +13,8 @@ in the manifest they read.
 |---|---|
 | Platform | Windows x64, MSVC v145 toolset, C++20, .NET 10 |
 | Native binary | `Engine.Native.dll` - the only native shared library; the seven runtime modules are static libraries linked into it |
-| Executables | `Launch_Game.exe`, `Launch_Editor.exe` (same source), `HLSLCC.exe` (shader compiler), `VspBuildTool.exe` (build tool) |
-| Managed assemblies | `Engine.Managed.dll`, `Engine.Managed.UI.dll`, `Engine.Managed.Profiler.dll`, `Editor.dll`, `GameAssembly.dll`, `Engine.BuildTool.dll`, `VspTests.dll` |
+| Executables | `Launch_Game.exe`, `Launch_Editor.exe` (same source), `HLSLCC.exe` (shader compiler), `BuildTool.exe` (build tool) |
+| Managed assemblies | `Engine.Managed.dll`, `Engine.Managed.UI.dll`, `Engine.Managed.Profiler.dll`, `Editor.dll`, `GameAssembly.dll`, `BuildTool.dll`, `VspTests.dll` |
 | Rendering | Vulkan 1.3, bindless textures, recorded command list replayed by the Vulkan backend, frames in flight |
 | Physics | Fixed-step, single-threaded rigid-body solver over the scene tables |
 | UI | Managed retained and immediate-mode UI; the native UI layer contributes FreeType text rasterization |
@@ -36,7 +36,7 @@ in the manifest they read.
 | `Engine/Source/Runtime/Managed` | The three managed runtime assemblies: `Engine.Managed`, `Engine.Managed.UI`, `Engine.Managed.Profiler` |
 | `Engine/Source/Launch` | The two launchers (`Launch_Game`, `Launch_Editor`), their icons/resources, manifests and runtimeconfig |
 | `Engine/Source/Editor` | `Editor.dll`: the editor game module |
-| `Engine/Source/Programs` | The tools and libraries beside the runtime: `Engine.BuildTool`, `HLSLCC` and the `VspBuildTool` command line |
+| `Engine/Source/Programs` | The tools and libraries beside the runtime: `BuildTool` and `HLSLCC` |
 | `Engine/Source/Tests` | The test tree: `VspEngine.Tests.exe` (native checks) and `VspTests/VspTests.dll` (managed suites) |
 | `Assembly` | Game project: C# scripts, shaders, UI layouts, locales and project configuration |
 | `Engine/Resources` | Engine YAML configuration, HLSL built-in library, runtime shader sources, locales |
@@ -69,7 +69,7 @@ The launcher shell reads a YAML manifest from its own directory, resolves exactl
 `Destroy`), drives the whole process lifecycle, and owns the main loop. The runtime library never owns the loop on
 this path.
 
-The run directory is flat: both launchers, `Engine.Native.dll` and its debug symbols, `HLSLCC.exe`, `VspBuildTool.exe`,
+The run directory is flat: both launchers, `Engine.Native.dll` and its debug symbols, `HLSLCC.exe`, `BuildTool.exe`,
 the managed assemblies, `Launch.runtimeconfig.json`, both manifests, the private .NET runtime and the staged
 content directories (`Resource`, `Config`, `Shaders`, `Builtin`, `Ui`, `Locales`, `Assets`, `Project`) and
 `vulkan-1.dll`.
@@ -206,7 +206,7 @@ native image (the eight-function `EngineHost_*` C ABI, subsystem lifecycle, wind
 all seven archives explicitly with `/WHOLEARCHIVE:ScriptBackend.lib` so the P/Invoke-only exports survive linking.
 `Engine/Source/Launch` is the launcher shell (manifest parser, DLL resolution, command line, configuration POD and
 the Create/LoadAssembly/Initialize/Tick/RequestExit/SimulateFatalError/Shutdown/Destroy loop), and
-`Engine/Source/Editor`, `Programs/Engine.BuildTool`, `Programs/HLSLCC` and `Programs/VspBuildTool.Managed` are the
+`Engine/Source/Editor`, `Programs/BuildTool` and `Programs/HLSLCC` are the
 managed/editor/tooling programs. `Engine/Source/Tests/VspTests` holds the registered self-test suites.
 
 ## Managed layer
@@ -228,7 +228,7 @@ drawn inside the engine frame. The editor provides dockable windows (hierarchy, 
 scene I/O, play mode implemented as clock control, a shader-build trigger, an optional profiler panel loaded by
 assembly name.
 
-`Engine.BuildTool.dll` and `VspBuildTool.exe` implement the build tool: import (`.meta` sidecars and GUIDs),
+`BuildTool.exe` implements the build tool: import (`.meta` sidecars and GUIDs),
 compile (managed projects and the MSBuild solution), stage (run directory), compile shaders through HLSLCC, and
 package (payload plus a SHA-256 manifest). `VspTests.dll` carries the managed test suites and `VspEngine.Tests.exe` the
 native ones; both live under `Engine/Source/Tests`, are built by the solution, and are run by the acceptance
@@ -265,6 +265,58 @@ Shaders are compiled offline. `.vsf` files declare HLSL passes, properties, keyw
 descriptor contract, extracts reflection, and writes a `.vsfo` container plus debug sidecar files. The runtime
 loads only `.vsfo`, validates every stage's bindings against the binding contract, and caches shaders by name;
 there is no runtime shader compilation.
+
+### Changing the 3D render pipeline
+
+Open **Rendering** in the editor and select **Default**, **Cartoon** or **PBR**. The checkmark
+and status bar show the active graph. The menu saves the selection to `Assets/Rendering/Active.txt`
+beside the executable. Both launchers poll that file and the selected YAML every 250 ms.
+For a permanent project change, edit `Assembly/Assets/Rendering` before building. For a live change,
+edit the staged files under `Engine/Binaries/Debug/Assets/Rendering`. A build can replace staged edits.
+
+To make another style, copy `Cartoon.yaml` to `Ink.yaml` and put `Ink` in `Active.txt`.
+The editor lists files on startup. It can also force a reload from the Rendering menu. An invalid
+asset keeps the previous graph running. At startup the engine falls back to its SceneView forward pass.
+
+```yaml
+sky: true
+shadowResolution: 1024
+shadowDistance: 24
+bloomIntensity: 0
+passes:
+  - name: Silhouette
+    shader: Surface3D
+    pass: Outline
+    cull: Front
+    extrusion: 0.04
+    red: 0.03
+    green: 0.02
+    blue: 0.06
+  - name: Paint
+    shader: Surface3D
+    pass: Toon
+    bands: 4
+    rim: 0.36
+```
+
+Each list entry draws scene meshes in order using a unique `name`, compiled `shader` file stem,
+case-sensitive `pass` name and optional zero-based `variant`. `Surface3D` provides `Forward`, `Outline`,
+`Toon` and `PBR`. Set `shadowResolution` to zero to disable the shadow prepass. The other supported
+resolutions are powers of two from 128 through 4096. Positive `bloomIntensity` enables bloom
+with optional `bloomThreshold`. UI is drawn after compositing.
+
+Passes accept `layer` (0 through 31, all by default), `cull` (Back, Front, None), `depth`
+(CompareOperation, default LessOrEqual), `writeDepth`, `blend`, `red`, `green`, `blue`, `alpha`,
+`ambient`, `roughness`, `metallic`, `bands`, `rim` and `extrusion`. Mesh materials can override
+`_BaseColor`, `_Roughness` and `_Metallic`. Negative surface overrides inherit the pass values.
+For flat artwork place a plane on a dedicated layer in the 3D scene and use a two-sided
+pass with `cull: None`. Use an orthographic camera for a flat view.
+
+To introduce new shading math, compile a project `.vsf` with BuildTool and reference its stem
+and pass. Use the vertex and constant layouts in `Engine/Resources/Shaders/Runtime/Surface3D.hlsl`
+(position and normal, 24-byte stride). Restart after replacing a cached shader binary.
+The YAML controls mesh passes and existing frame features. Custom offscreen algorithms can
+still use the C# `RenderPipeline` API.
 
 ## World and physics
 
@@ -320,7 +372,7 @@ next to the executables.
 
 `Engine/Tools/Build/StageRuntime.ps1` is the staging implementation for the native side: engine resources,
 configuration, locales, compiled shaders, the game project's content and the Vulkan loader. The managed build stages
-game shaders, layouts, locales, project configuration and assets through the game project. `VspBuildTool` provides
+game shaders, layouts, locales, project configuration and assets through the game project. `BuildTool` provides
 the same operations as a CLI library (import, compile, stage, shaders, pack) and is also invoked by the editor for
 shader rebuilds; its `all` command runs the HLSLCC shader step as part of the compile. The private .NET runtime is
 staged under `Engine/Binaries/dotnet` and found through `VspPaths.yaml`.
@@ -329,7 +381,16 @@ SHADERS ARE PART OF THE BUILD, NOT AN OPTIONAL EXTRA. The managed projects compi
 (`Engine/Resources/Shaders/Runtime`) and the game's shaders (`Assembly/Assets/Shaders`) with HLSLCC after they
 build. A failed HLSLCC step FAILS the build, and a post-build assertion fails the build when a `.vsf` source has no
 compiled `.vsfo` container in `<run>/Shaders`. The explicit opt-out for a docs-only build is
-`-p:VspSkipShaderCompilation=true` (or `VspBuildTool all --no-shaders`).
+`-p:VspSkipShaderCompilation=true` (or `BuildTool all --no-shaders`).
+
+### Launch arguments
+
+Both launchers forward their command line to `Core/Application`. Debug and Release accept `--width`,
+`--height`, `--title`, `--dotnet-root`, `--runtime-config` and `--log-directory`.
+
+Only Debug accepts `--silent`, `--no-cursor-lock`, `--fatal-exit`, `--frames`, `--fixed-delta-time`,
+`--key`, `--mouse`, `--resize` and `--capture`. Release ignores these switches. Use Debug for Launch
+acceptance runs that rely on a frame limit. Embedded hosts configure the engine through `EngineHostConfig`.
 
 ### Compatibility note: removed build description and dead surface
 
@@ -342,8 +403,7 @@ describe a CMake build. A checkout of an older revision still has them; nothing 
 
 The same revision removed dead surface that advertised behaviour the engine did not provide:
 
-- the unused launch-shell helper `ValueOf`; the launcher options that remain are `--silent`, `--frames`,
-  `--fixed-delta-time` and `--no-cursor-lock`;
+- the unused launch-shell helper `ValueOf`;
 - `launch.yaml`, staged but never loaded by any host, with its required path key and staging entry; run-level
   overrides come from the launcher command line and `engine.yaml`;
 - Core's empty `ScopedPtr`/`RefPtr` templates (`Templates/Memory.h`) and the empty `String/StringConv`

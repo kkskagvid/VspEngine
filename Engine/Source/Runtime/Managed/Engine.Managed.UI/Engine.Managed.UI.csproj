@@ -12,7 +12,7 @@
       does not pay for it, and it depends one way only - it references the engine
       (Engine.Managed.dll); the engine never references it.
 
-      IT DECLARES NO DllImport. The three native text calls it needs are declared
+      IT DECLARES NO DllImport. The native text API bindings it needs are declared
       in Engine.Managed (UI/TextApi.cs, the one P/Invoke exit) and reached across
       the assembly boundary.
     -->

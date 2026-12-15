@@ -1,0 +1,20 @@
+sky: true
+shadowResolution: 1024
+passes:
+  - name: Ink
+    shader: Surface3D
+    pass: Outline
+    cull: Front
+    extrusion: 0.035
+    red: 0.026
+    green: 0.016
+    blue: 0.058
+  - name: Cel
+    shader: Surface3D
+    pass: Toon
+    bands: 3
+    rim: 0.42
+    ambient: 0.24
+    red: 1.28
+    green: 0.82
+    blue: 0.58

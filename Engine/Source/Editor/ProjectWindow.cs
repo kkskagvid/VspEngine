@@ -23,15 +23,15 @@ namespace VspEditor
 	{
 		/// <summary>Platform the content is built for ("x64").</summary>
 		public string TargetPlatform { get; set; } =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.defaultTargetPlatform");
+			"x64";
 
 		/// <summary>Configuration the content is built for ("Debug").</summary>
 		public string TargetConfiguration { get; set; } =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.defaultTargetConfiguration");
+			"Debug";
 
 		/// <summary>Whether the shader compiler runs as part of a build.</summary>
 		public bool CompileShadersAtBuild { get; set; } =
-			EngineConfiguration.GetBool(EngineConfiguration.EditorFileName, "project.compileShadersAtBuild");
+			true;
 
 		/// <summary>A copy, so a caller can compare against the built-in defaults.</summary>
 		public ProjectBuildSettings Clone() => new ProjectBuildSettings
@@ -47,7 +47,7 @@ namespace VspEditor
 	{
 		/// <summary>Format resource documents are saved in ("Json" or "Yaml").</summary>
 		public string SaveFormat { get; set; } =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.saveFormat");
+			"Yaml";
 
 		/// <summary>A copy, so a caller can compare against the built-in defaults.</summary>
 		public ProjectResources Clone() => new ProjectResources
@@ -80,7 +80,7 @@ namespace VspEditor
 	{
 		/// <summary>Directory the packaged project is written to.</summary>
 		public string OutputDirectory { get; set; } =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.packageOutputDirectory");
+			"Package";
 
 		/// <summary>Directories copied whole, each into its destination.</summary>
 		public List<PackagingEntry> Directories { get; } = new List<PackagingEntry>();
@@ -123,15 +123,14 @@ namespace VspEditor
 	{
 		/// <summary>
 		/// The DIRECTORY the project's configuration is staged in, relative to the run
-		/// directory. It is a business default of the editor, so it lives in
-		/// Resource/editor.yaml ("project.directoryName").
+		/// directory.
 		/// </summary>
 		public static readonly string ProjectDirectoryName =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.directoryName");
+			"Project";
 
-		/// <summary>The FILE NAME of that configuration (Resource/editor.yaml).</summary>
+		/// <summary>The FILE NAME of that configuration.</summary>
 		public static readonly string ConfigFileName =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.configFileName");
+			"Config.yaml";
 
 		/// <summary>What every member falls back to.</summary>
 		public static readonly Project Defaults = new Project();
@@ -139,40 +138,36 @@ namespace VspEditor
 		/// <summary>The project of this editor session; the defaults until one is loaded.</summary>
 		public static Project Current { get; private set; } = Defaults;
 
-		// THE DEFAULTS ARE CONFIGURATION (Resource/editor.yaml, "project"): what a
-		// project calls itself and where its parts live WHEN its own descriptor does
-		// not say. The project's file is still the authority; these are the fallbacks
-		// the editor ships with.
 		/// <summary>Name of the project.</summary>
 		public string ProjectName { get; set; } =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.defaultProjectName");
+			"Project";
 
 		/// <summary>Version the project calls itself.</summary>
 		public string ProjectVersion { get; set; } =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.defaultVersion");
+			"1.0.0";
 
 		/// <summary>File name of the game assembly the launcher hosts (empty = whatever the run loads).</summary>
 		public string GameAssemblyFileName { get; set; } = string.Empty;
 
 		/// <summary>Asset path of the scene the editor opens, relative to the asset directory.</summary>
 		public string DefaultSceneAssetPath { get; set; } =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.defaultSceneAssetPath");
+			"Scenes/Demo.assets";
 
 		/// <summary>Directory the shader sources are read from, relative to the asset directory.</summary>
 		public string ShaderSourceDirectory { get; set; } =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.shaderSourceDirectory");
+			"Shaders";
 
 		/// <summary>Directory the project's assets live in.</summary>
 		public string AssetDirectory { get; set; } =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.assetDirectory");
+			"Assets";
 
 		/// <summary>Directory the project's managed source lives in.</summary>
 		public string SourceDirectory { get; set; } =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.sourceDirectory");
+			".";
 
 		/// <summary>Directory a built run of the project is written to.</summary>
 		public string OutputDirectory { get; set; } =
-			EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "project.outputDirectory");
+			".";
 
 		/// <summary>Which platform and configuration the content is built for.</summary>
 		public ProjectBuildSettings Build { get; set; } = new ProjectBuildSettings();
@@ -215,8 +210,7 @@ namespace VspEditor
 				return AssetDirectory;
 			}
 
-			// Paths in the project are relative to the RUN directory, exactly like the
-			// engine's own path configuration - the project's file sits under it
+			// Relative asset paths start at the executable directory. The project file sits under it
 			// (Project\Config.yaml), so resolving against the file's directory would
 			// put "Assets" under "Project".
 			string baseDirectory = VspEngine.Application.ExecutableDirectory;
@@ -657,15 +651,10 @@ namespace VspEditor
 		private const int ActionButtonIdBase = 3000;
 		private const int ScrollbarId = 3950;
 
-		// Layout metrics and the asset-type catalog are the editor's configuration
-		// (Resource/editor.yaml); the ids stay code.
-		private static readonly float ScrollbarWidth =
-			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.projectScrollbarWidth");
-		private static readonly float FolderColumnWidth =
-			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.projectFolderColumnWidth");
+		private static readonly float ScrollbarWidth = 10f;
+		private static readonly float FolderColumnWidth = 150f;
 
-		private static readonly string[] AssetTypes =
-			EngineConfiguration.GetStringArray(EngineConfiguration.EditorFileName, "catalog.assetTypes");
+		private static readonly string[] AssetTypes = new[] { "Scene", "Material", "Texture", "Audio", "Unknown" };
 
 		private readonly List<AssetEntry> assets = new List<AssetEntry>();
 		private readonly List<string> folders = new List<string>();

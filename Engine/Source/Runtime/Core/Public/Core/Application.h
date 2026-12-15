@@ -2,34 +2,92 @@
 
 #include "Core/Core.h"
 #include "Core/String/String.h"
+#include "Core/Templates/ArrayList.h"
 
 namespace Vsp
 {
-	// -------------------------------------------------------------------------
-	// Application
-	// -------------------------------------------------------------------------
-	// THE RUN ITSELF, as a game reaches it: the window it draws into, and whether
-	// it is still going.
-	//
-	// Two halves, and the names say which is which:
-	//
-	//   * the ENGINE PUBLISHES. PublishWindowSize/PublishWindowTitle are called by
-	//     GameEngine when the window is created and when it is resized, because the
-	//     engine is the only thing that sees the platform window;
-	//   * a GAME READS. The size, the aspect ratio and the title answer "what is
-	//     the window doing" without the rest of the engine - and every script -
-	//     having to reach the platform to find out. A game may also ASK for the run
-	//     to end with RequestExit.
-	//
-	// It owns NO window: Core/WindowHost does, and this class holds only what that
-	// host last published plus the run flag.
-	//
-	// Nothing throws and nothing is allocated. The values live in one place, so
-	// "the window is 1280x720" is answered the same way everywhere.
-	// -------------------------------------------------------------------------
+	struct ApplicationArguments
+	{
+		String sWindowTitle = "Vsp Engine";
+		uint32 uWindowWidth = 1280;
+		uint32 uWindowHeight = 720;
+		bool bShowErrorDialog = true;
+		bool bFatalExit = false;
+		String sLogDirectory;
+
+		// DIAGNOSTIC cap on the bindless sampled-image capacity (0 = measure the
+		// device). Set before the RHI backend is initialized.
+		uint32 uBindlessTextureCapacity = 0;
+
+		// runtimeconfig.json used by hostfxr (staged next to the execution).
+		String sRuntimeConfigPath;
+
+		// Directory containing host\ and shared\ (the shipped .NET runtime).
+		String sDotNetRootPath;
+
+		// 0 = run until the window closes; > 0 = exit after N frames (smoke tests).
+		uint32 uMaxFrameCount = 0;
+
+		// Whether a game may hide the pointer and hold it at the centre of the
+		// window (InputManager::CursorMode::Locked).
+		bool bAllowCursorLock = true;
+
+		// 0 = advance the frame clock with the wall clock. A positive value
+		// advances it by exactly this many seconds every frame instead, which
+		// makes an automated run independent of how fast the machine renders.
+		float fFixedDeltaSeconds = 0.0f;
+
+		// Automated acceptance-test hooks --------------------------------------
+		struct KeySimulationStep
+		{
+			uint32 uVirtualKeyCode = 0;
+			uint32 uHoldMilliseconds = 0;
+			uint32 uStartMilliseconds = 0;
+		};
+		ArrayList<KeySimulationStep> KeySimulationSteps;
+
+		struct MouseSimulationStep
+		{
+			int32 nClientX = 0;
+			int32 nClientY = 0;
+			uint32 uStartMilliseconds = 0;
+			bool bHasExplicitStartTime = false;
+		};
+		ArrayList<MouseSimulationStep> MouseSimulationSteps;
+
+		struct ResizeSimulationStep
+		{
+			uint32 uClientWidth = 0;
+			uint32 uClientHeight = 0;
+			uint32 uStartMilliseconds = 0;
+		};
+		ArrayList<ResizeSimulationStep> ResizeSimulationSteps;
+
+		struct FrameCapture
+		{
+			uint32 uFrameIndex = UINT32_MAX;
+			String sFilePath;
+		};
+		ArrayList<FrameCapture> FrameCaptures;
+
+		void AddInputStep(uint32 type, uint32 valueA, uint32 valueB, uint32 startMilliseconds);
+
+	private:
+		uint32 uKeyCursor = 800;
+		uint32 uMouseCursor = 800;
+		uint32 uResizeCursor = 1500;
+	};
+
+	// Startup arguments, executable-relative paths and published window state.
 	class RUNTIME_API Application
 	{
 	public:
+		// Window and host settings apply in every build. Launch automation requires Debug.
+		static bool ProcessArguments(const wchar_t* pCommandLine, ApplicationArguments& options);
+		static bool SetEnvironment(ApplicationArguments& options, bool bLaunched);
+		static String ResolvePath(const String& sRelativePath);
+		static String GetPath(const String& sName);
+
 		// -------- A game reads --------
 
 		// The window's client area, in pixels. 0 until the engine has published it.

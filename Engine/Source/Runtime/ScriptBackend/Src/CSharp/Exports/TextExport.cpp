@@ -4,14 +4,14 @@
 #include <vector>
 
 #include "Core/Diagnostics/ErrorHandling.h"
-#include "Renderer/UI/TextSystem.h"
+#include "ScriptBackend/UI/TextSystem.h"
 #include "ScriptBackend/InteropExport.h"
 
 // -------------------------------------------------------------------------
 // Text exports consumed by managed code (C# -> C++ direction).
 // VspEngine.UI.Text and VspEngine.UI.Font P/Invoke these exact names.
 //
-// The engine owns text: a font is loaded once into Core/Text/TextSystem and
+// The engine owns text: a font is loaded once into ScriptBackend/UI/TextSystem and
 // addressed by a 1-based handle afterwards, the same scheme the scene uses for
 // its objects. Laying a run out produces glyph quads in text pixel space plus
 // the font's coverage atlas, which is all a UI renderer needs.

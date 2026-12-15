@@ -1,28 +1,20 @@
 #include "Core/RuntimePCH.h"
 
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
 
 #include "Core/EngineServices.h"
-#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 #include "Core/PlatformMisc.h"
 #include "Core/String/StringFormat.h"
-#include "Core/VspPathBuilder.h"
 #include "ScriptBackend/DotnetHost.h"
 
 namespace Vsp
 {
 	static constexpr const char* kLogTag = "DotnetHost";
-
-	// The environment variable hostfxr reads when it has to locate the runtime
-	// without being handed a root. The configured private root is exported as it,
-	// so EVERY runtime lookup in this process - hostfxr's own default probing and
-	// a managed module that starts a tool - resolves against the shipped runtime
-	// rather than against whatever .NET the machine happens to have installed.
-	static constexpr const char* kDotNetRootVariableName = "DOTNET_ROOT";
 
 	// True when pPathUtf16 is inside pRootUtf16 (or is it): the check that the
 	// hostfxr the process loaded is the one the configuration named. A path
@@ -54,12 +46,6 @@ namespace Vsp
 			pathText[rootText.size()] == L'\\' ||
 			pathText[rootText.size()] == L'/';
 	}
-
-	// Every name and count below comes from the script backend's settings -
-	// engine.yaml's "scripting" section (Core/EngineSettings.h). The section key
-	// keeps its historical name because configuration is outside the rename; the
-	// managed bridge TYPE is still a contract with the first manifest assembly,
-	// but the contract's spelling is configuration.
 
 	// Formats a 32-bit value as an 8-digit hexadecimal string for error text.
 	static String FormatHex(int32 nValue)
@@ -100,20 +86,12 @@ namespace Vsp
 			return false;
 		}
 
-		// THE PRIVATE RUNTIME IS CONFIGURATION, NOT A FALLBACK. The configured
-		// root is what nethost and hostfxr are loaded from and what the process
-		// exports as DOTNET_ROOT; an empty one is refused here instead of letting
-		// hostfxr find the machine's own .NET - a run that silently executes on a
-		// different runtime is exactly the deployment mistake this check exists
-		// to stop.
 		if (sDotNetRootPath.IsEmpty())
 		{
 			outErrorText = "DotnetHost was handed no .NET runtime root; the run cannot use a machine-wide runtime implicitly.";
 			LOG_ERROR(kLogTag, "{}", outErrorText.GetData());
 			return false;
 		}
-
-		PlatformMisc::SetEnvironmentVariableValue(kDotNetRootVariableName, sDotNetRootPath);
 
 		if (!LoadNetHostLibrary(sDotNetRootPath, outErrorText))
 		{
@@ -141,15 +119,11 @@ namespace Vsp
 
 	bool DotnetHost::LoadNetHostLibrary(const String& sDotNetRootPath, String& outErrorText)
 	{
-		const ScriptBackendSettings& settings = EngineSettings::Get().ScriptBackend;
-		VspPathBuilder netHostPath(sDotNetRootPath);
-		netHostPath.Append(settings.sHostDirectoryName);
-		const String sNetHostFilePath = netHostPath.ToPathWith(settings.sNetHostLibraryFileName);
-
+		const String sNetHostFilePath = sDotNetRootPath + "/host/nethost.dll";
 		m_hNetHostLibrary = PlatformMisc::LoadDynamicLibrary(sNetHostFilePath);
 		if (m_hNetHostLibrary == nullptr)
 		{
-			outErrorText = "Failed to load " + EngineSettings::Get().ScriptBackend.sNetHostLibraryFileName + " from " + sNetHostFilePath;
+			outErrorText = "Failed to load nethost.dll from " + sNetHostFilePath;
 			return false;
 		}
 		return true;
@@ -243,15 +217,12 @@ namespace Vsp
 	// names what the configuration managed bridge advertised and what this build
 	// requires, so a mismatch is a restage instruction rather than a puzzle.
 	static String ExplainBridgeTableFailure(
-		const ManagedBridgeDetail::BridgeTableValidation& validation,
-		const ScriptBackendSettings& settings)
+		const ManagedBridgeDetail::BridgeTableValidation& validation)
 	{
 		switch (validation.eStatus)
 		{
 		case ManagedBridgeDetail::BridgeTableStatus::TableTooSmall:
-			return VspFormat::Format(
-				"the bridge table is shorter than the contract ({} slot(s) configured, {} required)",
-				settings.uBridgeFunctionCount, static_cast<uint32>(ManagedBridgeDetail::kBridgeTableSlotCount));
+			return String("the bridge table is shorter than the contract");
 		case ManagedBridgeDetail::BridgeTableStatus::AdvertisedCountMismatch:
 			return VspFormat::Format(
 				"the managed bridge returned a table of {} slot(s); this build requires {}",
@@ -275,30 +246,6 @@ namespace Vsp
 
 	bool DotnetHost::LoadManagedEntryPoints(const String& sBootstrapAssemblyPath, String& outErrorText)
 	{
-		const ScriptBackendSettings& settings = EngineSettings::Get().ScriptBackend;
-
-		// THE PROTOCOL IS CHECKED BEFORE ANYTHING MANAGED IS CALLED. The version
-		// and the capacity are native configuration (engine.yaml's scripting
-		// section); a run directory staged from another build is refused here with
-		// one line, not at the first managed call.
-		if (settings.uBridgeProtocolVersion != static_cast<uint32>(ManagedBridgeDetail::kBridgeProtocolVersion))
-		{
-			outErrorText = VspFormat::Format(
-				"scripting.bridgeProtocolVersion is {} but this build speaks {}; restage the run directory (engine.yaml and Engine.Managed.dll must come from the same build).",
-				settings.uBridgeProtocolVersion, static_cast<uint32>(ManagedBridgeDetail::kBridgeProtocolVersion));
-			LOG_ERROR(kLogTag, "{}", outErrorText.GetData());
-			return false;
-		}
-
-		if (settings.uBridgeFunctionCount < static_cast<uint32>(ManagedBridgeDetail::kBridgeTableSlotCount))
-		{
-			outErrorText = VspFormat::Format(
-				"scripting.bridgeFunctionCount is {} but this build's bridge table has {} slots; restage the run directory.",
-				settings.uBridgeFunctionCount, static_cast<uint32>(ManagedBridgeDetail::kBridgeTableSlotCount));
-			LOG_ERROR(kLogTag, "{}", outErrorText.GetData());
-			return false;
-		}
-
 		ArrayList<wchar_t> assemblyPathUtf16 = sBootstrapAssemblyPath.ToWideText();
 		const wchar_t* pAssemblyPath = assemblyPathUtf16.GetData();
 
@@ -310,8 +257,8 @@ namespace Vsp
 		if (!FetchManagedEntryPoint(
 			m_LoadAssemblyFunction,
 			pAssemblyPath,
-			settings.sBootstrapTypeName.ToWideText().GetData(),
-			settings.sBootstrapMethodName.ToWideText().GetData(),
+			L"VspEngine.NativeBridge, Engine.Managed",
+			L"GetBridgeFunctionTable",
 			&pFunction,
 			outErrorText))
 		{
@@ -320,11 +267,7 @@ namespace Vsp
 		m_BridgeFunctions.GetBridgeFunctionTable =
 			reinterpret_cast<ManagedBridgeDetail::GetBridgeFunctionTableFn>(pFunction);
 
-		// THE TABLE IS SIZED FROM CONFIGURATION and handed to the bootstrap with
-		// its capacity, so the managed side can write what fits and answer with
-		// the count this build needs. The layout itself (version, slot count,
-		// slot order) is the single description in BridgeFunctions.h.
-		std::vector<void*> functionTable(static_cast<size_t>(settings.uBridgeFunctionCount), nullptr);
+		std::array<void*, ManagedBridgeDetail::kBridgeTableSlotCount> functionTable{};
 		const int32 nAdvertisedTableSlotCount = m_BridgeFunctions.GetBridgeFunctionTable(
 			functionTable.data(), static_cast<int32>(functionTable.size()));
 
@@ -337,7 +280,7 @@ namespace Vsp
 				functionTable.data(), functionTable.size(), nAdvertisedTableSlotCount, m_BridgeFunctions);
 		if (validation.eStatus != ManagedBridgeDetail::BridgeTableStatus::Valid || !m_BridgeFunctions.IsComplete())
 		{
-			outErrorText = "The managed bridge table was refused: " + ExplainBridgeTableFailure(validation, settings);
+			outErrorText = "The managed bridge table was refused: " + ExplainBridgeTableFailure(validation);
 			LOG_ERROR(kLogTag, "{}", outErrorText.GetData());
 			m_BridgeFunctions = BridgeFunctions();
 			return false;

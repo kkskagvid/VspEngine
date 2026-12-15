@@ -47,11 +47,11 @@ namespace Vsp
 		m_hPhysicalDevice = vkPhysicalDevice;
 		m_Stats = GpuAllocatorStats();
 
-		// The block policy is configuration (render.yaml rhi.gpuAllocator); the
+		// The block policy is configuration; the
 		// device sets it with SetBlockSizeLimits() before the first allocation. A
 		// run that never sets it logs the refusal at the first block instead of
 		// growing one with a number nobody configured.
-		LOG_INFO(kLogTag, "GPU allocator ready; block policy comes from render.yaml.");
+		LOG_INFO(kLogTag, "GPU allocator ready.");
 		return true;
 	}
 
@@ -189,7 +189,7 @@ namespace Vsp
 		if (m_nBlockByteSize == 0 || m_nMaximumAutoBlockByteSize == 0)
 		{
 			LOG_ERROR(kLogTag,
-				"No block-size policy was configured (render.yaml rhi.gpuAllocator); a {} byte allocation cannot be served.",
+				"No block-size policy was configured; a {} byte allocation cannot be served.",
 				static_cast<uint64>(nMinimumByteSize));
 			return UINT32_MAX;
 		}
@@ -594,7 +594,7 @@ namespace Vsp
 		if (m_nBlockByteSize == 0 || m_nMinimumBlockByteSize == 0 || m_nMaximumAutoBlockByteSize == 0)
 		{
 			LOG_ERROR(kLogTag,
-				"The GPU allocator's block-size policy is incomplete (render.yaml rhi.gpuAllocator: default {}, minimum {}, maximum {}); "
+				"The GPU allocator's block-size policy is incomplete (default {}, minimum {}, maximum {}); "
 				"no block can be grown.",
 				static_cast<uint64>(m_nBlockByteSize), static_cast<uint64>(m_nMinimumBlockByteSize),
 				static_cast<uint64>(m_nMaximumAutoBlockByteSize));

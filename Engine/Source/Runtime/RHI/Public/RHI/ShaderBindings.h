@@ -204,25 +204,12 @@ namespace Vsp
 		// 65535. The layout is therefore as wide as the engine could ever need while
 		// the memory a device pays for is the size it was asked for.
 		//
-		// The CEILING is a layout contract (an array descriptor count of 65535 is
-		// the largest a Vulkan binding may declare). The three SIZES below are the
-		// DEFAULT LADDER this header documents and the self-test verifies; the
-		// ladder a RUN allocates with is configuration (engine.yaml
-		// graphics.bindlessCapacities), so a device with a different memory budget
-		// can be described without recompiling. They stay here because the
-		// self-test and the shader-contract checks are compiled against them - and
-		// because a caller that wants to name one of the historical sizes without
-		// including a rendering backend still can.
 		static constexpr uint32 k_nMaxBindlessTextureCount = 65535;
 
 		static constexpr uint32 k_nBindlessTextureCapacitySmall = 4096;
 		static constexpr uint32 k_nBindlessTextureCapacityMedium = 8192;
 		static constexpr uint32 k_nBindlessTextureCapacityLarge = k_nMaxBindlessTextureCount;
 
-		// True when a number is one of the three DEFAULT sizes. The run-time
-		// check is against the configured ladder (engine.yaml
-		// graphics.bindlessCapacities); this one exists for the self-test and for
-		// diagnostics code that names a historical size.
 		static bool IsBindlessTextureCapacity(uint32 uCapacity);
 
 		// The capacity a device can actually hold: the LARGEST of the three that fits

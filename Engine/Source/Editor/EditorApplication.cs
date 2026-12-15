@@ -35,7 +35,7 @@ namespace VspEditor
 	/// lives in OnGUI" means. This class owns the chrome around them (the menu bar,
 	/// the toolbar and the status bar), the layout, the selection and the editor's
 	/// own services: the project, the scene file, the play state and the shader
-	/// build the editor asks VspBuildTool for.
+	/// build the editor asks BuildTool for.
 	///
 	/// Nothing here decides that this run IS the editor: its configuration
 	/// (--editor) is what made Editor.dll the application, and
@@ -57,29 +57,14 @@ namespace VspEditor
 		private const int WindowIdStride = 16;
 		private const int MenuIdBase = 7000;
 		private const int ToolbarButtonIdBase = 7600;
-		// THE LAYOUT IS CONFIGURATION (Resource/editor.yaml, "metrics"): how wide the
-		// columns open, how narrow they may get and how much air a window keeps
-		// around it. A deployment retunes the editor's arrangement by editing the
-		// document; the ids below stay code because they are the widget identity of
-		// THIS frame's controls, not a look.
-		private static readonly float WindowPadding =
-			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.windowPadding");
-		private static readonly float MinimumLeftColumnWidth =
-			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.minimumLeftColumnWidth");
-		private static readonly float MinimumRightColumnWidth =
-			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.minimumRightColumnWidth");
-		private static readonly float DefaultLeftColumnWidth =
-			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.defaultLeftColumnWidth");
-		private static readonly float DefaultRightColumnWidth =
-			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.defaultRightColumnWidth");
+		private static readonly float WindowPadding = 2f;
+		private static readonly float MinimumLeftColumnWidth = 180f;
+		private static readonly float MinimumRightColumnWidth = 200f;
+		private static readonly float DefaultLeftColumnWidth = 288f;
+		private static readonly float DefaultRightColumnWidth = 330f;
 
-		// The rectangle the editor gives a panel PLUGIN. Its size belongs to the
-		// plugin's own document (Resource/profiler.yaml, "panel"), because the plugin
-		// knows what it has to show; the editor only places it.
-		private static readonly float PluginPanelWidth =
-			EngineConfiguration.GetFloat(EngineConfiguration.ProfilerFileName, "panel.width");
-		private static readonly float PluginPanelHeight =
-			EngineConfiguration.GetFloat(EngineConfiguration.ProfilerFileName, "panel.height");
+		private static readonly float PluginPanelWidth = 260f;
+		private static readonly float PluginPanelHeight = 120f;
 
 		// How many frames the editor draws before it reports what its views drew: the
 		// first frames lay the windows out, and a report taken then would describe an
@@ -186,13 +171,9 @@ namespace VspEditor
 			// that asks the editor what it hosts ("three windows", "five menus") has to
 			// be able to see them, and a suite that draws a window of its own already
 			// knows how.
-			hierarchyWindow = new HierarchyWindow(EngineConfiguration.GetString(
-				EngineConfiguration.EditorFileName, "strings.hierarchyWindowTitle"), default);
-			inspectorWindow = new InspectorWindow(EngineConfiguration.GetString(
-				EngineConfiguration.EditorFileName, "strings.inspectorWindowTitle"), default);
-			projectWindow = new ProjectWindow(EngineConfiguration.GetString(
-				EngineConfiguration.EditorFileName, "strings.projectWindowTitle"), default);
-			BuildChrome();
+			hierarchyWindow = new HierarchyWindow("Hierarchy", default);
+			inspectorWindow = new InspectorWindow("Inspector", default);
+			projectWindow = new ProjectWindow("Project", default);
 
 			// THE OPTIONAL PANELS COME FROM PLUGINS, not from this assembly: a run
 			// that staged none simply has no panel, and one that staged the Profiler
@@ -201,6 +182,8 @@ namespace VspEditor
 
 
 			bool didLoadProject = LoadDefaultProject();
+			PipelineFiles.DirectoryPath = Path.Combine(Project.Current.GetAssetDirectoryPath(), "Rendering");
+			BuildChrome();
 
 			// Open the scene the project names. The live scene is only replaced when it
 			// is EMPTY: an editor that opened on the game's running scene must not
@@ -226,10 +209,8 @@ namespace VspEditor
 				}
 			}
 
-			// A COMPACT FACE: the type size is the editor's own configuration
-			// (Resource/editor.yaml, "metrics.fontPixelSize").
 			editorFont = Font.LoadDefault(
-				EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.fontPixelSize"));
+				11f);
 
 			hasReportedViews = false;
 			drawnFrameCount = 0;
@@ -459,6 +440,23 @@ namespace VspEditor
 			playMenu.Items.Add(new MenuItem("Step", StepPlay));
 			menus.Add(playMenu);
 
+			Menu rendering = new Menu("Rendering");
+			foreach (string asset in PipelineFiles.Available())
+			{
+				rendering.Items.Add(new MenuItem(asset, () =>
+				{
+					try
+					{
+						PipelineFiles.Select(asset);
+						(RenderPipelineManager.ActivePipeline as BuiltinRenderPipeline)?.RequestReload();
+					}
+					catch (Exception error) { Debug.LogWarning($"Cannot select '{asset}'. {error.Message}"); }
+				}));
+			}
+			rendering.Items.Add(new MenuItem("Reload pipeline", () =>
+				(RenderPipelineManager.ActivePipeline as BuiltinRenderPipeline)?.RequestReload()));
+			menus.Add(rendering);
+
 			// The toolbar: the controls reached for constantly, in the order a hand finds
 			// them - the play controls first, then what edits the scene.
 			AddToolbarButton("Play", TogglePlay);
@@ -483,6 +481,9 @@ namespace VspEditor
 			menus[3].Items[0].IsChecked = hierarchyWindow?.IsVisible ?? false;
 			menus[3].Items[1].IsChecked = inspectorWindow?.IsVisible ?? false;
 			menus[3].Items[2].IsChecked = projectWindow?.IsVisible ?? false;
+			if (RenderPipelineManager.ActivePipeline is BuiltinRenderPipeline renderer)
+				foreach (var item in menus[5].Items)
+					item.IsChecked = item.Label == renderer.ActiveName;
 
 			UiRect barBounds = new UiRect(0.0f, 0.0f, width, EditorColors.MenuBarHeight);
 			ui.MenuBarControl(MenuIdBase, barBounds, menus, editorFont);
@@ -521,6 +522,8 @@ namespace VspEditor
 				+ "   |   Scene: " + currentScene.Objects.Count + " object(s)"
 				+ "   |   Selected: " + selectedName
 				+ "   |   " + PlayMode.Describe();
+			if (RenderPipelineManager.ActivePipeline is BuiltinRenderPipeline renderer)
+				statusText += "   |   Rendering: " + renderer.ActiveName;
 			ui.Label(editorFont, statusText, new System.Numerics.Vector2(8.0f, barBounds.Top + 3.0f), EditorColors.TextDim);
 		}
 
@@ -564,7 +567,7 @@ namespace VspEditor
 
 			if (pluginAssembly == null)
 			{
-				string executableDirectory = Path.GetDirectoryName(typeof(EditorApplication).Assembly.Location) ?? string.Empty;
+				string executableDirectory = VspEngine.Application.ExecutableDirectory;
 				string pluginPath = Path.Combine(executableDirectory, PluginAssemblyName + ".dll");
 				if (executableDirectory.Length == 0 || !File.Exists(pluginPath))
 				{
@@ -746,7 +749,7 @@ namespace VspEditor
 
 		/// <summary>
 		/// THE ROADMAP'S SECOND TRIGGER: a GAME THAT IS BEING PLAYTESTED gets its shaders
-		/// recompiled, through VspBuildTool, BEFORE the session it will run in. It happens
+		/// recompiled, through BuildTool, BEFORE the session it will run in. It happens
 		/// when a session starts RUNNING - the transition into play - and not on every
 		/// toggle, so pausing does not rebuild what playing just built.
 		/// </summary>
@@ -993,7 +996,7 @@ namespace VspEditor
 		}
 
 		// -----------------------------------------------------------------
-		// The shader build, through VspBuildTool
+		// The shader build, through BuildTool
 		// -----------------------------------------------------------------
 
 		/// <summary>The signature of the scene the shaders were last compiled for, or null.</summary>
@@ -1021,7 +1024,7 @@ namespace VspEditor
 		}
 
 		/// <summary>
-		/// THE EDITOR'S HALF OF "VspEditor works in coordination with VspBuildTool": the
+		/// THE EDITOR'S HALF OF "VspEditor works in coordination with BuildTool": the
 		/// shaders of the project are compiled by running the build tool, because the
 		/// compiler itself is a build-time program and the runtime only loads what it
 		/// wrote.
@@ -1032,23 +1035,22 @@ namespace VspEditor
 		/// </summary>
 		public static class ShaderBuild
 		{
-			/// <summary>The build tool's file name; it sits next to the run's executable (editor.yaml).</summary>
+			/// <summary>The build tool's file name; it sits next to the run's executable.</summary>
 			public static readonly string ToolFileName =
-				EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "tools.buildToolFileName");
+				"BuildTool.exe";
 
-			/// <summary>The cross compiler's file name; it sits next to the executable too (editor.yaml).</summary>
+			/// <summary>The cross compiler's file name; it sits next to the executable too.</summary>
 			public static readonly string CompilerFileName =
-				EngineConfiguration.GetString(EngineConfiguration.EditorFileName, "tools.compilerFileName");
+				"HLSLCC.exe";
 
-			/// <summary>How long a shader build may take before it is given up on (editor.yaml).</summary>
-			public static readonly int TimeoutMilliseconds =
-				EngineConfiguration.GetInt(EngineConfiguration.EditorFileName, "tools.timeoutMilliseconds");
+			/// <summary>How long a shader build may take before it is given up on.</summary>
+			public static readonly int TimeoutMilliseconds = 120000;
 
 			/// <summary>True when the project asked for its shaders to be compiled as part of a build.</summary>
 			public static bool IsEnabled => Project.Current.Build.CompileShadersAtBuild;
 
 			/// <summary>
-			/// COMPILES THE PROJECT'S SHADERS through VspBuildTool and reports what
+			/// COMPILES THE PROJECT'S SHADERS through BuildTool and reports what
 			/// happened. <paramref name="reason"/> is what the caller was doing - "the scene
 			/// changed", "a play session started" - and it is part of the line the editor
 			/// logs, because the reason a build happened is the interesting half.
@@ -1103,6 +1105,7 @@ namespace VspEditor
 					{
 						UseShellExecute = false,
 						CreateNoWindow = true,
+						RedirectStandardError = true,
 						WorkingDirectory = executableDirectory,
 					};
 					startInfo.ArgumentList.Add("--shaders");
@@ -1120,34 +1123,35 @@ namespace VspEditor
 					using System.Diagnostics.Process? process = System.Diagnostics.Process.Start(startInfo);
 					if (process == null)
 					{
-						Debug.LogError("Editor: VspBuildTool could not be started, so the shaders could not be "
+						Debug.LogError("Editor: BuildTool could not be started, so the shaders could not be "
 							+ "recompiled for " + reason + ".");
 						return false;
 					}
 
+					var diagnostics = process.StandardError.ReadToEndAsync();
 					if (!process.WaitForExit(TimeoutMilliseconds))
 					{
 						process.Kill(true);
-						Debug.LogError("Editor: VspBuildTool did not finish within " + TimeoutMilliseconds
+						Debug.LogError("Editor: BuildTool did not finish within " + TimeoutMilliseconds
 							+ " ms, so the shader build for " + reason + " was given up on.");
 						return false;
 					}
 
 					if (process.ExitCode != 0)
 					{
-						Debug.LogError("Editor: VspBuildTool reported exit code " + process.ExitCode
-							+ ", so the shaders could not be recompiled for " + reason + ".");
+						Debug.LogError("Editor: BuildTool reported exit code " + process.ExitCode
+							+ " for " + reason + ". " + diagnostics.Result.Trim());
 						return false;
 					}
 				}
 				catch (Exception exception)
 				{
-					Debug.LogError("Editor: VspBuildTool could not be run (" + exception.Message
+					Debug.LogError("Editor: BuildTool could not be run (" + exception.Message
 						+ "), so the shaders could not be recompiled for " + reason + ".");
 					return false;
 				}
 
-				Debug.Log("Editor: " + reason + ", so the shaders were recompiled through VspBuildTool: "
+				Debug.Log("Editor: " + reason + ", so the shaders were recompiled through BuildTool: "
 					+ shaderFileCount + " shader file(s) into '" + shaderOutputDirectory + "' (exit 0).");
 				return true;
 			}
@@ -1161,7 +1165,7 @@ namespace VspEditor
 			public static string ResolveShaderSourceDirectory(string executableDirectory)
 			{
 				string projectShaderDirectory = Project.Current.GetShaderSourceDirectoryPath();
-				if (!string.IsNullOrEmpty(projectShaderDirectory) && Directory.Exists(projectShaderDirectory))
+				if (!string.IsNullOrEmpty(projectShaderDirectory) && CountShaderFiles(projectShaderDirectory) > 0)
 				{
 					return projectShaderDirectory;
 				}

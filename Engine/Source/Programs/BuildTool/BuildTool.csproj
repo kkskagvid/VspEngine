@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EngineBinariesRoot Condition="'$(EngineBinariesRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..\Binaries\$(Configuration)\</EngineBinariesRoot>
+    <OutputPath>$(EngineBinariesRoot)</OutputPath>
+    <!-- Keep a running tool's executable unlocked during nested solution builds. -->
+    <OutputPath Condition="'$(BuildToolOutput)' != ''">$(BuildToolOutput)\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+  </PropertyGroup>
+</Project>

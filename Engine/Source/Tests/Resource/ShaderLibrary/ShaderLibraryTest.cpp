@@ -169,10 +169,6 @@ namespace Vsp
 			nCheckCount, nFailedCheckCount);
 
 		// ---- A real container: load / destroy / load, and a changed-asset reload ----
-		// The directory is ABSOLUTE on purpose: VspPathBuilder treats a relative base as
-		// root-relative on Windows, so a relative self-test directory would be written
-		// one place and read from another. Building it from the executable directory is
-		// also where a run keeps its Shaders folder.
 		const String sPreviousDirectory = library.GetShaderDirectory();
 		const String sSelfTestDirectory = VspFormat::Format(
 			"{}/ShaderLibrarySelfTest", PlatformMisc::GetExecutableDirectoryPath().GetData());

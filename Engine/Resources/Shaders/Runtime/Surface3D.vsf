@@ -1,0 +1,42 @@
+Properties
+{
+    _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
+    _Metallic ("Metallic Override", Float) = -1
+    _Roughness ("Roughness Override", Float) = -1
+}
+Shader "Vsp/Surface3D"
+{
+    Queue = "Geometry"
+
+    Pass "Forward"
+    {
+        LightMode = "Forward"
+        #pragma vertex SurfaceVertex
+        #pragma fragment ForwardFragment
+        #include "Surface3D.hlsl"
+    }
+
+    Pass "Outline"
+    {
+        LightMode = "Unlit"
+        #pragma vertex SurfaceVertex
+        #pragma fragment OutlineFragment
+        #include "Surface3D.hlsl"
+    }
+
+    Pass "Toon"
+    {
+        LightMode = "Forward"
+        #pragma vertex SurfaceVertex
+        #pragma fragment ToonFragment
+        #include "Surface3D.hlsl"
+    }
+
+    Pass "PBR"
+    {
+        LightMode = "Forward"
+        #pragma vertex SurfaceVertex
+        #pragma fragment PbrFragment
+        #include "Surface3D.hlsl"
+    }
+}

@@ -3,7 +3,6 @@
 #include <cstring>
 #include <vector>
 
-#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 #include "RHI/Vulkan/VulkanDevice.h"
 
@@ -44,20 +43,9 @@ namespace Vsp
 			return false;
 		}
 
-		// The allocator's block sizes are render policy, not tuning constants: the
-		// typed view of Resource/render.yaml validated at startup is carried in
-		// EngineSettings, so nothing here opens the document before a block is
-		// allocated.
-		const EngineSettings& settings = EngineSettings::Get();
-		if (!settings.Subsystem.bIsValidated)
-		{
-			LOG_ERROR(kLogTag, "The validated subsystem documents are not loaded; the GPU allocator has no block policy.");
-			return false;
-		}
-		m_GpuAllocator.SetBlockSizeLimits(
-			static_cast<VkDeviceSize>(settings.Subsystem.Render.uGpuAllocatorDefaultBlockBytes),
-			static_cast<VkDeviceSize>(settings.Subsystem.Render.uGpuAllocatorMinimumBlockBytes),
-			static_cast<VkDeviceSize>(settings.Subsystem.Render.uGpuAllocatorMaximumAutoBlockBytes));
+		constexpr VkDeviceSize KiB = 1024;
+		constexpr VkDeviceSize MiB = 1024 * KiB;
+		m_GpuAllocator.SetBlockSizeLimits(16 * MiB, 64 * KiB, 256 * MiB);
 
 		return true;
 	}
@@ -113,21 +101,6 @@ namespace Vsp
 		std::vector<VkPhysicalDevice> devices(nDeviceCount);
 		vkEnumeratePhysicalDevices(m_VkInstance, &nDeviceCount, devices.data());
 
-		// WHICH device to run on is deployment policy (render.yaml
-		// rhi.deviceSelection, validated once at startup and carried in
-		// EngineSettings): prefer a discrete GPU, and prefer a device whose name
-		// contains the configured string (a laptop with a docked eGPU picks the one
-		// it was told to). The policy only RANKS devices that are already usable -
-		// it can never make an unusable device run this engine.
-		const EngineSettings& settings = EngineSettings::Get();
-		if (!settings.Subsystem.bIsValidated)
-		{
-			LOG_ERROR(kLogTag, "The validated subsystem documents are not loaded; the device-selection policy is unavailable.");
-			return false;
-		}
-		const bool bPreferDiscreteGpu = settings.Subsystem.Render.bPreferDiscreteGpu;
-		const String& sPreferredDeviceName = settings.Subsystem.Render.sPreferredDeviceName;
-
 		VkPhysicalDevice vkBestDevice = VK_NULL_HANDLE;
 		uint32 nBestQueueFamilyIndex = 0;
 		int32 nBestScore = -2147483647;
@@ -167,26 +140,19 @@ namespace Vsp
 			switch (candidateProperties.deviceType)
 			{
 			case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
-				nScore = bPreferDiscreteGpu ? 20 : 0;
+				nScore = 20;
 				break;
 			case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
-				nScore = bPreferDiscreteGpu ? 10 : 0;
+				nScore = 10;
 				break;
 			case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
-				nScore = bPreferDiscreteGpu ? 5 : 0;
+				nScore = 5;
 				break;
 			case VK_PHYSICAL_DEVICE_TYPE_CPU:
-				nScore = bPreferDiscreteGpu ? 1 : 0;
+				nScore = 1;
 				break;
 			default:
 				break;
-			}
-
-			// A configured name is a STRONG preference: it outranks the type.
-			if (!sPreferredDeviceName.IsEmpty() &&
-				std::strstr(candidateProperties.deviceName, sPreferredDeviceName.GetData()) != nullptr)
-			{
-				nScore += 100;
 			}
 
 			if (nScore > nBestScore)

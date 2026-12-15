@@ -1,0 +1,19 @@
+namespace BuildTool;
+
+internal sealed record BuildOptions
+{
+	public string Command { get; init; } = "stage";
+	public string Configuration { get; init; } = "Debug";
+	public string? Root { get; init; }
+	public string? Output { get; init; }
+	public string? Project { get; init; }
+	public string? Assets { get; init; }
+	public string? ShaderSource { get; init; }
+	public string? ShaderCompiler { get; init; }
+	public string? MSBuild { get; init; }
+	public string? RuntimeSource { get; init; }
+	public bool DryRun { get; init; }
+	public bool Verbose { get; init; }
+	public bool Clean { get; init; }
+	public bool SkipShaders { get; init; }
+}

@@ -1,7 +1,6 @@
 #include "Core/RuntimePCH.h"
 
 #include "Core/EngineServices.h"
-#include "Core/EngineSettings.h"
 #include "Core/Logging/Log.h"
 #include "Renderer/GraphicsSystem.h"
 #include "RHI/RenderCore.h"
@@ -18,34 +17,9 @@ namespace Vsp
 		return EngineServices::GetService<GraphicsSystem>("GraphicsSystem");
 	}
 
-	// -------------------------------------------------------------------------
-	// Construction: the builder policy is the validated render.yaml typed view
-	// -------------------------------------------------------------------------
 	GraphicsSystem::GraphicsSystem()
+		: m_uMaxPipelineBuilderCount(k_nMaxPipelineBuilderCount)
 	{
-		// render.yaml was parsed and validated ONCE by the host
-		// (Resource/SubsystemConfig.*); this constructor reads the typed values from
-		// EngineSettings instead of opening the document, so a forgotten key cannot
-		// arrive here as a zero builder limit.
-		const EngineSettings& settings = EngineSettings::Get();
-		if (!settings.Subsystem.bIsValidated)
-		{
-			LOG_ERROR(kLogTag, "The validated subsystem documents are not loaded; no pipeline builder can be created.");
-			return;
-		}
-
-		// The constant in RhiTypes.h documents the handle arithmetic's ceiling;
-		// the configuration decides where inside it this run lives.
-		const uint32 uConfiguredBuilderCount = settings.Subsystem.Render.uMaxPipelineBuilderCount;
-		m_uMaxPipelineBuilderCount = (uConfiguredBuilderCount < k_nMaxPipelineBuilderCount)
-			? uConfiguredBuilderCount
-			: k_nMaxPipelineBuilderCount;
-		if (m_uMaxPipelineBuilderCount == 0)
-		{
-			// Unreachable after validation; kept for a service constructed without a host.
-			LOG_ERROR(kLogTag,
-				"The validated render policy has no pipeline-builder limit (rhi.maxPipelineBuilderCount); a pipeline cannot be built.");
-		}
 	}
 
 	// -------------------------------------------------------------------------

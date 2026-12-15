@@ -2,11 +2,7 @@
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <!--
     Renderer (formerly Render) - GraphicsSystem and its non-owning active backend, the managed-driven
-    pipeline builders, the mesh component views, UIRenderer and the native UI.
-
-    The native UI is a subsection of this module, not a library of its own: Public/Renderer/UI holds the
-    layout, draw-list, text and widget contracts and Src/UI their implementation (FreeType rasterization,
-    text registry, native UI API). Managed Engine.Managed.UI still composes the visible interface.
+    pipeline builders and mesh component views. UI data and text live outside this renderer module.
     The project GUID is the one the Render project had, so the rename is a rename.
   -->
 
@@ -62,7 +58,7 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <PreprocessorDefinitions>ENGINE_ENABLE_PROFILER=1;U_STATIC_IMPLEMENTATION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(VspRuntimeRoot)Renderer\Public;$(VspRuntimeRoot)Renderer\Internal;$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)Resource\Public;$(VspRuntimeRoot)RHI\Public;$(VspThirdPartyRoot)FreeType2\freetype-2.14.3\include;$(VspThirdPartyRoot)ICU\icu4c-77_1\include;$(VspThirdPartyRoot)fmt\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(VspRuntimeRoot)Renderer\Public;$(VspRuntimeRoot)Renderer\Internal;$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)Resource\Public;$(VspRuntimeRoot)RHI\Public;$(VspThirdPartyRoot)fmt\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
 
@@ -70,28 +66,12 @@
     <ClCompile Include="Src\GraphicsSystem.cpp" />
     <ClCompile Include="Src\MeshFilter.cpp" />
     <ClCompile Include="Src\MeshRenderer.cpp" />
-    <ClCompile Include="Src\UI\DrawList.cpp" />
-    <ClCompile Include="Src\UI\Font.cpp" />
-    <ClCompile Include="Src\UI\NativeUiSettings.cpp" />
-    <ClCompile Include="Src\UI\TextSystem.cpp" />
-    <ClCompile Include="Src\UI\UiFrame.cpp" />
-    <ClCompile Include="Src\UI\UILayout.cpp" />
-    <ClCompile Include="Src\UI\WidgetCommand.cpp" />
-    <ClCompile Include="Src\UIRenderer.cpp" />
   </ItemGroup>
 
   <ItemGroup>
-    <ClInclude Include="Internal\Renderer\UI\NativeUiSettings.h" />
     <ClInclude Include="Public\Renderer\GraphicsSystem.h" />
     <ClInclude Include="Public\Renderer\MeshFilter.h" />
     <ClInclude Include="Public\Renderer\MeshRenderer.h" />
-    <ClInclude Include="Public\Renderer\UI\DrawList.h" />
-    <ClInclude Include="Public\Renderer\UI\Font.h" />
-    <ClInclude Include="Public\Renderer\UI\TextSystem.h" />
-    <ClInclude Include="Public\Renderer\UI\UiFrame.h" />
-    <ClInclude Include="Public\Renderer\UI\UILayout.h" />
-    <ClInclude Include="Public\Renderer\UI\WidgetCommand.h" />
-    <ClInclude Include="Public\Renderer\UIRenderer.h" />
   </ItemGroup>
 
   <ItemGroup>

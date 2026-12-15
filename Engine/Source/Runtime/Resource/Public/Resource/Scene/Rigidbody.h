@@ -2,7 +2,6 @@
 
 #include "Resource/Scene/Object.h"
 #include "Core/Core.h"
-#include "Core/EngineSettings.h"
 #include "Core/Math/Vector3.h"
 
 namespace Vsp
@@ -35,8 +34,9 @@ namespace Vsp
 	class RUNTIME_API Rigidbody : public NativeObject
 	{
 	public:
-		// Mass / sleep / bounce policy comes from engine.yaml's "physics"
-		// section (Core/EngineSettings.h); this class has no built-in value.
+		static constexpr float k_fMinimumMass = 0.0001f;
+		static constexpr float k_fSleepDelaySeconds = 0.25f;
+
 
 		Rigidbody();
 
@@ -53,7 +53,7 @@ namespace Vsp
 		void SetMass(float fMass);
 
 		// 1 / mass, and 0 for a body the simulation may not move.
-		float GetInverseMass() const { return (m_fMass > EngineSettings::Get().Physics.fMinimumMass) ? (1.0f / m_fMass) : 0.0f; }
+		float GetInverseMass() const { return (m_fMass > Rigidbody::k_fMinimumMass) ? (1.0f / m_fMass) : 0.0f; }
 
 		// -------- What drives the body --------
 		// A kinematic body is placed by its transform instead of by the
@@ -121,9 +121,6 @@ namespace Vsp
 			bool bIsSleeping,
 			bool bIsGrounded);
 
-		// Puts every PAYLOAD field back to the value the constructor gives it - the
-		// mass/sleep/motion policy from engine.yaml - so a recycled slot starts as a
-		// brand-new body; the slot generation is kept (see NativeObject).
 		void Reset();
 
 	private:

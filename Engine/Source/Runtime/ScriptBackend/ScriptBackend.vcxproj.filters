@@ -5,8 +5,17 @@
     <Filter Include="Public\ScriptBackend">
       <UniqueIdentifier>{9B43ACD0-CDAB-B518-19F9-6E3878B6348F}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Public\ScriptBackend\UI">
+      <UniqueIdentifier>{A60212B9-5D3B-4B8A-98B7-C3C7BCEB9DA1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Internal\ScriptBackend\UI">
+      <UniqueIdentifier>{98CB1D8E-A55C-44A7-A4F1-58E3301C99C7}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Src">
       <UniqueIdentifier>{7BF5E593-AD42-1B20-E34D-4F0BD96B0549}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\UI">
+      <UniqueIdentifier>{D60DE8D5-5FA9-48D8-8100-B12F4465FC66}</UniqueIdentifier>
     </Filter>
     <Filter Include="Src\CSharp\Exports">
       <UniqueIdentifier>{8AD49391-F2F9-C597-20AE-A3A20466EE98}</UniqueIdentifier>
@@ -73,8 +82,14 @@
     <ClCompile Include="Src\CSharp\Exports\TextExport.cpp">
       <Filter>Src\CSharp\Exports</Filter>
     </ClCompile>
-    <ClCompile Include="Src\CSharp\Exports\UiExport.cpp">
-      <Filter>Src\CSharp\Exports</Filter>
+    <ClCompile Include="Src\UI\Font.cpp">
+      <Filter>Src\UI</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\UI\NativeTextSettings.cpp">
+      <Filter>Src\UI</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\UI\TextSystem.cpp">
+      <Filter>Src\UI</Filter>
     </ClCompile>
     <ClCompile Include="Src\CSharp\Host\DotnetHost.cpp">
       <Filter>Src\CSharp\Host</Filter>
@@ -113,6 +128,15 @@
     </ClInclude>
     <ClInclude Include="Public\ScriptBackend\ScriptTypes.h">
       <Filter>Public\ScriptBackend</Filter>
+    </ClInclude>
+    <ClInclude Include="Internal\ScriptBackend\UI\NativeTextSettings.h">
+      <Filter>Internal\ScriptBackend\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\ScriptBackend\UI\Font.h">
+      <Filter>Public\ScriptBackend\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="Public\ScriptBackend\UI\TextSystem.h">
+      <Filter>Public\ScriptBackend\UI</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

@@ -55,54 +55,49 @@ namespace VspEditor
 	/// </summary>
 	internal static class EditorColors
 	{
-		// THE PALETTE AND THE CHROME METRICS ARE CONFIGURATION (Resource/editor.yaml):
-		// the editor has one look, and a deployment or a project re-skins and re-sizes
-		// it by editing that document instead of rebuilding the editor. A colour is
-		// linear RGBA in [0,1]; a metric is pixels.
-		public static readonly Color WindowBackground = ReadColor("colors.windowBackground");
-		public static readonly Color PanelBackground = ReadColor("colors.panelBackground");
-		public static readonly Color TitleBackground = ReadColor("colors.titleBackground");
-		public static readonly Color HeaderBackground = ReadColor("colors.headerBackground");
-		public static readonly Color InputBackground = ReadColor("colors.inputBackground");
-		public static readonly Color Border = ReadColor("colors.border");
-		public static readonly Color Text = ReadColor("colors.text");
-		public static readonly Color TextDim = ReadColor("colors.textDim");
-		public static readonly Color TextBright = ReadColor("colors.textBright");
-		public static readonly Color TextFaint = ReadColor("colors.textFaint");
-		public static readonly Color Selection = ReadColor("colors.selection");
-		public static readonly Color Hover = ReadColor("colors.hover");
+		public static readonly Color WindowBackground = new Color(0.1569f, 0.1569f, 0.1569f, 1f);
+		public static readonly Color PanelBackground = new Color(0.2196f, 0.2196f, 0.2196f, 1f);
+		public static readonly Color TitleBackground = new Color(0.1765f, 0.1765f, 0.1765f, 1f);
+		public static readonly Color HeaderBackground = new Color(0.2353f, 0.2353f, 0.2353f, 1f);
+		public static readonly Color InputBackground = new Color(0.1647f, 0.1647f, 0.1647f, 1f);
+		public static readonly Color Border = new Color(0.098f, 0.098f, 0.098f, 1f);
+		public static readonly Color Text = new Color(0.8235f, 0.8235f, 0.8235f, 1f);
+		public static readonly Color TextDim = new Color(0.5882f, 0.5882f, 0.5882f, 1f);
+		public static readonly Color TextBright = new Color(1f, 1f, 1f, 1f);
+		public static readonly Color TextFaint = new Color(0.4784f, 0.4784f, 0.4784f, 1f);
+		public static readonly Color Selection = new Color(0.1725f, 0.3647f, 0.5294f, 1f);
+		public static readonly Color Hover = new Color(0.2824f, 0.2824f, 0.2824f, 1f);
 
 		/// <summary>Height of the menu bar across the top of the editor.</summary>
-		public static readonly float MenuBarHeight = ReadFloat("metrics.menuBarHeight");
+		public static readonly float MenuBarHeight = 24f;
 
 		/// <summary>Height of the toolbar under the menu bar.</summary>
-		public static readonly float ToolbarHeight = ReadFloat("metrics.toolbarHeight");
+		public static readonly float ToolbarHeight = 30f;
 
 		/// <summary>Height of the status bar across the bottom.</summary>
-		public static readonly float StatusBarHeight = ReadFloat("metrics.statusBarHeight");
+		public static readonly float StatusBarHeight = 20f;
 
 		/// <summary>Height of one row of a list.</summary>
-		public static readonly float RowHeight = ReadFloat("metrics.rowHeight");
+		public static readonly float RowHeight = 20f;
 
 		/// <summary>Gap between two windows, and between the chrome and them.</summary>
-		public static readonly float PanelGap = ReadFloat("metrics.panelGap");
+		public static readonly float PanelGap = 3f;
 
 		/// <summary>Width a field's name takes before its value starts.</summary>
-		public static readonly float FieldNameWidth = ReadFloat("metrics.fieldNameWidth");
+		public static readonly float FieldNameWidth = 110f;
 
-		// One mark colour per icon, in EditorIcon order. Read once because a mark is
-		// drawn per window per frame; the document is the source, this is the cache.
+		// One mark colour per icon, in EditorIcon order.
 		private static readonly Color[] iconColors =
 		{
-			ReadColor("iconColors.fallback"),      // None
-			ReadColor("iconColors.hierarchy"),     // Hierarchy
-			ReadColor("iconColors.inspector"),     // Inspector
-			ReadColor("iconColors.project"),       // Project
-			ReadColor("iconColors.play"),          // Play
-			ReadColor("iconColors.pause"),         // Pause
-			ReadColor("iconColors.stop"),          // Stop
-			ReadColor("iconColors.save"),          // Save
-			ReadColor("iconColors.create"),        // Create
+			new Color(0.6039f, 0.6039f, 0.6039f, 1f),      // None
+			new Color(0.7216f, 0.7216f, 0.7216f, 1f),     // Hierarchy
+			new Color(0.6078f, 0.6824f, 0.7686f, 1f),     // Inspector
+			new Color(0.8314f, 0.6902f, 0.3843f, 1f),       // Project
+			new Color(0.498f, 0.7686f, 0.4196f, 1f),          // Play
+			new Color(1f, 0.8471f, 0.4196f, 1f),         // Pause
+			new Color(0.8784f, 0.4157f, 0.4157f, 1f),          // Stop
+			new Color(0.5608f, 0.6471f, 0.7529f, 1f),          // Save
+			new Color(0.4784f, 0.7647f, 0.4196f, 1f),        // Create
 		};
 
 		/// <summary>An 8-bit RGB literal as the linear colour the renderer takes.</summary>
@@ -118,9 +113,6 @@ namespace VspEditor
 			int iconIndex = (int)icon;
 			return (iconIndex >= 0 && iconIndex < iconColors.Length) ? iconColors[iconIndex] : iconColors[0];
 		}
-
-		private static Color ReadColor(string key) => EngineConfiguration.GetColor(EngineConfiguration.EditorFileName, key);
-		private static float ReadFloat(string key) => EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, key);
 	}
 
 	/// <summary>
@@ -158,13 +150,11 @@ namespace VspEditor
 	/// </summary>
 	public abstract class EditorWindow
 	{
-		/// <summary>The height of the bar a window is dragged by, in pixels (Resource/editor.yaml).</summary>
-		public static readonly float TitleBarHeight =
-			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.titleBarHeight");
+		/// <summary>The height of the bar a window is dragged by, in pixels.</summary>
+		public static readonly float TitleBarHeight = 22f;
 
-		/// <summary>The side of the corner grip, in pixels (Resource/editor.yaml).</summary>
-		public static readonly float ResizeGripSize =
-			EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "metrics.resizeGripSize");
+		/// <summary>The side of the corner grip, in pixels.</summary>
+		public static readonly float ResizeGripSize = 14f;
 
 		private UiRect bounds;
 		private UiRect dragStartBounds;

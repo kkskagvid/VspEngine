@@ -6,25 +6,23 @@
 #include "Resource/Scene/Camera.h"
 #include "Resource/Scene/Scene.h"
 #include "Resource/Scene/Transform.h"
-#include "Core/EngineSettings.h"
 #include "Core/Viewport.h"
 
 namespace Vsp
 {
+	static constexpr float k_fMinimumDistance = 0.0001f;
+
 	Camera::Camera()
 	{
-		// Projection/lens/clip defaults are configuration (engine.yaml
-		// "camera"); the clamps below also come from it.
-		const CameraSettings& settings = EngineSettings::Get().Camera;
-		m_fFieldOfView = settings.fFieldOfViewDegrees;
-		m_fOrthographicSize = settings.fOrthographicSize;
-		m_fNearClipPlane = settings.fNearClipPlane;
-		m_fFarClipPlane = settings.fFarClipPlane;
-		m_fFocalLength = settings.fFocalLengthMillimetres;
-		m_fSensorWidth = settings.fSensorWidthMillimetres;
-		m_fSensorHeight = settings.fSensorHeightMillimetres;
-		m_fAperture = settings.fAperture;
-		m_fFocusDistance = settings.fFocusDistance;
+		m_fFieldOfView = 60.0f;
+		m_fOrthographicSize = 1.0f;
+		m_fNearClipPlane = 0.1f;
+		m_fFarClipPlane = 100.0f;
+		m_fFocalLength = 50.0f;
+		m_fSensorWidth = 36.0f;
+		m_fSensorHeight = 24.0f;
+		m_fAperture = 2.8f;
+		m_fFocusDistance = 10.0f;
 	}
 
 	namespace
@@ -80,9 +78,6 @@ namespace Vsp
 
 	void Camera::Reset()
 	{
-		// The projection, the lens and the selection flag are payload: a recycled
-		// slot starts as a brand-new camera, with the defaults the constructor read
-		// from engine.yaml and "not the scene's main camera".
 		const Camera defaults;
 		m_uOwnerGameObjectHandle = defaults.m_uOwnerGameObjectHandle;
 		m_bIsMainCamera = defaults.m_bIsMainCamera;
@@ -107,23 +102,23 @@ namespace Vsp
 	void Camera::SetFieldOfView(float fFieldOfView)
 	{
 		// A projection needs an angle strictly inside (0, 180).
-		if (fFieldOfView < EngineSettings::Get().Camera.fMinimumFieldOfViewDegrees) { fFieldOfView = EngineSettings::Get().Camera.fMinimumFieldOfViewDegrees; }
+		if (fFieldOfView < 0.1f) { fFieldOfView = 0.1f; }
 		if (fFieldOfView > 179.0f) { fFieldOfView = 179.0f; }
 		m_fFieldOfView = fFieldOfView;
 	}
 
 	void Camera::SetOrthographicSize(float fOrthographicSize)
 	{
-		m_fOrthographicSize = (fOrthographicSize > EngineSettings::Get().Camera.fMinimumClipPlaneDistance)
+		m_fOrthographicSize = (fOrthographicSize > k_fMinimumDistance)
 			? fOrthographicSize
-			: EngineSettings::Get().Camera.fMinimumClipPlaneDistance;
+			: k_fMinimumDistance;
 	}
 
 	void Camera::SetNearClipPlane(float fNearClipPlane)
 	{
-		m_fNearClipPlane = (fNearClipPlane > EngineSettings::Get().Camera.fMinimumClipPlaneDistance)
+		m_fNearClipPlane = (fNearClipPlane > k_fMinimumDistance)
 			? fNearClipPlane
-			: EngineSettings::Get().Camera.fMinimumClipPlaneDistance;
+			: k_fMinimumDistance;
 	}
 
 	void Camera::SetFarClipPlane(float fFarClipPlane)
@@ -133,17 +128,17 @@ namespace Vsp
 
 	void Camera::SetFocalLength(float fFocalLength)
 	{
-		m_fFocalLength = (fFocalLength > EngineSettings::Get().Camera.fMinimumClipPlaneDistance) ? fFocalLength : EngineSettings::Get().Camera.fMinimumClipPlaneDistance;
+		m_fFocalLength = (fFocalLength > k_fMinimumDistance) ? fFocalLength : k_fMinimumDistance;
 	}
 
 	void Camera::SetSensorWidth(float fSensorWidth)
 	{
-		m_fSensorWidth = (fSensorWidth > EngineSettings::Get().Camera.fMinimumClipPlaneDistance) ? fSensorWidth : EngineSettings::Get().Camera.fMinimumClipPlaneDistance;
+		m_fSensorWidth = (fSensorWidth > k_fMinimumDistance) ? fSensorWidth : k_fMinimumDistance;
 	}
 
 	void Camera::SetSensorHeight(float fSensorHeight)
 	{
-		m_fSensorHeight = (fSensorHeight > EngineSettings::Get().Camera.fMinimumClipPlaneDistance) ? fSensorHeight : EngineSettings::Get().Camera.fMinimumClipPlaneDistance;
+		m_fSensorHeight = (fSensorHeight > k_fMinimumDistance) ? fSensorHeight : k_fMinimumDistance;
 	}
 
 	void Camera::SetAperture(float fAperture)

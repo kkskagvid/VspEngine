@@ -85,9 +85,6 @@
     <ClCompile Include="Src\EngineServices.cpp">
       <Filter>Src</Filter>
     </ClCompile>
-    <ClCompile Include="Src\EngineSettings.cpp">
-      <Filter>Src</Filter>
-    </ClCompile>
     <ClCompile Include="Src\Events\EventDispatcher.cpp">
       <Filter>Src\Events</Filter>
     </ClCompile>
@@ -136,9 +133,6 @@
     <ClCompile Include="Src\Viewport.cpp">
       <Filter>Src</Filter>
     </ClCompile>
-    <ClCompile Include="Src\VspPathBuilder.cpp">
-      <Filter>Src</Filter>
-    </ClCompile>
     <ClCompile Include="Src\Window.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -175,9 +169,6 @@
       <Filter>Public\Core\Diagnostics</Filter>
     </ClInclude>
     <ClInclude Include="Public\Core\EngineServices.h">
-      <Filter>Public\Core</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Core\EngineSettings.h">
       <Filter>Public\Core</Filter>
     </ClInclude>
     <ClInclude Include="Public\Core\Events\Event.h">
@@ -286,9 +277,6 @@
       <Filter>Public\Core</Filter>
     </ClInclude>
     <ClInclude Include="Public\Core\VsfoFormat.h">
-      <Filter>Public\Core</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Core\VspPathBuilder.h">
       <Filter>Public\Core</Filter>
     </ClInclude>
     <ClInclude Include="Public\Core\Window.h">

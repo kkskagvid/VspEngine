@@ -23,6 +23,8 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File Engine\Tools\Acceptance\RunAcceptance.VspCore.ps1
 #>
 param(
+    # These runs rely on Debug Launch automation to exit after a fixed frame count.
+    [ValidateSet("Debug")]
     [string]$Configuration = "Debug",
     [string]$Platform = "x64",
     [switch]$SkipBuild,

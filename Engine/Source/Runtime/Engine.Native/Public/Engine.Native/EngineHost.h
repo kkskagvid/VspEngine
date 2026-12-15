@@ -1,34 +1,12 @@
 #pragma once
 
-// ---------------------------------------------------------------------------
-// EngineHost C ABI - the ONLY surface the Launch executables see.
-// ---------------------------------------------------------------------------
-// Engine.Native.dll is the one dynamic library of the project. It aggregates every
-// runtime static module, owns the subsystem lifecycle and exposes exactly this
-// C ABI:
-//
-//     EngineHostHandle EngineHost_Create(const EngineHostConfig* cfg);
-//     bool             EngineHost_LoadAssembly(EngineHostHandle, const char* path);
-//     bool             EngineHost_Initialize(EngineHostHandle);
-//     bool             EngineHost_Tick(EngineHostHandle);     // false = exit
-//     bool             EngineHost_RequestExit(EngineHostHandle, EngineHostExitReason);
-//     void             EngineHost_SimulateFatalError(EngineHostHandle, const char* reason);
-//     void             EngineHost_Shutdown(EngineHostHandle);
-//     void             EngineHost_Destroy(EngineHostHandle);
-//
-// ACROSS THIS BOUNDARY ONLY C ABI + POD. No STL, no C++ classes, no exceptions,
-// no ownership transfer hidden behind a pointer: every string is a UTF-8
-// NUL-terminated array the CALLER owns and this library only reads during the
-// call (EngineHost_Create copies what it needs).
-//
-// The Launch executables are completely isomorphic: they load this DLL, read a
-// manifest (game.manifest or editor.manifest), call LoadAssembly for each entry
-// in order, initialize, tick until the host says to stop, and shut down. They
-// do not interpret assembly semantics and do not know any assembly name.
-// ---------------------------------------------------------------------------
+// Launch passes the full Windows command line to EngineHost_Run.
+// Embedders may also create a host and drive it one frame at a time.
+// The caller owns all input buffers. Strings other than the Windows command line are UTF-8.
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 #if defined(_WIN32)
 	#if defined(ENGINE_HOST_EXPORTS)
@@ -51,6 +29,9 @@ extern "C" {
 // Opaque host instance. Created by EngineHost_Create, destroyed by
 // EngineHost_Destroy; every other call takes it as its first argument.
 typedef struct EngineHostInstance* EngineHostHandle;
+
+// Run a launcher with its full, unmodified Windows command line and manifest.
+ENGINEHOST_API int EngineHost_Run(const wchar_t* commandLine, const char* manifestFileName);
 
 // One scheduled automation step (an acceptance run's synthetic input or a
 // window resize). It is plain POD: the array is owned by the CALLER and only
@@ -91,7 +72,7 @@ typedef struct EngineHostConfig
 	const char* windowTitleUtf8;          // NULL = engine default.
 	const char* runtimeConfigPathUtf8;    // runtimeconfig.json used by hostfxr.
 	const char* dotNetRootPathUtf8;       // directory containing host\ and shared\.
-	const char* pathConfigurationPathUtf8;// optional explicit VspPaths.yaml.
+	const char* reserved;                 // Ignored. Preserves the existing ABI layout.
 	const char* logDirectoryUtf8;         // optional log directory override.
 
 	// Optional automation schedule (acceptance runs). Both arrays are borrowed

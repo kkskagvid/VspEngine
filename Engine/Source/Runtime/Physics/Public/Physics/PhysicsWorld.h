@@ -96,10 +96,6 @@ namespace Vsp
 	class RUNTIME_API PhysicsWorld
 	{
 	public:
-		// ALL of the world's policy values (gravity, solver passes, fixed step,
-		// stall guard, sleep/contact thresholds, body and collider defaults) come
-		// from engine.yaml's "physics" section (Core/EngineSettings.h). There is
-		// no built-in value in this class.
 
 		static PhysicsWorld& Get();
 

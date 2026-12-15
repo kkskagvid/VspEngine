@@ -48,8 +48,6 @@ namespace Vsp
         };
         WindowDisplayMode DisplayMode;
 
-        // Title and size are REQUIRED: the engine's defaults are configuration
-        // (engine.yaml window.*), never a literal in this type.
         WindowProperties(
             const String& title,
             uint32 width,

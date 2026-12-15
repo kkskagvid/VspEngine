@@ -7,8 +7,7 @@
 #include "Resource/Scene/Scene.h"
 #include "Core/FileSystem.h"
 #include "Core/PlatformMisc.h"
-#include "Core/VspPathBuilder.h"
-#include "Resource/VspPaths.h"
+#include "Core/Application.h"
 #include "Core/EngineServices.h"
 #include "Core/Json/JsonReader.h"
 #include "Core/Logging/Log.h"
@@ -165,9 +164,7 @@ namespace Vsp
 
 	void ShaderLibrary::UseDefaultShaderDirectory()
 	{
-		// The directory's NAME is configuration, not code: VspPaths resolves it
-		// against the executable directory (see Common/VspPaths.h).
-		m_sShaderDirectory = VspPaths::Get().ResolveShaderDirectory();
+		m_sShaderDirectory = Application::GetPath("shaderDirectory");
 	}
 
 	// -------------------------------------------------------------------------
@@ -303,12 +300,8 @@ namespace Vsp
 			}
 		}
 
-		// The shader is ONE file: the container HLSLCC wrote, holding every
-		// module of every kept variant together with its reflection. The engine
-		// reads nothing else, so a game ships a single asset per shader. Its
-		// directory and its extension are configuration (Common/VspPaths.h).
-		const String sContainerPath = VspPathBuilder(m_sShaderDirectory)
-			.ToPathWith(sShaderName + VspPaths::Get().GetShaderContainerFileExtension());
+		const String sFileName = sShaderName.EndsWith(".vsfo") ? sShaderName : sShaderName + ".vsfo";
+		const String sContainerPath = m_sShaderDirectory + "/" + sFileName;
 
 		ShaderContainer container;
 		if (!container.Load(sContainerPath, outErrorText))
