@@ -52,10 +52,10 @@ Transform.cs:24-37). Managed code owns only its C# objects and graphics recordin
 ### 3.1 Startup (native drives every step)
 
 ```
-Launch_Game.exe        (Launch_Game.vcxproj:70 compiles in "game.manifest")
-  LoadLibrary Engine.Native.dll; GetProcAddress(EngineHost_Create/LoadAssembly/Initialize)  [LaunchHost.cpp:524-566]
-  per "assemblies:" entry: EngineHost_LoadAssembly(host, <exe dir>/<entry>)               [LaunchHost.cpp:678-686]
-  EngineHost_Initialize -> GameEngine::Initialize:
+Launch_Game.exe -> Launch::LaunchEngine(commandLine)                                      [LaunchHost.cpp]
+  Engine_Run(commandLine)                                                                 [EngineRuntime.cpp]
+    Engine_Initialize -> EngineRuntime::Start -> ReadManifest() loads game.manifest
+    GameEngine::Initialize
       ScriptBackend::Initialize(runtimeconfig, dotnetRoot, Assemblies[0])                 [Engine.cpp:483-491]
         DotnetHost: nethost -> hostfxr -> load_assembly_and_get_function_pointer(
           "VspEngine.NativeBridge, Engine.Managed", "GetBridgeFunctionTable")             [DotnetHost.cpp:164-192]
@@ -353,7 +353,7 @@ appears as an empty window at run time.
 
 | f1 node | as-is equivalent | Status |
 |---|---|---|
-| `Launch.exe` / `LaunchWindows` | `Launch_Game.exe` / `Launch_Editor.exe`, same sources, manifest name compiled in (Launch_Game.vcxproj:70) | partial (rename) |
+| `Launch.exe` / `LaunchWindows` | `Launch_Game.exe` and `Launch_Editor.exe` share sources. The runtime selects the manifest from the executable name. | partial (rename) |
 | `PreInit.SetEnvironment` | Launch resolves DOTNET_ROOT and the executable directory before host creation (DotnetHost.cpp:86-131) | present, native-only |
 | `LoadNativeLibrary` (`Engine.Native.dll`) | LoadLibrary(`Engine.Native.dll`)+GetProcAddress (LaunchHost.cpp:561-566) | equivalent, artifact renamed |
 | `LoadEngineManagedLibraryFromLibraryList` (Engine.Managed.dll, Engine.Managed.UI.dll) | manifest `assemblies:` + EngineHost_LoadAssembly per entry + NativeBridge.LoadAssembly into one ALC (LaunchHost.cpp:664-686; Engine.cpp:498-504) | equivalent, YAML manifest instead of a list API |

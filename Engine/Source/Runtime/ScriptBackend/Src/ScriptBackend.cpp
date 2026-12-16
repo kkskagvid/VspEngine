@@ -17,7 +17,7 @@ namespace Vsp
 	// It is the only place in the engine that includes the hosting bridge table
 	// (DotnetHost/BridgeFunctions.h, reached through DotnetHost/DotnetHost.h) and
 	// the only place that names a managed entry point. Every other module - the
-	// Interop C ABI, the EngineHost aggregation layer, the game engine - sees
+	// Interop C ABI, the EngineRuntime aggregation layer, the game engine - sees
 	// ScriptBackend.h and nothing behind it. That is what "the two sides interact
 	// only through the intermediate layer" means in code: deleting this file
 	// would break the build in exactly one place, and no engine module would even

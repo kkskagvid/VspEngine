@@ -595,7 +595,7 @@ else
 
     # THE MANAGED P/INVOKE SURFACE. Both sides of the C ABI are hand-maintained,
     # and neither compiler checks the contract between them. The same check the
-    # EngineHost post-build runs is repeated here as an independent, named step so
+    # Engine.Native post-build runs is repeated here as an independent, named step so
     # a verification report says whether the surface matched on this build.
     $interopSurfaceScript = Join-Path -Path $PSScriptRoot -ChildPath "VerifyInteropSurface.ps1"
     if (-not (Test-Path -Path $interopSurfaceScript -PathType Leaf))

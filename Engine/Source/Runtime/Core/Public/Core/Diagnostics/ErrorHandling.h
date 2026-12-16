@@ -15,7 +15,7 @@
 // rules is the BOUNDARY, not the language:
 //
 //   * an exception must NEVER cross a C ABI boundary the engine exports or
-//     imports - EngineHost_*, the managed bridge's [UnmanagedCallersOnly]
+//     imports - Engine_*, the managed bridge's [UnmanagedCallersOnly]
 //     entries, the Interop CSHARP_EXPORT surface. Those callers have no
 //     contract for unwinding a C++ frame;
 //   * the managed bridge contains a managed script's exception at the hook that
@@ -94,7 +94,7 @@ namespace Vsp
 
 	// Where a RELEASE run's in-memory log is saved when the fatal path is taken.
 	// The setting lives in Core (the error/exit mechanism is here), while the
-	// path itself is configuration owned by the host; EngineHost sets it from
+	// path itself is configuration owned by the host; EngineRuntime sets it from
 	// the Resource module's path service during startup. Empty keeps the
 	// executable directory.
 	RUNTIME_API void SetCrashLogDirectory(const String& sDirectoryPath);

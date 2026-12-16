@@ -101,7 +101,7 @@ namespace Vsp
 		// module and the code paths that must not outlive the run; it is
 		// idempotent, so the host may call this and the managed teardown may run
 		// again as part of the ordered shutdown. A no-op when the runtime is not
-		// up. The reason is an EngineHost exit-reason value.
+		// up. The reason is an engine exit-reason value.
 		void NotifyAppExit(int32 nExitReason);
 
 	private:

@@ -11,7 +11,7 @@
     or an edited parameter list used to surface at the first call in a run -
     often deep in a frame, on the user's machine.
 
-    This script is part of the native build (the EngineHost post-build verifies
+    This script is part of the native build (the Engine.Native post-build verifies
     the sources directly, so no binaries are needed). It fails the build when:
       - a native export has no managed import (stale or missing binding),
       - a managed import has no native export (dead binding),

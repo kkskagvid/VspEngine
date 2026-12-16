@@ -1188,7 +1188,7 @@ if (-not (Select-String -Path $standaloneLog.FullName -Pattern "game assembly is
     $standaloneFailures += "the run naming Editor.dll as its game assembly"
 }
 # The native EditorEngine banner ("[EditorEngine] This run hosts the editor") and its
-# 13-check self-test were REMOVED with the EngineHost refactor: neither string exists
+# 13-check self-test were REMOVED with the Engine.Native refactor: neither string exists
 # anywhere in the engine source any more, and no current run prints "SUMMARY: 13 of 13"
 # - so asserting them would be asserting a feature that is gone. What proves this run
 # hosts the editor is the MANAGED editor saying it is the application, which is the

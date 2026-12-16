@@ -14,7 +14,7 @@
       declares DllImport: every native export the engine's wrapper layer calls is
       declared here. They all bind to the intermediate SCRIPT BACKEND C ABI - the
       native side Runtime/ScriptBackend owns and implements - and
-      to the single dynamic library the engine builds, "EngineHost". The UI
+      to the single dynamic library the engine builds, "Engine.Native". The UI
       wrapper (Engine.Managed.UI) reaches those declarations across the assembly
       boundary rather than declaring its own - that is what makes "no DllImport
       outside Engine.Managed" a rule a build can check.

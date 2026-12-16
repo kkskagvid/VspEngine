@@ -23,6 +23,9 @@ namespace Vsp
 		// trailing separator. Empty when it cannot be determined.
 		static String GetExecutableDirectoryPath();
 
+		// Returns the current executable's file name, including its extension.
+		static String GetExecutableFileName();
+
 		// The executable module's own handle (used e.g. for icon resources
 		// and the Vulkan window surface).
 		static void* GetProcessModuleHandle();

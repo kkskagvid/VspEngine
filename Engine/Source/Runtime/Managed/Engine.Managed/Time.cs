@@ -2,7 +2,7 @@ namespace VspEngine
 {
 	/// <summary>
 	/// The engine clock, as a script reads it. Every member forwards to the one
-	/// native clock (<c>EngineHost</c>'s <c>Classes/Time</c>), so a script, the render
+	/// native clock (<c>Engine.Native</c>'s <c>Classes/Time</c>), so a script, the render
 	/// pipeline and the engine's own diagnostics always read the SAME frame time.
 	///
 	/// The clock runs in engine time: <see cref="TimeScale"/> stretches or stops

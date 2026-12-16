@@ -63,10 +63,11 @@ profiler, tests or game; the editor is reached only by assembly-name reflection 
 
 ### 3.1 Editor vs game hosting: same host, different manifest
 
-Both processes are the same native shell compiled twice; the only difference is the compiled-in manifest name (`Launch_Game.vcxproj:70`, `Launch_Editor.vcxproj:70`). The
-manifest lists managed assemblies in load order: game = `Engine.Managed.dll, Engine.Managed.UI.dll, GameAssembly.dll` (game.manifest:3-6); editor = the same plus
-`Engine.Managed.Profiler.dll, Editor.dll` (editor.manifest:3-7). The host loads entry 0 with hostfxr (the bridge), calls `EngineHost_LoadAssembly` for each remaining
-entry, and each load runs the assembly's `IManagedModule` bootstraps in the same `AssemblyLoadContext` (NativeBridge.cs:168-231, 239-260).
+The launchers share their native code and pass only the Windows command line to `Engine_Run`.
+`EngineRuntime::ReadManifest` selects `editor.manifest` for `Launch_Editor.exe` and `game.manifest`
+for other executable names. Both lists start with `Engine.Managed.dll` and `Engine.Managed.UI.dll`.
+The runtime uses hostfxr to load the first assembly, then the managed bridge loads the remaining
+assemblies in order and runs their `IManagedModule` bootstraps in the same `AssemblyLoadContext`.
 
 ```
 Launch_Game.exe   -> Engine.Native.dll -> Engine.Managed.dll (bootstrap) -> Engine.Managed.UI.dll (installs UiFrameBridge)
@@ -331,7 +332,7 @@ GameAssembly -> {Engine.Managed, Engine.Managed.UI};  Engine.BuildTool -> (nothi
 
 | f1 node | As-is | Evidence |
 |---|---|---|
-| `Launch.exe` -> `LaunchWindows` -> `PreInit` -> `SetEnvironment` | two shells `Launch_Game.exe`/`Launch_Editor.exe`, one source compiled twice, manifest name compiled in | Launch_Game.vcxproj:70, Launch_Editor.vcxproj:70 |
+| `Launch.exe` -> `LaunchWindows` -> `PreInit` -> `SetEnvironment` | `Launch_Game.exe` and `Launch_Editor.exe` share the launcher. The runtime selects the assembly list by executable name. | `LaunchWindows.cpp`, `EngineRuntime.cpp` |
 | `LoadNativeLibrary` -> `Engine.Native.dll` | `Engine.Native.dll` (single shared library) via `LoadLibrary`; different name | LaunchHost.cpp:524-566 |
 | `LoadEngineManagedLibraryFromLibraryList` -> `Engine.Managed.dll, Engine.Managed.UI.dll, Engine.Managed.IMGUI.dll, Engine.Managed.Physics.dll, Engine.Managed.Profiler.dll` | manifests list Engine.Managed (bootstrap via hostfxr), Engine.Managed.UI, optional Profiler, then GameAssembly or Editor. **No Engine.Managed.IMGUI.dll and no Engine.Managed.Physics.dll exist**: IMGUI is namespace/files inside Engine.Managed.UI; physics wrappers are inside Engine.Managed (Physics/*.cs) | game.manifest:3-6, editor.manifest:3-7; project list |
 | `LoadAssembly` -> `Assembly-CSharp.dll` | `GameAssembly.dll` (project `Assembly/Assembly.csproj`, namespace `Assembly`); the editor run loads `Editor.dll` as its application assembly | Assembly.csproj:12; editor.manifest:7 |

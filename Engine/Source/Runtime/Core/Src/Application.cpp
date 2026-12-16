@@ -15,78 +15,24 @@ namespace Vsp
 {
 	namespace
 	{
-		// The published state. Function-local statics, so a read made from another
-		// translation unit's static initializer cannot see a value that was never
-		// written - it sees the default instead.
-		uint32& GetWindowWidthStorage()
+		struct ApplicationState
 		{
-			static uint32 s_uWindowWidth = 0u;
-			return s_uWindowWidth;
-		}
+			String Title;
+			uint32 Width = 0;
+			uint32 Height = 0;
+			int32 X = 0;
+			int32 Y = 0;
+			bool Focused = true;
+			bool Running = true;
+			Application::ExitReason Reason = Application::ExitReason::Unknown;
+			Application::ExitRequestHandler ExitHandler = nullptr;
+			void* ExitContext = nullptr;
+		};
 
-		uint32& GetWindowHeightStorage()
+		ApplicationState& State()
 		{
-			static uint32 s_uWindowHeight = 0u;
-			return s_uWindowHeight;
-		}
-
-		String& GetWindowTitleStorage()
-		{
-			static String s_sWindowTitle;
-			return s_sWindowTitle;
-		}
-
-		int32& GetWindowPositionXStorage()
-		{
-			static int32 s_nWindowPositionX = 0;
-			return s_nWindowPositionX;
-		}
-
-		int32& GetWindowPositionYStorage()
-		{
-			static int32 s_nWindowPositionY = 0;
-			return s_nWindowPositionY;
-		}
-
-		// A window that has said nothing about focus is the one the user is looking
-		// at: a run reports itself focused rather than unfocused until the platform
-		// window says otherwise.
-		bool& GetWindowFocusStorage()
-		{
-			static bool s_bIsWindowFocused = true;
-			return s_bIsWindowFocused;
-		}
-
-		// A run starts running: the flag says "the engine has not been asked to
-		// stop", and an engine that was never started answers the same way.
-		bool& GetIsRunningStorage()
-		{
-			static bool s_bIsRunning = true;
-			return s_bIsRunning;
-		}
-
-		// The host's ordered-shutdown handler and its user data (the host
-		// instance). A null handler is legal: a unit test or an embedding that only
-		// polls IsRunning still ends its run, it just has nothing to tear down.
-		Application::ExitRequestHandler& GetExitRequestHandlerStorage()
-		{
-			static Application::ExitRequestHandler s_pExitRequestHandler = nullptr;
-			return s_pExitRequestHandler;
-		}
-
-		void*& GetExitRequestHandlerUserDataStorage()
-		{
-			static void* s_pExitRequestHandlerUserData = nullptr;
-			return s_pExitRequestHandlerUserData;
-		}
-
-		// WHY the run is ending, recorded once: the first reason wins, so a window
-		// close that lands while a fatal error is tearing the process down cannot
-		// rewrite the reason the log reports.
-		Application::ExitReason& GetExitReasonStorage()
-		{
-			static Application::ExitReason s_eExitReason = Application::ExitReason::Unknown;
-			return s_eExitReason;
+			static ApplicationState state;
+			return state;
 		}
 	}
 
@@ -280,78 +226,66 @@ namespace Vsp
 
 	uint32 Application::GetWindowWidth()
 	{
-		return GetWindowWidthStorage();
+		return State().Width;
 	}
 
 	uint32 Application::GetWindowHeight()
 	{
-		return GetWindowHeightStorage();
+		return State().Height;
 	}
 
 	float Application::GetAspectRatio()
 	{
-		const uint32 uHeight = GetWindowHeightStorage();
+		const uint32 uHeight = State().Height;
 		if (uHeight == 0u)
 		{
 			return 0.0f;
 		}
 
-		return static_cast<float>(GetWindowWidthStorage()) / static_cast<float>(uHeight);
+		return static_cast<float>(State().Width) / static_cast<float>(uHeight);
 	}
 
 	const String& Application::GetWindowTitle()
 	{
-		return GetWindowTitleStorage();
+		return State().Title;
 	}
 
 	int32 Application::GetWindowPositionX()
 	{
-		return GetWindowPositionXStorage();
+		return State().X;
 	}
 
 	int32 Application::GetWindowPositionY()
 	{
-		return GetWindowPositionYStorage();
+		return State().Y;
 	}
 
 	bool Application::IsWindowFocused()
 	{
-		return GetWindowFocusStorage();
+		return State().Focused;
 	}
 
 	bool Application::IsRunning()
 	{
-		return GetIsRunningStorage();
+		return State().Running;
 	}
 
 	void Application::SetExitRequestHandler(ExitRequestHandler pHandler, void* pHandlerUserData)
 	{
-		GetExitRequestHandlerStorage() = pHandler;
-		GetExitRequestHandlerUserDataStorage() = pHandlerUserData;
+		State().ExitHandler = pHandler;
+		State().ExitContext = pHandlerUserData;
 	}
 
 	bool Application::RequestExit(ExitReason eReason)
 	{
-		// Record WHY first: the reason is what the shutdown log line and the
-		// managed AppExit notification carry, and the FIRST request wins.
-		if (GetExitReasonStorage() == ExitReason::Unknown)
+		auto& state = State();
+		if (state.Running)
 		{
-			GetExitReasonStorage() = eReason;
+			state.Reason = eReason;
+			state.Running = false;
 		}
-
-		// The flag is what IsRunning() answers, whether or not a host is
-		// installed: a run with no host still stops.
-		GetIsRunningStorage() = false;
-
-		// The HOST is the one that tears down. For a fatal error its handler runs
-		// the ordered teardown before returning; every other reason only records
-		// the request, so the frame in flight finishes first.
-		ExitRequestHandler pHandler = GetExitRequestHandlerStorage();
-		if (pHandler == nullptr)
-		{
-			return false;
-		}
-		return pHandler(GetExitRequestHandlerUserDataStorage(), eReason);
+		// A subsequent fatal request must still trigger immediate shutdown.
+		return state.ExitHandler && state.ExitHandler(state.ExitContext, eReason);
 	}
 
 	void Application::RequestExit()
@@ -361,28 +295,28 @@ namespace Vsp
 
 	Application::ExitReason Application::GetExitReason()
 	{
-		return GetExitReasonStorage();
+		return State().Reason;
 	}
 
 	void Application::PublishWindowSize(uint32 uWidth, uint32 uHeight)
 	{
-		GetWindowWidthStorage() = uWidth;
-		GetWindowHeightStorage() = uHeight;
+		State().Width = uWidth;
+		State().Height = uHeight;
 	}
 
 	void Application::PublishWindowTitle(const String& sTitle)
 	{
-		GetWindowTitleStorage() = sTitle;
+		State().Title = sTitle;
 	}
 
 	void Application::PublishWindowPosition(int32 nPositionX, int32 nPositionY)
 	{
-		GetWindowPositionXStorage() = nPositionX;
-		GetWindowPositionYStorage() = nPositionY;
+		State().X = nPositionX;
+		State().Y = nPositionY;
 	}
 
 	void Application::PublishWindowFocus(bool bIsFocused)
 	{
-		GetWindowFocusStorage() = bIsFocused;
+		State().Focused = bIsFocused;
 	}
 }

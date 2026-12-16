@@ -1,5 +1,7 @@
 # 00 - Startup, Hosting, Script Backend, Interop and Build Contract (as-is)
 
+> Earlier source paths and line references below describe the original review. For the current launcher API, see section 4.1 and the repository README.
+
 ## 1. Scope and boundaries
 
 This document covers the process-level architecture: the two Launch executables (`Engine/Source/Launch`), the single native dynamic library (`Engine.Native.dll` in `Engine/Source/Runtime/Engine.Native`), and `Engine/Source/Runtime/ScriptBackend`, which since the runtime restructure contains the engine/script seam (`ScriptBackend`), the .NET hosting layer (formerly `DotnetHost`, under `Src/CSharp/Host`) and the native<->managed C ABI (formerly `Interop`, under `Src/CSharp/Exports`) - plus the build/packaging contract that produces the run directory.
@@ -12,16 +14,16 @@ Deliberately left to other module documents: the graphics stack internals (Rende
 
 | Path | Role |
 |---|---|
-| `Engine/Source/Launch/Src/Windows/LaunchEntry.cpp` | `wWinMain`, `CommandLineToArgvW`, GPU-selection exports; compiled-in manifest name. |
-| `Engine/Source/Launch/Src/LaunchHost.cpp` | The whole application lifecycle: manifest parser, DLL resolution, command line, config POD, Create/LoadAssembly/Initialize/Tick/RequestExit/SimulateFatalError/Shutdown/Destroy loop. |
-| `Engine/Source/Launch/Public/Launch/LaunchHost.h` | One function: `RunLaunchHost`. |
+| `Engine/Source/Launch/Src/Windows/LaunchWindows.cpp` | Windows entry point and GPU selection exports. |
+| `Engine/Source/Launch/Src/LaunchHost.cpp` | Loads the DLL and calls `Engine_Run(commandLine)`. |
+| `Engine/Source/Launch/Public/Launch/LaunchHost.h` | Declares `Launch::LaunchEngine(commandLine)`. |
 | `Engine/Source/Launch/Manifests/{game,editor}.manifest` | YAML documents with an ordered `assemblies:` list. |
 | `Engine/Source/Launch/Config/Launch.runtimeconfig.json` | hostfxr runtime config: net10.0, Microsoft.NETCore.App 10.0.10, LatestPatch. |
-| `Engine/Source/Runtime/Engine.Native/Public/Engine.Native/EngineHost.h` | The whole C ABI seen by the executables (8 functions + 3 POD structs). |
-| `Engine/Source/Runtime/Engine.Native/Src/EngineHost.cpp` | C ABI implementation, native subsystem lifecycle, logging ownership. |
-| `Engine/Source/Runtime/Engine.Native/Internal/Engine.Native/EngineInstance.h` | `GameEngineConfig` and the pImpl `GameEngine` class. |
-| `Engine/Source/Runtime/Engine.Native/Src/Engine.cpp` | Window creation, renderer creation, managed bootstrap order, `TickFrame` frame body, teardown. |
-| `Engine/Source/Runtime/Engine.Native/Src/WindowHost.cpp` | Window/message pump, event routing into `InputManager`, window self-test. |
+| `Engine/Source/Runtime/Engine.Native/Public/Engine.Native/EngineRuntime.h` | Native lifecycle API for launchers and embedders. |
+| `Engine/Source/Runtime/Engine.Native/Src/EngineRuntime.cpp` | Manifest selection, startup, frame loop and shutdown. |
+| `Engine/Source/Runtime/Engine.Native/Internal/Engine.Native/GameEngine.h` | Declares the game engine. |
+| `Engine/Source/Runtime/Engine.Native/Src/GameEngine.cpp` | Window, graphics, managed bootstrap and frame execution. |
+| `Engine/Source/Runtime/Engine.Native/Src/MainWindow.cpp` | Window creation, message pump and event routing. |
 | `Engine/Source/Runtime/Engine.Native/Src/DllMain.cpp` | Empty `DllMain` switch; no per-process attach work. |
 | `Engine/Source/Runtime/ScriptBackend/Public/ScriptBackend/BridgeFunctions.h` | The managed function table (raw pointers, `[UnmanagedCallersOnly]`). |
 | `Engine/Source/Runtime/ScriptBackend/Src/CSharp/Host/DotnetHost.cpp` | nethost -> hostfxr -> runtimeconfig -> bootstrap assembly -> bridge table. |
@@ -36,17 +38,12 @@ Deliberately left to other module documents: the graphics stack internals (Rende
 
 ### 3.1 Process start to the first frame
 
-1. `wWinMain` (`LaunchEntry.cpp:31`) is the process entry. It calls `CommandLineToArgvW` (`LaunchEntry.cpp:43`) and passes `VSP_MANIFEST_FILE_NAME` to `Launch::RunLaunchHost` (`LaunchEntry.cpp:49`); the macro is mandatory (`#error` at `LaunchEntry.cpp:27-29`) and set per project (`Launch_Game.vcxproj:70` = `game.manifest`, `Launch_Editor.vcxproj:70` = `editor.manifest`). The .exe also exports `NvOptimusEnablement` and `AmdPowerXpressRequestHighPerformance` (`LaunchEntry.cpp:22,25`).
-2. `RunLaunchHost` (`LaunchHost.cpp:581`) installs an SEH filter that prints the exception code and faulting address (`LaunchHost.cpp:583`, handler at 24-34), resolves the executable directory via `GetModuleFileNameW` (`LaunchHost.cpp:247-258`), and forces the working directory to it with `SetCurrentDirectoryW` (`LaunchHost.cpp:595`).
-3. The manifest is read from `<exe dir>\<compiled-in name>` (`LaunchHost.cpp:599`), capped at 16 MiB (`LaunchHost.cpp:61`), and parsed by a hand-written scanner (`LaunchHost.cpp:125-244`). Parse errors carry a line number (`LaunchHost.cpp:204,218,240`). No assembly name is validated against disk here.
-4. `LoadEngineHost` (`LaunchHost.cpp:547`) resolves `Engine.Native.dll` next to the executable first (`LaunchHost.cpp:549-550`), then via the default search path (`LaunchHost.cpp:554`), and resolves exactly eight exports by name - Create, LoadAssembly, Initialize, Tick, RequestExit, SimulateFatalError, Shutdown, Destroy (`LaunchHost.cpp:564-580`); an incomplete table aborts the launch (`LaunchHost.cpp:570-583`).
-5. The command line is parsed into `LaunchOptions` (`LaunchHost.cpp:323-341,388-521`) and copied into a zero-initialized `EngineHostConfig` (`LaunchHost.cpp:635-646`); the automation arrays are borrowed for the Create call only (`LaunchHost.cpp:650-662`).
-6. `EngineHost_Create` allocates `HostContext` and copies every scalar/string plus the automation schedule (`EngineHost.cpp:225-272`); it also calls `Log::SetCrashPromptEnabled` (`EngineHost.cpp:250`). No subsystem is created.
-7. The shell calls `EngineHost_LoadAssembly` once per manifest entry, in order (`LaunchHost.cpp:676-689`). Before `Initialize` these calls only append to `Assemblies` (`EngineHost.cpp:294-298`).
-8. `EngineHost_Initialize` (`EngineHost.cpp:309`) runs the native bootstrap (section 3.2). On failure the shell skips the loop and shuts down (`LaunchHost.cpp:691-695`).
-9. The main loop is in the shell: `while (api.Tick(host))` (`LaunchHost.cpp:697-702`). `EngineHost_Tick` forwards to `GameEngine::TickFrame` (`EngineHost.cpp:458-466`). The first frame body is `Engine.cpp:544-756`.
-
-The runtime library owns no loop on the host path; `GameEngine::Run` (`Engine.cpp:758-775`) is a convenience wrapper that nothing in the repository calls.
+1. `wWinMain` passes `GetCommandLineW()` to `Launch::LaunchEngine`.
+2. The launcher installs the exception filter, loads `Engine.Native.dll` and calls `Engine_Run(commandLine)`.
+3. `Engine_Run` creates the runtime, parses the arguments and calls `Engine_Initialize`.
+4. `EngineRuntime::ReadManifest` selects the assembly list from the running executable's file name and resolves its entries beside the executable.
+5. `EngineRuntime::Start` sets up the environment and services, then starts `GameEngine` with the ordered assembly list.
+6. `Engine_Run` calls `Engine_Tick` until the runtime stops, destroys the handle and returns the exit code. The launcher unloads the DLL.
 
 ### 3.2 Native initialization order (actual call sites)
 
@@ -94,9 +91,23 @@ Every stop condition funnels through `EngineHost_RequestExit` (`EngineHost.cpp:6
 
 ## 4. Interfaces and contracts
 
-### 4.1 EngineHost C ABI (native library boundary)
+### 4.1 Engine runtime C API
 
-Declared in `Engine/Source/Runtime/Engine.Native/Public/Engine.Native/EngineHost.h`: opaque `EngineHostHandle`, the POD input/frame/capture structs and `EngineHostConfig`, and exactly eight functions -- `Create`, `LoadAssembly`, `Initialize`, `Tick`, `RequestExit`, `SimulateFatalError`, `Shutdown`, `Destroy`. Export decoration is `ENGINEHOST_API`, active because `ENGINE_HOST_EXPORTS` is defined for the DLL project (`Runtime/Engine.Native/Engine.Native.vcxproj`). Strings are UTF-8, caller-owned, read only for the duration of the call; the config struct is versioned by a `structSize` field that the implementation never reads. The built DLL corroborates 8 `EngineHost_*` exports plus 472 `Vsp*_*` exports.
+The public header is `Engine/Source/Runtime/Engine.Native/Public/Engine.Native/EngineRuntime.h`.
+Both launchers call `Launch::LaunchEngine(commandLine)`, which resolves `Engine_Run(commandLine)`
+in `Engine.Native.dll`. The runtime selects `editor.manifest` for `Launch_Editor.exe` (case-insensitive)
+and `game.manifest` for other executable names. It reads the manifest beside the executable,
+manages the `EngineRuntime` instance and runs the frame loop. `MainWindow` owns
+the platform window and dispatches its events.
+
+Embedders use `Engine_Create`, `Engine_LoadAssembly`, `Engine_Initialize`, `Engine_Tick`,
+`Engine_RequestExit`, `Engine_Shutdown` and `Engine_Destroy`. `Engine_SimulateFatalError` exercises
+fatal shutdown. Set `EngineConfig.structSize` to `sizeof(EngineConfig)`. The runtime rejects smaller
+structures and ignores extra bytes. The caller owns the input buffers.
+
+When migrating from the earlier API, replace the `EngineHost_` prefix with `Engine_` and use
+`EngineHandle`, `EngineConfig`, `EngineInputStep`, `EngineFrameCapture` and `EngineExitReason`.
+Update dynamic symbol lookups and rebuild clients together with the DLL.
 
 ### 4.2 Interop C ABI (managed boundary)
 
@@ -125,7 +136,7 @@ Consumer side: 472 `[DllImport(NativeLibrary.Name, ...)]` declarations in 23 man
 
 ### 4.3 Manifest format
 
-The manifest is YAML but read by a private subset parser: UTF-8 with optional BOM (`LaunchHost.cpp:146-152`), `#` comments outside quotes (154-183), `---` only before the first content line (200-208), a top-level `assemblies:` key (227-232), and a block sequence of `- scalar` entries (211-225), quoted scalars decode `\n`/`\t` and doubled single quotes (81-121). Multi-document files, flow sequences, anchors and mappings are not supported. The list is required (238-242); other top-level members are skipped. Relative entries are joined to the executable directory, absolute entries are used verbatim (`LaunchHost.cpp:676-682`, `IsAbsolutePath` at 260-263). Loaded sets: game = `Engine.Managed.dll`, `Engine.Managed.UI.dll`, `GameAssembly.dll` (`Manifests/game.manifest:3-6`); editor = the same bootstrap/UI plus `Engine.Managed.Profiler.dll`, `Editor.dll` (`Manifests/editor.manifest:3-7`). The first entry is the bootstrap assembly (`EngineInstance.h:34-37`; used at `Engine.cpp:484-488`).
+`EngineRuntime::ReadManifest` uses `Config::LoadFileAtPath` to read the YAML document. The `assemblies` list must contain at least one entry and each path must be nonempty. `Application::ResolvePath` resolves relative entries beside the executable. The first entry, `Engine.Managed.dll`, bootstraps the managed runtime. Both launches load `Engine.Managed.UI.dll` next. The game then loads `GameAssembly.dll`. The editor loads `Engine.Managed.Profiler.dll` and `Editor.dll`.
 
 ### 4.4 Configuration files consumed during startup
 
@@ -182,7 +193,7 @@ Resulting run directory (`Engine/Binaries/<Cfg>/`): the two Launch executables, 
 
 ## 7. Key implementation details
 
-- The Launch shell deliberately links nothing from the runtime: its only build-time dependency is `Runtime/Engine.Native/Public/Engine.Native/EngineHost.h` as a POD header (`Engine/Source/Launch/Launch_Game.vcxproj:71`), so the manifest parser is re-implemented there instead of using the engine's YAML module.
+- Launch includes `Engine.Native/EngineRuntime.h` and resolves the DLL entry point dynamically. The runtime reads the manifest through the shared configuration service.
 - Two-stage configuration: the shell/programmatic `EngineHostConfig` only overrides non-zero/non-empty values; zero means "take `engine.yaml`" (`EngineHost.cpp:235-249,365-377`). The automation schedule is recorded as POD and only expanded after `engine.yaml` is loaded, using the `automation.*` default cursors (`EngineHost.cpp:142-202,378`).
 - Path resolution rule: relative values resolve against the executable directory first, then against a discovered "engine root" (the nearest ancestor that contains both `Engine/` and `Assembly/`); relative font paths are the only candidates that escape the exe dir (`VspPaths.cpp:290-360`, `ResolveEngineRootDirectory` 333-...; `VspPaths.yaml:47-50`).
 - The C ABI's `structSize` is set by the only consumer (`LaunchHost.cpp:636`) and ignored by the host; `logDirectoryUtf8` is read by the host (`EngineHost.cpp:249`) but never set by the only consumer.
@@ -246,12 +257,12 @@ Several findings below were recorded before the current C ABI revision. G-STARTU
 
 | f1 node | as-is equivalent | Evidence |
 |---|---|---|
-| `Launch.exe` | `Launch_Game.exe` / `Launch_Editor.exe` (same sources, different compiled-in manifest name) | `LaunchEntry.cpp:27-29,49`; `Launch_Game.vcxproj:70`; `Launch_Editor.vcxproj:70` |
-| `LaunchWindows` | `Launch::RunLaunchHost` -- there is no platform-suffixed launch function; `wWinMain` is a thin wrapper | `LaunchHost.cpp:581`; `LaunchEntry.cpp:31` |
-| `PreInit / SetEnvironment` | absent as a phase; the shell resolves the exe dir, sets CWD, reads the manifest and loads the DLL. No environment variables are set | `LaunchHost.cpp:583-621`; no `SetEnvironmentVariable` call exists |
-| `LoadNativeLibrary / Engine.Native.dll` | `LoadEngineHost` loads `Engine.Native.dll` -- the single native DLL, no `Engine.Native.dll` | `LaunchHost.cpp:547-578` |
+| `Launch.exe` | `Launch_Game.exe` and `Launch_Editor.exe` share the same launcher code. | `Launch_Game.vcxproj`, `Launch_Editor.vcxproj` |
+| `LaunchWindows` | `wWinMain` calls `Launch::LaunchEngine` with the command line. | `LaunchWindows.cpp` |
+| `PreInit / SetEnvironment` | The runtime selects the manifest by executable name and prepares the environment. | `EngineRuntime.cpp`, `Application.cpp` |
+| `LoadNativeLibrary / Engine.Native.dll` | `LaunchEngine` loads `Engine.Native.dll` and resolves `Engine_Run`. | `LaunchHost.cpp` |
 | `Engine.Native.dll PreInit (InitProfiler, PreInitRender, PreInitPhysics)` | inside `EngineHost_Initialize`: profiler has an explicit init; renderer creation/init and physics policy are later (inside `GameEngine::Initialize` / lazy services); no render or physics pre-init | `EngineHost.cpp:404`; `Engine.cpp:444-456`; `PhysicsWorld.cpp:68-74` |
-| `LoadEngineManagedLibraryFromLibraryList` | manifest list -> `EngineHost_LoadAssembly` (queued) -> first entry loaded by hostfxr, remaining entries via bridge slot 8 in order | `LaunchHost.cpp:676-689`; `EngineHost.cpp:294-305`; `Engine.cpp:484-504` |
+| `LoadEngineManagedLibraryFromLibraryList` | The first assembly bootstraps the runtime and the managed bridge loads the remaining entries in order. | `EngineRuntime.cpp`, `GameEngine.cpp` |
 | managed library list | game: `Engine.Managed.dll`, `Engine.Managed.UI.dll`, `GameAssembly.dll`; editor: + `Engine.Managed.Profiler.dll`, `Editor.dll`. No `Engine.Managed.IMGUI.dll` and no `Engine.Managed.Physics.dll` (physics bindings live in `Engine.Managed`) | manifests; `Engine.Managed/NativeBridge.cs`; `Engine.Managed/Physics/*.cs` |
 | `LoadAssembly / Assembly-CSharp.dll` | hostfxr `load_assembly_and_get_function_pointer` for the bootstrap type, then `AssemblyLoadContext.LoadFromAssemblyPath` per manifest entry; the game assembly is `GameAssembly.dll` | `DotnetHost.cpp:257-263`; `NativeBridge.cs:216`; `Assembly.csproj:12` |
 | `Init / InitInputAndRawInput` | no dedicated input init call; the window handle and cursor policy are pushed into `InputManager`, raw-input availability is queried/logged | `Engine.cpp:412-428` |

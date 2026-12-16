@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace VspEngine
 {
 	/// <summary>
-	/// DIRECTIONAL LIGHTS (Classes/DirectionalLight in EngineHost), as the managed side calls it.
+	/// DIRECTIONAL LIGHTS (Classes/DirectionalLight in Engine.Native), as the managed side calls it.
 	///
 	/// ONE MODULE PER FILE, NAMED AFTER THE FILE: this class is the whole INTEROP
 	/// SURFACE of the feature, read in one place instead of looked up in a list

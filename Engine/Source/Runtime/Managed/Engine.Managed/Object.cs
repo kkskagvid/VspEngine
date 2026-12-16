@@ -8,7 +8,7 @@ namespace VspEngine
 	///
 	/// A managed engine object is a REFERENCE HANDLE: it stores nothing but the
 	/// handle of the native object it addresses, and every property access is
-	/// forwarded to the native scene (Classes/Scene in EngineHost). Destroying the
+	/// forwarded to the native scene (Classes/Scene in Engine.Native). Destroying the
 	/// native object makes the handle stop resolving, which <see cref="IsValid"/>
 	/// reports.
 	/// </summary>

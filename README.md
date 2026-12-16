@@ -4,8 +4,8 @@ VspEngine is a Windows x64 game engine written in C++20 with a C# (.NET 10) mana
 renderer. The native runtime is a set of static libraries aggregated into one dynamic library, `Engine.Native.dll`,
 which the two launcher executables load dynamically. Managed code runs inside the same process through an embedded
 CoreCLR runtime and reaches the engine through a flat C ABI. Shader sources are compiled offline by the project's
-own HLSL-to-SPIR-V compiler, and the editor and the game are produced from the same launcher shell, differing only
-in the manifest they read.
+own HLSL-to-SPIR-V compiler. The editor and game share the same launcher code. The runtime selects
+their assembly manifest based on the executable name.
 
 ## At a glance
 
@@ -32,7 +32,7 @@ in the manifest they read.
 | `Engine/Source/Runtime/Resource` | Scene object tables and components under `Resource/Public/Resource/Scene`, path configuration service, shader asset loader, file/YAML resource façade, localisation |
 | `Engine/Source/Runtime/Physics` | Rigid-body simulation and collision detection over the scene tables |
 | `Engine/Source/Runtime/ScriptBackend` | Engine-facing seam over the managed runtime, the exported C ABI under `Src/CSharp/Exports`, and the .NET host under `Src/CSharp/Host` |
-| `Engine/Source/Runtime/Engine.Native` | `Engine.Native.dll`: the one native image, the `EngineHost_*` C ABI, subsystem lifecycle, window host and frame driver |
+| `Engine/Source/Runtime/Engine.Native` | `Engine.Native.dll`: the one native image, the `Engine_*` C ABI, subsystem lifecycle, main window and frame driver |
 | `Engine/Source/Runtime/Managed` | The three managed runtime assemblies: `Engine.Managed`, `Engine.Managed.UI`, `Engine.Managed.Profiler` |
 | `Engine/Source/Launch` | The two launchers (`Launch_Game`, `Launch_Editor`), their icons/resources, manifests and runtimeconfig |
 | `Engine/Source/Editor` | `Editor.dll`: the editor game module |
@@ -64,10 +64,17 @@ static libraries, so logging backends, allocators and the service registry are s
 `Engine.Native.dll`. Second, the launcher links nothing from the engine. Its only build-time dependency is the POD
 C ABI header of `Engine.Native.dll`, and it loads the library dynamically.
 
-The launcher shell reads a YAML manifest from its own directory, resolves exactly eight exports
-(`EngineHost_Create`, `LoadAssembly`, `Initialize`, `Tick`, `RequestExit`, `SimulateFatalError`, `Shutdown`,
-`Destroy`), drives the whole process lifecycle, and owns the main loop. The runtime library never owns the loop on
-this path.
+Both launchers call `Engine_Run(commandLine)`. The runtime reads `editor.manifest` for
+`Launch_Editor.exe` (case-insensitive) and `game.manifest` for other executable names.
+It looks for the file beside the executable. The public header is `Engine.Native/EngineRuntime.h`.
+
+The lifecycle API exports the `Engine_` names only. Update external symbol lookups and rebuild clients
+alongside the DLL. Engine services support one run per process, driven from the frame thread.
+
+Embedders can drive the loop themselves. Create an `EngineHandle` with `Engine_Create`, queue assemblies
+with `Engine_LoadAssembly`, then call `Engine_Initialize`. Call `Engine_Tick` once per frame until it
+returns false. Use `Engine_RequestExit` to request a stop and `Engine_Destroy` to release the handle.
+`Engine_Shutdown` is safe to repeat. `Engine_SimulateFatalError` is a diagnostic that terminates the process.
 
 The run directory is flat: both launchers, `Engine.Native.dll` and its debug symbols, `HLSLCC.exe`, `BuildTool.exe`,
 the managed assemblies, `Launch.runtimeconfig.json`, both manifests, the private .NET runtime and the staged
@@ -76,71 +83,32 @@ content directories (`Resource`, `Config`, `Shaders`, `Builtin`, `Ui`, `Locales`
 
 ## Startup sequence
 
-1. `wWinMain` converts the command line to arguments and calls the launch shell with the manifest name compiled
-   into that executable (`game.manifest` or `editor.manifest`).
-2. The shell installs an exception filter, resolves its own directory, makes it the working directory, and parses
-   the manifest. The manifest is a YAML document whose `assemblies:` sequence is the authoritative, ordered list
-   of managed assemblies. The shell does not interpret the names.
-3. The shell loads `Engine.Native.dll` (next to the executable first), resolves the eight C ABI functions and builds
-   the POD configuration: window size/title, frame budget, fixed delta, cursor/error policy, path-configuration
-   override, .NET root/runtime-config overrides, and the optional automation schedule used by acceptance runs.
-4. `EngineHost_Create` allocates the host context and copies the configuration. No subsystem is started yet.
-5. `EngineHost_LoadAssembly` is called once per manifest entry in order. Before initialization these calls are
-   recorded only.
-6. `EngineHost_Initialize` runs the native bootstrap:
-   - read and validate `VspPaths.yaml` (the only hard-coded file name; it names every other path),
-   - load `engine.yaml` into the generic configuration and the typed settings,
-   - require the Vulkan backend and apply window/frame overrides,
-   - create the log backends and crash-log directory,
-   - register the platform layer (the Win32 window factory),
-   - start the job-system worker pool,
-   - initialize the profiler,
-   - resolve the .NET runtime root and `Launch.runtimeconfig.json`,
-   - construct and initialize the engine instance.
-7. Engine instance initialization: reset the frame clock and fixed delta; run the engine's start-up self-checks
-   (shadow matrices, bindless capacities, directional light, window events); create the window and publish it to
-   the `Application`/`Viewport` façades; wire input to the window; create and initialize the Vulkan backend and
-   register it with the graphics system; publish the backbuffer extent; start the managed runtime.
-8. Managed runtime start-up: load nethost from the configured .NET root, resolve hostfxr, initialize it for
-   `Launch.runtimeconfig.json`, obtain the assembly-loading delegate, load the first manifest assembly as the
-   bootstrap, and fetch the twelve-slot managed bridge table from the configured bootstrap type/method
-   (`VspEngine.NativeBridge.GetBridgeFunctionTable`). Then initialize the Interop exports and load every remaining
-   manifest assembly, in order, into the same assembly load context.
-9. Script initialization: the engine enumerates the concrete `ScriptBehaviour` types across the loaded assemblies,
-   creates one instance of each with native GameObject/Transform/Component handles, and calls `OnInit` on every
-   instance after the whole scene exists. The game module's `OnGameLoad` is discovered lazily on the first
-   script-type query and runs before instance creation. `OnStart` is deferred to each instance's first update.
-10. The launcher enters `while (EngineHost_Tick(host)) {}`. Each tick is exactly one frame.
-
-Shutdown is driven by the launcher after the loop: `EngineHost_Shutdown` then `EngineHost_Destroy`, then the DLL is
-released. The runtime tears down in reverse order: managed instances and scene objects while the renderer and
-managed runtime are alive, managed runtime closure, profiler and job system, log backends, then the service
-registry (reverse creation order), then the platform layer.
+1. `wWinMain` forwards the Windows command line to `Launch::LaunchEngine`.
+2. The launcher installs its exception filter, loads `Engine.Native.dll` and calls `Engine_Run`.
+3. `Engine_Run` creates the runtime and parses the arguments.
+4. `Engine_Initialize` reads the ordered assembly list from the selected manifest. Embedders supply
+   the list directly. The runtime sets up paths, logging, platforms, jobs and profiling, then starts
+   `GameEngine`.
+5. `GameEngine` sets up the clock, `MainWindow`, input and graphics. It starts the managed runtime
+   with the first assembly, registers interop and loads the remaining assemblies.
+6. The engine creates script instances and calls `OnInit`. Each script gets `OnStart` before its first update.
+7. `Engine_Run` calls `Engine_Tick` until shutdown. The runtime notifies managed code, releases scripts and
+   graphics, then stops the managed runtime and engine services. `Engine_Run` destroys the handle before
+   the launcher unloads the DLL.
 
 ## Frame architecture
 
-`GameEngine::TickFrame` is the frame. Order matters and is part of the behavior:
+`GameEngine::TickFrame` handles frame boundaries. `DrawFrame` runs simulation and rendering.
 
-1. Open the profiler frame and drain the main-thread job queue.
-2. Apply the frame budget (exit after N frames when configured).
-3. `BeginFrame`: open the frame command list and the input window.
-4. Pump window messages; window/input events update the input state for this frame.
-5. Stop early if the window closed.
-6. Update scripts: advance the frame clock (wall clock or a configured fixed delta), then for each script instance
-   call `OnStart` once and `OnUpdate` every frame.
-7. Update physics if automatic simulation is enabled: accumulate frame time, consume 0..N fixed steps, and after
-   each step run the scripts' `OnPhysicsUpdate` with the fixed delta. Scripts therefore run before physics, and a
-   velocity or force set by a script is consumed by that frame's steps.
-8. Render: the managed frame driver records the frame into the native command list and closes it.
-9. The Vulkan backend plays the recorded list back, submits and presents on the same thread.
-10. Run `OnLateUpdate` (after presentation).
-11. Execute scheduled frame captures, then poll for a window resize and apply it to the backend.
-12. Close the input window, increment the frame counter, close the profiler frame.
-13. Continue unless the window closed, the application requested exit, or the frame budget is exhausted.
-
-The frame is opened and closed by the engine, not by the render pipeline: the frame's command list, input window,
-clock and presentation are engine-owned, while the passes recorded into the frame belong to the active managed
-render pipeline.
+1. Check the frame budget before opening a profiler frame or running queued jobs.
+2. Start profiling, drain the main-thread job queue and open the command list and input frame.
+3. Pump window events. A close skips drawing and still closes input and profiling.
+4. Advance the clock and run scripts. `OnStart` runs once before the first `OnUpdate`.
+5. With automatic physics enabled, consume fixed steps and call `OnPhysicsUpdate` after each step.
+6. The managed pipeline records rendering commands. `FrameAutomation` posts any scheduled input or resize.
+7. The graphics backend submits and presents. Scripts receive `OnLateUpdate` after presentation.
+8. Save scheduled captures, publish any window size change, notify the renderer and count the frame.
+9. Close input and profiling. `Engine_Tick` handles pending exit requests before returning.
 
 ## Threading model
 
@@ -202,10 +170,10 @@ Extension points are reflection-discovered rather than registered:
 | ScriptBackend | Engine-facing seam over the managed runtime: it owns the runtime lifecycle and forwards opaque script-instance calls, hosts the nethost/hostfxr bootstrap under `Src/CSharp/Host`, and contains the entire exported C ABI and the script host under `Src/CSharp/Exports`. |
 
 `Runtime/Engine.Native` composes those seven archives into a runnable process: `Engine.Native.dll` is the one
-native image (the eight-function `EngineHost_*` C ABI, subsystem lifecycle, window host and frame driver) and links
+native image (the `Engine_*` C ABI, subsystem lifecycle, main window and frame driver) and links
 all seven archives explicitly with `/WHOLEARCHIVE:ScriptBackend.lib` so the P/Invoke-only exports survive linking.
-`Engine/Source/Launch` is the launcher shell (manifest parser, DLL resolution, command line, configuration POD and
-the Create/LoadAssembly/Initialize/Tick/RequestExit/SimulateFatalError/Shutdown/Destroy loop), and
+`Engine/Source/Launch` contains the two launchers that load the DLL and call `Engine_Run`.
+
 `Engine/Source/Editor`, `Programs/BuildTool` and `Programs/HLSLCC` are the
 managed/editor/tooling programs. `Engine/Source/Tests/VspTests` holds the registered self-test suites.
 
@@ -390,7 +358,7 @@ Both launchers forward their command line to `Core/Application`. Debug and Relea
 
 Only Debug accepts `--silent`, `--no-cursor-lock`, `--fatal-exit`, `--frames`, `--fixed-delta-time`,
 `--key`, `--mouse`, `--resize` and `--capture`. Release ignores these switches. Use Debug for Launch
-acceptance runs that rely on a frame limit. Embedded hosts configure the engine through `EngineHostConfig`.
+acceptance runs that rely on a frame limit. Embedded hosts configure the engine through `EngineConfig`.
 
 ### Compatibility note: removed build description and dead surface
 
@@ -416,7 +384,7 @@ The same revision removed dead surface that advertised behaviour the engine did 
 
 - One native shared library and one copy of every engine global; runtime modules are static libraries.
 - One native frame thread owns the engine services; cross-thread use is reported, not synchronized.
-- The launcher links no engine code and owns the process and the main loop; `Engine.Native.dll` is a runtime library.
+- The launcher loads the runtime dynamically. `Engine_Run` owns the main loop.
 - The manifest entries are the only assembly-loading contract; the first entry is the managed bootstrap, and all
   assemblies share one load context.
 - Only POD data and opaque handles cross the native/managed boundary; failures are return codes, never exceptions.

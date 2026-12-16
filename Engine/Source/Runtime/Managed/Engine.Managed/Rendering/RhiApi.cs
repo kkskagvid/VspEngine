@@ -54,7 +54,7 @@ namespace VspEngine.Rendering
 
 	/// <summary>
 	/// Raw P/Invoke bindings of the native wrapped graphics API (VspRhi_* in
-	/// EngineHost). The managed render pipeline is the only caller: it creates
+	/// Engine.Native). The managed render pipeline is the only caller: it creates
 	/// device resources, assembles pipeline state and records the frame's
 	/// command list. No managed code ever sees a Vulkan handle.
 	///

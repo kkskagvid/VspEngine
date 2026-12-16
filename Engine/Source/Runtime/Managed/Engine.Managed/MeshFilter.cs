@@ -5,7 +5,7 @@ namespace VspEngine
 {
 	/// <summary>
 	/// Raw P/Invoke bindings of the native mesh-filter API (VspMeshFilter_* in
-	/// EngineHost). <see cref="MeshFilter"/> is the managed facade meant to be used.
+	/// Engine.Native). <see cref="MeshFilter"/> is the managed facade meant to be used.
 	/// </summary>
 	internal static class MeshFilterApi
 	{

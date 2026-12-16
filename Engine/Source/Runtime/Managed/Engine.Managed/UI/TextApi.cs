@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace VspEngine.UI
 {
 	/// <summary>
-	/// Raw P/Invoke bindings of the native text service (VspText_* in EngineHost).
+	/// Raw P/Invoke bindings of the native text service (VspText_* in Engine.Native).
 	/// <see cref="Font"/> is the managed facade meant to be used.
 	///
 	/// Every function takes the 1-based font handle the native

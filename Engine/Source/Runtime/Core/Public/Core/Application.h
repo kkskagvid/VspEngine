@@ -113,12 +113,7 @@ namespace Vsp
 		// False once the run has been asked to end, or the window was closed.
 		static bool IsRunning();
 
-		// -----------------------------------------------------------------
-		// The one shutdown entry (M-12)
-		// -----------------------------------------------------------------
-		// WHY a run is ending. The numeric values are part of the host ABI: the
-		// EngineHost POD header mirrors them (EngineHostExitReason), and the
-		// managed bridge receives the same number in its AppExit notification.
+		// Values are shared with EngineExitReason and the managed AppExit callback.
 		enum class ExitReason : int32
 		{
 			Unknown = 0,
@@ -129,23 +124,12 @@ namespace Vsp
 			External = 5,
 		};
 
-		// The HOST installs this handler once (EngineHost's public face is
-		// EngineHost_RequestExit). It records the reason and, for
-		// ExitReason::FatalError, runs the ORDERED TEARDOWN SYNCHRONOUSLY before it
-		// returns - which is what lets the fatal path log, save the log, tear down
-		// and only then terminate the process. Returns true when the host accepted
-		// the request.
+		// EngineRuntime installs the handler before starting services.
 		using ExitRequestHandler = bool (*)(void* pHandlerUserData, ExitReason eReason);
 
 		static void SetExitRequestHandler(ExitRequestHandler pHandler, void* pHandlerUserData);
 
-		// Asks the run to end AFTER the frame in flight. The engine finishes the
-		// frame it is in - so the input edges and the frame bookkeeping stay
-		// balanced - and then leaves the loop. Every exit path calls THIS with its
-		// reason: the window's close event, a game's RequestExit, the frame budget
-		// and the fatal-error path. The first reason wins; a later request (for
-		// example a window close while a fatal error is tearing down) cannot
-		// rewrite why the run is ending.
+		// Keep the first reason and finish the frame. Fatal errors stop immediately.
 		static bool RequestExit(ExitReason eReason);
 
 		// The compatibility spelling of RequestExit(ExitReason::ApplicationRequest).

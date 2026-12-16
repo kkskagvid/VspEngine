@@ -188,7 +188,7 @@ foreach ($suiteCheck in $suiteChecks)
     }
 }
 
-# The native editor-engine launch-policy suite was removed with the EngineHost refactor
+# The native editor-engine launch-policy suite was removed with the Engine.Native refactor
 # (no current run prints "SUMMARY: 13 of 13"), so it is NOT asserted here; what the
 # editor run proves is its managed YAML layer, codecs, project operations and windows,
 # listed above, plus the standalone-run evidence below.

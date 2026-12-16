@@ -4,15 +4,11 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-#include "Launch/LaunchHost.h"
-
 extern "C" { __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001; }
 
 extern "C" { __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1; }
 
-#ifndef VSP_MANIFEST_FILE_NAME
-#error "VSP_MANIFEST_FILE_NAME must name the manifest this Launch executable reads (game.manifest / editor.manifest)."
-#endif
+extern int LaunchEngine(const wchar_t* pCommandLine);
 
 int WINAPI wWinMain(
 	_In_ HINSTANCE hInstance,
@@ -25,7 +21,7 @@ int WINAPI wWinMain(
 	(void)lpCmdLine;
 	(void)nShowCmd;
 
-	return Launch::RunLaunchHost(::GetCommandLineW(), VSP_MANIFEST_FILE_NAME);
+	return LaunchEngine(::GetCommandLineW());
 }
 
 #endif   // _WIN32

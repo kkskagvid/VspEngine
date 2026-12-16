@@ -12,7 +12,7 @@ namespace Vsp
 	// file/dynamic-library/environment services); this module supplies the one
 	// implementation the build targets.
 	//
-	// EngineHost calls Register() as the FIRST step after Core comes up, before
+	// EngineRuntime calls Register() as the FIRST step after Core comes up, before
 	// any window, file or dynamic-library service is used.
 	// -------------------------------------------------------------------------
 	class RUNTIME_API Platforms

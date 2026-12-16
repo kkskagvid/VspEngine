@@ -7,7 +7,7 @@ namespace VspEngine
 {
 	/// <summary>
 	/// Raw P/Invoke bindings of the native localisation service (VspI18N_* in
-	/// EngineHost). <see cref="I18N"/> is the managed facade meant to be used.
+	/// Engine.Native). <see cref="I18N"/> is the managed facade meant to be used.
 	///
 	/// The native service holds its text as ICU <c>UnicodeString</c> objects, so
 	/// a translation can come back either way: as UTF-8 (the engine's file, log
@@ -95,7 +95,7 @@ namespace VspEngine
 	///     string label = I18N.Translate("ui.button.start");
 	///     string fps   = I18N.Translate("ui.hud.fps", frameCount);
 	///
-	/// The service lives natively (<c>Core/String/I18N</c> in EngineHost) and holds
+	/// The service lives natively (<c>Core/String/I18N</c> in Engine.Native) and holds
 	/// its text as ICU <c>UnicodeString</c> objects, and its locales as ICU
 	/// <c>Locale</c> objects - so "zh-CN" and "zh_Hans_CN" are the same locale to
 	/// ICU, and a translated string is Unicode-correct however it was written.

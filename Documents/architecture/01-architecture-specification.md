@@ -14,7 +14,7 @@ The runtime restructure that this revision records collapsed the former twelve n
 
 The scripted half of the engine is an embedded .NET 10 runtime (CoreCLR) hosted through nethost/hostfxr with a fixed managed bootstrap type and a twelve-slot function table (ScriptBackend/Src/CSharp/Host/DotnetHost.cpp:42-95, 167-222). Managed code owns the game/editor logic, the render pipeline and - critically - the user interface. The native graphics stack is a Vulkan 1.3 renderer behind a pure-virtual backend interface (RHI/Public/RHI/IGraphics.h:23-141); the backend implementation is private under Engine/Source/Runtime/RHI/Internal/RHI/Vulkan, and the neutral factory every other module calls is RHI/Public/RHI/GraphicsBackendFactory.h:37. Shaders are authored in HLSL, compiled offline by a first-party toolchain (HLSLCC.exe, Engine/Source/Programs/HLSLCC) into SPIR-V, renumbered onto the engine's descriptor contract and packed into a .vsfo container (Core/Public/Core/VsfoFormat.h:38-245; Programs/HLSLCC/VsfoWriter.h).
 
-Editor and game are the same native binary family: both executables compile the same two sources and differ only by the compiled-in manifest name (VSP_MANIFEST_FILE_NAME, Engine/Source/Launch/Src/Windows/LaunchEntry.cpp:30-32, Engine/Source/Launch/Launch_Game.vcxproj:70 vs Launch_Editor.vcxproj:70). "Editor mode" and "game mode" are therefore a data decision: the editor run's manifest ends with Editor.dll, whose EditorGameModule implements the game entry point (Engine/Source/Editor/EditorGameModule.cs:37-71; Launch/Manifests/editor.manifest).
+The editor and game share the same launcher sources. `EngineRuntime::ReadManifest` in `Engine/Source/Runtime/Engine.Native/Src/EngineRuntime.cpp` selects `editor.manifest` for `Launch_Editor.exe` and `game.manifest` for other executable names. The editor list ends with `Editor.dll`, whose `EditorGameModule` implements the game entry point.
 
 The whole build is data-driven: a required path document (VspPaths.yaml) names every directory, file name and probe list; a typed settings document (engine.yaml) supplies every business value and missing required keys refuse the run; subsystem YAMLs configure render, native UI, managed UI, editor, profiler and the shader compiler. There is no built-in path default and no silent fallback for required keys (Engine/Source/Runtime/Engine.Native/Src/EngineHost.cpp:327-353; Resource/Src/VspPaths.cpp:190-259).
 
@@ -174,24 +174,24 @@ The run-time load order is not the static reference order: the manifest drives i
 ### 4.1 Exact as-is sequence from process entry to first frame
 
 ```
-wWinMain                                             Launch/Src/Windows/LaunchEntry.cpp:34-53
-  CommandLineToArgvW                                 :42
-  compiled-in manifest name VSP_MANIFEST_FILE_NAME   :30-32, :48
-  Launch::RunLaunchHost                              Launch/Src/LaunchHost.cpp:581
-    SetUnhandledExceptionFilter(LaunchCrashHandler)  :583
-    GetExecutableDirectory; SetCurrentDirectoryW     :584, :596
-    read <exeDir>/<manifest>; hand-written YAML subset parser  :600-613
-    LoadLibrary Engine.Native.dll; GetProcAddress x8    :615-618, :547-576
-    ParseCommandLine -> EngineHostConfig POD         :620, :635-646
-    EngineHost_Create                                :663   [copies config only]
-    EngineHost_LoadAssembly (once per manifest entry):676-689 [queued, in order]
-    EngineHost_Initialize                            :691-695 [->
-                                                        native bootstrap + managed runtime]
-    while (EngineHost_Tick(host)) {}                 :697-702 [one frame per call]
-    EngineHost_Shutdown; EngineHost_Destroy; FreeLibrary :704-706
+wWinMain                                      Launch/Src/Windows/LaunchWindows.cpp
+  Launch::LaunchEngine(GetCommandLineW())     Launch/Src/LaunchHost.cpp
+    SetUnhandledExceptionFilter(LaunchCrashHandler)
+    LoadLibraryExW and GetProcAddress
+    Engine_Run(commandLine)                   Engine.Native/Src/EngineRuntime.cpp
+      Engine_Create
+      Application::ProcessArguments
+      Engine_Initialize
+        EngineRuntime::Start
+          ReadManifest
+          Application::SetEnvironment
+          Start services and initialize GameEngine
+      while (Engine_Tick(runtime)) {}
+      Engine_Destroy
+    FreeLibrary
 ```
 
-The shell owns the loop, the working directory, the exit codes (1 for every failure, 0 for a normal end) and the manifest parser; it never interprets assembly semantics. Its own YAML subset parser (comments, one document, a top-level assemblies: block sequence of scalars) is re-implemented there because Launch deliberately links nothing from the runtime except the POD header (LaunchHost.cpp:125-244).
+The launcher forwards the Windows command line and returns the runtime's exit code. The runtime reads the selected YAML manifest beside the executable, resolves the ordered `assemblies` list, sets up the working directory and drives the frame loop.
 
 ### 4.2 EngineHost_Initialize - the actual order
 

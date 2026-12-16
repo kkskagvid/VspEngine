@@ -126,7 +126,7 @@ Add-CoreCheck "the directional light answered its known-answer checks" (
 
 # ---- The native editor engine ----
 # The native EditorEngine (and its 13-check launch-policy self-test) was removed with
-# the EngineHost refactor: no engine source string and no current run log carries it,
+# the Engine.Native refactor: no engine source string and no current run log carries it,
 # so there is nothing left in a Launch_Game run for this script to assert. The editor
 # is now a MANAGED application; what it checks is asserted by the editor scripts.
 # (Kept as a comment rather than a check: re-adding the engine feature is not a fix.)

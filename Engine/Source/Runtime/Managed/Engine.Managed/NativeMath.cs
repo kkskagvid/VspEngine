@@ -5,7 +5,7 @@ namespace VspEngine
 {
 	/// <summary>
 	/// Raw P/Invoke bindings of the native vector and matrix maths
-	/// (VspMath_* in EngineHost). See <see cref="NativeMath"/> for the managed
+	/// (VspMath_* in Engine.Native). See <see cref="NativeMath"/> for the managed
 	/// facade that is meant to be used.
 	/// </summary>
 	internal static class NativeMathApi
@@ -130,7 +130,7 @@ namespace VspEngine
 
 	/// <summary>
 	/// Managed facade over the engine's NATIVE vector and matrix maths
-	/// (Core/Math in EngineHost). The maths lives in C++ so the engine has one
+	/// (Core/Math in Engine.Native). The maths lives in C++ so the engine has one
 	/// implementation of its conventions - right-handed, Y up, an object looking
 	/// down its local -Z, column-major matrices, Euler angles in degrees applied
 	/// Z then Y then X, Vulkan clip space - instead of a second one that could

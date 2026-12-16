@@ -1,15 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <!--
-    Engine.Native - THE ONE dynamic library of the runtime: it aggregates the seven static modules, owns their
-    lifetimes in one process image and exports the EngineHost_* C ABI the launchers resolve with GetProcAddress.
-
-    The target is Engine.Native.dll (Engine.Native.lib/.exp in the archive directory, Engine.Native.map in the run
-    directory); the exported SYMBOLS keep their historical EngineHost_* names because that is the C ABI the
-    launchers and the host contract are written against. It links every archive explicitly (project references
-    are build order only) and is the only place the modules are composed into an image.
-  -->
-
+  <!-- Engine.Native.dll links the runtime modules and exports the Engine_* C API. -->
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
       <Configuration>Debug</Configuration>
@@ -20,17 +11,15 @@
       <Platform>x64</Platform>
     </ProjectConfiguration>
   </ItemGroup>
-
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
     <Keyword>Win32Proj</Keyword>
     <ProjectGuid>{3D65E2D1-E30D-73AD-6CD9-FD2037D5FAFD}</ProjectGuid>
     <RootNamespace>EngineNative</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <ProjectName>Engine.Native</ProjectName>
   </PropertyGroup>
-
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
-
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
     <ConfigurationType>DynamicLibrary</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
@@ -43,7 +32,6 @@
     <PlatformToolset>v145</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
-
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <ImportGroup Label="ExtensionSettings">
   </ImportGroup>
@@ -58,10 +46,9 @@
     <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
-
   <ItemDefinitionGroup>
     <ClCompile>
-      <PreprocessorDefinitions>ENGINE_ENABLE_PROFILER=1;ENGINE_HOST_EXPORTS;U_STATIC_IMPLEMENTATION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>ENGINE_ENABLE_PROFILER=1;ENGINE_RUNTIME_EXPORTS;U_STATIC_IMPLEMENTATION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(VspRuntimeRoot)Engine.Native\Public;$(VspRuntimeRoot)Engine.Native\Internal;$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)Platforms\Public;$(VspRuntimeRoot)RHI\Public;$(VspRuntimeRoot)Renderer\Public;$(VspRuntimeRoot)Resource\Public;$(VspRuntimeRoot)Physics\Public;$(VspRuntimeRoot)ScriptBackend\Public;$(VspThirdPartyRoot)ICU\icu4c-77_1\include;$(VspThirdPartyRoot)FreeType2\freetype-2.14.3\include;$(VspThirdPartyRoot)Vulkan\Include;$(VspThirdPartyRoot)glm;$(VspThirdPartyRoot)fmt\include;$(VspThirdPartyRoot)dotnet\runtime10.0.10;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
@@ -72,14 +59,12 @@
       <AdditionalOptions>/WHOLEARCHIVE:"$(VspLibDir)ScriptBackend.lib" %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
-
   <!-- Stage everything a run reads from disk - configuration, resources, compiled shaders and
        the game project content - next to the DLL. This is the ONE staging implementation, so
        every build stages one tree. -->
   <Target Name="StageRunDirectory" AfterTargets="Build">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(VspRoot)Engine\Tools\Build\StageRuntime.ps1&quot; -RepositoryRoot &quot;$(VspRootPath)&quot; -RunDirectory &quot;$(VspRunPath)&quot; -Configuration &quot;$(Configuration)&quot;" />
   </Target>
-
   <!-- The managed P/Invoke surface is hand-maintained on both sides of the C ABI.
        This target diffs the native CSHARP_EXPORT declarations of ScriptBackend against the
        managed [DllImport] declarations (name + arity) and fails the build on drift, so a
@@ -88,20 +73,19 @@
   <Target Name="VerifyInteropSurface" AfterTargets="StageRunDirectory" Condition="'$(VspSkipInteropSurfaceCheck)' != 'true'">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(VspRoot)Engine\Tools\Build\VerifyInteropSurface.ps1&quot; -RepositoryRoot &quot;$(VspRootPath)&quot; -Quiet" />
   </Target>
-
   <ItemGroup>
     <ClCompile Include="Src\DllMain.cpp" />
+    <ClCompile Include="Src\FrameAutomation.cpp" />
     <ClCompile Include="Src\GameEngine.cpp" />
-    <ClCompile Include="Src\EngineHost.cpp" />
-    <ClCompile Include="Src\WindowHost.cpp" />
+    <ClCompile Include="Src\EngineRuntime.cpp" />
+    <ClCompile Include="Src\MainWindow.cpp" />
   </ItemGroup>
-
   <ItemGroup>
+    <ClInclude Include="Internal\Engine.Native\FrameAutomation.h" />
     <ClInclude Include="Internal\Engine.Native\GameEngine.h" />
-    <ClInclude Include="Internal\Engine.Native\WindowHost.h" />
-    <ClInclude Include="Public\Engine.Native\EngineHost.h" />
+    <ClInclude Include="Internal\Engine.Native\MainWindow.h" />
+    <ClInclude Include="Public\Engine.Native\EngineRuntime.h" />
   </ItemGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\ScriptBackend\ScriptBackend.vcxproj">
       <Project>{7BFE36DE-BE24-D980-4034-77A795E27C62}</Project>
@@ -146,7 +130,6 @@
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
     </ProjectReference>
   </ItemGroup>
-
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

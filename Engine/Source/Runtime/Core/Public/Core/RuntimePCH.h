@@ -1,6 +1,6 @@
 #pragma once
 
-// Precompiled header for EngineHost.
+// Precompiled header for Engine.Native.
 //
 // Deliberately kept free of standard-library includes: every translation unit
 // and header declares the headers it actually uses. This keeps include

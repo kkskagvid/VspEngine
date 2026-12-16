@@ -2,6 +2,8 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <string>
 
 #include "Core/Logging/Log.h"
 #include "Core/PlatformMisc.h"
@@ -20,33 +22,42 @@ namespace Vsp
 	// Executable / module handles
 	// -------------------------------------------------------------------------
 
-	String PlatformMisc::GetExecutableDirectoryPath()
+	static std::filesystem::path ReadExecutablePath()
 	{
 #if VSP_PLATFORM_WINDOWS
-		wchar_t sExecutablePathBuffer[2048] = {};
-		const DWORD nLength = GetModuleFileNameW(nullptr, sExecutablePathBuffer, 2048);
-		if (nLength == 0)
+		std::wstring buffer(MAX_PATH, L'\0');
+		for (;;)
 		{
-			LOG_ERROR(kLogTag, "GetModuleFileNameW failed.");
-			return String();
-		}
-
-		String sExecutablePath(sExecutablePathBuffer);
-
-		// Search backwards for the final path separator.
-		for (size_t nIndex = sExecutablePath.GetByteLength(); nIndex > 0; --nIndex)
-		{
-			const char cCharacter = sExecutablePath.GetData()[nIndex - 1];
-			if (cCharacter == '\\' || cCharacter == '/')
+			const DWORD length = ::GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+			if (length == 0)
 			{
-				return sExecutablePath.GetSubString(0, nIndex - 1);
+				LOG_ERROR(kLogTag, "GetModuleFileNameW failed.");
+				return {};
 			}
+			if (length < buffer.size())
+				return buffer.c_str();
+			buffer.resize(buffer.size() * 2);
 		}
-		return sExecutablePath;
 #else
-		LOG_ERROR(kLogTag, "GetExecutableDirectoryPath is not implemented on this platform.");
-		return String();
+		LOG_ERROR(kLogTag, "ReadExecutablePath is not implemented on this platform.");
+		return {};
 #endif
+	}
+
+	static const std::filesystem::path& ExecutablePath()
+	{
+		static const auto path = ReadExecutablePath();
+		return path;
+	}
+
+	String PlatformMisc::GetExecutableDirectoryPath()
+	{
+		return String(ExecutablePath().parent_path().c_str());
+	}
+
+	String PlatformMisc::GetExecutableFileName()
+	{
+		return String(ExecutablePath().filename().c_str());
 	}
 
 	void* PlatformMisc::GetProcessModuleHandle()

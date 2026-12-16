@@ -10,8 +10,7 @@
 // public class of the runtime names it, and because a platform that does need
 // visibility annotations can define it here without touching a class.
 //
-// Only the EngineHost C ABI (EngineHost_* in Host/Engine/Public/EngineHost) is
-// exported from the DLL boundary; see ENGINEHOST_API.
+// Engine.Native/EngineRuntime.h declares the exported Engine_* functions using ENGINE_API.
 // ---------------------------------------------------------------------------
 #define RUNTIME_API
 

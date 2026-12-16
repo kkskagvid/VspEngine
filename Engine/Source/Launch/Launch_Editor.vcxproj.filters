@@ -8,9 +8,6 @@
     <Filter Include="Manifests">
       <UniqueIdentifier>{641696F5-268E-C63F-E491-0D18814ED6F8}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Public\Launch">
-      <UniqueIdentifier>{7ECC55B9-BBDB-6B4C-08AB-63F4C9DE63F4}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Resource">
       <UniqueIdentifier>{8B7E7BE1-6785-4CFE-1664-18D117D31673}</UniqueIdentifier>
     </Filter>
@@ -22,17 +19,14 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Src\LaunchHost.cpp">
-      <Filter>Src</Filter>
-    </ClCompile>
-    <ClCompile Include="Src\Windows\LaunchEntry.cpp">
+    <ClCompile Include="Src\Windows\LaunchWindows.cpp">
       <Filter>Src\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\LaunchEngine.cpp">
+      <Filter>Src</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="Public\Launch\LaunchHost.h">
-      <Filter>Public\Launch</Filter>
-    </ClInclude>
     <ClInclude Include="Resource\resource.h">
       <Filter>Resource</Filter>
     </ClInclude>

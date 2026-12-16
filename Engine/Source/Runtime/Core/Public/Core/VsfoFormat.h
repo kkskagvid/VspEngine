@@ -187,7 +187,7 @@ namespace Vsfo
 	};
 
 	// One descriptor the stage reads. The engine assigned these numbers (see
-	// EngineHost/Graphics/ShaderBindings.h), and it checks them while loading.
+	// RHI/ShaderBindings.h), and it checks them while loading.
 	struct Resource
 	{
 		char Name[k_nVariableNameLength];

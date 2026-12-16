@@ -852,7 +852,7 @@ namespace VspEngine
 		/// <summary>
 		/// THE ORDERED-SHUTDOWN NOTIFICATION (M-12). The native host calls it
 		/// exactly once, when the run starts shutting down and BEFORE any script
-		/// instance is destroyed, with the EngineHost exit reason. This is the
+		/// instance is destroyed, with the engine exit reason. This is the
 		/// managed side's explicit teardown:
 		///
 		///   1. every loaded IManagedModule gets OnUnload (reverse load order);

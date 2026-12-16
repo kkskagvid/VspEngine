@@ -13,7 +13,7 @@ namespace VspEngine.Rendering
 	{
 		// Byte size of the per-draw constant block the engine binds. It is the
 		// range one binding of the engine's descriptor set covers (see
-		// EngineHost/Graphics/ShaderBindings.h), so a block that does not fit it
+		// RHI/ShaderBindings.h), so a block that does not fit it
 		// cannot be drawn with - the native side reports that and drops the block.
 		public const int MaxDrawConstantByteCount = 256;
 

@@ -5,7 +5,7 @@ namespace VspEngine
 {
 	/// <summary>
 	/// Raw P/Invoke bindings of the native mesh-renderer API (VspMeshRenderer_* in
-	/// EngineHost). <see cref="MeshRenderer"/> is the managed facade meant to be used.
+	/// Engine.Native). <see cref="MeshRenderer"/> is the managed facade meant to be used.
 	/// </summary>
 	internal static class MeshRendererApi
 	{

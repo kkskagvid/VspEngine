@@ -5,7 +5,7 @@ namespace VspEngine
 {
 	/// <summary>
 	/// The managed reader of the native CPU profiler. The export lives in
-	/// EngineHost; like every other native call this declaration is part of the
+	/// Engine.Native; like every other native call this declaration is part of the
 	/// single P/Invoke exit, so Engine.Managed.Profiler (the optional plugin)
 	/// reads profiler data WITHOUT declaring a DllImport of its own.
 	/// </summary>

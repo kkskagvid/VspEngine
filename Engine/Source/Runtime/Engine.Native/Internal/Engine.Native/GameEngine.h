@@ -1,55 +1,38 @@
 #pragma once
 
-#include <memory>
-
-#include "Core/Application.h"
-#include "Core/Core.h"
-#include "Core/String/String.h"
-#include "Core/Templates/ArrayList.h"
-#include "Core/Window.h"
+#include "Core/PlatformMisc.h"
+#include "Engine.Native/FrameAutomation.h"
+#include "Engine.Native/MainWindow.h"
 
 namespace Vsp
 {
-	// -------------------------------------------------------------------------
-	// GameEngine
-	// -------------------------------------------------------------------------
-	// The runtime instance owned by EngineHost: one window, the RHI backend
-	// selected by the host, the scene and the managed frame driver. EngineHost
-	// drives it one frame at a time through TickFrame(); Run() is a convenience
-	// loop for a host that does not need to interleave its own work.
-	//
-	// THE ENGINE OWNS THE FRAME. BeginFrame opens the frame's command list and
-	// input window, the host pumps the window, the scripts and physics update,
-	// the managed frame driver records and submits, EndFrame closes the input
-	// window. Every call happens on the thread that called Initialize.
-	//
-	// The implementation is hidden behind pImpl so this header never leaks
-	// Vulkan / hosting includes into the host executable.
-	// -------------------------------------------------------------------------
-#pragma warning(push)
-#pragma warning(disable : 4251)
-	class RUNTIME_API GameEngine
+	class IGraphics;
+	class ScriptHost;
+
+	// EngineRuntime owns the configuration and drives this object one frame at a time.
+	class GameEngine
 	{
 	public:
-		GameEngine();
+		explicit GameEngine(ApplicationArguments& config);
 		~GameEngine();
 
-		bool Initialize(const ApplicationArguments& config, const ArrayList<String>& assemblies, String& outErrorText);
-
-		// Runs exactly one frame. Returns false when the application asked to
-		// exit (window closed, RequestExit, or maxFrameCount reached).
+		bool Initialize(const ArrayList<String>& assemblies, String& error);
 		bool TickFrame();
-
-		// Convenience loop around TickFrame() for a plain host.
-		void Run();
-
-		void RequestExit();
-		bool IsRunning() const;
-		uint32 GetFrameCount() const;
+		uint32 GetFrameCount() const { return m_FrameCount; }
 
 	private:
-		struct Impl;
-		std::unique_ptr<Impl> m_pImpl;
+		bool OpenWindow(String& error);
+		bool StartGraphics(String& error);
+		bool StartScripts(const ArrayList<String>& assemblies, String& error);
+		void PublishBackbufferSize() const;
+		void DrawFrame();
+
+		const ApplicationArguments& m_Config;
+		FrameAutomation m_Automation;
+		MainWindow m_Window;
+		std::unique_ptr<IGraphics> m_Renderer;
+		ScriptHost* m_Scripts = nullptr;
+		HighResolutionTimer m_Timer;
+		uint32 m_FrameCount = 0;
 	};
-#pragma warning(pop)
 }

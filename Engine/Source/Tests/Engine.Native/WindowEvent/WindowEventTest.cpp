@@ -1,4 +1,4 @@
-// Moved from Engine/Source/Runtime/Engine.Native/Src/WindowHost.cpp so test code lives under Engine/Source/Tests.
+// Moved from Engine/Source/Runtime/Engine.Native/Src/MainWindow.cpp so test code lives under Engine/Source/Tests.
 #include <cstring>
 #include "Core/Core.h"
 #include "Core/String/String.h"

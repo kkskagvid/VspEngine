@@ -11,7 +11,7 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 	// The frame command list of the wrapped graphics API. The managed render
 	// pipeline records one frame per engine frame through the NativeExports
-	// (DllImport("EngineHost")); the active graphics backend plays the recorded
+	// (DllImport("Engine.Native")); the active graphics backend plays the recorded
 	// commands back while it records the swapchain command buffer.
 	//
 	// One frame = BeginFrame -> SetClearColor -> commands -> EndFrame. The

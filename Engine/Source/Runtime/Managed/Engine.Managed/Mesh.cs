@@ -7,7 +7,7 @@ namespace VspEngine
 {
 	/// <summary>
 	/// Raw P/Invoke bindings of the native mesh API (VspMesh_* and the mesh half
-	/// of VspScene_* in EngineHost). <see cref="Mesh"/> is the managed facade meant to
+	/// of VspScene_* in Engine.Native). <see cref="Mesh"/> is the managed facade meant to
 	/// be used.
 	///
 	/// The bindings of the composite objects that go with a mesh
