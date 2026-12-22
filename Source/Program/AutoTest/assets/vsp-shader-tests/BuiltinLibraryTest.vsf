@@ -1,0 +1,103 @@
+// ---------------------------------------------------------------------------
+// BuiltinLibraryTest - a shader that uses the HLSL builtin library.
+//
+// The acceptance run compiles it to prove that <Vsp/...> includes resolve, that
+// the whole library parses under DXC and that what it declares lands on the
+// engine's bindings like any other shader's resources.
+// ---------------------------------------------------------------------------
+
+Shader "Vsp/BuiltinLibraryTest"
+{
+    Queue = "Geometry"
+
+    Pass
+    {
+        #pragma vertex PassVertex
+        #pragma fragment PassFragment
+
+        // The whole library in one include: constants, transforms, bindless
+        // textures, normal maps and the lighting models.
+        #include <Vsp/Builtin.hlsl>
+
+        struct BuiltinVertexInput
+        {
+            float3 Position : POSITION;
+            float3 Normal   : NORMAL;
+            float2 Uv       : TEXCOORD0;
+        };
+
+        struct BuiltinVertexOutput
+        {
+            float4 Position      : SV_Position;
+            float3 WorldPosition : TEXCOORD0;
+            float3 WorldNormal   : TEXCOORD1;
+            float2 Uv            : TEXCOORD2;
+        };
+
+        // The engine's per-frame camera block: the uniform block the engine fills
+        // once per frame and binds from the frame, whichever place the Pass
+        // declares it in.
+        #include <Vsp/ConstantBuffer.hlsl>
+
+        CONSTANT_BUFFER(PerCamera)
+            column_major float4x4 ViewProjectionMatrix;
+            column_major float4x4 ViewMatrix;
+            column_major float4x4 ProjectionMatrix;
+            column_major float4x4 CameraToWorldMatrix;
+        CONSTANT_BUFFER_END
+
+        // The engine's per-draw block: the ONE uniform block besides the camera,
+        // laid out by natural alignment. The two bindless slots travel as one
+        // uint4 at offset 48 and the block is 64 bytes (0, 16, 32, 48), which is
+        // what the pipeline fills it with.
+        CONSTANT_BUFFER(PreDraw)
+            float4 LightDirection;   // offset 0   xyz = direction, w = intensity
+            float4 LightColor;       // offset 16  rgb = color
+            float4 BaseColor;        // offset 32  rgb = albedo, a = roughness
+            uint4  TextureSlots;     // offset 48  x = albedo map slot, y = normal map slot
+        CONSTANT_BUFFER_END
+
+        BuiltinVertexOutput PassVertex(BuiltinVertexInput input)
+        {
+            BuiltinVertexOutput output;
+            output.Position = mul(ViewProjectionMatrix, mul(CameraToWorldMatrix, float4(input.Position, 1.0f)));
+            output.WorldPosition = TransformPoint(CameraToWorldMatrix, input.Position);
+            output.WorldNormal = TransformNormal(CameraToWorldMatrix, input.Normal);
+            output.Uv = input.Uv;
+            return output;
+        }
+
+        float4 PassFragment(BuiltinVertexOutput input) : SV_Target0
+        {
+            // A tangent frame built from the derivatives, then the normal map.
+            float3 tangent, bitangent;
+            BuildTangentFrame(
+                OrientNormalToViewer(input.WorldNormal, -ViewDirection(input.WorldPosition, float3(0.0f, 25.0f, 25.0f))),
+                ddx(input.WorldPosition), ddy(input.WorldPosition), ddx(input.Uv), ddy(input.Uv),
+                tangent, bitangent);
+
+            float3 tangentSpaceNormal = SampleTangentSpaceNormal(TextureSlots.y, input.Uv, 0.5f);
+            float3 worldNormal = TangentSpaceToWorldNormal(tangentSpaceNormal,
+                OrientNormalToViewer(input.WorldNormal, -ViewDirection(input.WorldPosition, float3(0.0f, 25.0f, 25.0f))),
+                tangent, bitangent);
+
+            float4 albedo = SrgbToLinear(SampleTexture(TextureSlots.x, input.Uv));
+            float3 viewDirection = ViewDirection(input.WorldPosition, float3(0.0f, 25.0f, 25.0f));
+
+            VspSurface surface = MakeSurface(worldNormal, viewDirection, albedo.rgb * BaseColor.rgb);
+            surface.fRoughness = BaseColor.a;
+            surface.fShininess = Remap(surface.fRoughness, 0.0f, 1.0f, 256.0f, 4.0f);
+
+            VspLight lights[VSP_MAX_LIGHTS];
+            lights[0] = MakeDirectionalLight(LightDirection.xyz, LightColor.rgb, LightDirection.w);
+            lights[1] = MakePointLight(float3(2.0f, 3.0f, 2.0f), 12.0f, float3(0.2f, 0.4f, 1.0f), 6.0f);
+
+            float3 litColor = ShadeMetallicRoughnessLights(
+                surface, lights, 2u, input.WorldPosition, float3(0.05f, 0.05f, 0.07f));
+            litColor += ShadeBlinnPhong(surface, GetLightDirection(lights[0]), GetLightRadiance(lights[0]) * 0.2f, 0.04f);
+
+            float3 tonemapped = AcesTonemap(litColor * Luminance(float3(1.0f, 1.0f, 1.0f)));
+            return LinearToSrgb(float4(tonemapped, albedo.a));
+        }
+    }
+}

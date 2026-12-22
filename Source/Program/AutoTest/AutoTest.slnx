@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AutoTest.Core/AutoTest.Core.csproj" />
+    <Project Path="src/AutoTest.Cli/AutoTest.Cli.csproj" />
+  </Folder>
+  <Folder Name="/extensions/">
+    <Project Path="extensions/AutoTest.SampleExtension/AutoTest.SampleExtension.csproj" />
+    <Project Path="extensions/AutoTest.VspChecks/AutoTest.VspChecks.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AutoTest.Tests/AutoTest.Tests.csproj" />
+  </Folder>
+</Solution>

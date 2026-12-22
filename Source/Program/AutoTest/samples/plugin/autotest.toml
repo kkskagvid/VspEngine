@@ -1,0 +1,39 @@
+# Extension demo. Build the solution in Release first so that the relative plugin path exists:
+#   dotnet build AutoTest.slnx -c Release
+#   autotest run samples/plugin/autotest.toml
+name = "Plugin extension demo"
+description = "Uses JSON and SHA-256 step kinds plus an HTML report registered by AutoTest.SampleExtension."
+
+[settings]
+artifacts = "artifacts"
+plugins = ["../../extensions/AutoTest.SampleExtension/bin/Release/net10.0/AutoTest.SampleExtension.dll"]
+reporters = ["json", "junit", "markdown", "html"]
+
+[[cases]]
+id = "plugin.json-value"
+title = "A JSON value is checked by the registered json_assert kind"
+tags = ["plugin", "json"]
+
+[[cases.steps]]
+id = "package-name"
+uses = "json_assert"
+path = "data.json"
+property = "packages[1].name"
+equals = "ui"
+
+[[cases.steps]]
+id = "stable"
+uses = "json_assert"
+path = "data.json"
+property = "stable"
+equals = "true"
+
+[[cases]]
+id = "plugin.sha256"
+title = "A file digest is checked by the registered sha256 kind"
+tags = ["plugin", "integrity"]
+
+[[cases.steps]]
+uses = "sha256"
+path = "data.bin"
+equals = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

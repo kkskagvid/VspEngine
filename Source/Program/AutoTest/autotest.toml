@@ -1,0 +1,1389 @@
+# External acceptance plan for VspEngine, migrated from Engine/Tools/Acceptance.
+#
+# The old PowerShell scripts were rewritten as external steps: every assertion is a
+# CheckResult from a process exit code, a file, a log regex, or one of the VspEngine
+# black-box checks in extensions/AutoTest.VspChecks. The tool never loads an engine
+# assembly. Default stages are the fast native + game checks; heavy or mutating
+# stages (editor, shader verification, build tool, live pipeline switch, builds) are
+# declared but disabled. Run every declared stage, including disabled ones, with --all:
+#
+#   autotest run Source/Program/AutoTest/autotest.toml --all
+#   autotest run Source/Program/AutoTest/autotest.toml --stage vspcore --stage assembly
+#   autotest run Source/Program/AutoTest/autotest.toml --stage hlslcc
+#   autotest run Source/Program/AutoTest/autotest.toml --stage buildtool
+#   autotest run Source/Program/AutoTest/autotest.toml --stage editor
+#   autotest run Source/Program/AutoTest/autotest.toml --stage render-pipeline
+#   autotest run Source/Program/AutoTest/autotest.toml --stage build
+
+name = "VspEngine external acceptance"
+description = "Black-box acceptance migrated from Engine/Tools/Acceptance: native tests, core boot, engine render, game behaviour, editor, shader verification, BuildTool, live pipeline switch and managed builds."
+
+[settings]
+artifacts = "artifacts"
+default_timeout = "120s"
+fail_fast = false
+reporters = ["json", "junit", "markdown"]
+plugins = ["extensions/AutoTest.VspChecks/bin/Release/net10.0/AutoTest.VspChecks.dll"]
+
+[variables]
+# This file lives at <repo>/Source/Program/AutoTest; paths are relative to it.
+repo_root = "{{ configDir }}/../../.."
+configuration = "Debug"
+run_dir = "{{ repo_root }}/Engine/Binaries/{{ configuration }}"
+vsp_shader_assets = "{{ configDir }}/assets/vsp-shader-tests"
+
+[[stages]]
+id = "native"
+title = "Native test image"
+description = "VspEngine.Tests.exe: all native self-test suites linked into the test executable. Every summary is asserted."
+enabled = true
+
+[[stages]]
+id = "smoke"
+title = "Game smoke"
+description = "A deterministic 20-frame external launch of Launch_Game.exe, followed by log assertions."
+enabled = true
+
+[[stages]]
+id = "vspcore"
+title = "VspCore boot (old RunAcceptance.VspCore.ps1)"
+description = "90-frame Launch_Game run; the self-tests that stayed in the runtime log and the platform/render bring-up sequence. Runtime codecs and math moved to VspEngine.Tests.exe and are asserted by the native stage."
+enabled = true
+
+[[stages]]
+id = "vspengine"
+title = "VspEngine render (old RunAcceptance.VspEngine.ps1)"
+description = "120-frame game run with two 1280x720 captures; engine log assertions and 10 pixel checks (AnalyzeShots.ps1, 5 per capture)."
+enabled = true
+
+[[stages]]
+id = "assembly"
+title = "Assembly game behaviour (old RunAcceptance.Assembly.ps1 + full RunAcceptance.ps1)"
+description = "640-frame scheduled run: keys, pointer, resizes and 10 captures; the full log assertion list, AnalyzeShots with the sky material swap, the CubeController numeric state checks, cursor-lock run and the two shader-container rejection cases."
+enabled = true
+
+[[stages]]
+id = "editor"
+title = "Editor (old RunAcceptance.VspEditor.ps1)"
+description = "Editor as the application: F5/F6 play controls, hierarchy/chrome/asset assertions, scene save and reload. Disabled by default (a cold run logs an expected missing default scene)."
+enabled = false
+
+[[stages]]
+id = "hlslcc"
+title = "HLSLCC shader verification (old VerifyShaderCompilation.ps1)"
+description = "All game and engine shaders, reflection/manifest/container checks, variants, fixtures, SPIR-V validation and multiview probe. Installs the refreshed shaders into the run tree."
+enabled = false
+
+[[stages]]
+id = "buildtool"
+title = "BuildTool (old RunAcceptance.BuildTool.ps1 + Test-BuildToolPipeline.ps1)"
+description = "Shader-only compilation and refusal, failed shader batch isolation, duplicate rejection, dry-run, failed build, import idempotence and packaging rollback."
+enabled = false
+
+[[stages]]
+id = "render-pipeline"
+title = "Live render pipeline switch (old Test-RenderPipeline.ps1)"
+description = "Runs the game, switches the 3D pipeline while it is running, feeds an invalid probe and recovers."
+enabled = false
+
+[[stages]]
+id = "build"
+title = "Managed builds (old RunAcceptance.ps1 build half)"
+description = "dotnet build for the six managed projects the old runner built, with EngineBinariesRoot = the run directory."
+enabled = false
+
+# ---------------------------------------------------------------------------
+# native: VspEngine.Tests.exe, every suite in the current native test image
+# ---------------------------------------------------------------------------
+[[cases]]
+id = "native.selftests"
+stage = "native"
+title = "VspEngine.Tests.exe exits 0 with every suite green"
+tags = ["native", "unit"]
+timeout = "90s"
+
+[[cases.steps]]
+id = "run-tests"
+uses = "process"
+command = "{{ run_dir }}/VspEngine.Tests.exe"
+working_directory = "{{ run_dir }}"
+timeout = "75s"
+expected_exit_codes = [0]
+stdout = {
+  contains = ["TOTAL FAILED CHECKS: 0", "=== Resource", "=== ShaderBindings", "=== ShadowMatrices", "=== RhiHandles", "=== BridgeProtocol", "=== WindowEvents", "=== DirectionalLight", "=== ShaderLibrary", "=== SceneSlot", "=== PhysicsWorld"],
+  matches = [
+    "SUMMARY: 14 of 14 check\\(s\\) passed",
+    "SUMMARY: 7 of 7 check\\(s\\) passed",
+    "SUMMARY: 6 of 6 check\\(s\\) passed",
+    "SUMMARY: 18 of 18 check\\(s\\) passed",
+    "SUMMARY: 17 of 17 check\\(s\\) passed",
+    "SUMMARY: 8 of 8 check\\(s\\) passed",
+    "SUMMARY: 12 of 12 check\\(s\\) passed",
+    "SUMMARY: 11 of 11 check\\(s\\) passed",
+  ],
+  not_contains = ["[FAIL]"],
+}
+
+# ---------------------------------------------------------------------------
+# smoke: the short game boot gate
+# ---------------------------------------------------------------------------
+[[cases]]
+id = "smoke.game-boot"
+stage = "smoke"
+title = "Launch_Game.exe boots, renders and shuts down without errors"
+tags = ["smoke", "engine", "game"]
+timeout = "90s"
+
+[[cases.steps]]
+id = "vulkan-validation"
+uses = "vsp_enable_vulkan_validation"
+repository_root = "{{ repo_root }}"
+
+[[cases.steps]]
+id = "launch"
+uses = "process"
+command = "{{ run_dir }}/Launch_Game.exe"
+args = ["--silent", "--frames=20", "--fixed-delta-time=16.6667", "--no-cursor-lock"]
+working_directory = "{{ run_dir }}"
+timeout = "60s"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "log-file"
+uses = "find_file"
+recursive = false
+directory = "{{ run_dir }}"
+pattern = "*.log"
+sort = "modified_desc"
+
+[[cases.steps]]
+id = "log"
+uses = "read_file"
+path = "{{ steps.log-file.path }}"
+content = {
+  matches = [
+    "Main loop exited after 20 frames[.]",
+    "Frame clock: fixed step",
+    "Vulkan context ready",
+    "Swapchain created",
+    "Renderer ready",
+    "PhysicsSelfTest: 4 of 4 collision checks passed",
+    "UiRenderer: shader 'Assembly/UiQuad' ready",
+    "Exit requested \\(reason: frame budget reached\\)",
+  ],
+  not_matches = ["\\[ERROR\\]", "\\[WARNING\\]", "\\[FATAL\\]"],
+}
+# ---------------------------------------------------------------------------
+# vspcore: old RunAcceptance.VspCore.ps1
+#   The runtime used to print its own codec/math self-tests at startup. They now live
+#   in VspEngine.Tests.exe (native stage). The log assertions kept here are the parts
+#   that still run in the game process: platform/render bring-up, physics, mesh, locale
+#   and UI/shader loading.
+# ---------------------------------------------------------------------------
+[[cases]]
+id = "vspcore.boot"
+stage = "vspcore"
+title = "Launch_Game 90 frames: runtime bring-up log is complete and clean"
+tags = ["core", "native-runtime"]
+timeout = "60s"
+
+[[cases.steps]]
+id = "vulkan-validation"
+uses = "vsp_enable_vulkan_validation"
+repository_root = "{{ repo_root }}"
+
+[[cases.steps]]
+id = "launch"
+uses = "process"
+command = "{{ run_dir }}/Launch_Game.exe"
+args = ["--silent", "--frames=90", "--fixed-delta-time=16.6667", "--no-cursor-lock"]
+working_directory = "{{ run_dir }}"
+timeout = "45s"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "log-file"
+uses = "find_file"
+recursive = false
+directory = "{{ run_dir }}"
+pattern = "*.log"
+sort = "modified_desc"
+
+[[cases.steps]]
+id = "log"
+uses = "read_file"
+path = "{{ steps.log-file.path }}"
+content = {
+  matches = [
+    "Main loop exited after 90 frames[.]",
+    "Frame clock: fixed step",
+    "Vulkan context ready",
+    "Swapchain created",
+    "Renderer ready",
+    "Physics world ready \\(gravity -9\\.81 down",
+    "PhysicsSelfTest: 4 of 4 collision checks passed",
+    "MeshSelfTest: cube of size 2 has 24 vertices, 12 triangles",
+    "the application window is [0-9]+x[0-9]+",
+    "Loaded shader 'Vsp/Surface3D'",
+    "UiRenderer: shader 'Assembly/UiQuad' ready",
+    "UiSystem: the layout '[^']*DemoHud[.]yaml' is loaded \\([1-9][0-9]* element\\(s\\)\\) and is drawn by the engine",
+    "CubeController: locale '[^']+' with [1-9][0-9]* translation",
+    "Shutdown: engine services are next",
+    "CubeController: cursor mode is Locked",
+    "leaves the pointer to the user",
+    "Exit requested \\(reason: frame budget reached\\)",
+  ],
+  not_matches = ["\\[ERROR\\]", "\\[WARNING\\]", "\\[FATAL\\]"],
+}
+
+[[cases.steps]]
+id = "locale-files"
+uses = "assert_file"
+paths = ["{{ run_dir }}/Locales/en-US.yaml", "{{ run_dir }}/Locales/zh-CN.yaml"]
+min_size_bytes = 1
+
+# ---------------------------------------------------------------------------
+# vspengine: old RunAcceptance.VspEngine.ps1 - 120 frames, two captures, shot pixels
+# ---------------------------------------------------------------------------
+[[cases]]
+id = "vspengine.render"
+stage = "vspengine"
+title = "Launch_Game 120 frames: engine owns sky/UI/render pipeline; two captures analysed"
+tags = ["engine", "render", "screenshots"]
+timeout = "90s"
+
+[[cases.steps]]
+id = "vulkan-validation"
+uses = "vsp_enable_vulkan_validation"
+repository_root = "{{ repo_root }}"
+
+[[cases.steps]]
+id = "launch"
+uses = "process"
+command = "{{ run_dir }}/Launch_Game.exe"
+args = ["--silent", "--frames=120", "--fixed-delta-time=16.6667", "--no-cursor-lock", "--capture", "40:{{ caseDir }}/shot0_initial.bmp", "--capture", "100:{{ caseDir }}/shot1_later.bmp"]
+working_directory = "{{ run_dir }}"
+timeout = "60s"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "log-file"
+uses = "find_file"
+recursive = false
+directory = "{{ run_dir }}"
+pattern = "*.log"
+sort = "modified_desc"
+
+[[cases.steps]]
+id = "log"
+uses = "read_file"
+path = "{{ steps.log-file.path }}"
+content = {
+  matches = [
+    "Main loop exited after 120 frames[.]",
+    "Frame clock: fixed step",
+    "Vulkan context ready",
+    "Swapchain created",
+    "Renderer ready",
+    "Loaded shader 'Vsp/Surface3D'",
+    "Loaded shader 'Vsp/ShadowMap'",
+    "Loaded shader 'Vsp/PostProcess'",
+    "Loaded shader 'Vsp/Skybox'",
+    "UiRenderer: shader 'Assembly/UiQuad' ready",
+    "SkyboxRenderer: the engine's sky is ready",
+    "UiSystem: the layout '[^']*DemoHud[.]yaml' is loaded \\([1-9][0-9]* element\\(s\\)\\) and is drawn by the engine",
+    "CubeController: locale '[^']+' with [1-9][0-9]* translation",
+    "PhysicsSelfTest: 4 of 4 collision checks passed",
+    "MeshSelfTest: cube of size 2 has 24 vertices, 12 triangles",
+    "the application window is 1280x720, title '",
+    "3D pipeline 'Default' active",
+    "BloomEffect: bloom is ready",
+    "RenderPipelineManager: the frame renders into an offscreen 1280x720 target",
+    "the scene's DirectionalLight is ready",
+    "3D scene ready",
+    "Render batcher: [0-9]+ redundant state change\\(s\\) skipped",
+    "CubeController: cursor mode is Locked",
+    "leaves the pointer to the user",
+    "Exit requested \\(reason: frame budget reached\\)",
+  ],
+  not_matches = ["\\[ERROR\\]", "\\[WARNING\\]", "\\[FATAL\\]", "UiSystem: the layout '[^']*DemoHud[.]json' is loaded", "pass 'Sky'|'Sky' \\(Raster\\)", "'Interface' \\(Raster\\)"],
+}
+
+[[cases.steps]]
+id = "shots"
+uses = "vsp_shot_assert"
+paths = ["{{ caseDir }}/shot0_initial.bmp", "{{ caseDir }}/shot1_later.bmp"]
+
+[[cases.steps]]
+id = "shot-files"
+uses = "assert_file"
+paths = ["{{ caseDir }}/shot0_initial.bmp", "{{ caseDir }}/shot1_later.bmp"]
+min_size_bytes = 1
+# ---------------------------------------------------------------------------
+# assembly: old RunAcceptance.Assembly.ps1 + the full RunAcceptance.ps1 game half
+# ---------------------------------------------------------------------------
+[[cases]]
+id = "assembly.full-run"
+stage = "assembly"
+title = "640-frame scheduled game run: log, shots, camera maths, keys, pointer, resizes"
+tags = ["assembly", "game", "screenshots", "input-schedule"]
+timeout = "180s"
+
+[[cases.steps]]
+id = "vulkan-validation"
+uses = "vsp_enable_vulkan_validation"
+repository_root = "{{ repo_root }}"
+
+[[cases.steps]]
+id = "launch"
+uses = "process"
+command = "{{ run_dir }}/Launch_Game.exe"
+args = ["--silent", "--frames=640", "--fixed-delta-time=16.6667", "--no-cursor-lock", "--key", "0x54:0", "--key", "0x57:1500", "--key", "0x44:1500", "--key", "0x41:1500", "--key", "0x54:0", "--key", "0x52:0", "--mouse", "400:300:6300", "--mouse", "700:300:6400", "--mouse", "700:667:7800", "--mouse", "1900:667:8300", "--mouse", "1900:1900:8800", "--mouse", "1900:0:9300", "--capture", "40:{{ caseDir }}/shot0_initial.bmp", "--capture", "60:{{ caseDir }}/shot1_after_T.bmp", "--capture", "150:{{ caseDir }}/shot2_after_W.bmp", "--capture", "235:{{ caseDir }}/shot3_after_D.bmp", "--capture", "350:{{ caseDir }}/shot4_after_A.bmp", "--capture", "430:{{ caseDir }}/shot5_after_reset.bmp", "--capture", "460:{{ caseDir }}/shot6_at_rest.bmp", "--capture", "500:{{ caseDir }}/view_looking_up.bmp", "--capture", "560:{{ caseDir }}/view_pitch_up.bmp", "--capture", "620:{{ caseDir }}/view_pitch_down.bmp", "--resize", "640x360:1100", "--resize", "1280x720:2300", "--resize", "800x600:3600"]
+working_directory = "{{ run_dir }}"
+timeout = "90s"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "log-file"
+uses = "find_file"
+recursive = false
+directory = "{{ run_dir }}"
+pattern = "*.log"
+sort = "modified_desc"
+
+[[cases.steps]]
+id = "log"
+uses = "read_file"
+path = "{{ steps.log-file.path }}"
+content = {
+  matches = [
+    "Main loop exited after 640 frames[.]",
+    "Frame clock: fixed step",
+    "Loaded shader 'Vsp/Surface3D'",
+    "Loaded shader 'Vsp/ShadowMap'",
+    "Loaded shader 'Vsp/PostProcess'",
+    "Loaded shader 'Vsp/Skybox'",
+    "UiRenderer: shader 'Assembly/UiQuad' ready",
+    "SkyboxRenderer: the engine's sky is ready",
+    "the sky was replaced at frame [0-9]+ by putting a material of the game's in RenderSettings[.]Skybox",
+    "the frame's sky is the engine's",
+    "UiSystem: the layout '[^']*DemoHud[.]yaml' is loaded \\([1-9][0-9]* element\\(s\\)\\) and is drawn by the engine",
+    "CubeController: locale '[^']+' with [1-9][0-9]* translation",
+    "Physics world ready \\(gravity -9\\.81 down",
+    "ground ready \\(mesh collider with 2 triangle",
+    "cube is a physics object \\(box collider 1 wide, mass 1",
+    "the cube bounced off the ground \\(impact [0-9.]+ down, rebound [0-9.]+ up, bounce [0-9]+\\)",
+    "PhysicsSelfTest: 4 of 4 collision checks passed",
+    "MeshSelfTest: cube of size 2 has 24 vertices, 12 triangles",
+    "CubeController: cursor mode is Locked",
+    "leaves the pointer to the user",
+    "the application window is 1280x720, title '",
+    "3D pipeline 'Default' active",
+    "BloomEffect: bloom is ready",
+    "RenderPipelineManager: the frame renders into an offscreen 1280x720 target",
+    "the scene's DirectionalLight is ready",
+    "3D scene ready",
+    "Render batcher: [0-9]+ redundant state change\\(s\\) skipped and [0-9]+ material block\\(s\\) reused",
+    "Resizing the window to [0-9]+x[0-9]+ at [0-9]+ ms",
+    "Resizing the window to 640x360",
+    "Resizing the window to 1280x720",
+    "Resizing the window to 800x600",
+    "Swapchain created: [0-9]+ images, 640x360",
+    "Swapchain created: [0-9]+ images, 1280x720",
+    "Swapchain created: [0-9]+ images, 800x600",
+    "Rebuilt [0-9]+ live render target\\(s\\)",
+    "Exit requested \\(reason: frame budget reached\\)",
+  ],
+  not_matches = ["\\[ERROR\\]", "\\[WARNING\\]", "\\[FATAL\\]", "UiSystem: the layout '[^']*DemoHud[.]json' is loaded", "pass 'Sky'|'Sky' \\(Raster\\)", "'Interface' \\(Raster\\)"],
+}
+
+[[cases.steps]]
+id = "shots"
+uses = "vsp_shot_assert"
+directory = "{{ caseDir }}"
+pattern = "shot*.bmp"
+expect_sky_material_replacement = true
+
+[[cases.steps]]
+id = "behaviour"
+uses = "vsp_game_behaviour_assert"
+path = "{{ steps.log-file.path }}"
+
+[[cases.steps]]
+id = "view-captures"
+uses = "assert_file"
+paths = ["{{ caseDir }}/shot0_initial.bmp", "{{ caseDir }}/shot1_after_T.bmp", "{{ caseDir }}/shot2_after_W.bmp", "{{ caseDir }}/shot3_after_D.bmp", "{{ caseDir }}/shot4_after_A.bmp", "{{ caseDir }}/shot5_after_reset.bmp", "{{ caseDir }}/shot6_at_rest.bmp", "{{ caseDir }}/view_looking_up.bmp", "{{ caseDir }}/view_pitch_up.bmp", "{{ caseDir }}/view_pitch_down.bmp"]
+min_size_bytes = 1
+
+[[cases]]
+id = "assembly.tamper-camera-binding"
+stage = "assembly"
+title = "A patched VspPerCamera binding (5) is refused while loading, and the container is restored"
+tags = ["assembly", "shader-loader"]
+timeout = "90s"
+
+[[cases.steps]]
+id = "vulkan-validation"
+uses = "vsp_enable_vulkan_validation"
+repository_root = "{{ repo_root }}"
+
+[[cases.steps]]
+id = "backup"
+uses = "copy_file"
+source = "{{ run_dir }}/Shaders/Surface3D.vsfo"
+destination = "{{ caseDir }}/Surface3D.original.vsfo"
+
+[[cases.steps]]
+id = "hash-before"
+uses = "hash_file"
+path = "{{ run_dir }}/Shaders/Surface3D.vsfo"
+
+[[cases.steps]]
+id = "patch"
+uses = "vsp_container_patch"
+path = "{{ run_dir }}/Shaders/Surface3D.vsfo"
+target = "block_binding"
+block_name = "VspPerCamera"
+binding = 5
+
+[[cases.steps]]
+id = "launch"
+uses = "process"
+command = "{{ run_dir }}/Launch_Game.exe"
+args = ["--silent", "--frames=20", "--fixed-delta-time=16.6667"]
+working_directory = "{{ run_dir }}"
+expected_exit_codes = [0, 1]
+continue_on_error = true
+
+[[cases.steps]]
+id = "log-file"
+uses = "find_file"
+recursive = false
+directory = "{{ run_dir }}"
+pattern = "*.log"
+sort = "modified_desc"
+continue_on_error = true
+
+[[cases.steps]]
+id = "rejection"
+uses = "read_file"
+path = "{{ steps.log-file.path }}"
+content = { matches = ["declares the uniform block 'VspPerCamera' .* at binding 5"] }
+continue_on_error = true
+
+[[cases.steps]]
+id = "restore"
+uses = "copy_file"
+source = "{{ caseDir }}/Surface3D.original.vsfo"
+destination = "{{ run_dir }}/Shaders/Surface3D.vsfo"
+continue_on_error = true
+
+[[cases.steps]]
+id = "hash-after"
+uses = "hash_file"
+path = "{{ run_dir }}/Shaders/Surface3D.vsfo"
+equals = "{{ steps.hash-before.hash }}"
+continue_on_error = true
+
+[[cases]]
+id = "assembly.tamper-stale-binding"
+stage = "assembly"
+title = "A container on the previous binding table (set 0 binding 2) is refused while loading, and restored"
+tags = ["assembly", "shader-loader"]
+timeout = "90s"
+
+[[cases.steps]]
+id = "vulkan-validation"
+uses = "vsp_enable_vulkan_validation"
+repository_root = "{{ repo_root }}"
+
+[[cases.steps]]
+id = "backup"
+uses = "copy_file"
+source = "{{ run_dir }}/Shaders/Surface3D.vsfo"
+destination = "{{ caseDir }}/Surface3D.original.vsfo"
+
+[[cases.steps]]
+id = "hash-before"
+uses = "hash_file"
+path = "{{ run_dir }}/Shaders/Surface3D.vsfo"
+
+[[cases.steps]]
+id = "patch"
+uses = "vsp_container_patch"
+path = "{{ run_dir }}/Shaders/Surface3D.vsfo"
+target = "resource_set_binding"
+select_set = 1
+set = 0
+new_binding = 2
+
+[[cases.steps]]
+id = "launch"
+uses = "process"
+command = "{{ run_dir }}/Launch_Game.exe"
+args = ["--silent", "--frames=20", "--fixed-delta-time=16.6667"]
+working_directory = "{{ run_dir }}"
+expected_exit_codes = [0, 1]
+continue_on_error = true
+
+[[cases.steps]]
+id = "log-file"
+uses = "find_file"
+recursive = false
+directory = "{{ run_dir }}"
+pattern = "*.log"
+sort = "modified_desc"
+continue_on_error = true
+
+[[cases.steps]]
+id = "rejection"
+uses = "read_file"
+path = "{{ steps.log-file.path }}"
+content = { matches = ["at set 0 binding 2, but the engine provides it at set 1 binding 0"] }
+continue_on_error = true
+
+[[cases.steps]]
+id = "restore"
+uses = "copy_file"
+source = "{{ caseDir }}/Surface3D.original.vsfo"
+destination = "{{ run_dir }}/Shaders/Surface3D.vsfo"
+continue_on_error = true
+
+[[cases.steps]]
+id = "hash-after"
+uses = "hash_file"
+path = "{{ run_dir }}/Shaders/Surface3D.vsfo"
+equals = "{{ steps.hash-before.hash }}"
+continue_on_error = true
+
+[[cases]]
+id = "assembly.cursor-lock"
+stage = "assembly"
+title = "A run that allows the pointer takes it and releases it at shutdown"
+tags = ["assembly", "cursor"]
+timeout = "60s"
+
+[[cases.steps]]
+id = "vulkan-validation"
+uses = "vsp_enable_vulkan_validation"
+repository_root = "{{ repo_root }}"
+
+[[cases.steps]]
+id = "launch"
+uses = "process"
+command = "{{ run_dir }}/Launch_Game.exe"
+args = ["--silent", "--frames=30", "--fixed-delta-time=16.6667"]
+working_directory = "{{ run_dir }}"
+timeout = "45s"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "log-file"
+uses = "find_file"
+recursive = false
+directory = "{{ run_dir }}"
+pattern = "*.log"
+sort = "modified_desc"
+
+[[cases.steps]]
+id = "log"
+uses = "read_file"
+path = "{{ steps.log-file.path }}"
+content = {
+  matches = [
+    "Cursor locked: the pointer is hidden and held at the centre of the window",
+    "Cursor released: the pointer is the user's again",
+    "Main loop exited after 30 frames[.]",
+  ],
+  not_matches = ["\\[ERROR\\]", "\\[WARNING\\]", "\\[FATAL\\]"],
+}
+# ---------------------------------------------------------------------------
+# editor: old RunAcceptance.VspEditor.ps1
+#   The old editor run also read eleven VspTests suite summaries. The product no
+#   longer loads VspTests into the editor (the test registry left the runtime in
+#   v2.1.1); the suite code now exposes VspTests.TestHost.RunAll() for a harness.
+#   This migration therefore keeps the editor assertions that the running editor
+#   still reports: chrome, hierarchy, asset kinds, play controls, scene round trip.
+# ---------------------------------------------------------------------------
+[[cases]]
+id = "editor.main"
+stage = "editor"
+title = "Editor as the application: F5/F6 play controls, chrome, asset kinds, no shader-container error"
+tags = ["editor"]
+timeout = "120s"
+
+[[cases.steps]]
+id = "vulkan-validation"
+uses = "vsp_enable_vulkan_validation"
+repository_root = "{{ repo_root }}"
+
+[[cases.steps]]
+id = "launch"
+uses = "process"
+command = "{{ run_dir }}/Launch_Editor.exe"
+args = ["--silent", "--frames=180", "--fixed-delta-time=16.6667", "--key", "0x74:0", "--key", "0x75:0"]
+working_directory = "{{ run_dir }}"
+timeout = "90s"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "log-file"
+uses = "find_file"
+recursive = false
+directory = "{{ run_dir }}"
+pattern = "*.log"
+sort = "modified_desc"
+
+[[cases.steps]]
+id = "log"
+uses = "read_file"
+path = "{{ steps.log-file.path }}"
+content = {
+  matches = [
+    "Editor: running as the APPLICATION",
+    "game assembly is Editor[.]dll",
+    "Editor: project 'Assembly' v[0-9.]+ read from",
+    "Editor: hierarchy [1-9][0-9]* object\\(s\\) \\(deepest parent chain 1 level\\(s\\)\\), inspector [1-9][0-9]* field\\(s\\), project [1-9][0-9]* item\\(s\\)",
+    "[1-9][0-9]* draggable window\\(s\\), a menu bar of [1-9][0-9]* menu\\(s\\) and [1-9][0-9]* row\\(s\\) and a toolbar of [1-9][0-9]* button\\(s\\)",
+    "the scene changed, so the shaders were recompiled through BuildTool: [1-9][0-9]* shader file\\(s\\) into .* \\(exit 0\\)",
+    "a play session started, so the shaders were recompiled through BuildTool: [1-9][0-9]* shader file\\(s\\) into .* \\(exit 0\\)",
+    "the play control was triggered from the keyboard \\(F5\\); the simulation is now playing",
+    "the play control was triggered from the keyboard \\(F6\\); the session it ended ran [1-9][0-9]* frame\\(s\\)",
+    "AssetDatabase: the asset directory .* holds [0-9]+ asset\\(s\\) .*: .*Configuration [1-9][0-9]*",
+    "AssetDatabase: .*Script [1-9][0-9]*",
+    "AssetDatabase: .*Shader [1-9][0-9]*",
+    "Editor: read the project's default scene|created a default scene",
+  ],
+  not_matches = ["\\[FATAL\\]", "\\[(ERROR|WARNING|FATAL)\\] .*\\[VulkanValidation\\]", "cannot read the shader container"],
+}
+
+[[cases.steps]]
+id = "staged-project"
+uses = "assert_file"
+paths = ["{{ run_dir }}/Project/Config.yaml", "{{ run_dir }}/Assets/Scripts/Game.cs", "{{ run_dir }}/Assets/Shaders/LitCube.vsf", "{{ run_dir }}/Assets/Resource/Config/DemoProject.yaml"]
+min_size_bytes = 1
+
+[[cases.steps]]
+id = "scene-captures"
+uses = "assert_file"
+paths = ["{{ run_dir }}/Locales/en-US.yaml", "{{ run_dir }}/Locales/zh-CN.yaml"]
+min_size_bytes = 1
+
+[[cases]]
+id = "editor.scene-roundtrip"
+stage = "editor"
+title = "Editor saves the scene with F2 and the next run reads its objects and parent chain back"
+tags = ["editor", "scene"]
+timeout = "120s"
+
+[[cases.steps]]
+id = "vulkan-validation"
+uses = "vsp_enable_vulkan_validation"
+repository_root = "{{ repo_root }}"
+
+[[cases.steps]]
+id = "save"
+uses = "process"
+command = "{{ run_dir }}/Launch_Editor.exe"
+args = ["--silent", "--frames=120", "--fixed-delta-time=16.6667", "--key", "0x71:0"]
+working_directory = "{{ run_dir }}"
+timeout = "60s"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "save-log-file"
+uses = "find_file"
+recursive = false
+directory = "{{ run_dir }}"
+pattern = "*.log"
+sort = "modified_desc"
+
+[[cases.steps]]
+id = "save-log"
+uses = "read_file"
+path = "{{ steps.save-log-file.path }}"
+content = { matches = ["Editor: saved the scene to the project's default scene", "the scene \\([0-9]+ object\\(s\\)\\) was written to"] }
+
+[[cases.steps]]
+id = "scene-file"
+uses = "assert_file"
+path = "{{ run_dir }}/Assets/Scenes/Demo.assets"
+min_size_bytes = 1
+
+[[cases.steps]]
+id = "scene-content"
+uses = "read_file"
+path = "{{ run_dir }}/Assets/Scenes/Demo.assets"
+content = { matches = ["kind: Scene", "parentIndex", "meshName|triangles"] }
+
+[[cases.steps]]
+id = "reload"
+uses = "process"
+command = "{{ run_dir }}/Launch_Editor.exe"
+args = ["--silent", "--frames=120", "--fixed-delta-time=16.6667"]
+working_directory = "{{ run_dir }}"
+timeout = "60s"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "reload-log-file"
+uses = "find_file"
+recursive = false
+directory = "{{ run_dir }}"
+pattern = "*.log"
+sort = "modified_desc"
+
+[[cases.steps]]
+id = "reload-log"
+uses = "read_file"
+path = "{{ steps.reload-log-file.path }}"
+content = {
+  matches = [
+    "Editor: read the project's default scene .* \\([1-9][0-9]* object\\(s\\)\\)",
+    "Editor: hierarchy [1-9][0-9]* object\\(s\\) \\(deepest parent chain 1 level\\(s\\)\\)",
+  ],
+  not_matches = ["\\[FATAL\\]", "\\[(ERROR|WARNING|FATAL)\\] .*\\[VulkanValidation\\]"],
+}
+
+# ---------------------------------------------------------------------------
+# hlslcc: old VerifyShaderCompilation.ps1, ported into the vsp_shader_verify step
+# ---------------------------------------------------------------------------
+[[cases]]
+id = "hlslcc.verify"
+stage = "hlslcc"
+title = "Every game/engine shader compiles and its reflection, manifest and container obey the engine contract"
+tags = ["hlslcc", "shader", "container"]
+timeout = "900s"
+
+[[cases.steps]]
+id = "verify"
+uses = "vsp_shader_verify"
+timeout = "840s"
+repository_root = "{{ repo_root }}"
+run_dir = "{{ run_dir }}"
+assets_dir = "{{ vsp_shader_assets }}"
+scratch_dir = "{{ artifactDir }}/shader-variants"
+shader_files = ["Assembly/Assets/Shaders/LitCube.vsf", "Assembly/Assets/Shaders/UiQuad.vsf", "Engine/Resources/Shaders/Runtime/Skybox.vsf", "Engine/Resources/Shaders/Runtime/ShadowMap.vsf", "Engine/Resources/Shaders/Runtime/DepthOnly.vsf", "Engine/Resources/Shaders/Runtime/PostProcess.vsf", "Engine/Resources/Shaders/Runtime/SceneView.vsf", "Engine/Resources/Shaders/Runtime/MultiviewProbe.vsf", "Engine/Resources/Shaders/Runtime/Surface3D.vsf"]
+
+[[cases.steps]]
+id = "installed"
+uses = "assert_file"
+paths = ["{{ run_dir }}/Shaders/LitCube.vsfo", "{{ run_dir }}/Shaders/UiQuad.vsfo", "{{ run_dir }}/Shaders/Skybox.vsfo", "{{ run_dir }}/Shaders/ShadowMap.vsfo", "{{ run_dir }}/Shaders/DepthOnly.vsfo", "{{ run_dir }}/Shaders/PostProcess.vsfo", "{{ run_dir }}/Shaders/SceneView.vsfo", "{{ run_dir }}/Shaders/MultiviewProbe.vsfo", "{{ run_dir }}/Shaders/Surface3D.vsfo"]
+min_size_bytes = 1
+# ---------------------------------------------------------------------------
+# buildtool: old RunAcceptance.BuildTool.ps1 and Test-BuildToolPipeline.ps1
+# ---------------------------------------------------------------------------
+[[cases]]
+id = "buildtool.shader-build"
+stage = "buildtool"
+title = "BuildTool --shaders compiles a project shader directory into a scratch tree and refuses a missing source"
+tags = ["buildtool", "shader"]
+timeout = "120s"
+
+[[cases.steps]]
+id = "compile"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["--shaders", "--shader-source", "{{ repo_root }}/Assembly/Assets/Shaders", "--output", "{{ caseDir }}/scratch", "--hlslcc", "{{ run_dir }}/HLSLCC.exe", "--root", "{{ repo_root }}", "--verbose"]
+working_directory = "{{ repo_root }}"
+timeout = "90s"
+expected_exit_codes = [0]
+stdout = { contains = ["BuildTool shader build finished: 2 shader(s) compiled into"] }
+
+[[cases.steps]]
+id = "outputs"
+uses = "assert_file"
+paths = ["{{ caseDir }}/scratch/Shaders/LitCube.vsfo", "{{ caseDir }}/scratch/Shaders/UiQuad.vsfo", "{{ caseDir }}/scratch/Shaders/LitCube.shader.json", "{{ caseDir }}/scratch/Shaders/UiQuad.shader.json", "{{ caseDir }}/scratch/Shaders/LitCube.vsf", "{{ caseDir }}/scratch/Shaders/LitCubeCommon.hlsl"]
+min_size_bytes = 1
+
+[[cases.steps]]
+id = "refuse-missing-source"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["--shaders", "--shader-source", "{{ repo_root }}/Assembly/Assets/Shaders/NoSuchShaders", "--output", "{{ caseDir }}/scratch", "--root", "{{ repo_root }}"]
+working_directory = "{{ repo_root }}"
+timeout = "45s"
+expected_exit_codes = [1, 2]
+stderr = { matches = ["shader source directory .* does not exist"] }
+
+[[cases]]
+id = "buildtool.pipeline-shaders"
+stage = "buildtool"
+title = "A failed shader batch leaves the working container untouched, keeps no scratch files and rejects a duplicate name"
+tags = ["buildtool", "shader", "pipeline"]
+timeout = "180s"
+
+[[cases.steps]]
+id = "seed"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["--shaders", "--shader-source", "{{ repo_root }}/Assembly/Assets/Shaders", "--output", "{{ caseDir }}/scratch", "--hlslcc", "{{ run_dir }}/HLSLCC.exe", "--root", "{{ repo_root }}"]
+working_directory = "{{ repo_root }}"
+timeout = "90s"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "in-place"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["--shaders", "--shader-source", "{{ caseDir }}/scratch/Shaders", "--output", "{{ caseDir }}/scratch", "--hlslcc", "{{ run_dir }}/HLSLCC.exe"]
+working_directory = "{{ repo_root }}"
+timeout = "90s"
+expected_exit_codes = [0]
+stdout = { matches = ["BuildTool shader build finished: 2 shader\\(s\\) compiled into"] }
+
+[[cases.steps]]
+id = "container-before"
+uses = "read_file"
+path = "{{ caseDir }}/scratch/Shaders/LitCube.vsfo"
+
+[[cases.steps]]
+id = "hash-before"
+uses = "hash_file"
+path = "{{ caseDir }}/scratch/Shaders/LitCube.vsfo"
+
+[[cases.steps]]
+id = "break-ui"
+uses = "write_file"
+path = "{{ caseDir }}/scratch/Shaders/UiQuad.vsf"
+content = "invalid shader"
+
+[[cases.steps]]
+id = "failed-batch"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["--shaders", "--shader-source", "{{ caseDir }}/scratch/Shaders", "--output", "{{ caseDir }}/scratch", "--hlslcc", "{{ run_dir }}/HLSLCC.exe"]
+working_directory = "{{ repo_root }}"
+timeout = "90s"
+expected_exit_codes = [1]
+stderr = { matches = ["HLSLCC failed.*UiQuad"] }
+
+[[cases.steps]]
+id = "hash-after"
+uses = "hash_file"
+path = "{{ caseDir }}/scratch/Shaders/LitCube.vsfo"
+equals = "{{ steps.hash-before.hash }}"
+
+[[cases.steps]]
+id = "container-after"
+uses = "read_file"
+path = "{{ caseDir }}/scratch/Shaders/LitCube.vsfo"
+
+[[cases.steps]]
+id = "mtime-unchanged"
+uses = "assert"
+label = "working container modification time"
+actual = "{{ steps.container-after.last_write_utc }}"
+expect = { equals = "{{ steps.container-before.last_write_utc }}" }
+
+[[cases.steps]]
+id = "no-scratch-left"
+include_directories = true
+uses = "find_file"
+directory = "{{ caseDir }}/scratch"
+pattern = ".shaders-*"
+required = false
+
+[[cases.steps]]
+id = "no-scratch-left-count"
+uses = "assert_number"
+label = "leftover .shaders-* entries"
+actual = "{{ steps.no-scratch-left.count }}"
+equals = 0
+
+[[cases.steps]]
+id = "nested"
+uses = "make_directory"
+path = "{{ caseDir }}/scratch/Shaders/Nested"
+
+[[cases.steps]]
+id = "duplicate"
+uses = "copy_file"
+source = "{{ caseDir }}/scratch/Shaders/LitCube.vsf"
+destination = "{{ caseDir }}/scratch/Shaders/Nested/LitCube.vsf"
+
+[[cases.steps]]
+id = "duplicate-refused"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["--shaders", "--shader-source", "{{ caseDir }}/scratch/Shaders", "--output", "{{ caseDir }}/scratch", "--hlslcc", "{{ run_dir }}/HLSLCC.exe"]
+working_directory = "{{ repo_root }}"
+timeout = "90s"
+expected_exit_codes = [1]
+stderr = { matches = ["Duplicate shader name"] }
+
+[[cases]]
+id = "buildtool.pipeline-project"
+stage = "buildtool"
+title = "all --dry-run, failed compilation, idempotent import and packing rollback"
+tags = ["buildtool", "pipeline", "packaging"]
+timeout = "180s"
+
+[[cases.steps]]
+id = "run-dir"
+uses = "make_directory"
+path = "{{ caseDir }}/Test Project/Engine/Binaries/Debug"
+
+[[cases.steps]]
+id = "assets-dir"
+uses = "make_directory"
+path = "{{ caseDir }}/Test Project/Assembly/Assets"
+
+[[cases.steps]]
+id = "project-dir"
+uses = "make_directory"
+path = "{{ caseDir }}/Test Project/Assembly/Project"
+
+[[cases.steps]]
+id = "asset"
+uses = "write_file"
+path = "{{ caseDir }}/Test Project/Assembly/Assets/sample.txt"
+content = "sample"
+
+[[cases.steps]]
+id = "payload"
+uses = "copy_file"
+source = "{{ caseDir }}/Test Project/Assembly/Assets/sample.txt"
+destination = "{{ caseDir }}/Test Project/Engine/Binaries/Debug/sample.txt"
+
+[[cases.steps]]
+id = "config"
+uses = "write_file"
+path = "{{ caseDir }}/Test Project/Assembly/Project/Config.yaml"
+content = "project:\n  name: Acceptance\npackaging:\n  outputDirectory: Package\n  files:\n    - source: sample.txt\n      destination: Data/item.txt\n"
+
+[[cases.steps]]
+id = "dry-run"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["all", "--root", "{{ caseDir }}/Test Project", "--dry-run", "--no-shaders"]
+working_directory = "{{ repo_root }}"
+timeout = "60s"
+expected_exit_codes = [0]
+stdout = { matches = ["(?s)Import finished.*Building .*Staging .*Package contains 1 files"], not_matches = ["Compiling"] }
+
+[[cases.steps]]
+id = "no-meta-after-dry-run"
+uses = "find_file"
+directory = "{{ caseDir }}/Test Project/Assembly/Assets"
+pattern = "sample.txt.meta"
+required = false
+
+[[cases.steps]]
+id = "no-meta-after-dry-run-count"
+uses = "assert_number"
+label = "meta files after dry run"
+actual = "{{ steps.no-meta-after-dry-run.count }}"
+equals = 0
+
+[[cases.steps]]
+id = "no-package-after-dry-run"
+include_directories = true
+uses = "find_file"
+directory = "{{ caseDir }}/Test Project/Engine/Binaries/Debug"
+pattern = "Package"
+recursive = false
+required = false
+
+[[cases.steps]]
+id = "no-package-after-dry-run-count"
+uses = "assert_number"
+label = "package files after dry run"
+actual = "{{ steps.no-package-after-dry-run.count }}"
+equals = 0
+
+[[cases.steps]]
+id = "failed-build"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["build", "--root", "{{ caseDir }}/Test Project", "--msbuild", "{{ caseDir }}/Test Project/missing.exe"]
+working_directory = "{{ repo_root }}"
+timeout = "60s"
+expected_exit_codes = [1]
+
+[[cases.steps]]
+id = "failed-build-message"
+uses = "assert"
+label = "failed build output"
+actual = "{{ steps.failed-build.stdout }}{{ steps.failed-build.stderr }}"
+expect = { matches = ["missing\\.exe"], not_matches = ["Staging|Compiling"] }
+
+[[cases.steps]]
+id = "import"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["import", "--root", "{{ caseDir }}/Test Project"]
+working_directory = "{{ repo_root }}"
+timeout = "60s"
+expected_exit_codes = [0]
+stdout = { matches = ["Import finished"] }
+
+[[cases.steps]]
+id = "import-meta"
+uses = "hash_file"
+path = "{{ caseDir }}/Test Project/Assembly/Assets/sample.txt.meta"
+
+[[cases.steps]]
+id = "import-again"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["import", "--root", "{{ caseDir }}/Test Project"]
+working_directory = "{{ repo_root }}"
+timeout = "60s"
+expected_exit_codes = [0]
+stdout = { matches = ["1 unchanged"] }
+
+[[cases.steps]]
+id = "import-meta-unchanged"
+uses = "hash_file"
+path = "{{ caseDir }}/Test Project/Assembly/Assets/sample.txt.meta"
+equals = "{{ steps.import-meta.hash }}"
+
+[[cases.steps]]
+id = "pack"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["pack", "--root", "{{ caseDir }}/Test Project"]
+working_directory = "{{ repo_root }}"
+timeout = "60s"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "update-payload"
+uses = "write_file"
+path = "{{ caseDir }}/Test Project/Engine/Binaries/Debug/sample.txt"
+content = "updated payload"
+
+[[cases.steps]]
+id = "pack-again"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["pack", "--root", "{{ caseDir }}/Test Project"]
+working_directory = "{{ repo_root }}"
+timeout = "60s"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "payload-hash"
+uses = "hash_file"
+path = "{{ caseDir }}/Test Project/Engine/Binaries/Debug/sample.txt"
+
+[[cases.steps]]
+id = "manifest"
+uses = "read_file"
+path = "{{ caseDir }}/Test Project/Engine/Binaries/Debug/Package/PackageManifest.yaml"
+
+[[cases.steps]]
+id = "manifest-hash-mentions-payload"
+uses = "assert"
+label = "package manifest digest"
+actual = "{{ steps.manifest.content }}"
+expect = { contains = ["{{ steps.payload-hash.hash }}"] }
+
+[[cases.steps]]
+id = "packaged-payload"
+uses = "hash_file"
+path = "{{ caseDir }}/Test Project/Engine/Binaries/Debug/Package/Data/item.txt"
+equals = "{{ steps.payload-hash.hash }}"
+
+[[cases.steps]]
+id = "manifest-before-failure"
+uses = "hash_file"
+path = "{{ caseDir }}/Test Project/Engine/Binaries/Debug/Package/PackageManifest.yaml"
+
+[[cases.steps]]
+id = "remove-payload"
+uses = "delete_path"
+path = "{{ caseDir }}/Test Project/Engine/Binaries/Debug/sample.txt"
+missing_ok = false
+
+[[cases.steps]]
+id = "pack-refused"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["pack", "--root", "{{ caseDir }}/Test Project"]
+working_directory = "{{ repo_root }}"
+timeout = "60s"
+expected_exit_codes = [1]
+
+[[cases.steps]]
+id = "manifest-preserved"
+uses = "hash_file"
+path = "{{ caseDir }}/Test Project/Engine/Binaries/Debug/Package/PackageManifest.yaml"
+equals = "{{ steps.manifest-before-failure.hash }}"
+# ---------------------------------------------------------------------------
+# render-pipeline: old Test-RenderPipeline.ps1, using start_process / wait_for_file / sleep
+# ---------------------------------------------------------------------------
+[[cases]]
+id = "render-pipeline.live-switch"
+stage = "render-pipeline"
+title = "Live 3D pipeline selection: switch, reject an invalid probe, recover, restore the selection"
+tags = ["render-pipeline", "game", "live-reload"]
+timeout = "120s"
+
+[[cases.steps]]
+id = "active-original"
+uses = "read_file"
+path = "{{ run_dir }}/Assets/Rendering/Active.txt"
+
+[[cases.steps]]
+id = "clear-probe-yaml"
+uses = "delete_path"
+path = "{{ run_dir }}/Assets/Rendering/Probe-AutoTest.yaml"
+missing_ok = true
+
+[[cases.steps]]
+id = "clear-capture"
+uses = "delete_path"
+path = "{{ caseDir }}/probe.bmp"
+missing_ok = true
+
+[[cases.steps]]
+id = "select-default"
+uses = "write_file"
+path = "{{ run_dir }}/Assets/Rendering/Active.txt"
+content = "Default"
+
+[[cases.steps]]
+id = "start-game"
+uses = "start_process"
+session = "game"
+command = "{{ run_dir }}/Launch_Game.exe"
+args = ["--silent", "--frames=2400", "--capture=2:{{ caseDir }}/probe.bmp", "--no-cursor-lock", "--fixed-delta-time=16", "--width=960", "--height=540"]
+working_directory = "{{ run_dir }}"
+continue_on_error = true
+
+[[cases.steps]]
+id = "first-frame"
+uses = "wait_for_file"
+path = "{{ caseDir }}/probe.bmp"
+timeout = "20s"
+continue_on_error = true
+
+[[cases.steps]]
+id = "select-cartoon"
+uses = "write_file"
+path = "{{ run_dir }}/Assets/Rendering/Active.txt"
+content = "Cartoon"
+continue_on_error = true
+
+[[cases.steps]]
+id = "settle-cartoon"
+uses = "sleep"
+milliseconds = 550
+continue_on_error = true
+
+[[cases.steps]]
+id = "invalid-probe"
+uses = "write_file"
+path = "{{ run_dir }}/Assets/Rendering/Probe-AutoTest.yaml"
+content = "passes: []"
+continue_on_error = true
+
+[[cases.steps]]
+id = "select-probe"
+uses = "write_file"
+path = "{{ run_dir }}/Assets/Rendering/Active.txt"
+content = "Probe-AutoTest"
+continue_on_error = true
+
+[[cases.steps]]
+id = "settle-probe"
+uses = "sleep"
+milliseconds = 550
+continue_on_error = true
+
+[[cases.steps]]
+id = "recover-probe"
+uses = "copy_file"
+source = "{{ run_dir }}/Assets/Rendering/PBR.yaml"
+destination = "{{ run_dir }}/Assets/Rendering/Probe-AutoTest.yaml"
+overwrite = true
+continue_on_error = true
+
+[[cases.steps]]
+id = "wait-game"
+uses = "wait_process"
+session = "game"
+timeout = "60s"
+expected_exit_codes = [0]
+continue_on_error = true
+
+[[cases.steps]]
+id = "log-file"
+uses = "find_file"
+recursive = false
+directory = "{{ run_dir }}"
+pattern = "*.log"
+sort = "modified_desc"
+continue_on_error = true
+
+[[cases.steps]]
+id = "log"
+uses = "read_file"
+path = "{{ steps.log-file.path }}"
+continue_on_error = true
+content = { matches = ["(?s)3D pipeline 'Default' active.*3D pipeline 'Cartoon' active.*Pipeline reload failed.*3D pipeline 'Probe-AutoTest' active"], not_matches = ["\\[ERROR\\]"] }
+
+[[cases.steps]]
+id = "restore-active"
+uses = "write_file"
+path = "{{ run_dir }}/Assets/Rendering/Active.txt"
+content = "{{ steps.active-original.content }}"
+continue_on_error = true
+
+[[cases.steps]]
+id = "remove-probe-yaml"
+uses = "delete_path"
+path = "{{ run_dir }}/Assets/Rendering/Probe-AutoTest.yaml"
+missing_ok = true
+continue_on_error = true
+
+[[cases.steps]]
+id = "remove-capture"
+uses = "delete_path"
+path = "{{ caseDir }}/probe.bmp"
+missing_ok = true
+continue_on_error = true
+
+[[cases.steps]]
+id = "cleaned-up"
+uses = "assert_file"
+paths = ["{{ run_dir }}/Assets/Rendering/Active.txt"]
+min_size_bytes = 1
+continue_on_error = true
+
+# ---------------------------------------------------------------------------
+# build: the six managed projects old RunAcceptance.ps1 built, explicit --stage build
+# ---------------------------------------------------------------------------
+[[cases]]
+id = "build.game"
+stage = "build"
+title = "Build Assembly against the staged native run tree"
+tags = ["build", "managed"]
+timeout = "600s"
+
+[[cases.steps]]
+id = "tmp-dir"
+uses = "make_directory"
+path = "{{ artifactDir }}/tmp"
+
+[[cases.steps]]
+id = "build"
+uses = "process"
+env = { TEMP = "{{ artifactDir }}/tmp", TMP = "{{ artifactDir }}/tmp", TMPDIR = "{{ artifactDir }}/tmp" }
+command = "dotnet"
+args = ["build", "{{ repo_root }}/Assembly/Assembly.csproj", "-c", "{{ configuration }}", "-m:1", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+working_directory = "{{ repo_root }}"
+timeout = "580s"
+stdout = { matches = ["Build succeeded|生成成功|已成功生成"] }
+
+[[cases]]
+id = "build.editor"
+stage = "build"
+title = "Build the managed editor against the staged native run tree"
+tags = ["build", "managed"]
+timeout = "600s"
+
+[[cases.steps]]
+id = "tmp-dir"
+uses = "make_directory"
+path = "{{ artifactDir }}/tmp"
+
+[[cases.steps]]
+id = "build"
+uses = "process"
+env = { TEMP = "{{ artifactDir }}/tmp", TMP = "{{ artifactDir }}/tmp", TMPDIR = "{{ artifactDir }}/tmp" }
+command = "dotnet"
+args = ["build", "{{ repo_root }}/Engine/Source/Editor/Editor.csproj", "-c", "{{ configuration }}", "-m:1", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+working_directory = "{{ repo_root }}"
+timeout = "580s"
+stdout = { matches = ["Build succeeded|生成成功|已成功生成"] }
+
+[[cases]]
+id = "build.tests"
+stage = "build"
+title = "Build the managed VspTests suite assembly against the staged native run tree"
+tags = ["build", "managed"]
+timeout = "600s"
+
+[[cases.steps]]
+id = "tmp-dir"
+uses = "make_directory"
+path = "{{ artifactDir }}/tmp"
+
+[[cases.steps]]
+id = "build"
+uses = "process"
+env = { TEMP = "{{ artifactDir }}/tmp", TMP = "{{ artifactDir }}/tmp", TMPDIR = "{{ artifactDir }}/tmp" }
+command = "dotnet"
+args = ["build", "{{ repo_root }}/Engine/Source/Tests/VspTests/VspTests.csproj", "-c", "{{ configuration }}", "-m:1", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+working_directory = "{{ repo_root }}"
+timeout = "580s"
+stdout = { matches = ["Build succeeded|生成成功|已成功生成"] }
+
+[[cases]]
+id = "build.engine"
+stage = "build"
+title = "Build the managed engine view assembly against the staged native run tree"
+tags = ["build", "managed"]
+timeout = "600s"
+
+[[cases.steps]]
+id = "tmp-dir"
+uses = "make_directory"
+path = "{{ artifactDir }}/tmp"
+
+[[cases.steps]]
+id = "build"
+uses = "process"
+env = { TEMP = "{{ artifactDir }}/tmp", TMP = "{{ artifactDir }}/tmp", TMPDIR = "{{ artifactDir }}/tmp" }
+command = "dotnet"
+args = ["build", "{{ repo_root }}/Engine/Source/Runtime/Managed/Engine.Managed/Engine.Managed.csproj", "-c", "{{ configuration }}", "-m:1", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+working_directory = "{{ repo_root }}"
+timeout = "580s"
+stdout = { matches = ["Build succeeded|生成成功|已成功生成"] }
+
+[[cases]]
+id = "build.engine-ui"
+stage = "build"
+title = "Build the managed UI assembly against the staged native run tree"
+tags = ["build", "managed"]
+timeout = "600s"
+
+[[cases.steps]]
+id = "tmp-dir"
+uses = "make_directory"
+path = "{{ artifactDir }}/tmp"
+
+[[cases.steps]]
+id = "build"
+uses = "process"
+env = { TEMP = "{{ artifactDir }}/tmp", TMP = "{{ artifactDir }}/tmp", TMPDIR = "{{ artifactDir }}/tmp" }
+command = "dotnet"
+args = ["build", "{{ repo_root }}/Engine/Source/Runtime/Managed/Engine.Managed.UI/Engine.Managed.UI.csproj", "-c", "{{ configuration }}", "-m:1", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+working_directory = "{{ repo_root }}"
+timeout = "580s"
+stdout = { matches = ["Build succeeded|生成成功|已成功生成"] }
+
+[[cases]]
+id = "build.engine-profiler"
+stage = "build"
+title = "Build the managed profiler assembly against the staged native run tree"
+tags = ["build", "managed"]
+timeout = "600s"
+
+[[cases.steps]]
+id = "tmp-dir"
+uses = "make_directory"
+path = "{{ artifactDir }}/tmp"
+
+[[cases.steps]]
+id = "build"
+uses = "process"
+env = { TEMP = "{{ artifactDir }}/tmp", TMP = "{{ artifactDir }}/tmp", TMPDIR = "{{ artifactDir }}/tmp" }
+command = "dotnet"
+args = ["build", "{{ repo_root }}/Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj", "-c", "{{ configuration }}", "-m:1", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+working_directory = "{{ repo_root }}"
+timeout = "580s"
+stdout = { matches = ["Build succeeded|生成成功|已成功生成"] }

@@ -40,7 +40,7 @@ their assembly manifest based on the executable name.
 | `Engine/Source/Tests` | The test tree: `VspEngine.Tests.exe` (native checks) and `VspTests/VspTests.dll` (managed suites) |
 | `Assembly` | Game project: C# scripts, shaders, UI layouts, locales and project configuration |
 | `Engine/Resources` | Engine YAML configuration, HLSL built-in library, runtime shader sources, locales |
-| `Engine/Tools` | Build/staging scripts and acceptance harnesses |
+| `Engine/Tools` | Build/staging scripts, and the superseded PowerShell acceptance scripts; the current external acceptance plan lives in [`Source/Program/AutoTest`](Source/Program/AutoTest/README.md) |
 | `MSBuild` | The shared native build contract |
 
 ## Process and artifact model
@@ -199,8 +199,8 @@ assembly name.
 `BuildTool.exe` implements the build tool: import (`.meta` sidecars and GUIDs),
 compile (managed projects and the MSBuild solution), stage (run directory), compile shaders through HLSLCC, and
 package (payload plus a SHA-256 manifest). `VspTests.dll` carries the managed test suites and `VspEngine.Tests.exe` the
-native ones; both live under `Engine/Source/Tests`, are built by the solution, and are run by the acceptance
-harness - no production image links or loads them. `GameAssembly.dll` is the game: its `IGameModule` installs the game render
+native ones; both live under `Engine/Source/Tests`, are built by the solution, and are run by the external
+acceptance plan in [`Source/Program/AutoTest`](Source/Program/AutoTest/README.md) - no production image links or loads them. `GameAssembly.dll` is the game: its `IGameModule` installs the game render
 pipeline and builds the demo scene, and its content (shaders, layouts, locales, project configuration) owns the
 game's visual identity.
 

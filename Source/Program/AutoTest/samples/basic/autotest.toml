@@ -1,0 +1,101 @@
+# A self-contained tour of AutoTest. No project files are modified; every file is
+# written below this run's artifact directory. Run it with:
+#   autotest run samples/basic/autotest.toml
+name = "AutoTest basics"
+description = "A local demonstration of optional stages, files, templates, processes and reports."
+
+[settings]
+artifacts = "artifacts"
+default_timeout = "30s"
+fail_fast = false
+reporters = ["json", "junit", "markdown"]
+
+[variables]
+greeting = "hello from TOML"
+work_dir = "{{ artifactDir }}/work"
+
+# Enabled stages run by default, in declaration order.
+[[stages]]
+id = "files"
+title = "Files and templates"
+description = "Pure file steps: nothing outside the artifact directory is touched."
+enabled = true
+
+[[stages]]
+id = "process"
+title = "External process"
+description = "Runs the dotnet CLI as a black box and checks its stdout and exit code."
+enabled = true
+
+# Disabled stages are opt-in: pass --stage optional on the command line.
+[[stages]]
+id = "optional"
+title = "Optional checks"
+description = "A disabled-by-default stage used to demonstrate --stage."
+enabled = false
+
+[[cases]]
+id = "files.roundtrip"
+stage = "files"
+title = "Write, read back, match and find a file"
+tags = ["smoke", "files"]
+
+[[cases.steps]]
+id = "write"
+uses = "write_file"
+path = "{{ work_dir }}/hello.txt"
+content = "first line\n{{ greeting }}\n"
+
+[[cases.steps]]
+id = "read"
+uses = "read_file"
+path = "{{ work_dir }}/hello.txt"
+content = { contains = ["first line", "hello from TOML"], matches = ["^first line"] }
+
+[[cases.steps]]
+id = "exact"
+uses = "assert"
+label = "written file"
+actual = "{{ steps.read.content }}"
+expect = { equals = "first line\nhello from TOML\n", not_contains = ["{{"] }
+
+[[cases.steps]]
+id = "found"
+uses = "find_file"
+directory = "{{ work_dir }}"
+pattern = "*.txt"
+sort = "name_asc"
+
+[[cases.steps]]
+id = "found-name"
+uses = "assert"
+label = "found file name"
+actual = "{{ steps.found.name }}"
+expect = { equals = "hello.txt" }
+
+[[cases]]
+id = "process.dotnet-version"
+stage = "process"
+title = "dotnet --version looks like a version"
+tags = ["smoke", "process"]
+timeout = "15s"
+
+[[cases.steps]]
+id = "version"
+name = "Read dotnet version"
+uses = "process"
+command = "dotnet"
+args = ["--version"]
+stdout = { matches = ["^[0-9]+[.][0-9]+"] }
+stderr = { not_contains = ["error"] }
+
+[[cases]]
+id = "optional.template-fields"
+stage = "optional"
+title = "Built-in template fields identify the current case"
+tags = ["optional", "template"]
+
+[[cases.steps]]
+uses = "assert"
+actual = "{{ greeting }}:{{ stageId }}:{{ caseId }}"
+expect = { equals = "hello from TOML:optional:optional.template-fields" }
