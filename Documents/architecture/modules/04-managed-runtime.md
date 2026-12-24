@@ -53,9 +53,9 @@ Transform.cs:24-37). Managed code owns only its C# objects and graphics recordin
 
 ```
 Launch_Game.exe -> Launch::LaunchEngine(commandLine)                                      [LaunchEngine.cpp]
-  EngineMain(cmdline)                                                                     [EngineRuntime.cpp]
-    Engine_Initialize -> EngineRuntime::Start -> ReadManifest() loads game.manifest
-    GameEngine::Initialize
+  EngineMain(cmdline)                                                                     [EngineMain.cpp]
+    GameEngine::Create -> GameEngine::Initialize -> GameEngine::Start
+    ReadManifest() loads game.manifest                                                   [GameEngine.cpp]
       ScriptBackend::Initialize(runtimeconfig, dotnetRoot, Assemblies[0])                 [Engine.cpp:483-491]
         DotnetHost: nethost -> hostfxr -> load_assembly_and_get_function_pointer(
           "VspEngine.NativeBridge, Engine.Managed", "GetBridgeFunctionTable")             [DotnetHost.cpp:164-192]

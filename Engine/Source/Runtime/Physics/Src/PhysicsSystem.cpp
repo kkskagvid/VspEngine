@@ -11,7 +11,7 @@
 #include "Core/EngineServices.h"
 #include "Core/Logging/Log.h"
 #include "Core/String/StringFormat.h"
-#include "Physics/PhysicsWorld.h"
+#include "Physics/PhysicsSystem.h"
 
 namespace Vsp
 {
@@ -25,7 +25,7 @@ namespace Vsp
 	static constexpr float k_fSleepAngularSpeedThreshold = 2.0f;
 	static constexpr float k_fMinimumDirectionLength = 0.000001f;
 
-	static constexpr const char* kLogTag = "PhysicsWorld";
+	static constexpr const char* kLogTag = "PhysicsSystem";
 
 	namespace
 	{

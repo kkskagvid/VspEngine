@@ -5,7 +5,7 @@
 #include "Resource/Scene/Material.h"
 #include "Resource/Scene/Scene.h"
 #include "Resource/Scene/Shader.h"
-#include "Physics/PhysicsWorld.h"
+#include "Physics/PhysicsSystem.h"
 #include "Resource/ShaderLibrary.h"
 #include "ScriptBackend/InteropExport.h"
 

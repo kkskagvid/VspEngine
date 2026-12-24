@@ -19,9 +19,6 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Src\LaunchEngine.cpp">
-      <Filter>Src</Filter>
-    </ClCompile>
     <ClCompile Include="Src\Windows\LaunchWindows.cpp">
       <Filter>Src\Windows</Filter>
     </ClCompile>

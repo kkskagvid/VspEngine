@@ -94,7 +94,7 @@ namespace Vsp
 
 	// Where a RELEASE run's in-memory log is saved when the fatal path is taken.
 	// The setting lives in Core (the error/exit mechanism is here), while the
-	// path itself is configuration owned by the host; EngineRuntime sets it from
+	// path itself is configuration owned by the host; GameEngine sets it from
 	// the Resource module's path service during startup. Empty keeps the
 	// executable directory.
 	RUNTIME_API void SetCrashLogDirectory(const String& sDirectoryPath);

@@ -111,7 +111,7 @@ namespace Vsp
 		// Tells the managed side that shutdown started, exactly once, BEFORE the
 		// script instances are destroyed: the managed handler releases the game
 		// module and the code paths that must not outlive the run. The reason is
-		// an EngineExitReason value.
+		// an Application::ExitReason value.
 		using NotifyAppExitFn = void (CORECLR_DELEGATE_CALLTYPE*)(int32 nExitReason);
 	}
 

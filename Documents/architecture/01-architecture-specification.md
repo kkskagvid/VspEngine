@@ -14,7 +14,7 @@ The runtime restructure that this revision records collapsed the former twelve n
 
 The scripted half of the engine is an embedded .NET 10 runtime (CoreCLR) hosted through nethost/hostfxr with a fixed managed bootstrap type and a twelve-slot function table (ScriptBackend/Src/CSharp/Host/DotnetHost.cpp:42-95, 167-222). Managed code owns the game/editor logic, the render pipeline and - critically - the user interface. The native graphics stack is a Vulkan 1.3 renderer behind a pure-virtual backend interface (RHI/Public/RHI/IGraphics.h:23-141); the backend implementation is private under Engine/Source/Runtime/RHI/Internal/RHI/Vulkan, and the neutral factory every other module calls is RHI/Public/RHI/GraphicsBackendFactory.h:37. Shaders are authored in HLSL, compiled offline by a first-party toolchain (HLSLCC.exe, Engine/Source/Programs/HLSLCC) into SPIR-V, renumbered onto the engine's descriptor contract and packed into a .vsfo container (Core/Public/Core/VsfoFormat.h:38-245; Programs/HLSLCC/VsfoWriter.h).
 
-The editor and game share the same launcher sources. `EngineRuntime::ReadManifest` in `Engine/Source/Runtime/Engine.Native/Src/EngineRuntime.cpp` selects `editor.manifest` for `Launch_Editor.exe` and `game.manifest` for other executable names. The editor list ends with `Editor.dll`, whose `EditorGameModule` implements the game entry point.
+The editor and game share the same launcher sources. `GameEngine::ReadManifest` in `Engine/Source/Runtime/Engine.Native/Src/GameEngine.cpp` selects `editor.manifest` for `Launch_Editor.exe` and `game.manifest` for other executable names. The editor list ends with `Editor.dll`, whose `EditorGameModule` implements the game entry point.
 
 The whole build is data-driven: a required path document (VspPaths.yaml) names every directory, file name and probe list; a typed settings document (engine.yaml) supplies every business value and missing required keys refuse the run; subsystem YAMLs configure render, native UI, managed UI, editor, profiler and the shader compiler. There is no built-in path default and no silent fallback for required keys (Engine/Source/Runtime/Engine.Native/Src/EngineHost.cpp:327-353; Resource/Src/VspPaths.cpp:190-259).
 
@@ -179,16 +179,16 @@ wWinMain                                      Launch/Src/Windows/LaunchWindows.c
     SetUnhandledExceptionFilter(LaunchCrashHandler)
     CommandLineToArgvW -> UTF-8 argument text
     LoadLibraryExW, GetProcAddress("EngineMain"), FreeLibrary
-    EngineMain(cmdline)                       Engine.Native/Src/EngineRuntime.cpp
-      Engine_Create
+    EngineMain(cmdline)                       Engine.Native/Src/EngineMain.cpp
       Application::ProcessArguments
-      Engine_Initialize
-        EngineRuntime::Start
+      GameEngine::Create
+      GameEngine::Initialize
+        GameEngine::Start
           ReadManifest
           Application::SetEnvironment
-          Start services and initialize GameEngine
-      while (Engine_Tick(runtime)) {}
-      Engine_Destroy
+          Start services and the frame engine
+      while (GameEngine::Tick()) {}
+      GameEngine::Destroy
     FreeLibrary
 ```
 
@@ -389,7 +389,7 @@ The native side sizes the table from scripting.bridgeFunctionCount (12 in engine
 
 Engine.Native.dll exports exactly two symbol families:
 
-1. **launcher entry point** - `EngineMain` (UTF-8 command-line arguments), declared in `EngineRuntime.h`. `EngineMain` owns the lifecycle; the former `Engine_Create`/`Engine_LoadAssembly`/`Engine_Initialize`/`Engine_Tick`/`Engine_RequestExit`/`Engine_SimulateFatalError`/`Engine_Shutdown`/`Engine_Destroy` functions are internal to `Engine.Native` and are not exported.
+1. **launcher entry point** - `EngineMain` (UTF-8 command-line arguments), declared in `EngineRuntime.h`. `EngineMain` drives the internal `GameEngine` class, which owns the lifecycle (`Create`, `LoadAssembly`, `Initialize`, `Tick`, `RequestExit`, `SimulateFatalError`, `Shutdown`, `Destroy`); none of those methods is exported.
 2. **472 Vsp*_* C functions** across 16 export translation units in ScriptBackend/Src/CSharp/Exports, each defined with CSHARP_EXPORT = extern "C" __declspec(dllexport). Nothing inside the DLL references most of them, so ScriptBackend.lib is linked with /WHOLEARCHIVE (Engine.Native.vcxproj AdditionalOptions). RUNTIME_API is an empty macro, so no other family is exported.
 
 | Export TU | Count | Domain prefixes | Export TU | Count | Domain prefixes |

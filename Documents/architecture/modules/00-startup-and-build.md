@@ -20,9 +20,9 @@ Deliberately left to other module documents: the graphics stack internals (Rende
 | `Engine/Source/Launch/Manifests/{game,editor}.manifest` | YAML documents with an ordered `assemblies:` list. |
 | `Engine/Source/Launch/Config/Launch.runtimeconfig.json` | hostfxr runtime config: net10.0, Microsoft.NETCore.App 10.0.10, LatestPatch. |
 | `Engine/Source/Runtime/Engine.Native/Public/Engine.Native/EngineRuntime.h` | Public launcher API (`EngineMain`); the lifecycle is internal. |
-| `Engine/Source/Runtime/Engine.Native/Src/EngineRuntime.cpp` | Manifest selection, startup, frame loop and shutdown. |
-| `Engine/Source/Runtime/Engine.Native/Internal/Engine.Native/GameEngine.h` | Declares the game engine. |
-| `Engine/Source/Runtime/Engine.Native/Src/GameEngine.cpp` | Window, graphics, managed bootstrap and frame execution. |
+| `Engine/Source/Runtime/Engine.Native/Src/EngineMain.cpp` | Parses the UTF-8 command line and drives the GameEngine lifecycle. |
+| `Engine/Source/Runtime/Engine.Native/Internal/Engine.Native/GameEngine.h` | Declares the GameEngine class and its lifecycle methods. |
+| `Engine/Source/Runtime/Engine.Native/Src/GameEngine.cpp` | Lifecycle, manifest selection, startup, window, graphics, managed bootstrap, frame loop and shutdown. |
 | `Engine/Source/Runtime/Engine.Native/Src/MainWindow.cpp` | Window creation, message pump and event routing. |
 | `Engine/Source/Runtime/Engine.Native/Src/DllMain.cpp` | Empty `DllMain` switch; no per-process attach work. |
 | `Engine/Source/Runtime/ScriptBackend/Public/ScriptBackend/BridgeFunctions.h` | The managed function table (raw pointers, `[UnmanagedCallersOnly]`). |
@@ -40,10 +40,10 @@ Deliberately left to other module documents: the graphics stack internals (Rende
 
 1. `wWinMain` passes `GetCommandLineW()` to `Launch::LaunchEngine`.
 2. The launcher installs the exception filter, loads `Engine.Native.dll`, parses the command line into UTF-8 arguments with the statically linked Core helpers and calls `EngineMain(cmdline)`.
-3. `EngineMain` creates the runtime, parses the arguments and calls `Engine_Initialize`.
-4. `EngineRuntime::ReadManifest` selects the assembly list from the running executable's file name and resolves its entries beside the executable.
-5. `EngineRuntime::Start` sets up the environment and services, then starts `GameEngine` with the ordered assembly list.
-6. `EngineMain` calls `Engine_Tick` until the runtime stops, destroys the handle and returns the exit code. The launcher unloads the DLL.
+3. `EngineMain` parses the arguments, creates `GameEngine` and calls `GameEngine::Initialize`.
+4. `GameEngine::ReadManifest` selects the assembly list from the running executable's file name and resolves its entries beside the executable.
+5. `GameEngine::Start` sets up the environment and services, then starts the frame engine with the ordered assembly list.
+6. `EngineMain` calls `GameEngine::Tick` until the engine stops, calls `GameEngine::Destroy` and returns the exit code. The launcher unloads the DLL.
 
 ### 3.2 Native initialization order (actual call sites)
 
@@ -95,17 +95,16 @@ Every stop condition funnels through `EngineHost_RequestExit` (`EngineHost.cpp:6
 
 The public header is `Engine/Source/Runtime/Engine.Native/Public/Engine.Native/EngineRuntime.h`.
 Both launchers call `Launch::LaunchEngine(commandLine)`, which parses the command line and resolves
-`EngineMain(cmdline)` in `Engine.Native.dll`. `EngineMain` owns the whole run: it creates the runtime,
-initializes, ticks and destroys it. The runtime selects `editor.manifest` for
+`EngineMain(cmdline)` in `Engine.Native.dll`. `EngineMain` drives `GameEngine` through its lifecycle
+methods: it creates the engine, initializes, ticks and destroys it. `GameEngine` selects `editor.manifest` for
 `Launch_Editor.exe` (case-insensitive) and `game.manifest` for other executable names. It reads the
 manifest beside the executable and runs the frame loop. `MainWindow` owns the platform window and
 dispatches its events.
 
-The lifecycle API (`Engine_Create`, `Engine_LoadAssembly`, `Engine_Initialize`, `Engine_Tick`,
-`Engine_RequestExit`, `Engine_SimulateFatalError`, `Engine_Shutdown`, `Engine_Destroy`) and its
-`EngineHandle`, `EngineConfig`, `EngineInputStep`, `EngineFrameCapture` and `EngineExitReason` types
-now live in `Internal/Engine.Native/EngineRuntimeInternal.h`. They are internal to `Engine.Native.dll`
-and are not exported; `EngineMain` drives the full run through them.
+The lifecycle (`GameEngine::Create`, `LoadAssembly`, `Initialize`, `Tick`, `RequestExit`,
+`SimulateFatalError`, `Shutdown`, `Destroy`) lives on the internal `Vsp::GameEngine` class declared in
+`Internal/Engine.Native/GameEngine.h`. It is internal to `Engine.Native.dll` and is not exported;
+`EngineMain` drives the full run through it.
 
 ### 4.2 Interop C ABI (managed boundary)
 
@@ -134,7 +133,7 @@ Consumer side: 472 `[DllImport(NativeLibrary.Name, ...)]` declarations in 23 man
 
 ### 4.3 Manifest format
 
-`EngineRuntime::ReadManifest` uses `Config::LoadFileAtPath` to read the YAML document. The `assemblies` list must contain at least one entry and each path must be nonempty. `Application::ResolvePath` resolves relative entries beside the executable. The first entry, `Engine.Managed.dll`, bootstraps the managed runtime. Both launches load `Engine.Managed.UI.dll` next. The game then loads `GameAssembly.dll`. The editor loads `Engine.Managed.Profiler.dll` and `Editor.dll`.
+`GameEngine::ReadManifest` uses `Config::LoadFileAtPath` to read the YAML document. The `assemblies` list must contain at least one entry and each path must be nonempty. `Application::ResolvePath` resolves relative entries beside the executable. The first entry, `Engine.Managed.dll`, bootstraps the managed runtime. Both launches load `Engine.Managed.UI.dll` next. The game then loads `GameAssembly.dll`. The editor loads `Engine.Managed.Profiler.dll` and `Editor.dll`.
 
 ### 4.4 Configuration files consumed during startup
 
@@ -257,10 +256,10 @@ Several findings below were recorded before the current C ABI revision. G-STARTU
 |---|---|---|
 | `Launch.exe` | `Launch_Game.exe` and `Launch_Editor.exe` share the same launcher code. | `Launch_Game.vcxproj`, `Launch_Editor.vcxproj` |
 | `LaunchWindows` | `wWinMain` calls `Launch::LaunchEngine` with the command line. | `LaunchWindows.cpp` |
-| `PreInit / SetEnvironment` | The runtime selects the manifest by executable name and prepares the environment. | `EngineRuntime.cpp`, `Application.cpp` |
+| `PreInit / SetEnvironment` | The engine selects the manifest by executable name and prepares the environment. | `GameEngine.cpp`, `Application.cpp` |
 | `LoadNativeLibrary / Engine.Native.dll` | `LaunchEngine` loads `Engine.Native.dll` and resolves `EngineMain`. | `LaunchEngine.cpp` |
 | `Engine.Native.dll PreInit (InitProfiler, PreInitRender, PreInitPhysics)` | inside `EngineHost_Initialize`: profiler has an explicit init; renderer creation/init and physics policy are later (inside `GameEngine::Initialize` / lazy services); no render or physics pre-init | `EngineHost.cpp:404`; `Engine.cpp:444-456`; `PhysicsWorld.cpp:68-74` |
-| `LoadEngineManagedLibraryFromLibraryList` | The first assembly bootstraps the runtime and the managed bridge loads the remaining entries in order. | `EngineRuntime.cpp`, `GameEngine.cpp` |
+| `LoadEngineManagedLibraryFromLibraryList` | The first assembly bootstraps the runtime and the managed bridge loads the remaining entries in order. | `GameEngine.cpp` |
 | managed library list | game: `Engine.Managed.dll`, `Engine.Managed.UI.dll`, `GameAssembly.dll`; editor: + `Engine.Managed.Profiler.dll`, `Editor.dll`. No `Engine.Managed.IMGUI.dll` and no `Engine.Managed.Physics.dll` (physics bindings live in `Engine.Managed`) | manifests; `Engine.Managed/NativeBridge.cs`; `Engine.Managed/Physics/*.cs` |
 | `LoadAssembly / Assembly-CSharp.dll` | hostfxr `load_assembly_and_get_function_pointer` for the bootstrap type, then `AssemblyLoadContext.LoadFromAssemblyPath` per manifest entry; the game assembly is `GameAssembly.dll` | `DotnetHost.cpp:257-263`; `NativeBridge.cs:216`; `Assembly.csproj:12` |
 | `Init / InitInputAndRawInput` | no dedicated input init call; the window handle and cursor policy are pushed into `InputManager`, raw-input availability is queried/logged | `Engine.cpp:412-428` |

@@ -77,15 +77,14 @@
     <ClCompile Include="Src\DllMain.cpp" />
     <ClCompile Include="Src\FrameAutomation.cpp" />
     <ClCompile Include="Src\GameEngine.cpp" />
-    <ClCompile Include="Src\EngineRuntime.cpp" />
+    <ClCompile Include="Src\EngineMain.cpp" />
     <ClCompile Include="Src\MainWindow.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Internal\Engine.Native\FrameAutomation.h" />
     <ClInclude Include="Internal\Engine.Native\GameEngine.h" />
     <ClInclude Include="Internal\Engine.Native\MainWindow.h" />
-    <ClInclude Include="Internal\Engine.Native\EngineRuntimeInternal.h" />
-    <ClInclude Include="Public\Engine.Native\EngineRuntime.h" />
+    <ClInclude Include="Public\Engine.Native\EngineMain.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\ScriptBackend\ScriptBackend.vcxproj">

@@ -13,10 +13,16 @@ namespace Vsp
 
 	MainWindow::~MainWindow()
 	{
+		Close();
+	}
+
+	void MainWindow::Close()
+	{
 		if (m_Window)
 		{
 			m_Window->SetEventCallback({});
 			m_Window->Destroy();
+			m_Window.reset();
 		}
 	}
 

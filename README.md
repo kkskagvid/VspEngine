@@ -70,10 +70,10 @@ Both launchers parse the Windows command line, encode the arguments as UTF-8 and
 (case-insensitive) and `game.manifest` for other executable names. It looks for the file beside the
 executable. The public header is `Engine.Native/EngineRuntime.h`.
 
-The exported launcher surface is `EngineMain`. The engine lifecycle (`Engine_Create`, `Engine_LoadAssembly`,
-`Engine_Initialize`, `Engine_Tick`, `Engine_RequestExit`, `Engine_SimulateFatalError`, `Engine_Shutdown`,
-`Engine_Destroy`) lives in an internal header and is not exported from `Engine.Native.dll`; `EngineMain`
-drives it. Engine services support one run per process, driven from the frame thread.
+The exported launcher surface is `EngineMain`. The lifecycle lives on the internal `Vsp::GameEngine` class
+(`Create`, `LoadAssembly`, `Initialize`, `Tick`, `RequestExit`, `SimulateFatalError`, `Shutdown`, `Destroy`)
+and is not exported from `Engine.Native.dll`; `EngineMain` drives it. Engine services support one run per
+process, driven from the frame thread.
 
 The run directory is flat: both launchers, `Engine.Native.dll` and its debug symbols, `HLSLCC.exe`, `BuildTool.exe`,
 the managed assemblies, `Launch.runtimeconfig.json`, both manifests, the private .NET runtime and the staged
@@ -85,15 +85,15 @@ content directories (`Resource`, `Config`, `Shaders`, `Builtin`, `Ui`, `Locales`
 1. `wWinMain` forwards the Windows command line to `Launch::LaunchEngine`.
 2. The launcher installs its exception filter, loads `Engine.Native.dll`, parses the command line
    into the UTF-8 argument text (with the statically linked Core string helpers) and calls `EngineMain` with it.
-3. `EngineMain` creates the runtime and parses the arguments.
-4. `Engine_Initialize` reads the ordered assembly list from the selected manifest. The runtime sets up
-   paths, logging, platforms, jobs and profiling, then starts `GameEngine`.
+3. `EngineMain` parses the arguments, creates `GameEngine` and calls `GameEngine::Initialize`.
+4. `GameEngine::Initialize` reads the ordered assembly list from the selected manifest. It sets up
+   paths, logging, platforms, jobs and profiling.
 5. `GameEngine` sets up the clock, `MainWindow`, input and graphics. It starts the managed runtime
    with the first assembly, registers interop and loads the remaining assemblies.
 6. The engine creates script instances and calls `OnInit`. Each script gets `OnStart` before its first update.
-7. `EngineMain` calls `Engine_Tick` until shutdown. The runtime notifies managed code, releases scripts and
-   graphics, then stops the managed runtime and engine services. `EngineMain` destroys the handle before
-   the launcher unloads the DLL.
+7. `EngineMain` calls `GameEngine::Tick` until shutdown. `GameEngine` notifies managed code, releases
+   scripts and graphics, then stops the managed runtime and engine services. `GameEngine::Destroy`
+   releases the instance before the launcher unloads the DLL.
 
 ## Frame architecture
 
@@ -107,7 +107,7 @@ content directories (`Resource`, `Config`, `Shaders`, `Builtin`, `Ui`, `Locales`
 6. The managed pipeline records rendering commands. `FrameAutomation` posts any scheduled input or resize.
 7. The graphics backend submits and presents. Scripts receive `OnLateUpdate` after presentation.
 8. Save scheduled captures, publish any window size change, notify the renderer and count the frame.
-9. Close input and profiling. `Engine_Tick` handles pending exit requests before returning.
+9. Close input and profiling. `GameEngine::Tick` handles pending exit requests before returning.
 
 ## Threading model
 
@@ -357,7 +357,8 @@ Both launchers forward their command line to `Core/Application`. Debug and Relea
 
 Only Debug accepts `--silent`, `--no-cursor-lock`, `--fatal-exit`, `--frames`, `--fixed-delta-time`,
 `--key`, `--mouse`, `--resize` and `--capture`. Release ignores these switches. Use Debug for Launch
-acceptance runs that rely on a frame limit. Embedded hosts configure the engine through `EngineConfig`.
+acceptance runs that rely on a frame limit. There is no public embedder lifecycle; the engine is driven
+by `EngineMain`.
 
 ### Compatibility note: removed build description and dead surface
 

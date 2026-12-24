@@ -2,7 +2,7 @@
 
 // Launcher-facing C API of Engine.Native.
 // Launch parses the Windows command line and passes the UTF-8 arguments to
-// EngineMain. The engine lifecycle is internal to Engine.Native.
+// EngineMain. The GameEngine class owns the lifecycle internally.
 // Use the frame thread. Engine services support one run per process.
 
 #include <stddef.h>
@@ -25,10 +25,9 @@
 extern "C" {
 #endif
 
-// Run the engine for a launcher. cmdline is the UTF-8 command line without
-// the executable name; a leading executable token is also accepted and ignored.
-// EngineMain creates, initializes, ticks and destroys the runtime, and returns
-// the process exit code.
+// Run the engine for a launcher. cmdline is the UTF-8 arguments that follow the
+// executable. EngineMain creates, initializes, ticks and destroys the engine,
+// and returns the process exit code.
 ENGINE_API int EngineMain(const char* cmdline);
 
 #ifdef __cplusplus

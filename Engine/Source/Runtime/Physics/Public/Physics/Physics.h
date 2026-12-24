@@ -3,7 +3,7 @@
 #include "Core/Core.h"
 #include "Core/Math/Vector3.h"
 #include "Resource/Scene/PhysicsTypes.h"
-#include "Physics/PhysicsWorld.h"
+#include "Physics/PhysicsSystem.h"
 
 namespace Vsp
 {

@@ -10,7 +10,7 @@
 // public class of the runtime names it, and because a platform that does need
 // visibility annotations can define it here without touching a class.
 //
-// Engine.Native/EngineRuntime.h declares the exported Engine_* functions using ENGINE_API.
+// Engine.Native/EngineRuntime.h declares EngineMain using ENGINE_API.
 // ---------------------------------------------------------------------------
 #define RUNTIME_API
 

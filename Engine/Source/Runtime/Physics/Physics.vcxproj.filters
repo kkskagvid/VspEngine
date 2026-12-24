@@ -2,9 +2,6 @@
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <!-- The folders Visual Studio shows for Physics: a mirror of the source tree. -->
   <ItemGroup>
-    <Filter Include="Public\Physics">
-      <UniqueIdentifier>{1E8A5892-BB6E-408A-5CD1-5AD7C7D87644}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Src">
       <UniqueIdentifier>{7924CC51-0B7E-D1F7-AE83-7D7BBB673AD3}</UniqueIdentifier>
     </Filter>
@@ -16,19 +13,13 @@
     <ClCompile Include="Src\Physics.cpp">
       <Filter>Src</Filter>
     </ClCompile>
-    <ClCompile Include="Src\PhysicsWorld.cpp">
+    <ClCompile Include="Src\PhysicsSystem.cpp">
       <Filter>Src</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="Public\Physics\CollisionDetection.h">
-      <Filter>Public\Physics</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Physics\Physics.h">
-      <Filter>Public\Physics</Filter>
-    </ClInclude>
-    <ClInclude Include="Public\Physics\PhysicsWorld.h">
-      <Filter>Public\Physics</Filter>
-    </ClInclude>
+    <ClInclude Include="Public\Physics\CollisionDetection.h" />
+    <ClInclude Include="Public\Physics\Physics.h" />
+    <ClInclude Include="Public\Physics\PhysicsSystem.h" />
   </ItemGroup>
 </Project>

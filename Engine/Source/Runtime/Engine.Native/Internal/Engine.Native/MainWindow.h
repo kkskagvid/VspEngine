@@ -8,6 +8,7 @@ namespace Vsp
 	{
 	public:
 		~MainWindow();
+		void Close();
 		bool Open(const WindowProperties& properties);
 		bool PumpEvents();
 		bool RefreshSize();

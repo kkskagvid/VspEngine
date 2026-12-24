@@ -113,7 +113,7 @@ namespace Vsp
 		// False once the run has been asked to end, or the window was closed.
 		static bool IsRunning();
 
-		// Values are shared with EngineExitReason and the managed AppExit callback.
+		// Values are shared with the managed AppExit callback.
 		enum class ExitReason : int32
 		{
 			Unknown = 0,
@@ -124,7 +124,7 @@ namespace Vsp
 			External = 5,
 		};
 
-		// EngineRuntime installs the handler before starting services.
+		// GameEngine installs the handler before starting services.
 		using ExitRequestHandler = bool (*)(void* pHandlerUserData, ExitReason eReason);
 
 		static void SetExitRequestHandler(ExitRequestHandler pHandler, void* pHandlerUserData);

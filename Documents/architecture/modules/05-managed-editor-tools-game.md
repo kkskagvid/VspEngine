@@ -65,7 +65,7 @@ profiler, tests or game; the editor is reached only by assembly-name reflection 
 
 The launchers share their native code, parse the Windows command line into UTF-8 arguments and pass
 them to `EngineMain`.
-`EngineRuntime::ReadManifest` selects `editor.manifest` for `Launch_Editor.exe` and `game.manifest`
+`GameEngine::ReadManifest` selects `editor.manifest` for `Launch_Editor.exe` and `game.manifest`
 for other executable names. Both lists start with `Engine.Managed.dll` and `Engine.Managed.UI.dll`.
 The runtime uses hostfxr to load the first assembly, then the managed bridge loads the remaining
 assemblies in order and runs their `IManagedModule` bootstraps in the same `AssemblyLoadContext`.
@@ -333,7 +333,7 @@ GameAssembly -> {Engine.Managed, Engine.Managed.UI};  Engine.BuildTool -> (nothi
 
 | f1 node | As-is | Evidence |
 |---|---|---|
-| `Launch.exe` -> `LaunchWindows` -> `PreInit` -> `SetEnvironment` | `Launch_Game.exe` and `Launch_Editor.exe` share the launcher. The runtime selects the assembly list by executable name. | `LaunchWindows.cpp`, `EngineRuntime.cpp` |
+| `Launch.exe` -> `LaunchWindows` -> `PreInit` -> `SetEnvironment` | `Launch_Game.exe` and `Launch_Editor.exe` share the launcher. The engine selects the assembly list by executable name. | `LaunchWindows.cpp`, `GameEngine.cpp` |
 | `LoadNativeLibrary` -> `Engine.Native.dll` | `Engine.Native.dll` (single shared library) via `LoadLibrary`; different name | LaunchHost.cpp:524-566 |
 | `LoadEngineManagedLibraryFromLibraryList` -> `Engine.Managed.dll, Engine.Managed.UI.dll, Engine.Managed.IMGUI.dll, Engine.Managed.Physics.dll, Engine.Managed.Profiler.dll` | manifests list Engine.Managed (bootstrap via hostfxr), Engine.Managed.UI, optional Profiler, then GameAssembly or Editor. **No Engine.Managed.IMGUI.dll and no Engine.Managed.Physics.dll exist**: IMGUI is namespace/files inside Engine.Managed.UI; physics wrappers are inside Engine.Managed (Physics/*.cs) | game.manifest:3-6, editor.manifest:3-7; project list |
 | `LoadAssembly` -> `Assembly-CSharp.dll` | `GameAssembly.dll` (project `Assembly/Assembly.csproj`, namespace `Assembly`); the editor run loads `Editor.dll` as its application assembly | Assembly.csproj:12; editor.manifest:7 |
