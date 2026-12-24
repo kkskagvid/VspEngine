@@ -148,6 +148,7 @@
        ====================================================================== -->
   <ItemDefinitionGroup Label="VspEngineCompiler">
     <ClCompile>
+      <AdditionalIncludeDirectories>$(VspSourceRoot)Shared\CPP;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ConformanceMode>true</ConformanceMode>

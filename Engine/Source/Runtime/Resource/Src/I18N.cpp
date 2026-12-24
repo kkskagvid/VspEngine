@@ -11,8 +11,8 @@
 #include "Core/Application.h"
 #include "Core/Diagnostics/ErrorHandling.h"
 #include "Core/EngineServices.h"
-#include "Core/Yaml/YamlReader.h"
-#include "Core/Yaml/YamlValue.h"
+#include "Yaml/YamlReader.h"
+#include "Yaml/YamlValue.h"
 #include "Resource/I18N.h"
 
 namespace Vsp

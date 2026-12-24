@@ -84,6 +84,7 @@
     <ClInclude Include="Internal\Engine.Native\FrameAutomation.h" />
     <ClInclude Include="Internal\Engine.Native\GameEngine.h" />
     <ClInclude Include="Internal\Engine.Native\MainWindow.h" />
+    <ClInclude Include="Internal\Engine.Native\EngineRuntimeInternal.h" />
     <ClInclude Include="Public\Engine.Native\EngineRuntime.h" />
   </ItemGroup>
   <ItemGroup>

@@ -1,4 +1,5 @@
 #include "Engine.Native/EngineRuntime.h"
+#include "Engine.Native/EngineRuntimeInternal.h"
 
 #include <cstdio>
 #include <cstring>
@@ -255,27 +256,45 @@ struct EngineRuntime
 
 using State = EngineRuntime::State;
 
-extern "C" {
-
-int Engine_Run(const wchar_t* commandLine)
+namespace
 {
-	if (!commandLine)
-		return 1;
+	int RunRuntime(const wchar_t* pCommandLine)
+	{
+		if (!pCommandLine)
+			return 1;
 
-	std::unique_ptr<EngineRuntime, decltype(&Engine_Destroy)> runtime(Engine_Create(nullptr), Engine_Destroy);
-	if (!runtime || !Vsp::Application::ProcessArguments(commandLine, runtime->Config))
-		return 1;
+		std::unique_ptr<EngineRuntime, decltype(&Engine_Destroy)> runtime(Engine_Create(nullptr), Engine_Destroy);
+		if (!runtime || !Vsp::Application::ProcessArguments(pCommandLine, runtime->Config))
+			return 1;
 
-	runtime->Launched = true;
-	if (!Engine_Initialize(runtime.get()))
-		return 1;
+		runtime->Launched = true;
+		if (!Engine_Initialize(runtime.get()))
+			return 1;
 
 #if VSP_ENGINE_DEBUG
-	if (runtime->Config.bFatalExit)
-		Engine_SimulateFatalError(runtime.get(), "simulated fatal error from the launch command line");
+		if (runtime->Config.bFatalExit)
+			Engine_SimulateFatalError(runtime.get(), "simulated fatal error from the launch command line");
 #endif
-	while (Engine_Tick(runtime.get())) {}
-	return 0;
+		while (Engine_Tick(runtime.get())) {}
+		return 0;
+	}
+}
+
+extern "C" {
+
+int EngineMain(const char* cmdline)
+{
+	if (cmdline == nullptr)
+		return 1;
+
+	// The launcher passes the arguments after the executable as one UTF-8 command
+	// line. ProcessArguments skips argv[0], so prefix a program token to parse every
+	// token of the argument text. An executable token supplied by a caller stays
+	// compatible: it is an unrecognized argument and is ignored.
+	Vsp::String fullCommandLine("EngineMain ");
+	fullCommandLine += cmdline;
+	const auto wideCommandLine = fullCommandLine.ToWideText();
+	return RunRuntime(wideCommandLine.GetData());
 }
 
 EngineHandle Engine_Create(const EngineConfig* config)

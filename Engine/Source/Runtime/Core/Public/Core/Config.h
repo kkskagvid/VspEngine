@@ -3,7 +3,7 @@
 #include "Core/Core.h"
 #include "Core/String/String.h"
 #include "Core/Templates/ArrayList.h"
-#include "Core/Yaml/YamlValue.h"
+#include "Yaml/YamlValue.h"
 
 namespace Vsp
 {

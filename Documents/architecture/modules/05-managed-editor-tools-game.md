@@ -63,7 +63,8 @@ profiler, tests or game; the editor is reached only by assembly-name reflection 
 
 ### 3.1 Editor vs game hosting: same host, different manifest
 
-The launchers share their native code and pass only the Windows command line to `Engine_Run`.
+The launchers share their native code, parse the Windows command line into UTF-8 arguments and pass
+them to `EngineMain`.
 `EngineRuntime::ReadManifest` selects `editor.manifest` for `Launch_Editor.exe` and `game.manifest`
 for other executable names. Both lists start with `Engine.Managed.dll` and `Engine.Managed.UI.dll`.
 The runtime uses hostfxr to load the first assembly, then the managed bridge loads the remaining

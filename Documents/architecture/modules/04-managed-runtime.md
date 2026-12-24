@@ -52,8 +52,8 @@ Transform.cs:24-37). Managed code owns only its C# objects and graphics recordin
 ### 3.1 Startup (native drives every step)
 
 ```
-Launch_Game.exe -> Launch::LaunchEngine(commandLine)                                      [LaunchHost.cpp]
-  Engine_Run(commandLine)                                                                 [EngineRuntime.cpp]
+Launch_Game.exe -> Launch::LaunchEngine(commandLine)                                      [LaunchEngine.cpp]
+  EngineMain(cmdline)                                                                     [EngineRuntime.cpp]
     Engine_Initialize -> EngineRuntime::Start -> ReadManifest() loads game.manifest
     GameEngine::Initialize
       ScriptBackend::Initialize(runtimeconfig, dotnetRoot, Assemblies[0])                 [Engine.cpp:483-491]

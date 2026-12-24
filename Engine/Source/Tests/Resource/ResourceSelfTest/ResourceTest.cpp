@@ -5,8 +5,8 @@
 #include "Core/String/String.h"
 #include "Core/String/StringFormat.h"
 #include "Core/Logging/Log.h"
-#include "Core/Yaml/YamlReader.h"
-#include "Core/Yaml/YamlWriter.h"
+#include "Yaml/YamlReader.h"
+#include "Yaml/YamlWriter.h"
 #include "Resource/Resource.h"
 
 namespace Vsp

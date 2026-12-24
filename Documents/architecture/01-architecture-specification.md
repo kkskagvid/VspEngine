@@ -8,7 +8,7 @@
 
 ### 1.1 What the project is
 
-VspEngine is a Windows x64 game/editor runtime written in C++20. It is not a set of DLLs: the seven native runtime static libraries are aggregated with the host code into one shared image, Engine.Native.dll (Engine/Source/Runtime/Engine.Native/Engine.Native.vcxproj; the only DynamicLibrary target in the tree). Two thin executables, Launch_Game.exe and Launch_Editor.exe, are the process entries; they link no engine library (only user32/shell32/advapi32, Engine/Source/Launch/Launch_Game.vcxproj) and reach the runtime through an eight-function C ABI declared in Engine/Source/Runtime/Engine.Native/Public/Engine.Native/EngineHost.h:126-173.
+VspEngine is a Windows x64 game/editor runtime written in C++20. It is not a set of DLLs: the seven native runtime static libraries are aggregated with the host code into one shared image, Engine.Native.dll (Engine/Source/Runtime/Engine.Native/Engine.Native.vcxproj; the only DynamicLibrary target in the tree). Two thin executables, Launch_Game.exe and Launch_Editor.exe, are the process entries; they statically link Core for the shared UTF-8 command-line helpers (Engine/Source/Launch/Launch_Game.vcxproj), link no other engine library, and reach the runtime through EngineMain declared in Engine/Source/Runtime/Engine.Native/Public/Engine.Native/EngineRuntime.h.
 
 The runtime restructure that this revision records collapsed the former twelve native runtime modules into exactly seven: World became the scene subdirectory of Resource, Render and UI became Renderer, VulkanRHI became RHI's private backend, and Interop plus DotnetHost became ScriptBackend. The product was consolidated on top of that: the one native image is \`Runtime/Engine.Native\` (\`Engine.Native.dll\`), the two launchers live in \`Engine/Source/Launch\`, the editor in \`Engine/Source/Editor\`, and the build tool and the tests in \`Engine/Source/Programs\` and \`Engine/Source/Tests\`. The twelve-module layout is the pre-restructure baseline only.
 
@@ -112,14 +112,14 @@ The CMake description is dead text. There is no root CMakeLists.txt and no CMake
 | Physics | Core, Resource (build order only) |
 | ScriptBackend | Core, Resource, RHI, Renderer, Physics (build order only) |
 | Engine.Native.dll | all seven static libraries explicitly; /WHOLEARCHIVE:ScriptBackend.lib |
-| Launch_*.exe | Engine.Native.vcxproj as build order only; compiles against the POD header EngineHost.h |
+| Launch_*.exe | Core statically linked (explicit Core.lib); Engine.Native.vcxproj as build order only; compiles against EngineRuntime.h |
 
 ### 3.2 Layered dependency DAG
 
 The graph is nearly a layered DAG; edges that stay on the same layer are marked (*).
 
 ```
-L6  Launch_Game.exe / Launch_Editor.exe      no native link; LoadLibrary + 8-function C ABI only
+L6  Launch_Game.exe / Launch_Editor.exe      Core statically linked; LoadLibrary + EngineMain only
 L5  Engine.Native.dll  [Runtime/Engine.Native]    aggregates every layer below; /WHOLEARCHIVE ScriptBackend.lib
 L4  ScriptBackend                            the 472-export ABI + the .NET host + ScriptHost instance bridge
 L3  Renderer (*)                             GraphicsSystem + native UI
@@ -175,10 +175,11 @@ The run-time load order is not the static reference order: the manifest drives i
 
 ```
 wWinMain                                      Launch/Src/Windows/LaunchWindows.cpp
-  Launch::LaunchEngine(GetCommandLineW())     Launch/Src/LaunchHost.cpp
+  Launch::LaunchEngine(GetCommandLineW())     Launch/Src/LaunchEngine.cpp
     SetUnhandledExceptionFilter(LaunchCrashHandler)
-    LoadLibraryExW and GetProcAddress
-    Engine_Run(commandLine)                   Engine.Native/Src/EngineRuntime.cpp
+    CommandLineToArgvW -> UTF-8 argument text
+    LoadLibraryExW, GetProcAddress("EngineMain"), FreeLibrary
+    EngineMain(cmdline)                       Engine.Native/Src/EngineRuntime.cpp
       Engine_Create
       Application::ProcessArguments
       Engine_Initialize
@@ -191,7 +192,10 @@ wWinMain                                      Launch/Src/Windows/LaunchWindows.c
     FreeLibrary
 ```
 
-The launcher forwards the Windows command line and returns the runtime's exit code. The runtime reads the selected YAML manifest beside the executable, resolves the ordered `assemblies` list, sets up the working directory and drives the frame loop.
+The launcher parses the Windows command line into UTF-8 arguments (without the executable token),
+passes them to `EngineMain` and returns the runtime's exit code. The runtime reads the selected YAML
+manifest beside the executable, resolves the ordered `assemblies` list, sets up the working directory
+and drives the frame loop.
 
 ### 4.2 EngineHost_Initialize - the actual order
 
@@ -355,7 +359,7 @@ TickFrame returns false in three places: before the frame opens when the frame b
 ```
  NATIVE (Engine.Native.dll)                                    MANAGED (one AssemblyLoadContext)
  -----------------------                                    ----------------------------------
- Launch_*.exe --(8 EngineHost_* exports)--> Engine.Native.dll
+ Launch_*.exe --(EngineMain)--> Engine.Native.dll
  EngineHost_LoadAssembly --hostfxr--> manifest[0] = bootstrap assembly
                               <------ GetBridgeFunctionTable(void* table[12])
  ScriptBackend::LoadAssembly --slot 8------> ALC.LoadFromAssemblyPath(manifest[1..n])
@@ -381,11 +385,11 @@ The native side resolves exactly one managed function (the bootstrap method name
 
 The native side sizes the table from scripting.bridgeFunctionCount (12 in engine.yaml) and refuses fewer than 12; it verifies all twelve pointers are non-null (DotnetHost.cpp:167-222; BridgeFunctions.h:92-101). There is no slot-count negotiation, no version field and no shutdown slot. All entry points are [UnmanagedCallersOnly] statics; strings here are UTF-16 (assembly paths, script type names), and type names cross into fixed buffers (ScriptBackend.cpp:115-117).
 
-### 7.3 Managed -> native: 8 + 472 exports, 23 DllImport files
+### 7.3 Managed -> native: Vsp* exports, 23 DllImport files
 
 Engine.Native.dll exports exactly two symbol families:
 
-1. **8 EngineHost_* functions** (EngineHost.h:126-173) - Create, LoadAssembly, Initialize, Tick, RequestExit, SimulateFatalError, Shutdown and Destroy; only the two Launch executables call them; strings are UTF-8 caller-owned.
+1. **launcher entry point** - `EngineMain` (UTF-8 command-line arguments), declared in `EngineRuntime.h`. `EngineMain` owns the lifecycle; the former `Engine_Create`/`Engine_LoadAssembly`/`Engine_Initialize`/`Engine_Tick`/`Engine_RequestExit`/`Engine_SimulateFatalError`/`Engine_Shutdown`/`Engine_Destroy` functions are internal to `Engine.Native` and are not exported.
 2. **472 Vsp*_* C functions** across 16 export translation units in ScriptBackend/Src/CSharp/Exports, each defined with CSHARP_EXPORT = extern "C" __declspec(dllexport). Nothing inside the DLL references most of them, so ScriptBackend.lib is linked with /WHOLEARCHIVE (Engine.Native.vcxproj AdditionalOptions). RUNTIME_API is an empty macro, so no other family is exported.
 
 | Export TU | Count | Domain prefixes | Export TU | Count | Domain prefixes |

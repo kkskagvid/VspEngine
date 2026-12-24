@@ -4,7 +4,7 @@
 
 #include "Core/FileSystem.h"
 #include "Core/Logging/Log.h"
-#include "Core/Yaml/YamlWriter.h"
+#include "Yaml/YamlWriter.h"
 #include "Yaml/YamlScalar.h"
 
 namespace Vsp

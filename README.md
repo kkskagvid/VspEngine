@@ -49,7 +49,7 @@ A run consists of one launcher process, one native runtime image and a set of ma
 `Engine/Binaries/<Configuration>`:
 
 ```
-Launch_Game.exe / Launch_Editor.exe     (thin shell; links no engine code)
+Launch_Game.exe / Launch_Editor.exe     (thin shell; links Core statically, loads the runtime dynamically)
   -> LoadLibrary("Engine.Native.dll")  (the single native image)
        -> 7 static runtime libraries linked in
        -> embedded CoreCLR (nethost + hostfxr, private .NET 10 runtime)
@@ -59,22 +59,21 @@ Launch_Game.exe / Launch_Editor.exe     (thin shell; links no engine code)
             -> GameAssembly.dll          (game run)
 ```
 
-Two rules define the design. First, there is exactly one copy of every native global: all runtime modules are
-static libraries, so logging backends, allocators and the service registry are single instances inside
-`Engine.Native.dll`. Second, the launcher links nothing from the engine. Its only build-time dependency is the POD
-C ABI header of `Engine.Native.dll`, and it loads the library dynamically.
+Two rules define the design. First, the runtime image holds one copy of every engine global: the runtime modules
+are static libraries, so logging backends, allocators and the service registry are single instances inside
+`Engine.Native.dll`. Second, the launcher reaches the runtime only through the C ABI header
+`Engine.Native/EngineRuntime.h` and the dynamic `Engine.Native.dll`. It statically links `Core.lib` for the
+shared UTF-8 command-line helpers, but links no other engine module.
 
-Both launchers call `Engine_Run(commandLine)`. The runtime reads `editor.manifest` for
-`Launch_Editor.exe` (case-insensitive) and `game.manifest` for other executable names.
-It looks for the file beside the executable. The public header is `Engine.Native/EngineRuntime.h`.
+Both launchers parse the Windows command line, encode the arguments as UTF-8 and call
+`EngineMain(cmdline)`. The runtime reads `editor.manifest` for `Launch_Editor.exe`
+(case-insensitive) and `game.manifest` for other executable names. It looks for the file beside the
+executable. The public header is `Engine.Native/EngineRuntime.h`.
 
-The lifecycle API exports the `Engine_` names only. Update external symbol lookups and rebuild clients
-alongside the DLL. Engine services support one run per process, driven from the frame thread.
-
-Embedders can drive the loop themselves. Create an `EngineHandle` with `Engine_Create`, queue assemblies
-with `Engine_LoadAssembly`, then call `Engine_Initialize`. Call `Engine_Tick` once per frame until it
-returns false. Use `Engine_RequestExit` to request a stop and `Engine_Destroy` to release the handle.
-`Engine_Shutdown` is safe to repeat. `Engine_SimulateFatalError` is a diagnostic that terminates the process.
+The exported launcher surface is `EngineMain`. The engine lifecycle (`Engine_Create`, `Engine_LoadAssembly`,
+`Engine_Initialize`, `Engine_Tick`, `Engine_RequestExit`, `Engine_SimulateFatalError`, `Engine_Shutdown`,
+`Engine_Destroy`) lives in an internal header and is not exported from `Engine.Native.dll`; `EngineMain`
+drives it. Engine services support one run per process, driven from the frame thread.
 
 The run directory is flat: both launchers, `Engine.Native.dll` and its debug symbols, `HLSLCC.exe`, `BuildTool.exe`,
 the managed assemblies, `Launch.runtimeconfig.json`, both manifests, the private .NET runtime and the staged
@@ -84,16 +83,16 @@ content directories (`Resource`, `Config`, `Shaders`, `Builtin`, `Ui`, `Locales`
 ## Startup sequence
 
 1. `wWinMain` forwards the Windows command line to `Launch::LaunchEngine`.
-2. The launcher installs its exception filter, loads `Engine.Native.dll` and calls `Engine_Run`.
-3. `Engine_Run` creates the runtime and parses the arguments.
-4. `Engine_Initialize` reads the ordered assembly list from the selected manifest. Embedders supply
-   the list directly. The runtime sets up paths, logging, platforms, jobs and profiling, then starts
-   `GameEngine`.
+2. The launcher installs its exception filter, loads `Engine.Native.dll`, parses the command line
+   into the UTF-8 argument text (with the statically linked Core string helpers) and calls `EngineMain` with it.
+3. `EngineMain` creates the runtime and parses the arguments.
+4. `Engine_Initialize` reads the ordered assembly list from the selected manifest. The runtime sets up
+   paths, logging, platforms, jobs and profiling, then starts `GameEngine`.
 5. `GameEngine` sets up the clock, `MainWindow`, input and graphics. It starts the managed runtime
    with the first assembly, registers interop and loads the remaining assemblies.
 6. The engine creates script instances and calls `OnInit`. Each script gets `OnStart` before its first update.
-7. `Engine_Run` calls `Engine_Tick` until shutdown. The runtime notifies managed code, releases scripts and
-   graphics, then stops the managed runtime and engine services. `Engine_Run` destroys the handle before
+7. `EngineMain` calls `Engine_Tick` until shutdown. The runtime notifies managed code, releases scripts and
+   graphics, then stops the managed runtime and engine services. `EngineMain` destroys the handle before
    the launcher unloads the DLL.
 
 ## Frame architecture
@@ -172,7 +171,7 @@ Extension points are reflection-discovered rather than registered:
 `Runtime/Engine.Native` composes those seven archives into a runnable process: `Engine.Native.dll` is the one
 native image (the `Engine_*` C ABI, subsystem lifecycle, main window and frame driver) and links
 all seven archives explicitly with `/WHOLEARCHIVE:ScriptBackend.lib` so the P/Invoke-only exports survive linking.
-`Engine/Source/Launch` contains the two launchers that load the DLL and call `Engine_Run`.
+`Engine/Source/Launch` contains the two launchers that load the DLL and call `EngineMain`.
 
 `Engine/Source/Editor`, `Programs/BuildTool` and `Programs/HLSLCC` are the
 managed/editor/tooling programs. `Engine/Source/Tests/VspTests` holds the registered self-test suites.
@@ -384,7 +383,7 @@ The same revision removed dead surface that advertised behaviour the engine did 
 
 - One native shared library and one copy of every engine global; runtime modules are static libraries.
 - One native frame thread owns the engine services; cross-thread use is reported, not synchronized.
-- The launcher loads the runtime dynamically. `Engine_Run` owns the main loop.
+- The launcher loads the runtime dynamically. `EngineMain` owns the main loop.
 - The manifest entries are the only assembly-loading contract; the first entry is the managed bootstrap, and all
   assemblies share one load context.
 - Only POD data and opaque handles cross the native/managed boundary; failures are return codes, never exceptions.

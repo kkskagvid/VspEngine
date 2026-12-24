@@ -48,12 +48,12 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <PreprocessorDefinitions>_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(VspSourceRoot)Launch\Public;$(VspRuntimeRoot)Engine.Native\Public;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(VspSourceRoot)Launch\Public;$(VspRuntimeRoot)Engine.Native\Public;$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)Core\Internal;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <ImportLibrary>$(VspLibDir)$(TargetName).lib</ImportLibrary>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>user32.lib;shell32.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(VspLibDir)Core.lib;user32.lib;shell32.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <ResourceCompile>
       <AdditionalIncludeDirectories>$(ProjectDir)Resource;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -80,6 +80,12 @@
     <None Include="Config\Launch.runtimeconfig.json" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Runtime\Core\Core.vcxproj">
+      <Project>{39EB890A-96A4-1FCA-4255-BC8C17235E90}</Project>
+      <!-- Build ORDER only: Core.lib is named explicitly on the link line so the launcher
+           statically links exactly one Core copy. -->
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
     <ProjectReference Include="..\Runtime\Engine.Native\Engine.Native.vcxproj">
       <Project>{3D65E2D1-E30D-73AD-6CD9-FD2037D5FAFD}</Project>
       <!-- Build ORDER only: the link line is explicit, so a referenced library is not

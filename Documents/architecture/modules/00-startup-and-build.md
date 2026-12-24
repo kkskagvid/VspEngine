@@ -15,11 +15,11 @@ Deliberately left to other module documents: the graphics stack internals (Rende
 | Path | Role |
 |---|---|
 | `Engine/Source/Launch/Src/Windows/LaunchWindows.cpp` | Windows entry point and GPU selection exports. |
-| `Engine/Source/Launch/Src/LaunchHost.cpp` | Loads the DLL and calls `Engine_Run(commandLine)`. |
+| `Engine/Source/Launch/Src/LaunchEngine.cpp` | Loads the DLL, parses the command line and calls `EngineMain(cmdline)`. |
 | `Engine/Source/Launch/Public/Launch/LaunchHost.h` | Declares `Launch::LaunchEngine(commandLine)`. |
 | `Engine/Source/Launch/Manifests/{game,editor}.manifest` | YAML documents with an ordered `assemblies:` list. |
 | `Engine/Source/Launch/Config/Launch.runtimeconfig.json` | hostfxr runtime config: net10.0, Microsoft.NETCore.App 10.0.10, LatestPatch. |
-| `Engine/Source/Runtime/Engine.Native/Public/Engine.Native/EngineRuntime.h` | Native lifecycle API for launchers and embedders. |
+| `Engine/Source/Runtime/Engine.Native/Public/Engine.Native/EngineRuntime.h` | Public launcher API (`EngineMain`); the lifecycle is internal. |
 | `Engine/Source/Runtime/Engine.Native/Src/EngineRuntime.cpp` | Manifest selection, startup, frame loop and shutdown. |
 | `Engine/Source/Runtime/Engine.Native/Internal/Engine.Native/GameEngine.h` | Declares the game engine. |
 | `Engine/Source/Runtime/Engine.Native/Src/GameEngine.cpp` | Window, graphics, managed bootstrap and frame execution. |
@@ -39,11 +39,11 @@ Deliberately left to other module documents: the graphics stack internals (Rende
 ### 3.1 Process start to the first frame
 
 1. `wWinMain` passes `GetCommandLineW()` to `Launch::LaunchEngine`.
-2. The launcher installs the exception filter, loads `Engine.Native.dll` and calls `Engine_Run(commandLine)`.
-3. `Engine_Run` creates the runtime, parses the arguments and calls `Engine_Initialize`.
+2. The launcher installs the exception filter, loads `Engine.Native.dll`, parses the command line into UTF-8 arguments with the statically linked Core helpers and calls `EngineMain(cmdline)`.
+3. `EngineMain` creates the runtime, parses the arguments and calls `Engine_Initialize`.
 4. `EngineRuntime::ReadManifest` selects the assembly list from the running executable's file name and resolves its entries beside the executable.
 5. `EngineRuntime::Start` sets up the environment and services, then starts `GameEngine` with the ordered assembly list.
-6. `Engine_Run` calls `Engine_Tick` until the runtime stops, destroys the handle and returns the exit code. The launcher unloads the DLL.
+6. `EngineMain` calls `Engine_Tick` until the runtime stops, destroys the handle and returns the exit code. The launcher unloads the DLL.
 
 ### 3.2 Native initialization order (actual call sites)
 
@@ -94,20 +94,18 @@ Every stop condition funnels through `EngineHost_RequestExit` (`EngineHost.cpp:6
 ### 4.1 Engine runtime C API
 
 The public header is `Engine/Source/Runtime/Engine.Native/Public/Engine.Native/EngineRuntime.h`.
-Both launchers call `Launch::LaunchEngine(commandLine)`, which resolves `Engine_Run(commandLine)`
-in `Engine.Native.dll`. The runtime selects `editor.manifest` for `Launch_Editor.exe` (case-insensitive)
-and `game.manifest` for other executable names. It reads the manifest beside the executable,
-manages the `EngineRuntime` instance and runs the frame loop. `MainWindow` owns
-the platform window and dispatches its events.
+Both launchers call `Launch::LaunchEngine(commandLine)`, which parses the command line and resolves
+`EngineMain(cmdline)` in `Engine.Native.dll`. `EngineMain` owns the whole run: it creates the runtime,
+initializes, ticks and destroys it. The runtime selects `editor.manifest` for
+`Launch_Editor.exe` (case-insensitive) and `game.manifest` for other executable names. It reads the
+manifest beside the executable and runs the frame loop. `MainWindow` owns the platform window and
+dispatches its events.
 
-Embedders use `Engine_Create`, `Engine_LoadAssembly`, `Engine_Initialize`, `Engine_Tick`,
-`Engine_RequestExit`, `Engine_Shutdown` and `Engine_Destroy`. `Engine_SimulateFatalError` exercises
-fatal shutdown. Set `EngineConfig.structSize` to `sizeof(EngineConfig)`. The runtime rejects smaller
-structures and ignores extra bytes. The caller owns the input buffers.
-
-When migrating from the earlier API, replace the `EngineHost_` prefix with `Engine_` and use
-`EngineHandle`, `EngineConfig`, `EngineInputStep`, `EngineFrameCapture` and `EngineExitReason`.
-Update dynamic symbol lookups and rebuild clients together with the DLL.
+The lifecycle API (`Engine_Create`, `Engine_LoadAssembly`, `Engine_Initialize`, `Engine_Tick`,
+`Engine_RequestExit`, `Engine_SimulateFatalError`, `Engine_Shutdown`, `Engine_Destroy`) and its
+`EngineHandle`, `EngineConfig`, `EngineInputStep`, `EngineFrameCapture` and `EngineExitReason` types
+now live in `Internal/Engine.Native/EngineRuntimeInternal.h`. They are internal to `Engine.Native.dll`
+and are not exported; `EngineMain` drives the full run through them.
 
 ### 4.2 Interop C ABI (managed boundary)
 
@@ -260,7 +258,7 @@ Several findings below were recorded before the current C ABI revision. G-STARTU
 | `Launch.exe` | `Launch_Game.exe` and `Launch_Editor.exe` share the same launcher code. | `Launch_Game.vcxproj`, `Launch_Editor.vcxproj` |
 | `LaunchWindows` | `wWinMain` calls `Launch::LaunchEngine` with the command line. | `LaunchWindows.cpp` |
 | `PreInit / SetEnvironment` | The runtime selects the manifest by executable name and prepares the environment. | `EngineRuntime.cpp`, `Application.cpp` |
-| `LoadNativeLibrary / Engine.Native.dll` | `LaunchEngine` loads `Engine.Native.dll` and resolves `Engine_Run`. | `LaunchHost.cpp` |
+| `LoadNativeLibrary / Engine.Native.dll` | `LaunchEngine` loads `Engine.Native.dll` and resolves `EngineMain`. | `LaunchEngine.cpp` |
 | `Engine.Native.dll PreInit (InitProfiler, PreInitRender, PreInitPhysics)` | inside `EngineHost_Initialize`: profiler has an explicit init; renderer creation/init and physics policy are later (inside `GameEngine::Initialize` / lazy services); no render or physics pre-init | `EngineHost.cpp:404`; `Engine.cpp:444-456`; `PhysicsWorld.cpp:68-74` |
 | `LoadEngineManagedLibraryFromLibraryList` | The first assembly bootstraps the runtime and the managed bridge loads the remaining entries in order. | `EngineRuntime.cpp`, `GameEngine.cpp` |
 | managed library list | game: `Engine.Managed.dll`, `Engine.Managed.UI.dll`, `GameAssembly.dll`; editor: + `Engine.Managed.Profiler.dll`, `Editor.dll`. No `Engine.Managed.IMGUI.dll` and no `Engine.Managed.Physics.dll` (physics bindings live in `Engine.Managed`) | manifests; `Engine.Managed/NativeBridge.cs`; `Engine.Managed/Physics/*.cs` |

@@ -2,7 +2,7 @@
 
 #include <cstring>
 
-#include "Core/Yaml/YamlValue.h"
+#include "Yaml/YamlValue.h"
 #include "Yaml/YamlScalar.h"
 
 namespace Vsp

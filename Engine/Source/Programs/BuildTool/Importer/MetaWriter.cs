@@ -1,3 +1,4 @@
+using Vsp.Shared;
 namespace BuildTool;
 
 internal static class MetaWriter
