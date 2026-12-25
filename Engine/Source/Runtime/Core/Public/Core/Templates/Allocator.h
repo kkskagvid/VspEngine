@@ -7,6 +7,13 @@
 
 namespace Vsp
 {
+	// Raw memory for every allocator mechanism comes from this pluggable
+	// abstraction (Core/Memory/MemoryBackend.h); it is only forward-declared
+	// here, so no concrete or third-party allocator type enters the public
+	// allocator surface. An allocator captures the active backend when it is
+	// constructed and keeps it for its lifetime.
+	class IMemoryBackend;
+
 	namespace AllocatorDetail
 	{
 		// Small header prepended to every allocation. Free() reads it in O(1)
@@ -39,8 +46,9 @@ namespace Vsp
 	// Fixed-size-slot pool: every allocation has exactly the same payload size,
 	// so slots are recycled through an intrusive free list in O(1) and there is
 	// no external fragmentation at all. Memory comes from slabs carved out of
-	// contiguous OS allocations and grows on demand. Single-threaded; Free()
-	// performs no validation for speed.
+	// contiguous allocations obtained from the allocator's backing memory
+	// source and grows on demand. Single-threaded; Free() performs no
+	// validation for speed.
 	// -------------------------------------------------------------------------
 	class PoolAllocator
 	{
@@ -96,6 +104,7 @@ namespace Vsp
 		SizeType m_nSlotPayloadSize = 0;
 		SizeType m_nSlotSize = 0;
 		SizeType m_nLiveCount = 0;
+		IMemoryBackend* m_pMemoryBackend = nullptr;
 	};
 
 	// -------------------------------------------------------------------------
@@ -203,22 +212,31 @@ namespace Vsp
 		SizeType m_nInitialBlockSize = 0;
 		SizeType m_nLastBlockSize = 0;
 		SizeType m_nLiveCount = 0;
+		IMemoryBackend* m_pMemoryBackend = nullptr;
 	};
 
 	// -------------------------------------------------------------------------
 	// SystemAllocator
 	// -------------------------------------------------------------------------
-	// Straight to the operating system (_aligned_malloc/_aligned_free). Used
-	// for allocations too large to make sense inside a block; the OS manages
-	// their layout, so they are not guaranteed contiguous with anything else.
+	// Direct, independent allocations from the IMemoryBackend this instance
+	// captured (the same backend that supplies pool slabs and linear blocks).
+	// Used for allocations too large to make sense inside a block; each one
+	// stands alone, so they are not guaranteed contiguous with anything else.
 	// -------------------------------------------------------------------------
 	class SystemAllocator
 	{
 	public:
 		using SizeType = size_t;
 
-		SystemAllocator() {}
+		SystemAllocator();
 		~SystemAllocator() {}
+
+		// SystemAllocator owns a live count only; moving transfers that count
+		// so Allocator's move operations carry the complete backend state.
+		SystemAllocator(const SystemAllocator&) = delete;
+		SystemAllocator& operator=(const SystemAllocator&) = delete;
+		SystemAllocator(SystemAllocator&& Other) noexcept;
+		SystemAllocator& operator=(SystemAllocator&& Other) noexcept;
 
 		void* Allocate(SizeType nSizeInBytes);
 		void Free(void* pPayload);
@@ -227,6 +245,7 @@ namespace Vsp
 
 	private:
 		SizeType m_nLiveCount = 0;
+		IMemoryBackend* m_pMemoryBackend = nullptr;
 	};
 
 	// -------------------------------------------------------------------------
@@ -240,7 +259,8 @@ namespace Vsp
 	//   - payload <= linear limit      -> LinearAllocator (O(1) bump over a
 	//     chain of contiguous blocks; LIFO reclaim keeps scratch usage
 	//     fragmentation-free)
-	//   - everything larger            -> SystemAllocator (the OS decides)
+	//   - everything larger            -> SystemAllocator (direct, independent
+	//     allocations whose layout is not guaranteed to be contiguous)
 	//
 	// Every allocation is preceded by a small 16-byte header, so Free() finds
 	// the owning backend in O(1) - no search, no size tables on the free path.

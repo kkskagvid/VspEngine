@@ -8,9 +8,9 @@ using AutoTest.Core.Steps;
 namespace AutoTest.VspChecks;
 
 /// <summary>
-/// Port of Enable-VulkanValidationWhenAvailable from the old Acceptance helpers: finds the Khronos validation
-/// layer manifest (VULKAN_SDK, the repository third-party folder, C:\VulkanSDK\*) and puts its directory into
-/// the VK_LAYER_PATH environment variable so every later child process of this AutoTest run sees it.
+/// Ported from Enable-VulkanValidationWhenAvailable in the removed legacy Acceptance helpers script: finds the
+/// Khronos validation layer manifest (VULKAN_SDK, the repository third-party folder, C:\VulkanSDK\*) and puts its
+/// directory into the VK_LAYER_PATH environment variable so every later child process of this AutoTest run sees it.
 /// </summary>
 public sealed class VulkanValidationStepHandler : StepHandlerBase
 {

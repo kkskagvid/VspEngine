@@ -13,8 +13,8 @@ namespace VspTests
 	///
 	/// THE ROADMAP'S ITEM 2 IS TWO FACTS: BuildTool compiles shaders, and the
 	/// editor recompiles them when the scene changes or a game is playtested. The
-	/// first fact is the build tool's own acceptance run (RunAcceptance.BuildTool.ps1,
-	/// which really runs the compiler); what is checked HERE is the editor's half,
+	/// first fact is the build tool's own acceptance run (the AutoTest buildtool
+	/// stage, which really runs the compiler); what is checked HERE is the editor's half,
 	/// headlessly - because it is the half that decides WHEN a build happens:
 	///
 	///   * a scene's SIGNATURE changes when the scene changes and stays the same when

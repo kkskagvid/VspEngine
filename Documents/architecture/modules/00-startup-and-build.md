@@ -1,6 +1,16 @@
 # 00 - Startup, Hosting, Script Backend, Interop and Build Contract (as-is)
 
 > Earlier source paths and line references below describe the original review. For the current launcher API, see section 4.1 and the repository README.
+>
+> **Current-state note (verification):** the legacy verification scripts recorded in this snapshot -
+> `Engine/Tools/Build/VerifyVisualStudioBuild.ps1`, `Engine/Tools/Build/VerifyInteropSurface.ps1` and
+> `Engine/Tools/Acceptance/*.ps1` - have been removed, and the `VerifyInteropSurface` MSBuild target in
+> `Engine.Native.vcxproj` is gone. AutoTest (`Engine/Source/Programs/AutoTest`) is now the single build/staging and
+> acceptance verification entry point: the `build` stage's `build.solution` (MSBuild `-restore -m:1`),
+> `build.stage-artifacts` (`vsp_staged_run_dir_assert`), `build.interop-surface` (`vsp_interop_surface_assert`) and
+> `build.verify-smoke` replace the old `VerifyVisualStudioBuild.ps1` gate, and `build.interop-surface` replaces
+> `VerifyInteropSurface.ps1`. The build-time helpers `Engine/Tools/Build/StageRuntime.ps1` and
+> `Engine/Tools/Build/CompileShaders.ps1` remain. The script references below are period evidence, not current commands.
 
 ## 1. Scope and boundaries
 
@@ -164,7 +174,7 @@ The reproducible build is Visual Studio + MSBuild:
 - `VspEngine.slnx` is the solution (x64 only); it lists 12 first-party native project entries and 8 managed projects with explicit `BuildDependency` edges in the `/Runtime/`, `/Programs/`, `/Tests/` and `/Game/` folders. `/Runtime/` holds the seven native static libraries, the `Engine.Native.dll` image and the three managed runtime assemblies.
 - Every native `.vcxproj` imports `MSBuild/VspEngine.props` by relative path (e.g. `Launch_Game.vcxproj:60,64`, `Engine.Native.vcxproj:60,64`). The props file is the single contract: repository layout (`VspEngine.props:50-80`), run directory `Engine/Binaries/<Configuration>/` (61), static-library directory `Engine/Intermediate/Object/<Configuration>_<Platform>/lib/` (78-79), per-configuration third-party libs (90-100), output split (111-115), compiler contract (C++20/C11, /utf-8, /permissive-, W3, /MD or /MDd, no PCH, UNICODE, 129-158), and Debug/Release optimization+CRT (164-193).
 - Toolset is named per project: `PlatformToolset v145`, `VCProjectVersion 18.0`, Windows SDK 10.0 (`Launch_Game.vcxproj:31,43,49`; same pattern in every project).
-- `Engine/Tools/Build/VerifyVisualStudioBuild.ps1` is the de-facto build entry: it locates MSBuild (vswhere, then `buildTool.msbuildRelativePaths` from `VspPaths.yaml:86-...`, then `$env:MSBUILD`, `VerifyVisualStudioBuild.ps1:242-350`), builds with `<solution> -restore -m:1 -p:Configuration=<cfg> -p:Platform=x64` (`~440-465`), then asserts the run-directory artifact list (511-535) and can smoke-run `Launch_Game.exe` (609-655).
+- `Engine/Tools/Build/VerifyVisualStudioBuild.ps1` was the de-facto build entry (script since removed; replaced by the AutoTest `build` stage: `build.solution`, `build.stage-artifacts`, `build.interop-surface`, `build.verify-smoke`): it located MSBuild (vswhere, then `buildTool.msbuildRelativePaths` from `VspPaths.yaml:86-...`, then `$env:MSBUILD`, `VerifyVisualStudioBuild.ps1:242-350`), built with `<solution> -restore -m:1 -p:Configuration=<cfg> -p:Platform=x64` (`~440-465`), then asserted the run-directory artifact list (511-535) and could smoke-run `Launch_Game.exe` (609-655).
 - `VspEngine.slnx` declares the managed assemblies as build dependencies of the Launch projects and of `Engine.Managed` on `HLSLCC` (`VspEngine.slnx:45-58`), so one MSBuild invocation produces native + managed + shader-compiler outputs.
 
 ### 6.2 Native targets and output artifacts

@@ -5,7 +5,7 @@
 
 #include "NativeTestDeclarations.h"
 #include "Core/Application.h"
-#include "Physics/PhysicsWorld.h"
+#include "Physics/PhysicsSystem.h"
 
 namespace
 {
@@ -60,7 +60,7 @@ int main()
 	}
 #endif
 
-	Vsp::PhysicsWorld::Get().SetSolverIterationCount(8);
+	Vsp::PhysicsSystem::Get().SetSolverIterationCount(8);
 
 	RunOne("Resource", Vsp::RunResourceSelfTest, nFailedCheckCount);
 	RunOne("ShaderBindings", Vsp::RunShaderBindingsSelfTest, nFailedCheckCount);

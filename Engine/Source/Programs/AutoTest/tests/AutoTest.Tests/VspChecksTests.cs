@@ -9,7 +9,7 @@ internal static class VspChecksTests
 {
     public static IEnumerable<TestEntry> All()
     {
-        yield return new("vsp extension loads its built assembly and registers five handler kinds", ExtensionRegistersHandlers);
+        yield return new("vsp extension loads its built assembly and registers eight handler kinds", ExtensionRegistersHandlers);
         yield return new("vsp_shot_assert decodes 24-bit bottom-up and 32-bit top-down BMPs and verifies the sky swap", ShotAssertPasses);
         yield return new("vsp_shot_assert fails blank captures, missing frames and configured paths", ShotAssertFailures);
         yield return new("vsp_shot_assert rejects non-BMP and compressed BMP input", ShotAssertRejectsUndecodableBmp);
@@ -20,6 +20,13 @@ internal static class VspChecksTests
         yield return new("vsp_container_patch reports missing targets, non-VSFO input and an invalid target", ContainerPatchFailures);
         yield return new("vsp_enable_vulkan_validation exposes a staged validation layer through VK_LAYER_PATH", VulkanValidationFindsLayer);
         yield return new("vsp_shader_verify reports staged-compiler prerequisites before running tools", ShaderVerifyPrerequisites);
+        yield return new("vsp_staged_run_dir_assert accepts complete Debug and Release run directories", StagedRunDirPasses);
+        yield return new("vsp_staged_run_dir_assert reports missing artifacts and a stale lib directory", StagedRunDirFailures);
+        yield return new("vsp_staged_run_dir_assert accepts a Portable-backend run directory without tbbmalloc", StagedRunDirPortablePasses);
+        yield return new("vsp_interop_surface_assert matches native exports to managed P/Invokes by name and arity", InteropSurfacePasses);
+        yield return new("vsp_interop_surface_assert reports unbound, dead and arity-mismatched declarations", InteropSurfaceFailures);
+        yield return new("vsp_msbuild rejects a missing solution without launching MSBuild", MsBuildMissingSolution);
+        yield return new("vsp_msbuild reports a clear failure when MSBuild cannot be started", MsBuildStartFailure);
     }
 
     private static string VspChecksPluginPath()
@@ -42,10 +49,10 @@ internal static class VspChecksTests
         ExtensionRegistry registry = BuiltInComponents.CreateRegistry();
         int builtInCount = registry.HandlerKinds.Count;
         PluginLoader.LoadForPlan(plan, registry);
-        string[] kinds = ["vsp_shot_assert", "vsp_game_behaviour_assert", "vsp_shader_verify", "vsp_container_patch", "vsp_enable_vulkan_validation"];
+        string[] kinds = ["vsp_shot_assert", "vsp_game_behaviour_assert", "vsp_shader_verify", "vsp_container_patch", "vsp_enable_vulkan_validation", "vsp_msbuild", "vsp_staged_run_dir_assert", "vsp_interop_surface_assert"];
         foreach (string kind in kinds)
             AssertEx.True(registry.HandlerKinds.Contains(kind, StringComparer.Ordinal), "the extension registered " + kind);
-        AssertEx.Equal(builtInCount + kinds.Length, registry.HandlerKinds.Count, "the extension adds exactly its five VspChecks handlers");
+        AssertEx.Equal(builtInCount + kinds.Length, registry.HandlerKinds.Count, "the extension adds exactly its eight VspChecks handlers");
     }
 
     // ---- BMP fixtures: a synthetic "good" frame (blue sky, grey top-lit cube, blue interface panel) ----
@@ -509,5 +516,315 @@ internal static class VspChecksTests
         AssertEx.Equal(3, bareStep.FailedChecks.Count(), "the missing directory, runtimeconfig and compiler are all reported");
         AssertEx.Equal("the shader directory exists next to the executable", bareStep.FailedChecks.ElementAt(0).Name);
         AssertEx.Equal("the run directory carries Launch.runtimeconfig.json", bareStep.FailedChecks.ElementAt(1).Name);
+    }
+
+    // ---- staged run directory artifact table (port of VerifyVisualStudioBuild.ps1's stage half) ----
+
+    private static readonly string[] StagedBaseFiles =
+    {
+        "Engine.Native.dll",
+        "Launch_Game.exe",
+        "Launch_Editor.exe",
+        "HLSLCC.exe",
+        "BuildTool.exe",
+        "Engine.Managed.dll",
+        "Engine.Managed.UI.dll",
+        "Engine.Managed.Profiler.dll",
+        "Editor.dll",
+        "GameAssembly.dll",
+        "Launch.runtimeconfig.json",
+        "game.manifest",
+        "editor.manifest",
+        "BuildTool.dll",
+        "BuildTool.runtimeconfig.json",
+        "Shaders/SceneView.vsfo",
+        "Shaders/UiQuad.vsfo",
+        "Shaders/LitCube.vsfo",
+    };
+
+    private static readonly string[] StagedDirectories = { "Shaders", "Assets", "Project", "Locales", "Ui", "Builtin" };
+
+    private static void CreateStagedRunDir(TempWorkspace workspace, string relativeRunDir, string configuration)
+    {
+        foreach (string file in StagedBaseFiles)
+            workspace.Write(relativeRunDir + "/" + file, "staged " + file);
+        workspace.Write(relativeRunDir + "/" + (configuration == "Debug" ? "tbbmalloc_debug.dll" : "tbbmalloc.dll"), "staged allocator");
+        foreach (string directory in StagedDirectories)
+            Directory.CreateDirectory(workspace.PathOf(relativeRunDir + "/" + directory));
+    }
+
+    private static async Task StagedRunDirPasses()
+    {
+        using var workspace = new TempWorkspace();
+        CreateStagedRunDir(workspace, "run", "Debug");
+        string debugToml = VspToml("[[cases]]\nid = \"staged-debug\"\n[[cases.steps]]\nid = \"artifacts\"\nuses = \"vsp_staged_run_dir_assert\"\nrun_dir = \"run\"\n");
+        var debug = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, debugToml, "debug.toml"), reports: false);
+        AssertEx.Equal(0, debug.Result.ExitCode, debug.ConsoleText);
+        StepResult debugStep = TestSupport.OnlyStep(debug);
+        AssertEx.True(debugStep.Passed, "the complete Debug run directory passes");
+        AssertEx.Equal(26, debugStep.Checks.Count, "19 files, 6 directories and the stale-lib check");
+        AssertEx.True(debugStep.Checks.All(check => check.Passed), "every staged artifact check passes");
+        AssertEx.Equal(19, debugStep.Data["files_required"]);
+        AssertEx.Equal(19, debugStep.Data["files_present"]);
+        AssertEx.Equal(6, debugStep.Data["directories_required"]);
+        AssertEx.Equal(6, debugStep.Data["directories_present"]);
+        AssertEx.Equal("tbbmalloc_debug.dll", debugStep.Data["tbbmalloc_dll"]);
+        AssertEx.Equal(false, debugStep.Data["stale_library_directory"]);
+        AssertEx.Equal(0, ((IReadOnlyList<object?>)debugStep.Data["missing"]!).Count);
+        AssertEx.Contains("25/25 required artifacts present", debugStep.Summary);
+        AssertEx.Contains("19/19 files", debugStep.Summary);
+        string debugReport = (string)debugStep.Data["report"]!;
+        AssertEx.True(File.Exists(debugReport), "the staged-run-dir report is written");
+        AssertEx.Contains("Staged run directory OK", File.ReadAllText(debugReport));
+        AssertEx.Contains("Files: 19/19 present", File.ReadAllText(debugReport));
+
+        CreateStagedRunDir(workspace, "run-release", "Release");
+        string releaseToml = VspToml("[[cases]]\nid = \"staged-release\"\n[[cases.steps]]\nid = \"artifacts\"\nuses = \"vsp_staged_run_dir_assert\"\nrun_dir = \"run-release\"\nconfiguration = \"Release\"\n");
+        var release = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, releaseToml, "release.toml"), reports: false);
+        AssertEx.Equal(0, release.Result.ExitCode, release.ConsoleText);
+        StepResult releaseStep = TestSupport.OnlyStep(release);
+        AssertEx.True(releaseStep.Passed, "the complete Release run directory passes");
+        AssertEx.Equal("tbbmalloc.dll", releaseStep.Data["tbbmalloc_dll"], "Release selects tbbmalloc.dll, not the debug allocator");
+        AssertEx.True(releaseStep.Checks.Any(check => check.Name == "staged file exists: tbbmalloc.dll" && check.Passed), "the Release allocator is checked");
+        AssertEx.False(releaseStep.Checks.Any(check => check.Name.Contains("tbbmalloc_debug.dll", StringComparison.Ordinal)), "the Debug allocator is not required for Release");
+    }
+
+    private static async Task StagedRunDirFailures()
+    {
+        using var workspace = new TempWorkspace();
+        CreateStagedRunDir(workspace, "run", "Debug");
+        File.Delete(workspace.PathOf("run/Shaders/UiQuad.vsfo"));
+        File.Delete(workspace.PathOf("run/tbbmalloc_debug.dll"));
+        workspace.Write("run/tbbmalloc.dll", "the Release allocator does not satisfy a Debug run");
+        Directory.Delete(workspace.PathOf("run/Locales"), recursive: true);
+
+        string toml = VspToml("[[cases]]\nid = \"staged-missing\"\n[[cases.steps]]\nid = \"artifacts\"\nuses = \"vsp_staged_run_dir_assert\"\nrun_dir = \"run\"\n");
+        var missingRun = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, toml, "missing.toml"), reports: false);
+        AssertEx.Equal(1, missingRun.Result.ExitCode);
+        StepResult missingStep = TestSupport.OnlyStep(missingRun);
+        AssertEx.Equal(StepFailureKind.Assertion, missingStep.FailureKind);
+        AssertEx.Equal(26, missingStep.Checks.Count, "all artifact checks are still reported");
+        AssertEx.Equal(3, missingStep.FailedChecks.Count());
+        AssertEx.Equal("staged file exists: Shaders/UiQuad.vsfo", missingStep.FailedChecks.ElementAt(0).Name);
+        AssertEx.Equal("staged file exists: tbbmalloc_debug.dll", missingStep.FailedChecks.ElementAt(1).Name);
+        AssertEx.Equal("staged directory exists: Locales", missingStep.FailedChecks.ElementAt(2).Name);
+        AssertEx.Equal(19, missingStep.Data["files_required"]);
+        AssertEx.Equal(17, missingStep.Data["files_present"]);
+        AssertEx.Equal(6, missingStep.Data["directories_required"]);
+        AssertEx.Equal(5, missingStep.Data["directories_present"]);
+        AssertEx.Equal("tbbmalloc_debug.dll", missingStep.Data["tbbmalloc_dll"]);
+        AssertEx.Equal(false, missingStep.Data["stale_library_directory"]);
+        var missing = (IReadOnlyList<object?>)missingStep.Data["missing"]!;
+        AssertEx.Equal(3, missing.Count);
+        AssertEx.Equal("Shaders/UiQuad.vsfo", (string)missing[0]!);
+        AssertEx.Equal("tbbmalloc_debug.dll", (string)missing[1]!);
+        AssertEx.Equal("Locales/", (string)missing[2]!);
+        string missingReport = File.ReadAllText((string)missingStep.Data["report"]!);
+        AssertEx.Contains("Staged run directory check FAILED", missingReport);
+        AssertEx.Contains("Missing: Shaders/UiQuad.vsfo, tbbmalloc_debug.dll, Locales/", missingReport);
+
+        workspace.Write("run/Shaders/UiQuad.vsfo", "staged");
+        workspace.Write("run/tbbmalloc_debug.dll", "staged");
+        Directory.CreateDirectory(workspace.PathOf("run/Locales"));
+        Directory.CreateDirectory(workspace.PathOf("run/lib"));
+        string staleToml = VspToml("[[cases]]\nid = \"staged-stale\"\n[[cases.steps]]\nid = \"artifacts\"\nuses = \"vsp_staged_run_dir_assert\"\nrun_dir = \"run\"\n");
+        var staleRun = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, staleToml, "stale.toml"), reports: false);
+        AssertEx.Equal(1, staleRun.Result.ExitCode);
+        StepResult staleStep = TestSupport.OnlyStep(staleRun);
+        AssertEx.Equal(StepFailureKind.Assertion, staleStep.FailureKind);
+        AssertEx.Equal(26, staleStep.Checks.Count);
+        AssertEx.Equal("no stale static-library directory (lib/)", staleStep.FailedChecks.Single().Name);
+        AssertEx.Contains("stale static-library directory", staleStep.FailedChecks.Single().Message!);
+        AssertEx.Equal(true, staleStep.Data["stale_library_directory"]);
+        AssertEx.Equal(19, staleStep.Data["files_present"]);
+        AssertEx.Equal(6, staleStep.Data["directories_present"]);
+        AssertEx.Equal(0, ((IReadOnlyList<object?>)staleStep.Data["missing"]!).Count);
+        AssertEx.True(File.ReadAllText((string)staleStep.Data["report"]!).Contains("STALE static-library directory", StringComparison.Ordinal), "the report calls out the stale lib/ directory");
+    }
+
+    private static async Task StagedRunDirPortablePasses()
+    {
+        using var workspace = new TempWorkspace();
+        CreateStagedRunDir(workspace, "run-portable", "Debug");
+        File.Delete(workspace.PathOf("run-portable/tbbmalloc_debug.dll"));
+        string toml = VspToml("[[cases]]\nid = \"staged-portable\"\n[[cases.steps]]\nid = \"artifacts\"\nuses = \"vsp_staged_run_dir_assert\"\nrun_dir = \"run-portable\"\nmemory_backend = \"Portable\"\n");
+        var run = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, toml, "portable.toml"), reports: false);
+        AssertEx.Equal(0, run.Result.ExitCode, run.ConsoleText);
+        StepResult step = TestSupport.OnlyStep(run);
+        AssertEx.True(step.Passed, "a Portable run directory without tbbmalloc passes");
+        AssertEx.Equal(25, step.Checks.Count, "18 files, 6 directories and the stale-lib check");
+        AssertEx.True(step.Checks.All(check => check.Passed), "every staged artifact check passes");
+        AssertEx.Equal(18, step.Data["files_required"]);
+        AssertEx.Equal(18, step.Data["files_present"]);
+        AssertEx.Equal("Portable", step.Data["memory_backend"]);
+        AssertEx.Equal("", step.Data["tbbmalloc_dll"]);
+        AssertEx.Equal(false, step.Data["tbbmalloc_required"]);
+        AssertEx.False(step.Checks.Any(check => check.Name.Contains("tbbmalloc", StringComparison.OrdinalIgnoreCase)), "no tbbmalloc check is emitted for Portable");
+        AssertEx.Contains("24/24 required artifacts present", step.Summary);
+        AssertEx.Contains("18/18 files", step.Summary);
+        string report = File.ReadAllText((string)step.Data["report"]!);
+        AssertEx.Contains("Memory backend: Portable", report);
+        AssertEx.False(report.Contains("TBBMalloc DLL:", StringComparison.Ordinal), "the portable report does not name a tbbmalloc DLL");
+    }
+
+    // ---- interop surface: native CSHARP_EXPORT <-> managed [DllImport] (port of VerifyInteropSurface.ps1) ----
+
+    // The interop scanner reads every .cs file under Engine/Source/Programs (including this test file) textually.
+    // Split the attribute token here so these fixture literals never look like real P/Invoke declarations.
+    private static string DllImportLine(string arguments, string declaration)
+        => "    [Dll" + "Import(" + arguments + ")] " + declaration + "\n";
+
+    private static async Task InteropSurfacePasses()
+    {
+        using var workspace = new TempWorkspace();
+        workspace.Write("repo/Engine/Source/Runtime/ScriptBackend/Src/CSharp/Exports/Exports.cpp",
+            "extern \"C\" {\n"
+            + "CSHARP_EXPORT void VspAlpha(int a, float b);\n"
+            + "CSHARP_EXPORT int VspBeta(void);\n"
+            + "CSHARP_EXPORT void VspGamma(const char* name, int count);\n"
+            + "CSHARP_EXPORT void VspDelta(int callback, int value);\n"
+            + "CSHARP_EXPORT void VspEpsilon(\n    const char* name,\n    int a,\n    int b);\n"
+            + "}\n");
+        workspace.Write("repo/Engine/Source/Runtime/Managed/Engine.Managed/Interop/NativeMethods.cs",
+            "using System;\nusing System.Runtime.InteropServices;\n\n"
+            + "internal static class NativeMethods\n{\n"
+            + DllImportLine("\"Engine.Native\", CallingConvention = CallingConvention.Cdecl", "internal static extern void VspAlpha(int a, float b);")
+            + "\n"
+            + DllImportLine("\"Engine.Native\"", "internal static extern int VspBeta();")
+            + "\n"
+            + DllImportLine("\"Engine.Native\", EntryPoint = \"VspGamma\", CallingConvention = CallingConvention.Cdecl", "internal static extern void Gamma(string name, int count);")
+            + "\n"
+            + DllImportLine("\"Engine.Native\"", "internal static extern void VspDelta(Action<int, string> callback, int value);")
+            + "\n"
+            + DllImportLine("\"Engine.Native\"", "internal static extern void VspEpsilon(string name, int a, int b);")
+            + "\n"
+            + DllImportLine("\"kernel32.dll\"", "internal static extern uint GetACP();")
+            + "}\n");
+        // Files under obj/ and bin/ are generated copies and must never be scanned, even when they name a Vsp export.
+        workspace.Write("repo/Engine/Source/Runtime/Managed/Engine.Managed/obj/Generated.cs",
+            DllImportLine("\"Engine.Native\"", "internal static extern void VspGhost();"));
+        workspace.Write("repo/Engine/Source/Runtime/Managed/Engine.Managed/bin/Debug/Copy.cs",
+            DllImportLine("\"Engine.Native\"", "internal static extern void VspGhost2();"));
+        // Assembly/ is one of the scanned managed roots and may repeat a declaration.
+        workspace.Write("repo/Assembly/Program.cs",
+            DllImportLine("\"Engine.Native\"", "internal static extern void VspAlpha(int a, float b);"));
+
+        string toml = VspToml("[[cases]]\nid = \"interop\"\n[[cases.steps]]\nid = \"surface\"\nuses = \"vsp_interop_surface_assert\"\nrepository_root = \"repo\"\n");
+        var observation = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, toml), reports: false);
+        AssertEx.Equal(0, observation.Result.ExitCode, observation.ConsoleText);
+        StepResult step = TestSupport.OnlyStep(observation);
+        AssertEx.True(step.Passed, "the matching interop surface passes");
+        AssertEx.Equal(5, step.Data["native_count"]);
+        AssertEx.Equal(5, step.Data["managed_count"]);
+        AssertEx.Equal(0, step.Data["error_count"]);
+        AssertEx.Equal(1, step.Checks.Count, "a passing surface reports the single summary check");
+        AssertEx.True(step.Checks.Single().Passed, "the summary check passes");
+        string report = Path.Combine(observation.Result.Cases[0].ArtifactDirectory, "surface.interop-surface.txt");
+        AssertEx.True(File.Exists(report), "the interop report is written");
+        string content = File.ReadAllText(report);
+        AssertEx.Contains("Interop surface: 5 native export(s), 5 managed P/Invoke(s).", content);
+        AssertEx.Contains("Interop surface OK", content);
+        AssertEx.NotContains("VspGhost", content);
+    }
+
+    private static async Task InteropSurfaceFailures()
+    {
+        using var workspace = new TempWorkspace();
+        workspace.Write("repo/Engine/Source/Runtime/ScriptBackend/Native.cpp",
+            "CSHARP_EXPORT void VspAlpha(int a, float b);\n"
+            + "CSHARP_EXPORT void VspMissingBinding(int a);\n"
+            + "CSHARP_EXPORT void VspSameShape(int a);\n");
+        workspace.Write("repo/Engine/Source/Editor/Interop.cs",
+            DllImportLine("\"Engine.Native\"", "internal static extern void VspAlpha(int a);")
+            + DllImportLine("\"Engine.Native\"", "internal static extern void VspDeadBinding(int a);")
+            + DllImportLine("\"Engine.Native\"", "internal static extern void VspSameShape(int a);"));
+
+        string toml = VspToml("[[cases]]\nid = \"interop-broken\"\n[[cases.steps]]\nid = \"surface\"\nuses = \"vsp_interop_surface_assert\"\nrepository_root = \"repo\"\n");
+        var observation = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, toml), reports: false);
+        AssertEx.Equal(1, observation.Result.ExitCode);
+        StepResult step = TestSupport.OnlyStep(observation);
+        AssertEx.Equal(StepFailureKind.Assertion, step.FailureKind);
+        AssertEx.Equal(3, step.Data["native_count"]);
+        AssertEx.Equal(3, step.Data["managed_count"]);
+        AssertEx.Equal(3, step.Data["error_count"]);
+        AssertEx.Equal(4, step.Checks.Count, "the summary check plus one failed check per error");
+        AssertEx.False(step.Checks[0].Passed, "the summary check fails with the surface");
+        AssertEx.Equal(4, step.FailedChecks.Count(), "the summary check and the three error checks are all failed");
+        string[] failed = step.Checks.Skip(1).Select(check => check.Name).ToArray();
+        AssertEx.Equal(3, failed.Length);
+        AssertEx.Equal("native export has no managed P/Invoke: VspMissingBinding (arity 1, Native.cpp)", failed[0]);
+        AssertEx.Equal("managed P/Invoke has no native export: VspDeadBinding (Interop.cs)", failed[1]);
+        AssertEx.Equal("arity mismatch: VspAlpha native=2 managed=1 (Interop.cs)", failed[2]);
+        string report = Path.Combine(observation.Result.Cases[0].ArtifactDirectory, "surface.interop-surface.txt");
+        AssertEx.True(File.Exists(report), "the failing interop report is written");
+        string content = File.ReadAllText(report);
+        AssertEx.Contains("Interop surface check FAILED with 3 error(s):", content);
+        AssertEx.Contains("  native export has no managed P/Invoke: VspMissingBinding", content);
+        AssertEx.Contains("  arity mismatch: VspAlpha native=2 managed=1 (Interop.cs)", content);
+    }
+
+    // ---- MSBuild step: failure paths only; unit tests never start a real solution build ----
+
+    private static async Task MsBuildMissingSolution()
+    {
+        using var workspace = new TempWorkspace();
+        string fakeMsBuild = workspace.Write("fake-msbuild/MSBuild.exe", "not a real executable");
+        string? previous = Environment.GetEnvironmentVariable("MSBUILD");
+        try
+        {
+            Environment.SetEnvironmentVariable("MSBUILD", fakeMsBuild);
+            string toml = VspToml("[[cases]]\nid = \"build\"\n[[cases.steps]]\nid = \"msbuild\"\nuses = \"vsp_msbuild\"\nrepository_root = \".\"\n");
+            var observation = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, toml), reports: false);
+            AssertEx.Equal(1, observation.Result.ExitCode, observation.ConsoleText);
+            StepResult step = TestSupport.OnlyStep(observation);
+            AssertEx.Equal(StepFailureKind.Assertion, step.FailureKind);
+            AssertEx.Equal(2, step.Checks.Count, "MSBuild was found and only the missing solution check failed");
+            AssertEx.Equal("MSBuild found", step.Checks[0].Name);
+            AssertEx.True(step.Checks[0].Passed, "the MSBUILD override resolves the fake MSBuild.exe");
+            AssertEx.Equal("solution exists", step.FailedChecks.Single().Name);
+            AssertEx.Contains("VspEngine.slnx does not exist", step.FailedChecks.Single().Message!);
+            AssertEx.Equal(workspace.PathOf("fake-msbuild/MSBuild.exe"), step.Data["msbuild"]);
+            AssertEx.Equal("MSBUILD environment variable", step.Data["msbuild_source"]);
+            AssertEx.True(step.Data["exit_code"] is null, "no MSBuild process was started");
+            AssertEx.Equal(0L, step.Data["duration_ms"]);
+            AssertEx.Equal(0, step.Data["warning_count"]);
+            AssertEx.Equal(0, step.Data["error_count"]);
+            AssertEx.Equal(string.Empty, step.Data["stdout"]);
+            AssertEx.Equal(string.Empty, step.Data["stderr"]);
+            string transcript = (string)step.Data["transcript"]!;
+            AssertEx.True(File.Exists(transcript), "a diagnostic transcript is written even when the build cannot start");
+            string transcriptText = File.ReadAllText(transcript);
+            AssertEx.Contains("MSBuild was not run", transcriptText);
+            AssertEx.Contains("does not exist", transcriptText);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MSBUILD", previous);
+        }
+    }
+
+    private static async Task MsBuildStartFailure()
+    {
+        using var workspace = new TempWorkspace();
+        string fakeMsBuild = workspace.Write("fake-msbuild/MSBuild.exe", "this file is not a Windows executable");
+        workspace.Write("VspEngine.slnx", "<Solution />");
+        string? previous = Environment.GetEnvironmentVariable("MSBUILD");
+        try
+        {
+            Environment.SetEnvironmentVariable("MSBUILD", fakeMsBuild);
+            string toml = VspToml("[[cases]]\nid = \"build\"\n[[cases.steps]]\nid = \"msbuild\"\nuses = \"vsp_msbuild\"\nrepository_root = \".\"\n");
+            var observation = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, toml), reports: false);
+            AssertEx.Equal(1, observation.Result.ExitCode, observation.ConsoleText);
+            StepResult step = TestSupport.OnlyStep(observation);
+            AssertEx.Equal(StepFailureKind.Assertion, step.FailureKind);
+            AssertEx.True(step.FailedChecks.Any(check => check.Name == "MSBuild could be started"), "the start failure is reported as a check");
+            AssertEx.False(step.FailedChecks.Any(check => check.Name == "exit code is 0"), "no exit code is reported for a process that never started");
+            AssertEx.True(step.Data["exit_code"] is null, "no exit code was produced");
+            AssertEx.Contains("could not be started", step.Summary);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MSBUILD", previous);
+        }
     }
 }

@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace AutoTest.VspChecks;
 
-/// <summary>Port of the .vsf structural reader the old VerifyShaderCompilation.ps1 used.</summary>
+/// <summary>Port of the .vsf structural reader the removed legacy VerifyShaderCompilation.ps1 used.</summary>
 internal static class ShaderSourceAnalysis
 {
     public sealed class Block

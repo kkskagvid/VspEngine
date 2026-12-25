@@ -84,7 +84,7 @@ namespace Vsp
 		// The inertia of one shape, approximated as a solid sphere of the shape's
 		// largest extent: 2/5 * mass * radius^2. A box's real inertia is a tensor and
 		// the solver keeps one scalar per body, so the approximation is the model's
-		// documented simplification (see PhysicsWorld.h).
+		// documented simplification (see PhysicsSystem.h).
 		float ComputeSolidSphereInertia(float fMass, float fRadius)
 		{
 			if (!(fMass > 0.0f) || !(fRadius > 0.0f))
@@ -95,15 +95,15 @@ namespace Vsp
 		}
 	}
 
-	PhysicsWorld& PhysicsWorld::Get()
+	PhysicsSystem& PhysicsSystem::Get()
 	{
 		// The registry owns this service: it is created here on first use,
 		// reports a lookup from any thread but the one that created it, and is
 		// destroyed explicitly by EngineServices::ShutdownAll().
-		return EngineServices::GetService<PhysicsWorld>("PhysicsWorld");
+		return EngineServices::GetService<PhysicsSystem>("PhysicsSystem");
 	}
 
-	PhysicsWorld::PhysicsWorld()
+	PhysicsSystem::PhysicsSystem()
 	{
 		m_Gravity = Vector3(0.0f, -9.81f, 0.0f);
 		m_uSolverIterationCount = 4;
@@ -112,14 +112,14 @@ namespace Vsp
 		m_bAutoSimulationEnabled = true;
 	}
 
-	void PhysicsWorld::SetSolverIterationCount(uint32 uSolverIterationCount)
+	void PhysicsSystem::SetSolverIterationCount(uint32 uSolverIterationCount)
 	{
 		// At least one pass is what "resolve the contacts" means; more than a
 		// handful stops changing the result and costs linearly.
 		m_uSolverIterationCount = (uSolverIterationCount > 0u) ? uSolverIterationCount : 1u;
 	}
 
-	void PhysicsWorld::SetMaximumStepSeconds(float fMaximumStepSeconds)
+	void PhysicsSystem::SetMaximumStepSeconds(float fMaximumStepSeconds)
 	{
 		m_fMaximumStepSeconds = (fMaximumStepSeconds > 0.0f) ? fMaximumStepSeconds : k_fMaximumStepSeconds;
 	}
@@ -128,7 +128,7 @@ namespace Vsp
 	// The step
 	// -------------------------------------------------------------------------
 
-	void PhysicsWorld::Step(float fDeltaSeconds)
+	void PhysicsSystem::Step(float fDeltaSeconds)
 	{
 		++m_Stats.uStepCount;
 		ResetStepCaches();
@@ -158,7 +158,7 @@ namespace Vsp
 	// Fixed time step
 	// -------------------------------------------------------------------------
 
-	void PhysicsWorld::SetFixedTimeStepSeconds(float fFixedTimeStepSeconds)
+	void PhysicsSystem::SetFixedTimeStepSeconds(float fFixedTimeStepSeconds)
 	{
 		// Zero is legal: it means "one step per frame, of the frame's own delta".
 		// Anything above the stall guard is refused: a step that long is not a step,
@@ -179,7 +179,7 @@ namespace Vsp
 				: "off (one step per frame)");
 	}
 
-	void PhysicsWorld::AccumulateFrameTime(float fFrameDeltaSeconds)
+	void PhysicsSystem::AccumulateFrameTime(float fFrameDeltaSeconds)
 	{
 		m_uLastFrameStepCount = 0;
 
@@ -194,7 +194,7 @@ namespace Vsp
 		m_fAccumulatedSeconds += (fFrameDeltaSeconds < m_fMaximumStepSeconds) ? fFrameDeltaSeconds : m_fMaximumStepSeconds;
 	}
 
-	bool PhysicsWorld::TryConsumeFixedStep()
+	bool PhysicsSystem::TryConsumeFixedStep()
 	{
 		// The step this world runs: the fixed one, or - when the fixed step is turned
 		// off - whatever the frame accumulated, which makes it one step per frame.
@@ -227,7 +227,7 @@ namespace Vsp
 		return true;
 	}
 
-	uint32 PhysicsWorld::AdvanceFrame(float fFrameDeltaSeconds)
+	uint32 PhysicsSystem::AdvanceFrame(float fFrameDeltaSeconds)
 	{
 		AccumulateFrameTime(fFrameDeltaSeconds);
 		while (TryConsumeFixedStep())
@@ -238,7 +238,7 @@ namespace Vsp
 		return m_uLastFrameStepCount;
 	}
 
-	void PhysicsWorld::Clear()
+	void PhysicsSystem::Clear()
 	{
 		ResetStepCaches();
 		m_Stats = PhysicsStepStats();
@@ -246,7 +246,7 @@ namespace Vsp
 		m_uLastFrameStepCount = 0;
 	}
 
-	void PhysicsWorld::ResetStepCaches()
+	void PhysicsSystem::ResetStepCaches()
 	{
 		m_BodyStates.Clear();
 		m_ColliderStates.Clear();
@@ -265,7 +265,7 @@ namespace Vsp
 	// Gather
 	// -------------------------------------------------------------------------
 
-	void PhysicsWorld::GatherBodies()
+	void PhysicsSystem::GatherBodies()
 	{
 		Scene& scene = Scene::Get();
 		const uint32 uLiveBodyCount = scene.GetLiveRigidbodyCount();
@@ -329,7 +329,7 @@ namespace Vsp
 		}
 	}
 
-	void PhysicsWorld::IntegrateBodies(float fDeltaSeconds)
+	void PhysicsSystem::IntegrateBodies(float fDeltaSeconds)
 	{
 		for (size_t nBodyIndex = 0; nBodyIndex < m_BodyStates.GetSize(); ++nBodyIndex)
 		{
@@ -384,7 +384,7 @@ namespace Vsp
 		}
 	}
 
-	void PhysicsWorld::GatherColliders()
+	void PhysicsSystem::GatherColliders()
 	{
 		Scene& scene = Scene::Get();
 		const uint32 uLiveColliderCount = scene.GetLiveColliderCount();
@@ -466,7 +466,7 @@ namespace Vsp
 		FinishBodyInertia();
 	}
 
-	void PhysicsWorld::RefreshColliderCache()
+	void PhysicsSystem::RefreshColliderCache()
 	{
 		// Only the colliders are rebuilt: the bodies, the contacts and the statistics
 		// of the last step stay exactly as the step left them, so a query cannot
@@ -477,7 +477,7 @@ namespace Vsp
 		GatherColliders();
 	}
 
-	void PhysicsWorld::AppendMeshCollider(ColliderState& outState, const Collider& collider)
+	void PhysicsSystem::AppendMeshCollider(ColliderState& outState, const Collider& collider)
 	{
 		const ArrayList<Vector3>& localVertices = collider.GetMeshVertices();
 		const ArrayList<uint32>& localIndices = collider.GetMeshIndices();
@@ -506,7 +506,7 @@ namespace Vsp
 		}
 	}
 
-	uint32 PhysicsWorld::FindBodyIndex(NativeObjectHandle uGameObjectHandle, bool& bHasBody) const
+	uint32 PhysicsSystem::FindBodyIndex(NativeObjectHandle uGameObjectHandle, bool& bHasBody) const
 	{
 		for (size_t nBodyIndex = 0; nBodyIndex < m_BodyStates.GetSize(); ++nBodyIndex)
 		{
@@ -522,7 +522,7 @@ namespace Vsp
 		return k_nNoBodyIndex;
 	}
 
-	CollisionMesh PhysicsWorld::GetCollisionMesh(const ColliderState& state) const
+	CollisionMesh PhysicsSystem::GetCollisionMesh(const ColliderState& state) const
 	{
 		CollisionMesh mesh;
 		if (state.uMeshVertexCount == 0u || state.uMeshIndexCount == 0u)
@@ -541,7 +541,7 @@ namespace Vsp
 	// Contacts
 	// -------------------------------------------------------------------------
 
-	void PhysicsWorld::FindContacts()
+	void PhysicsSystem::FindContacts()
 	{
 		const size_t nColliderCount = m_ColliderStates.GetSize();
 
@@ -649,7 +649,7 @@ namespace Vsp
 		}
 	}
 
-	void PhysicsWorld::ResolveContacts()
+	void PhysicsSystem::ResolveContacts()
 	{
 		m_Stats.uContactCount = static_cast<uint32>(m_Contacts.GetSize());
 		if (m_Contacts.IsEmpty())
@@ -683,7 +683,7 @@ namespace Vsp
 		}
 	}
 
-	void PhysicsWorld::ApplyContactImpulse(const PhysicsContact& contact, const ColliderState& stateA, const ColliderState& stateB)
+	void PhysicsSystem::ApplyContactImpulse(const PhysicsContact& contact, const ColliderState& stateA, const ColliderState& stateB)
 	{
 		BodyState* pBodyA = (stateA.bHasBody ? &m_BodyStates[stateA.uBodyIndex] : nullptr);
 		BodyState* pBodyB = (stateB.bHasBody ? &m_BodyStates[stateB.uBodyIndex] : nullptr);
@@ -696,7 +696,7 @@ namespace Vsp
 			return;   // Neither side can move.
 		}
 
-		// ANGULAR RESPONSE CONTRACT (see PhysicsWorld.h): a contact between TWO
+		// ANGULAR RESPONSE CONTRACT (see PhysicsSystem.h): a contact between TWO
 		// dynamic bodies resolves its impulse at the contact POINT, so each side
 		// receives the equal and opposite torque a collision physically has. A
 		// contact against static geometry stays linear - the level cannot take the
@@ -868,7 +868,7 @@ namespace Vsp
 		}
 	}
 
-	void PhysicsWorld::ApplyContactCorrection(const PhysicsContact& contact, const ColliderState& stateA, const ColliderState& stateB)
+	void PhysicsSystem::ApplyContactCorrection(const PhysicsContact& contact, const ColliderState& stateA, const ColliderState& stateB)
 	{
 		if (contact.fPenetration <= 0.0f)
 		{
@@ -901,7 +901,7 @@ namespace Vsp
 		}
 	}
 
-	void PhysicsWorld::WriteBodyTransform(const BodyState& state)
+	void PhysicsSystem::WriteBodyTransform(const BodyState& state)
 	{
 		Transform* pTransform = Scene::Get().FindTransform(state.uTransformHandle);
 		if (pTransform == nullptr)
@@ -921,7 +921,7 @@ namespace Vsp
 		}
 	}
 
-	void PhysicsWorld::WriteBodyRotation(const BodyState& state)
+	void PhysicsSystem::WriteBodyRotation(const BodyState& state)
 	{
 		if (state.bFreezeRotation)
 		{
@@ -946,7 +946,7 @@ namespace Vsp
 		}
 	}
 
-	bool PhysicsWorld::DoesTransformHaveParent(NativeObjectHandle uTransformHandle) const
+	bool PhysicsSystem::DoesTransformHaveParent(NativeObjectHandle uTransformHandle) const
 	{
 		const Transform* pTransform = Scene::Get().FindTransform(uTransformHandle);
 		if (pTransform == nullptr)
@@ -961,7 +961,7 @@ namespace Vsp
 			Scene::Get().FindTransform(uParentTransformHandle) != nullptr;
 	}
 
-	void PhysicsWorld::FinishBodyInertia()
+	void PhysicsSystem::FinishBodyInertia()
 	{
 		for (size_t nBodyIndex = 0; nBodyIndex < m_BodyStates.GetSize(); ++nBodyIndex)
 		{
@@ -978,7 +978,7 @@ namespace Vsp
 		}
 	}
 
-	void PhysicsWorld::FinishBodies(float fDeltaSeconds)
+	void PhysicsSystem::FinishBodies(float fDeltaSeconds)
 	{
 		Scene& scene = Scene::Get();
 
@@ -1024,7 +1024,7 @@ namespace Vsp
 		}
 	}
 
-	const PhysicsWorld::ColliderState& PhysicsWorld::FindColliderState(NativeObjectHandle uColliderHandle) const
+	const PhysicsSystem::ColliderState& PhysicsSystem::FindColliderState(NativeObjectHandle uColliderHandle) const
 	{
 		for (size_t nColliderIndex = 0; nColliderIndex < m_ColliderStates.GetSize(); ++nColliderIndex)
 		{
@@ -1045,7 +1045,7 @@ namespace Vsp
 	// Queries
 	// -------------------------------------------------------------------------
 
-	bool PhysicsWorld::Raycast(
+	bool PhysicsSystem::Raycast(
 		const Vector3& Origin,
 		const Vector3& Direction,
 		float fMaximumDistance,

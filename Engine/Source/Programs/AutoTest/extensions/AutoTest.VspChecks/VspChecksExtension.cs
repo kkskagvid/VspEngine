@@ -3,7 +3,7 @@ using AutoTest.Core.Extensions;
 
 namespace AutoTest.VspChecks;
 
-/// <summary>VspEngine-specific black-box checks migrated from Engine/Tools/Acceptance.</summary>
+/// <summary>VspEngine-specific black-box checks ported from the removed legacy verification scripts under Engine/Tools/Build and Engine/Tools/Acceptance.</summary>
 public sealed class VspChecksExtension : IAutoTestExtension
 {
     public string Name => "vsp-checks";
@@ -15,5 +15,8 @@ public sealed class VspChecksExtension : IAutoTestExtension
         registry.RegisterStepHandler(new ShaderVerifyStepHandler());
         registry.RegisterStepHandler(new ContainerPatchStepHandler());
         registry.RegisterStepHandler(new VulkanValidationStepHandler());
+        registry.RegisterStepHandler(new MsBuildStepHandler());
+        registry.RegisterStepHandler(new StagedRunDirAssertStepHandler());
+        registry.RegisterStepHandler(new InteropSurfaceAssertStepHandler());
     }
 }

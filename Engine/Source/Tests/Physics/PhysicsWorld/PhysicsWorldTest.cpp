@@ -5,7 +5,7 @@
 #include "Core/String/String.h"
 #include "Core/String/StringFormat.h"
 #include "Core/Logging/Log.h"
-#include "Physics/PhysicsWorld.h"
+#include "Physics/PhysicsSystem.h"
 #include "Resource/Scene/Scene.h"
 #include "Resource/Scene/Object.h"
 
@@ -52,7 +52,7 @@ namespace Vsp
 			return -1;
 		}
 
-		PhysicsWorld& world = PhysicsWorld::Get();
+		PhysicsSystem& world = PhysicsSystem::Get();
 		// A run configures the step budget from engine.yaml; the standalone test image
 		// states it here so Step() advances the probes it sets up.
 		world.SetMaximumStepSeconds(1.0f);

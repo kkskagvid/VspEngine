@@ -1,22 +1,24 @@
-# External acceptance plan for VspEngine, migrated from Engine/Tools/Acceptance.
-#
-# The old PowerShell scripts were rewritten as external steps: every assertion is a
+# External acceptance plan for VspEngine. This plan is the one verification path:
+# the legacy PowerShell acceptance and build/staging verification scripts were
+# removed and their checks were rewritten as external steps here. Every assertion is a
 # CheckResult from a process exit code, a file, a log regex, or one of the VspEngine
 # black-box checks in extensions/AutoTest.VspChecks. The tool never loads an engine
 # assembly. Default stages are the fast native + game checks; heavy or mutating
 # stages (editor, shader verification, build tool, live pipeline switch, builds) are
-# declared but disabled. Run every declared stage, including disabled ones, with --all:
+# declared but disabled. Run every declared stage, including disabled ones, with --all.
+# The `build` stage is the full build + staging + interop + smoke gate (the replacement
+# for the removed VerifyVisualStudioBuild.ps1); run it explicitly with --stage build.
 #
-#   autotest run Source/Program/AutoTest/autotest.toml --all
-#   autotest run Source/Program/AutoTest/autotest.toml --stage vspcore --stage assembly
-#   autotest run Source/Program/AutoTest/autotest.toml --stage hlslcc
-#   autotest run Source/Program/AutoTest/autotest.toml --stage buildtool
-#   autotest run Source/Program/AutoTest/autotest.toml --stage editor
-#   autotest run Source/Program/AutoTest/autotest.toml --stage render-pipeline
-#   autotest run Source/Program/AutoTest/autotest.toml --stage build
+#   autotest run Engine/Source/Programs/AutoTest/autotest.toml --all
+#   autotest run Engine/Source/Programs/AutoTest/autotest.toml --stage vspcore --stage assembly
+#   autotest run Engine/Source/Programs/AutoTest/autotest.toml --stage hlslcc
+#   autotest run Engine/Source/Programs/AutoTest/autotest.toml --stage buildtool
+#   autotest run Engine/Source/Programs/AutoTest/autotest.toml --stage editor
+#   autotest run Engine/Source/Programs/AutoTest/autotest.toml --stage render-pipeline
+#   autotest run Engine/Source/Programs/AutoTest/autotest.toml --stage build
 
 name = "VspEngine external acceptance"
-description = "Black-box acceptance migrated from Engine/Tools/Acceptance: native tests, core boot, engine render, game behaviour, editor, shader verification, BuildTool, live pipeline switch and managed builds."
+description = "Black-box acceptance migrated from the removed legacy PowerShell scripts: native tests, core boot, engine render, game behaviour, editor, shader verification, BuildTool, live pipeline switch, managed builds and full build/staging/interop/smoke verification."
 
 [settings]
 artifacts = "artifacts"
@@ -26,9 +28,12 @@ reporters = ["json", "junit", "markdown"]
 plugins = ["extensions/AutoTest.VspChecks/bin/Release/net10.0/AutoTest.VspChecks.dll"]
 
 [variables]
-# This file lives at <repo>/Source/Program/AutoTest; paths are relative to it.
-repo_root = "{{ configDir }}/../../.."
+# This file lives at <repo>/Engine/Source/Programs/AutoTest; paths are relative to it.
+repo_root = "{{ configDir }}/../../../.."
 configuration = "Debug"
+# Memory backend to build and stage: TbbMalloc (default) or Portable.
+# Override together with a build gate: -D memory_backend=Portable.
+memory_backend = "TbbMalloc"
 run_dir = "{{ repo_root }}/Engine/Binaries/{{ configuration }}"
 vsp_shader_assets = "{{ configDir }}/assets/vsp-shader-tests"
 
@@ -88,8 +93,8 @@ enabled = false
 
 [[stages]]
 id = "build"
-title = "Managed builds (old RunAcceptance.ps1 build half)"
-description = "dotnet build for the six managed projects the old runner built, with EngineBinariesRoot = the run directory."
+title = "Build and staging verification (old VerifyVisualStudioBuild.ps1 + RunAcceptance.ps1 build half)"
+description = "Full VspEngine.slnx MSBuild build, staged run-directory artifact and interop-surface checks, and a 120-frame smoke run (build.solution, build.stage-artifacts, build.interop-surface, build.verify-smoke); also builds the six managed projects through MSBuild. This is the AutoTest replacement for the removed PowerShell build/staging verifier."
 enabled = false
 
 # ---------------------------------------------------------------------------
@@ -1254,8 +1259,30 @@ min_size_bytes = 1
 continue_on_error = true
 
 # ---------------------------------------------------------------------------
-# build: the six managed projects old RunAcceptance.ps1 built, explicit --stage build
+# build: full build + staging + interop + smoke verification (the AutoTest
+# replacement for the removed Engine/Tools/Build/VerifyVisualStudioBuild.ps1)
+# plus the six managed projects the old RunAcceptance.ps1 build half built.
+# Explicit:  autotest run -c autotest.toml --stage build
+# Release:   autotest run -c autotest.toml --stage build -D configuration=Release
 # ---------------------------------------------------------------------------
+[[cases]]
+id = "build.solution"
+stage = "build"
+title = "MSBuild builds VspEngine.slnx (restore, -m:1, selected configuration)"
+tags = ["build", "verify"]
+timeout = "900s"
+
+[[cases.steps]]
+id = "msbuild"
+uses = "vsp_msbuild"
+repository_root = "{{ repo_root }}"
+solution = "{{ repo_root }}/VspEngine.slnx"
+configuration = "{{ configuration }}"
+platform = "x64"
+verbosity = "minimal"
+extra_args = ["-p:VspMemoryBackend={{ memory_backend }}"]
+timeout = "880s"
+
 [[cases]]
 id = "build.game"
 stage = "build"
@@ -1264,19 +1291,15 @@ tags = ["build", "managed"]
 timeout = "600s"
 
 [[cases.steps]]
-id = "tmp-dir"
-uses = "make_directory"
-path = "{{ artifactDir }}/tmp"
-
-[[cases.steps]]
 id = "build"
-uses = "process"
-env = { TEMP = "{{ artifactDir }}/tmp", TMP = "{{ artifactDir }}/tmp", TMPDIR = "{{ artifactDir }}/tmp" }
-command = "dotnet"
-args = ["build", "{{ repo_root }}/Assembly/Assembly.csproj", "-c", "{{ configuration }}", "-m:1", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
-working_directory = "{{ repo_root }}"
+uses = "vsp_msbuild"
+repository_root = "{{ repo_root }}"
+solution = "{{ repo_root }}/Assembly/Assembly.csproj"
+configuration = "{{ configuration }}"
+platform = "x64"
+verbosity = "minimal"
+extra_args = ["-p:VspMemoryBackend={{ memory_backend }}", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
 timeout = "580s"
-stdout = { matches = ["Build succeeded|生成成功|已成功生成"] }
 
 [[cases]]
 id = "build.editor"
@@ -1286,19 +1309,15 @@ tags = ["build", "managed"]
 timeout = "600s"
 
 [[cases.steps]]
-id = "tmp-dir"
-uses = "make_directory"
-path = "{{ artifactDir }}/tmp"
-
-[[cases.steps]]
 id = "build"
-uses = "process"
-env = { TEMP = "{{ artifactDir }}/tmp", TMP = "{{ artifactDir }}/tmp", TMPDIR = "{{ artifactDir }}/tmp" }
-command = "dotnet"
-args = ["build", "{{ repo_root }}/Engine/Source/Editor/Editor.csproj", "-c", "{{ configuration }}", "-m:1", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
-working_directory = "{{ repo_root }}"
+uses = "vsp_msbuild"
+repository_root = "{{ repo_root }}"
+solution = "{{ repo_root }}/Engine/Source/Editor/Editor.csproj"
+configuration = "{{ configuration }}"
+platform = "x64"
+verbosity = "minimal"
+extra_args = ["-p:VspMemoryBackend={{ memory_backend }}", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
 timeout = "580s"
-stdout = { matches = ["Build succeeded|生成成功|已成功生成"] }
 
 [[cases]]
 id = "build.tests"
@@ -1308,19 +1327,15 @@ tags = ["build", "managed"]
 timeout = "600s"
 
 [[cases.steps]]
-id = "tmp-dir"
-uses = "make_directory"
-path = "{{ artifactDir }}/tmp"
-
-[[cases.steps]]
 id = "build"
-uses = "process"
-env = { TEMP = "{{ artifactDir }}/tmp", TMP = "{{ artifactDir }}/tmp", TMPDIR = "{{ artifactDir }}/tmp" }
-command = "dotnet"
-args = ["build", "{{ repo_root }}/Engine/Source/Tests/VspTests/VspTests.csproj", "-c", "{{ configuration }}", "-m:1", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
-working_directory = "{{ repo_root }}"
+uses = "vsp_msbuild"
+repository_root = "{{ repo_root }}"
+solution = "{{ repo_root }}/Engine/Source/Tests/VspTests/VspTests.csproj"
+configuration = "{{ configuration }}"
+platform = "x64"
+verbosity = "minimal"
+extra_args = ["-p:VspMemoryBackend={{ memory_backend }}", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
 timeout = "580s"
-stdout = { matches = ["Build succeeded|生成成功|已成功生成"] }
 
 [[cases]]
 id = "build.engine"
@@ -1330,19 +1345,15 @@ tags = ["build", "managed"]
 timeout = "600s"
 
 [[cases.steps]]
-id = "tmp-dir"
-uses = "make_directory"
-path = "{{ artifactDir }}/tmp"
-
-[[cases.steps]]
 id = "build"
-uses = "process"
-env = { TEMP = "{{ artifactDir }}/tmp", TMP = "{{ artifactDir }}/tmp", TMPDIR = "{{ artifactDir }}/tmp" }
-command = "dotnet"
-args = ["build", "{{ repo_root }}/Engine/Source/Runtime/Managed/Engine.Managed/Engine.Managed.csproj", "-c", "{{ configuration }}", "-m:1", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
-working_directory = "{{ repo_root }}"
+uses = "vsp_msbuild"
+repository_root = "{{ repo_root }}"
+solution = "{{ repo_root }}/Engine/Source/Runtime/Managed/Engine.Managed/Engine.Managed.csproj"
+configuration = "{{ configuration }}"
+platform = "x64"
+verbosity = "minimal"
+extra_args = ["-p:VspMemoryBackend={{ memory_backend }}", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
 timeout = "580s"
-stdout = { matches = ["Build succeeded|生成成功|已成功生成"] }
 
 [[cases]]
 id = "build.engine-ui"
@@ -1352,19 +1363,15 @@ tags = ["build", "managed"]
 timeout = "600s"
 
 [[cases.steps]]
-id = "tmp-dir"
-uses = "make_directory"
-path = "{{ artifactDir }}/tmp"
-
-[[cases.steps]]
 id = "build"
-uses = "process"
-env = { TEMP = "{{ artifactDir }}/tmp", TMP = "{{ artifactDir }}/tmp", TMPDIR = "{{ artifactDir }}/tmp" }
-command = "dotnet"
-args = ["build", "{{ repo_root }}/Engine/Source/Runtime/Managed/Engine.Managed.UI/Engine.Managed.UI.csproj", "-c", "{{ configuration }}", "-m:1", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
-working_directory = "{{ repo_root }}"
+uses = "vsp_msbuild"
+repository_root = "{{ repo_root }}"
+solution = "{{ repo_root }}/Engine/Source/Runtime/Managed/Engine.Managed.UI/Engine.Managed.UI.csproj"
+configuration = "{{ configuration }}"
+platform = "x64"
+verbosity = "minimal"
+extra_args = ["-p:VspMemoryBackend={{ memory_backend }}", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
 timeout = "580s"
-stdout = { matches = ["Build succeeded|生成成功|已成功生成"] }
 
 [[cases]]
 id = "build.engine-profiler"
@@ -1374,16 +1381,84 @@ tags = ["build", "managed"]
 timeout = "600s"
 
 [[cases.steps]]
-id = "tmp-dir"
-uses = "make_directory"
-path = "{{ artifactDir }}/tmp"
+id = "build"
+uses = "vsp_msbuild"
+repository_root = "{{ repo_root }}"
+solution = "{{ repo_root }}/Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj"
+configuration = "{{ configuration }}"
+platform = "x64"
+verbosity = "minimal"
+extra_args = ["-p:VspMemoryBackend={{ memory_backend }}", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+timeout = "580s"
+
+[[cases]]
+id = "build.stage-artifacts"
+stage = "build"
+title = "The staged run directory holds every required artifact and no stale lib/ directory"
+tags = ["build", "verify"]
+timeout = "60s"
 
 [[cases.steps]]
-id = "build"
+id = "artifacts"
+uses = "vsp_staged_run_dir_assert"
+run_dir = "{{ run_dir }}"
+configuration = "{{ configuration }}"
+memory_backend = "{{ memory_backend }}"
+
+[[cases]]
+id = "build.interop-surface"
+stage = "build"
+title = "Native CSHARP_EXPORT declarations and managed P/Invoke declarations match in name and arity"
+tags = ["build", "verify"]
+timeout = "60s"
+
+[[cases.steps]]
+id = "surface"
+uses = "vsp_interop_surface_assert"
+repository_root = "{{ repo_root }}"
+
+# Launch automation (--silent/--frames/--fixed-delta-time) exists only in Debug
+# builds (Core/Application.cpp: #if VSP_ENGINE_DEBUG). A Release build gate must
+# skip this case:  --stage build --exclude build.verify-smoke   (or --skip-tag debug-only)
+[[cases]]
+id = "build.verify-smoke"
+stage = "build"
+title = "Launch_Game.exe 120-frame smoke from the staged tree with a clean engine log"
+tags = ["build", "verify", "smoke", "debug-only"]
+timeout = "150s"
+
+[[cases.steps]]
+id = "vulkan-validation"
+uses = "vsp_enable_vulkan_validation"
+repository_root = "{{ repo_root }}"
+
+[[cases.steps]]
+id = "launch"
 uses = "process"
-env = { TEMP = "{{ artifactDir }}/tmp", TMP = "{{ artifactDir }}/tmp", TMPDIR = "{{ artifactDir }}/tmp" }
-command = "dotnet"
-args = ["build", "{{ repo_root }}/Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj", "-c", "{{ configuration }}", "-m:1", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
-working_directory = "{{ repo_root }}"
-timeout = "580s"
-stdout = { matches = ["Build succeeded|生成成功|已成功生成"] }
+command = "{{ run_dir }}/Launch_Game.exe"
+args = ["--silent", "--frames=120", "--fixed-delta-time=16.6667", "--no-cursor-lock"]
+working_directory = "{{ run_dir }}"
+timeout = "90s"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "log-file"
+uses = "find_file"
+recursive = false
+directory = "{{ run_dir }}"
+pattern = "*.log"
+sort = "modified_desc"
+
+[[cases.steps]]
+id = "log"
+uses = "read_file"
+path = "{{ steps.log-file.path }}"
+content = {
+  matches = [
+    "Main loop exited after 120 frames[.]",
+    "Frame clock: fixed step",
+    "Vulkan context ready",
+    "Renderer ready",
+  ],
+  not_matches = ["\\[ERROR\\]", "\\[WARNING\\]", "\\[FATAL\\]"],
+}

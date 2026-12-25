@@ -2,7 +2,13 @@
 
 #include "Core/Templates/Allocator.h"
 
-#include <malloc.h>
+// Raw memory comes from the IMemoryBackend abstraction
+// (Core/Memory/MemoryBackend.h); this file names no platform or third-party
+// allocator. The concrete backend is selected by the build (VspEngine.props)
+// or installed at run time with SetMemoryBackend(); replacing it never
+// requires editing the allocator front-end or its public interface.
+#include "Core/Memory/MemoryBackend.h"
+
 #include <utility>
 
 namespace
@@ -27,7 +33,10 @@ namespace Vsp
 	// PoolAllocator
 	// =========================================================================
 
-	PoolAllocator::PoolAllocator() {}
+	PoolAllocator::PoolAllocator()
+	{
+		m_pMemoryBackend = &GetMemoryBackend();
+	}
 
 	PoolAllocator::~PoolAllocator()
 	{
@@ -126,7 +135,7 @@ namespace Vsp
 			nSlabSize = sizeof(SlabHeader) + nSlotCount * m_nSlotSize;
 		}
 
-		SlabHeader* pSlab = static_cast<SlabHeader*>(_aligned_malloc(nSlabSize, AllocatorDetail::k_nSlotAlignment));
+		SlabHeader* pSlab = static_cast<SlabHeader*>(m_pMemoryBackend->Allocate(nSlabSize, AllocatorDetail::k_nSlotAlignment));
 		if (pSlab == nullptr)
 		{
 			DEBUG_BREAK();
@@ -156,7 +165,7 @@ namespace Vsp
 		while (pSlab != nullptr)
 		{
 			SlabHeader* pNextSlab = pSlab->pNextSlab;
-			_aligned_free(pSlab);
+			m_pMemoryBackend->Free(pSlab);
 			pSlab = pNextSlab;
 		}
 		m_pFirstSlab = nullptr;
@@ -169,6 +178,7 @@ namespace Vsp
 		m_nSlotPayloadSize = Other.m_nSlotPayloadSize;
 		m_nSlotSize = Other.m_nSlotSize;
 		m_nLiveCount = Other.m_nLiveCount;
+		m_pMemoryBackend = Other.m_pMemoryBackend;
 
 		Other.m_pFreeListHead = nullptr;
 		Other.m_pFirstSlab = nullptr;
@@ -246,7 +256,10 @@ namespace Vsp
 	// LinearAllocator
 	// =========================================================================
 
-	LinearAllocator::LinearAllocator() {}
+	LinearAllocator::LinearAllocator()
+	{
+		m_pMemoryBackend = &GetMemoryBackend();
+	}
 
 	LinearAllocator::~LinearAllocator()
 	{
@@ -371,7 +384,7 @@ namespace Vsp
 			nNewBlockSize = nMinimumBlockSize;
 		}
 
-		BlockHeader* pBlock = static_cast<BlockHeader*>(_aligned_malloc(sizeof(BlockHeader) + nNewBlockSize, AllocatorDetail::k_nSlotAlignment));
+		BlockHeader* pBlock = static_cast<BlockHeader*>(m_pMemoryBackend->Allocate(sizeof(BlockHeader) + nNewBlockSize, AllocatorDetail::k_nSlotAlignment));
 		if (pBlock == nullptr)
 		{
 			DEBUG_BREAK();
@@ -437,7 +450,7 @@ namespace Vsp
 		while (pBlock != nullptr)
 		{
 			BlockHeader* pNextBlock = pBlock->pNextBlock;
-			_aligned_free(pBlock);
+			m_pMemoryBackend->Free(pBlock);
 			pBlock = pNextBlock;
 		}
 		m_pFirstBlock = nullptr;
@@ -458,6 +471,7 @@ namespace Vsp
 		m_nInitialBlockSize = Other.m_nInitialBlockSize;
 		m_nLastBlockSize = Other.m_nLastBlockSize;
 		m_nLiveCount = Other.m_nLiveCount;
+		m_pMemoryBackend = Other.m_pMemoryBackend;
 
 		Other.m_pFirstBlock = nullptr;
 		Other.m_pCurrentBlock = nullptr;
@@ -472,10 +486,33 @@ namespace Vsp
 	// SystemAllocator
 	// =========================================================================
 
+	SystemAllocator::SystemAllocator()
+	{
+		m_pMemoryBackend = &GetMemoryBackend();
+	}
+
+	SystemAllocator::SystemAllocator(SystemAllocator&& Other) noexcept
+		: m_nLiveCount(Other.m_nLiveCount)
+	{
+		m_pMemoryBackend = Other.m_pMemoryBackend;
+		Other.m_nLiveCount = 0;
+	}
+
+	SystemAllocator& SystemAllocator::operator=(SystemAllocator&& Other) noexcept
+	{
+		if (this != &Other)
+		{
+			m_nLiveCount = Other.m_nLiveCount;
+			m_pMemoryBackend = Other.m_pMemoryBackend;
+			Other.m_nLiveCount = 0;
+		}
+		return *this;
+	}
+
 	void* SystemAllocator::Allocate(SizeType nSizeInBytes)
 	{
 		SizeType nTotalByteCount = AllocatorDetail::k_nAllocationHeaderSize + nSizeInBytes;
-		char* pBase = static_cast<char*>(_aligned_malloc(nTotalByteCount, AllocatorDetail::k_nAllocationHeaderSize));
+		char* pBase = static_cast<char*>(m_pMemoryBackend->Allocate(nTotalByteCount, AllocatorDetail::k_nAllocationHeaderSize));
 		if (pBase == nullptr)
 		{
 			DEBUG_BREAK();
@@ -493,7 +530,7 @@ namespace Vsp
 
 	void SystemAllocator::Free(void* pPayload)
 	{
-		_aligned_free(static_cast<char*>(pPayload) - AllocatorDetail::k_nAllocationHeaderSize);
+		m_pMemoryBackend->Free(static_cast<char*>(pPayload) - AllocatorDetail::k_nAllocationHeaderSize);
 		if (m_nLiveCount > 0)
 		{
 			m_nLiveCount--;
@@ -527,6 +564,7 @@ namespace Vsp
 	{
 		m_SizeClassAllocator = std::move(Other.m_SizeClassAllocator);
 		m_LinearAllocator = std::move(Other.m_LinearAllocator);
+		m_SystemAllocator = std::move(Other.m_SystemAllocator);
 		MoveFrom(Other);
 	}
 
@@ -536,6 +574,7 @@ namespace Vsp
 		{
 			m_SizeClassAllocator = std::move(Other.m_SizeClassAllocator);
 			m_LinearAllocator = std::move(Other.m_LinearAllocator);
+			m_SystemAllocator = std::move(Other.m_SystemAllocator);
 			MoveFrom(Other);
 		}
 		return *this;

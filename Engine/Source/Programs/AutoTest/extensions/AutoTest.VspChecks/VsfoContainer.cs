@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace AutoTest.VspChecks;
 
-/// <summary>The .vsfo container reads, mirroring the old PowerShell reader (Shared/VsfoFormat.h layout).</summary>
+/// <summary>The .vsfo container reads, mirroring the removed legacy PowerShell reader (Shared/VsfoFormat.h layout).</summary>
 internal static class VsfoContainer
 {
     public sealed class Entry

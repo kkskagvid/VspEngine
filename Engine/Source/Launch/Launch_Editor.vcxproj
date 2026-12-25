@@ -65,7 +65,6 @@
     <Copy SourceFiles="$(MSBuildProjectDirectory)\Config\Launch.runtimeconfig.json" DestinationFolder="$(VspRunDir)" SkipUnchangedFiles="true" />
   </Target>
   <ItemGroup>
-    <ClCompile Include="Src\LaunchEngine.cpp" />
     <ClCompile Include="Src\Windows\LaunchWindows.cpp" />
   </ItemGroup>
   <ItemGroup>

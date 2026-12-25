@@ -13,9 +13,9 @@ using AutoTest.Core.Steps;
 namespace AutoTest.VspChecks;
 
 /// <summary>
-/// Port of Engine/Tools/Acceptance/VerifyShaderCompilation.ps1. It runs the staged HLSLCC over every
-/// shader, reads the reflection/manifest/container back and checks the engine's binding contract.
-/// The old script's hlslcc.yaml checks are omitted because the current compiler has no such document;
+/// Ported from the removed legacy Engine/Tools/Acceptance/VerifyShaderCompilation.ps1. It runs the staged HLSLCC
+/// over every shader, reads the reflection/manifest/container back and checks the engine's binding contract.
+/// The removed script's hlslcc.yaml checks are omitted because the current compiler has no such document;
 /// everything else (sections about the .vsf shape, containers, variants, fixtures) is ported.
 /// </summary>
 public sealed partial class ShaderVerifyStepHandler : StepHandlerBase

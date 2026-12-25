@@ -55,7 +55,7 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <PreprocessorDefinitions>ENGINE_ENABLE_PROFILER=1;U_STATIC_IMPLEMENTATION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)Core\Internal;$(VspThirdPartyRoot)ICU\icu4c-77_1\include;$(VspThirdPartyRoot)fmt\include;$(VspSourceRoot)Shared\CPP;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)Core\Internal;$(VspThirdPartyRoot)ICU\icu4c-77_1\include;$(VspThirdPartyRoot)fmt\include;$(VspThirdPartyRoot)oneTBB\include;$(VspSourceRoot)Shared\CPP;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -77,6 +77,9 @@
     <ClCompile Include="Src\Math\Mathf.cpp" />
     <ClCompile Include="Src\Math\Matrix4x4.cpp" />
     <ClCompile Include="Src\Math\Quaternion.cpp" />
+    <ClCompile Include="Src\Memory\MemoryBackend.cpp" />
+    <ClCompile Include="Src\Memory\TbbMallocMemoryBackend.cpp" Condition="'$(VspMemoryBackend)' != 'Portable'" />
+    <ClCompile Include="Src\Memory\PortableMemoryBackend.cpp" Condition="'$(VspMemoryBackend)' == 'Portable'" />
     <ClCompile Include="Src\Output\OutputDevice.cpp" />
     <ClCompile Include="Src\Profiler.cpp" />
     <ClCompile Include="Src\String\String.cpp" />
@@ -110,6 +113,7 @@
     <ClInclude Include="Public\Core\Math\Mathf.h" />
     <ClInclude Include="Public\Core\Math\Matrix4x4.h" />
     <ClInclude Include="Public\Core\Math\Quaternion.h" />
+    <ClInclude Include="Public\Core\Memory\MemoryBackend.h" />
     <ClInclude Include="Public\Core\Math\Simd.h" />
     <ClInclude Include="Public\Core\Math\Vector2.h" />
     <ClInclude Include="Public\Core\Math\Vector3.h" />

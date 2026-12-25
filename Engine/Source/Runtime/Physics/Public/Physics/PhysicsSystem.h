@@ -38,7 +38,7 @@ namespace Vsp
 	};
 
 	// -------------------------------------------------------------------------
-	// PhysicsWorld
+	// PhysicsSystem
 	// -------------------------------------------------------------------------
 	// The simulation: one step turns the bodies the scene holds into the places
 	// they move to, and the contacts that stopped them.
@@ -93,11 +93,11 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 #pragma warning(push)
 #pragma warning(disable : 4251)   // ArrayList members: header-only template.
-	class RUNTIME_API PhysicsWorld
+	class RUNTIME_API PhysicsSystem
 	{
 	public:
 
-		static PhysicsWorld& Get();
+		static PhysicsSystem& Get();
 
 		// -------- Settings --------
 		const Vector3& GetGravity() const { return m_Gravity; }
@@ -188,7 +188,7 @@ namespace Vsp
 		// lifetime, so it has to be able to construct it.
 		friend class EngineServices;
 
-		PhysicsWorld();
+		PhysicsSystem();
 
 		// One body, as the step works on it. The values are read from the
 		// Rigidbody at the start of the step and written back at its end, so the

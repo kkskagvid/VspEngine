@@ -6,6 +6,8 @@ and `docs/*.md` were used for orientation only, and no source, project or build 
 
 **Historical report.** This document records the managed product tree as it was before the runtime restructure: the editor, build-tool library and tests then lived under `Engine/Source/Runtime/Managed`. The current seven-module layout is recorded in [07-runtime-restructure-report.md](../07-runtime-restructure-report.md); the editor is now `Engine/Source/Editor`, the build-tool library `Engine/Source/Programs/Engine.BuildTool` and the tests `Engine/Source/Tests/VspTests`. Relative file paths in the tables below are period evidence.
 
+**Current-state note (verification).** The legacy PowerShell acceptance scripts cited below (`RunAcceptance.*.ps1`, `AcceptanceTestHelpers.ps1`, `AnalyzeShots.ps1`, ...) and the build verifiers `Engine/Tools/Build/VerifyVisualStudioBuild.ps1` / `VerifyInteropSurface.ps1` have been removed. AutoTest (`Engine/Source/Programs/AutoTest`) is now the only verification entry point: its `build` stage (`build.solution`, `build.stage-artifacts`, `build.interop-surface`, `build.verify-smoke`) replaces the old build/staging/interop/smoke gate, and the acceptance stages replace the old `RunAcceptance.*` scripts. References to those scripts in this snapshot are period evidence, not current commands.
+
 ## 1. Scope and boundaries
 
 | Area | Path | Files | Lines |

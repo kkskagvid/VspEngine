@@ -10,7 +10,7 @@ using AutoTest.Core.Steps;
 namespace AutoTest.VspChecks;
 
 /// <summary>
-/// Port of the numeric half of the old RunAcceptance.ps1: the fixed-clock capture lines,
+/// Ported from the numeric half of the removed legacy RunAcceptance.ps1: the fixed-clock capture lines,
 /// the lifecycle hook rates and the CubeController state lines recomputed against the
 /// demo's own camera and simulation maths. The log is read as a black box (text only).
 /// </summary>

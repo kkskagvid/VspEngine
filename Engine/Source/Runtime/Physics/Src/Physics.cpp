@@ -6,72 +6,72 @@ namespace Vsp
 {
 	Vector3 Physics::GetGravity()
 	{
-		return PhysicsWorld::Get().GetGravity();
+		return PhysicsSystem::Get().GetGravity();
 	}
 
 	void Physics::SetGravity(const Vector3& Gravity)
 	{
-		PhysicsWorld::Get().SetGravity(Gravity);
+		PhysicsSystem::Get().SetGravity(Gravity);
 	}
 
 	float Physics::GetFixedTimeStepSeconds()
 	{
-		return PhysicsWorld::Get().GetFixedTimeStepSeconds();
+		return PhysicsSystem::Get().GetFixedTimeStepSeconds();
 	}
 
 	void Physics::SetFixedTimeStepSeconds(float fFixedTimeStepSeconds)
 	{
-		PhysicsWorld::Get().SetFixedTimeStepSeconds(fFixedTimeStepSeconds);
+		PhysicsSystem::Get().SetFixedTimeStepSeconds(fFixedTimeStepSeconds);
 	}
 
 	bool Physics::IsAutoSimulationEnabled()
 	{
-		return PhysicsWorld::Get().IsAutoSimulationEnabled();
+		return PhysicsSystem::Get().IsAutoSimulationEnabled();
 	}
 
 	void Physics::SetAutoSimulationEnabled(bool bEnabled)
 	{
-		PhysicsWorld::Get().SetAutoSimulationEnabled(bEnabled);
+		PhysicsSystem::Get().SetAutoSimulationEnabled(bEnabled);
 	}
 
 	uint32 Physics::GetLastFrameStepCount()
 	{
-		return PhysicsWorld::Get().GetLastFrameStepCount();
+		return PhysicsSystem::Get().GetLastFrameStepCount();
 	}
 
 	uint32 Physics::GetDroppedStepCount()
 	{
-		return PhysicsWorld::Get().GetDroppedStepCount();
+		return PhysicsSystem::Get().GetDroppedStepCount();
 	}
 
 	float Physics::GetAccumulatedTimeSeconds()
 	{
-		return PhysicsWorld::Get().GetAccumulatedTimeSeconds();
+		return PhysicsSystem::Get().GetAccumulatedTimeSeconds();
 	}
 
 	uint32 Physics::GetSolverIterationCount()
 	{
-		return PhysicsWorld::Get().GetSolverIterationCount();
+		return PhysicsSystem::Get().GetSolverIterationCount();
 	}
 
 	void Physics::SetSolverIterationCount(uint32 uSolverIterationCount)
 	{
-		PhysicsWorld::Get().SetSolverIterationCount(uSolverIterationCount);
+		PhysicsSystem::Get().SetSolverIterationCount(uSolverIterationCount);
 	}
 
 	void Physics::Step(float fDeltaSeconds)
 	{
-		PhysicsWorld::Get().Step(fDeltaSeconds);
+		PhysicsSystem::Get().Step(fDeltaSeconds);
 	}
 
 	uint32 Physics::GetContactCount()
 	{
-		return PhysicsWorld::Get().GetContactCount();
+		return PhysicsSystem::Get().GetContactCount();
 	}
 
 	bool Physics::GetContact(uint32 uContactIndex, PhysicsContact& outContact)
 	{
-		const PhysicsWorld& world = PhysicsWorld::Get();
+		const PhysicsSystem& world = PhysicsSystem::Get();
 		if (uContactIndex >= world.GetContactCount())
 		{
 			return false;
@@ -83,7 +83,7 @@ namespace Vsp
 
 	const PhysicsStepStats& Physics::GetStats()
 	{
-		return PhysicsWorld::Get().GetStats();
+		return PhysicsSystem::Get().GetStats();
 	}
 
 	bool Physics::Raycast(
@@ -93,6 +93,6 @@ namespace Vsp
 		PhysicsRaycastHit& outHit,
 		uint32 uIgnoredGameObjectHandle)
 	{
-		return PhysicsWorld::Get().Raycast(Origin, Direction, fMaximumDistance, outHit, uIgnoredGameObjectHandle);
+		return PhysicsSystem::Get().Raycast(Origin, Direction, fMaximumDistance, outHit, uIgnoredGameObjectHandle);
 	}
 }

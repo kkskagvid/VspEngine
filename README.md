@@ -19,7 +19,7 @@ their assembly manifest based on the executable name.
 | Physics | Fixed-step, single-threaded rigid-body solver over the scene tables |
 | UI | Managed retained and immediate-mode UI; the native UI layer contributes FreeType text rasterization |
 | Configuration | YAML documents staged next to the executable; required values have no compiled-in defaults |
-| Build | `VspEngine.slnx` + `MSBuild/VspEngine.props` (Visual Studio / MSBuild); managed projects use the .NET SDK |
+| Build and verification | `VspEngine.slnx` + `MSBuild/VspEngine.props` (Visual Studio / MSBuild); managed projects use the .NET SDK. Build/staging and acceptance verification is AutoTest only (`Engine/Source/Programs/AutoTest`); the legacy PowerShell verification scripts are removed |
 
 ## Repository layout
 
@@ -36,11 +36,11 @@ their assembly manifest based on the executable name.
 | `Engine/Source/Runtime/Managed` | The three managed runtime assemblies: `Engine.Managed`, `Engine.Managed.UI`, `Engine.Managed.Profiler` |
 | `Engine/Source/Launch` | The two launchers (`Launch_Game`, `Launch_Editor`), their icons/resources, manifests and runtimeconfig |
 | `Engine/Source/Editor` | `Editor.dll`: the editor game module |
-| `Engine/Source/Programs` | The tools and libraries beside the runtime: `BuildTool` and `HLSLCC` |
+| `Engine/Source/Programs` | The tools and libraries beside the runtime: `BuildTool` and `HLSLCC`, plus `AutoTest` - the external acceptance tool and the single build/staging verification implementation |
 | `Engine/Source/Tests` | The test tree: `VspEngine.Tests.exe` (native checks) and `VspTests/VspTests.dll` (managed suites) |
 | `Assembly` | Game project: C# scripts, shaders, UI layouts, locales and project configuration |
 | `Engine/Resources` | Engine YAML configuration, HLSL built-in library, runtime shader sources, locales |
-| `Engine/Tools` | Build/staging scripts, and the superseded PowerShell acceptance scripts; the current external acceptance plan lives in [`Source/Program/AutoTest`](Source/Program/AutoTest/README.md) |
+| `Engine/Tools` | Build-time helper scripts only: `Build/StageRuntime.ps1` (run-directory staging) and `Build/CompileShaders.ps1` (HLSLCC shader compile). They are not verification. The legacy PowerShell acceptance and `Verify*.ps1` scripts are removed; AutoTest under [`Engine/Source/Programs/AutoTest`](Engine/Source/Programs/AutoTest/README.md) is the only verification path |
 | `MSBuild` | The shared native build contract |
 
 ## Process and artifact model
@@ -160,7 +160,7 @@ Extension points are reflection-discovered rather than registered:
 
 | Module | Responsibility |
 |---|---|
-| Core | Service registry that owns process singletons and their teardown order; typed settings and dotted-key YAML configuration; logging with pluggable backends and output devices; window/input event types; polled input state; job system; CPU zone profiler; frame/fixed clocks; math, strings, containers and allocator; platform façade declarations. |
+| Core | Service registry that owns process singletons and their teardown order; typed settings and dotted-key YAML configuration; logging with pluggable backends and output devices; window/input event types; polled input state; job system; CPU zone profiler; frame/fixed clocks; math, strings, containers and allocator (pluggable raw-memory backend via `Core/Memory/MemoryBackend.h`: default tbbmalloc, portable fallback, runtime `SetMemoryBackend`); platform façade declarations. |
 | Platforms | Windows implementation of the platform façade, the Win32 window class, display-mode switching and the message pump. It registers the window factory that Core uses. |
 | RHI | Backend-agnostic interfaces and POD types, the global frame command list (`RenderCore`), the descriptor-set/binding contract shared with the shader compiler, the GPU allocator interface, and the neutral `CreateGraphicsBackend` factory. The Vulkan backend (instance/device selection, swapchain, render passes, pipelines, descriptor sets, render targets, GPU allocator, command-list playback, submit/present, capture) is private under `RHI/Internal/RHI/Vulkan`, so no public RHI header exposes a Vulkan type. |
 | Renderer | Active-backend registry and forwarding of the wrapped graphics API, pipeline-state builders, and the MeshFilter/MeshRenderer component views over Resource scene storage. It also owns the native retained layout tree, immediate-mode command buffer, draw list, FreeType font rasterization and text registry; that native pipeline is present but not driven, because the shipped interface is drawn by managed code. |
@@ -199,7 +199,7 @@ assembly name.
 compile (managed projects and the MSBuild solution), stage (run directory), compile shaders through HLSLCC, and
 package (payload plus a SHA-256 manifest). `VspTests.dll` carries the managed test suites and `VspEngine.Tests.exe` the
 native ones; both live under `Engine/Source/Tests`, are built by the solution, and are run by the external
-acceptance plan in [`Source/Program/AutoTest`](Source/Program/AutoTest/README.md) - no production image links or loads them. `GameAssembly.dll` is the game: its `IGameModule` installs the game render
+acceptance plan in [`Engine/Source/Programs/AutoTest`](Engine/Source/Programs/AutoTest/README.md) - no production image links or loads them. `GameAssembly.dll` is the game: its `IGameModule` installs the game render
 pipeline and builds the demo scene, and its content (shaders, layouts, locales, project configuration) owns the
 game's visual identity.
 
@@ -327,6 +327,15 @@ the simpler JSON scene document is a subset.
 
 ## Build and staging
 
+> **Mandatory verification rule: AutoTest only.** Build/staging and acceptance verification is done via
+> AutoTest (`Engine/Source/Programs/AutoTest`) and its `AutoTest.VspChecks` extension only. The legacy
+> PowerShell verification scripts - `Engine/Tools/Acceptance/*.ps1`,
+> `Engine/Tools/Build/VerifyVisualStudioBuild.ps1` and `Engine/Tools/Build/VerifyInteropSurface.ps1` - are
+> removed, and the `VerifyInteropSurface` MSBuild target that used to run from `Engine.Native.vcxproj` is gone.
+> Do not reintroduce standalone `.ps1` verification or a second verification entry point.
+> `Engine/Tools/Build/StageRuntime.ps1` and `Engine/Tools/Build/CompileShaders.ps1` remain build-time helpers
+> only (run-directory staging and HLSLCC shader compilation); they are not verification.
+
 The build is Visual Studio/MSBuild. `VspEngine.slnx` groups the projects into `/Runtime/` (the seven native
 libraries and three managed runtime assemblies), `/Programs/`, `/Tests/` and `/Game/`. Every native project imports
 `MSBuild/VspEngine.props`, which fixes the repository layout through the `VspRuntimeRoot`, `VspProgramsRoot` and
@@ -350,6 +359,78 @@ build. A failed HLSLCC step FAILS the build, and a post-build assertion fails th
 compiled `.vsfo` container in `<run>/Shaders`. The explicit opt-out for a docs-only build is
 `-p:VspSkipShaderCompilation=true` (or `BuildTool all --no-shaders`).
 
+### Allocator memory backend
+
+The allocator's raw-memory supply is a pluggable seam in `Engine/Source/Runtime/Core/Public/Core/Memory/MemoryBackend.h`:
+`Vsp::IMemoryBackend` declares `Allocate(nSizeInBytes, nAlignment)`, `Free` and `GetName`; `GetMemoryBackend()` returns the
+backend new allocators capture and `SetMemoryBackend(IMemoryBackend*)` installs a custom runtime backend, returning the
+previous override (`nullptr` restores the built-in default). The default backend is oneTBB's scalable allocator
+(tbbmalloc), and `Engine/Source/Runtime/Core/Src/Memory/TbbMallocMemoryBackend.cpp` is the only translation unit that
+includes `<oneapi/tbb/scalable_allocator.h>` and calls `scalable_aligned_malloc` / `scalable_aligned_free`; the tbbmalloc
+behaviour and 16-byte payload alignment are unchanged. A std::malloc-based portability fallback
+(`PortableMemoryBackend.cpp`) is selected with the MSBuild property `-p:VspMemoryBackend=Portable` (default `TbbMalloc`);
+the portable build compiles that backend and does not link or stage tbbmalloc, with the allocator front-end unchanged.
+Each allocator (`PoolAllocator`, `LinearAllocator`, `SystemAllocator`) pins the backend it captured at construction, so a
+runtime `SetMemoryBackend` swap only affects allocators created afterwards and existing allocations stay freeable; a
+runtime-installed backend must outlive every allocator that captured it. The AutoTest build gate follows the same
+switch: `-D memory_backend=Portable` (default `TbbMalloc`) forwards `-p:VspMemoryBackend=...` to every `vsp_msbuild`
+case and makes `build.stage-artifacts` stop requiring a tbbmalloc DLL.
+
+### Verification: AutoTest
+
+[`Engine/Source/Programs/AutoTest`](Engine/Source/Programs/AutoTest/README.md) is the single acceptance and
+build/staging verification implementation. It is a black-box console tool driven by
+[`autotest.toml`](Engine/Source/Programs/AutoTest/autotest.toml); the VspEngine-specific checks live in the
+`AutoTest.VspChecks` extension. The plan declares 10 stages, 25 cases and 139 steps; 5 stages (8 cases) are
+enabled by default, and `build` is declared but disabled. Run from the repository root - the plan resolves
+`repo_root` from its own location, so `-D repo_root=...` is not required:
+
+```powershell
+# Default gate: the 5 enabled stages / 8 cases (native, smoke, vspcore, vspengine, assembly); does not build
+Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoTest\autotest.toml
+
+# Build/staging gate: full MSBuild, staged artifacts, interop surface, 120-frame smoke (10 cases)
+Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoTest\autotest.toml --stage build
+
+# Everything: all 10 stages / 25 cases, including the default-disabled editor, hlslcc, buildtool, render-pipeline and build stages
+Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoTest\autotest.toml --all
+
+# Validate the plan and preview a selection without running anything
+Engine\Source\Programs\AutoTest\autotest.cmd validate -c Engine\Source\Programs\AutoTest\autotest.toml
+Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoTest\autotest.toml --dry-run --all
+```
+
+`--stage build` is the replacement for the removed `VerifyVisualStudioBuild.ps1` gate. Its 10 cases run in
+declaration order:
+
+- `build.solution` - `vsp_msbuild` runs MSBuild with `-restore -m:1` on `VspEngine.slnx` for the selected
+  configuration (default `Debug`; pass `-D configuration=Release` for Release).
+- `build.game`, `build.editor`, `build.tests`, `build.engine`, `build.engine-ui`, `build.engine-profiler` -
+  the six managed projects, also built through `vsp_msbuild` (MSBuild, not the `dotnet` CLI).
+- `build.stage-artifacts` - `vsp_staged_run_dir_assert` checks the required staged artifacts and that no stale
+  `lib/` directory is left in the run directory.
+- `build.interop-surface` - `vsp_interop_surface_assert` checks native `CSHARP_EXPORT` declarations against
+  managed P/Invoke declarations in both directions, by name and arity.
+- `build.verify-smoke` - starts `Launch_Game.exe` for 120 fixed-step frames from the staged run directory and
+  asserts a clean engine log (no `[ERROR]`, `[WARNING]` or `[FATAL]`).
+
+`--stage build` with the default `Debug` configuration is the canonical full gate, smoke case included.
+`build.verify-smoke` is tagged `debug-only` because `--frames` and `--silent` exist only in Debug builds; a
+Release gate must run `--stage build --exclude build.verify-smoke` (or `--skip-tag debug-only`) together with
+`-D configuration=Release`. The allocator backend is selected by the plan variable `memory_backend` (default
+`TbbMalloc`): `--stage build -D memory_backend=Portable` builds and verifies the portable-backend run directory.
+
+`--all` runs all 10 stages and 25 cases. `build` is declared last, so `--all` does not rebuild the run tree
+before the earlier stages; run `--stage build` first (then the default gate or `--all`) to rebuild before
+verifying. `--all` can be narrowed with `--skip-stage build`; the other selection options are described in the
+[AutoTest README](Engine/Source/Programs/AutoTest/README.md). AutoTest itself is regression-tested by its own
+console test executable (102 checks, part of building `AutoTest.slnx`):
+
+```powershell
+# 102 self-test checks; build AutoTest.slnx in Release with MSBuild first
+Engine\Source\Programs\AutoTest\tests\AutoTest.Tests\bin\Release\net10.0\AutoTest.Tests.exe
+```
+
 ### Launch arguments
 
 Both launchers forward their command line to `Core/Application`. Debug and Release accept `--width`,
@@ -366,8 +447,9 @@ by `EngineMain`.
 CMake description. That description could not be configured from the tracked tree (there was no top-level
 `CMakeLists.txt` or `CMake/` helper directory) and has been removed: the per-module `CMakeLists.txt` files, the
 `Engine/Source/Runtime/{EngineHost,DotnetHost}` compatibility directories and the CMake-era static-library
-directory `Engine/Binaries/<Configuration>/lib` are gone, and the build tool and acceptance scripts no longer
-describe a CMake build. A checkout of an older revision still has them; nothing in the current tree references them.
+directory `Engine/Binaries/<Configuration>/lib` are gone, and the build tool no longer describes a CMake build
+(the legacy acceptance scripts that did were removed as well - see the AutoTest rule above). A checkout of an
+older revision still has them; nothing in the current tree references them.
 
 The same revision removed dead surface that advertised behaviour the engine did not provide:
 

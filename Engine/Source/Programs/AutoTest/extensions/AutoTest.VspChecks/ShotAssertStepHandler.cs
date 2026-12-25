@@ -11,7 +11,7 @@ using AutoTest.Core.Steps;
 namespace AutoTest.VspChecks;
 
 /// <summary>
-/// Port of the old AnalyzeShots.ps1: reads the BMP captures and checks the sky band, the grey cube,
+/// Ported from the removed legacy AnalyzeShots.ps1: reads the BMP captures and checks the sky band, the grey cube,
 /// the top-lit shading and the interface panel, plus the sky-material colour swap across shots.
 /// The image is downscaled to 320x180 by averaging the source block of each scan pixel (the same
 /// measurement the System.Drawing DrawImage pass produced).

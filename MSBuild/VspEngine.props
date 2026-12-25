@@ -100,6 +100,19 @@
   </PropertyGroup>
 
   <!-- ======================================================================
+       Allocator memory backend (the portability seam).
+
+       TbbMalloc (the default) compiles Core/Src/Memory/TbbMallocMemoryBackend.cpp
+       and links/stages tbbmalloc. Portable compiles PortableMemoryBackend.cpp
+       (std::malloc/free, no tbbmalloc dependency) and requires no change to the
+       allocator front-end. Override from the command line:
+         MSBuild ... -p:VspMemoryBackend=Portable
+       ====================================================================== -->
+  <PropertyGroup Label="VspEngineMemoryBackend">
+    <VspMemoryBackend Condition="'$(VspMemoryBackend)' == ''">TbbMalloc</VspMemoryBackend>
+  </PropertyGroup>
+
+  <!-- ======================================================================
        The third-party libraries, per configuration.
 
        These are the same imported targets, the same libraries.
@@ -110,10 +123,14 @@
   <PropertyGroup Condition="'$(Configuration)' == 'Debug'" Label="VspEngineThirdPartyDebug">
     <VspFreeTypeLib>$(VspBinariesRoot)freetype\freetyped.lib</VspFreeTypeLib>
     <VspICULib>$(VspBinariesRoot)ICU\icud.lib</VspICULib>
+    <VspTbbMallocLib Condition="'$(VspMemoryBackend)' == 'TbbMalloc'">$(VspBinariesRoot)oneTBB\tbbmalloc_debug.lib</VspTbbMallocLib>
+    <VspTbbMallocDll Condition="'$(VspMemoryBackend)' == 'TbbMalloc'">$(VspBinariesRoot)oneTBB\tbbmalloc_debug.dll</VspTbbMallocDll>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' != 'Debug'" Label="VspEngineThirdPartyRelease">
     <VspFreeTypeLib>$(VspBinariesRoot)freetype\freetype.lib</VspFreeTypeLib>
     <VspICULib>$(VspBinariesRoot)ICU\icu.lib</VspICULib>
+    <VspTbbMallocLib Condition="'$(VspMemoryBackend)' == 'TbbMalloc'">$(VspBinariesRoot)oneTBB\tbbmalloc.lib</VspTbbMallocLib>
+    <VspTbbMallocDll Condition="'$(VspMemoryBackend)' == 'TbbMalloc'">$(VspBinariesRoot)oneTBB\tbbmalloc.dll</VspTbbMallocDll>
   </PropertyGroup>
   <PropertyGroup Label="VspEngineThirdParty">
     <VspVulkanLib>$(VspBinariesRoot)Vulkun\vulkan-1.lib</VspVulkanLib>
@@ -166,6 +183,10 @@
     <Link>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>$(VspLibDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <!-- With the default TbbMalloc memory backend every module that links
+           Core gets the tbbmalloc import library; the matching DLL is staged
+           by the target below. The Portable backend leaves this empty. -->
+      <AdditionalDependencies>$(VspTbbMallocLib);%(AdditionalDependencies)</AdditionalDependencies>
       <SubSystem>NotSet</SubSystem>
       <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
       <SuppressStartupBanner>true</SuppressStartupBanner>
@@ -212,5 +233,17 @@
       <LinkIncremental>false</LinkIncremental>
     </Link>
   </ItemDefinitionGroup>
+
+  <!-- ======================================================================
+       tbbmalloc is a PRIVATE runtime dependency of the default TbbMalloc
+       memory backend: it is named only by TbbMallocMemoryBackend.cpp, never
+       by a public header or the allocator front-end, and the backend is
+       selectable with VspMemoryBackend. Copy the configuration-matched DLL
+       beside each image that links Core.
+       ====================================================================== -->
+  <Target Name="VspStageTbbMalloc" AfterTargets="Build" Condition="'$(ConfigurationType)' != 'StaticLibrary' and '$(VspTbbMallocDll)' != ''">
+    <MakeDir Directories="$(VspRunDir)" />
+    <Copy SourceFiles="$(VspTbbMallocDll)" DestinationFolder="$(VspRunDir)" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>

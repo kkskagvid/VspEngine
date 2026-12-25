@@ -237,7 +237,7 @@ namespace Vsp
 		LOG_INFO(kLogTag, "Frame clock: {}.",
 			clock.IsFixedTimeStep() ? "fixed step, reproducible run" : "wall clock");
 
-		auto& physics = Vsp::PhysicsWorld::Get();
+		auto& physics = Vsp::PhysicsSystem::Get();
 		LOG_INFO(kLogTag, "Physics world ready (gravity {} down, {} solver pass(es) per step, automatic step {}).",
 			physics.GetGravity().fY, physics.GetSolverIterationCount(),
 			physics.IsAutoSimulationEnabled() ? "on" : "off");
@@ -310,7 +310,7 @@ namespace Vsp
 		auto& input = Vsp::InputManager::Get();
 		input.SetCursorMode(CursorMode::Visible);
 		input.SetCursorWindowHandle(nullptr);
-		Vsp::PhysicsWorld::Get().Clear();
+		Vsp::PhysicsSystem::Get().Clear();
 		Vsp::Scene::Get().Clear();
 		// MainWindow destroys the platform window last.
 		m_Window.Close();
@@ -486,7 +486,7 @@ namespace Vsp
 
 	static void UpdatePhysics(Time& clock, ScriptHost& scripts)
 	{
-		auto& physics = PhysicsWorld::Get();
+		auto& physics = PhysicsSystem::Get();
 		if (!physics.IsAutoSimulationEnabled())
 			return;
 
