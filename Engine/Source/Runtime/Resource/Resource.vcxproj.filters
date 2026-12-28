@@ -78,6 +78,9 @@
     <ClInclude Include="Public\Resource\Resource.h">
       <Filter>Public\Resource</Filter>
     </ClInclude>
+    <ClInclude Include="Public\Resource\UAssetsFormat.h">
+      <Filter>Public\Resource</Filter>
+    </ClInclude>
     <ClInclude Include="Public\Resource\Scene\Camera.h">
       <Filter>Public\Resource\Scene</Filter>
     </ClInclude>

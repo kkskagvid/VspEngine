@@ -31,6 +31,9 @@ namespace VspEngine.Rendering
 		/// </summary>
 		public static Func<CommandBuffer, int, int, bool>? RenderFrame { get; set; }
 
+		/// <summary>Draws game canvases into the embedded scene image before the editor overlay.</summary>
+		public static Func<CommandBuffer, int, int, bool>? RenderSceneFrame { get; set; }
+
 		/// <summary>
 		/// Releases the interface's graphics resources. Called while the graphics
 		/// backend is still alive, exactly like the frame's own pipeline is.

@@ -68,6 +68,11 @@ namespace VspEditor
 		private readonly List<Collider> colliderBuffer = new List<Collider>(4);
 
 		private float cursorTop;
+		private float m_fScroll;
+		private float m_fContentHeight;
+		private uint m_uScrollTarget;
+		private int m_iSectionIndex;
+		private static readonly string[] s_vProjections = { "Perspective", "Orthographic" };
 		private string nameText = string.Empty;
 		private uint nameTextHandle;
 		private int addComponentIndex = -1;
@@ -96,8 +101,7 @@ namespace VspEditor
 		protected override void OnGUI()
 		{
 			FieldCount = 0;
-			cursorTop = ContentBounds.Top;
-			collapsedComponents.Clear();
+			m_iSectionIndex = 0;
 
 			UiRect content = ContentBounds;
 			if (content.Width <= 16.0f || content.Height <= 16.0f)
@@ -108,10 +112,24 @@ namespace VspEditor
 			GameObject? target = SelectedObject;
 			if (target == null || !target.IsValid || !target.HasValidTransform)
 			{
-				Ui.Label(Font, "Nothing selected", new Vector2(content.Left + 6.0f, cursorTop + 3.0f), EditorColors.TextDim);
+				Ui.Label(Font, "Select an object in the Hierarchy", new Vector2(content.Left + 6.0f, content.Top + 20.0f), EditorColors.TextDim);
 				return;
 			}
 
+			if (m_uScrollTarget != target.NativeHandle)
+			{
+				m_uScrollTarget = target.NativeHandle;
+				m_fScroll = 0;
+				m_fContentHeight = 0;
+				collapsedComponents.Clear();
+			}
+			float fMaximumScroll = Math.Max(0, m_fContentHeight - content.Height);
+			if (content.Contains(Ui.FrameInput.MousePosition)) m_fScroll -= Ui.FrameInput.ScrollDelta.Y * 72;
+			m_fScroll = Math.Clamp(m_fScroll, 0, fMaximumScroll);
+			UiRect pViewport = content;
+			content = new UiRect(content.Left, content.Top, Math.Max(0, content.Width - 12), content.Height);
+			cursorTop = content.Top - m_fScroll;
+			Ui.DrawList?.PushClip(content);
 			DrawObjectHeader(content, target);
 			DrawTransformSection(content, target);
 
@@ -137,6 +155,14 @@ namespace VspEditor
 			DrawColliderSection(content, target);
 			DrawRigidbodySection(content, target);
 			DrawAddComponentSection(content, target);
+			Ui.DrawList?.PopClip();
+			m_fContentHeight = cursorTop - content.Top + m_fScroll;
+			fMaximumScroll = Math.Max(0, m_fContentHeight - content.Height);
+			if (fMaximumScroll > 0)
+			{
+				float fFraction = m_fScroll / fMaximumScroll;
+				if (Ui.ScrollbarControl(9600, new UiRect(pViewport.Right - 10, pViewport.Top, 10, pViewport.Height), ref fFraction, pViewport.Height / m_fContentHeight)) m_fScroll = fFraction * fMaximumScroll;
+			}
 		}
 
 		// -----------------------------------------------------------------
@@ -188,7 +214,7 @@ namespace VspEditor
 		/// <summary>The transform: position, rotation and scale, in the object's own space.</summary>
 		private void DrawTransformSection(UiRect content, GameObject target)
 		{
-			DrawSectionHeader(content, "Transform");
+			if (!DrawSectionHeader(content, "Transform")) return;
 			Transform transform = target.Transform;
 
 			Vector3 position = transform.LocalPosition;
@@ -217,7 +243,7 @@ namespace VspEditor
 		/// <summary>A mesh filter: which mesh it holds, and the engine's own primitives to give it.</summary>
 		private void DrawMeshFilterSection(UiRect content, GameObject target, MeshFilter? meshFilter)
 		{
-			DrawSectionHeader(content, "Mesh Filter");
+			if (!DrawSectionHeader(content, "Mesh Filter")) return;
 			DrawReadOnlyRow(content, "Mesh", meshFilter != null && meshFilter.Mesh != null ? meshFilter.Mesh.Name : "(none)");
 
 			UiRect row = TakeRow(content, EditorColors.RowHeight);
@@ -232,7 +258,7 @@ namespace VspEditor
 		/// <summary>A mesh renderer: what it draws, read-only, plus whether it is enabled.</summary>
 		private void DrawMeshRendererSection(UiRect content, GameObject target)
 		{
-			DrawSectionHeader(content, "Mesh Renderer");
+			if (!DrawSectionHeader(content, "Mesh Renderer")) return;
 			MeshFilter? meshFilter = MeshRenderer.FindMeshFilter(target);
 			DrawReadOnlyRow(content, "Mesh", meshFilter != null && meshFilter.Mesh != null ? meshFilter.Mesh.Name : "(none)");
 			DrawReadOnlyRow(content, "Material", HasRecordedComponent(FindRecord(Scene, target.NativeHandle), SceneComponentRecord.MeshRendererType)
@@ -243,7 +269,7 @@ namespace VspEditor
 		/// <summary>A camera: its lens, its clipping planes and whether it is the one the run renders through.</summary>
 		private void DrawCameraSection(UiRect content, Camera? camera)
 		{
-			DrawSectionHeader(content, "Camera");
+			if (!DrawSectionHeader(content, "Camera")) return;
 			if (camera == null || !camera.IsValid)
 			{
 				DrawReadOnlyRow(content, "Camera", "(not available)");
@@ -254,7 +280,7 @@ namespace VspEditor
 			Ui.Label(Font, "Projection", new Vector2(projectionRow.Left + 4.0f, projectionRow.Top + 3.0f), EditorColors.TextDim);
 			FieldCount++;
 			int projectionIndex = camera.ProjectionMode == CameraProjectionMode.Orthographic ? 1 : 0;
-			if (Ui.DropdownControl(ProjectionDropdownId, FieldBounds(projectionRow), new[] { "Perspective", "Orthographic" }, ref projectionIndex, Font))
+			if (Ui.DropdownControl(ProjectionDropdownId, FieldBounds(projectionRow), s_vProjections, ref projectionIndex, Font))
 			{
 				camera.ProjectionMode = projectionIndex == 1 ? CameraProjectionMode.Orthographic : CameraProjectionMode.Perspective;
 			}
@@ -310,7 +336,7 @@ namespace VspEditor
 				return;
 			}
 
-			DrawSectionHeader(content, "Directional Light");
+			if (!DrawSectionHeader(content, "Directional Light")) return;
 
 			Vector3 direction = light.Direction;
 			if (DrawVectorRow(content, "Direction", LightDirectionFieldIdBase, ref direction, -1.0f, 1.0f))
@@ -367,7 +393,7 @@ namespace VspEditor
 			for (int colliderIndex = 0; colliderIndex < colliderBuffer.Count; ++colliderIndex)
 			{
 				Collider collider = colliderBuffer[colliderIndex];
-				DrawSectionHeader(content, collider.Shape + " Collider");
+				if (!DrawSectionHeader(content, collider.Shape + " Collider " + (colliderIndex + 1))) continue;
 
 				if (collider is BoxCollider boxCollider)
 				{
@@ -415,7 +441,7 @@ namespace VspEditor
 				return;
 			}
 
-			DrawSectionHeader(content, "Rigidbody");
+			if (!DrawSectionHeader(content, "Rigidbody")) return;
 
 			float mass = rigidbody.Mass;
 			if (DrawFloatRow(content, "Mass", MassFieldId, ref mass, 0.0001f, 100000.0f))
@@ -453,7 +479,7 @@ namespace VspEditor
 		/// <summary>The Add Component control: one component of the chosen kind is added.</summary>
 		private void DrawAddComponentSection(UiRect content, GameObject target)
 		{
-			DrawSectionHeader(content, "Add Component");
+			if (!DrawSectionHeader(content, "Add Component")) return;
 
 			UiRect row = TakeRow(content, EditorColors.RowHeight);
 			UiRect dropdown = new UiRect(row.Left + 4.0f, row.Top, MathF.Max(60.0f, row.Width - 90.0f), row.Height);
@@ -488,12 +514,29 @@ namespace VspEditor
 				row.Height);
 
 		/// <summary>A component's title bar, which is what says where a section starts.</summary>
-		private void DrawSectionHeader(UiRect content, string title)
+		internal bool IsSectionExpanded(string sTitle) => !collapsedComponents.Contains(sTitle);
+
+		internal void SetSectionExpanded(string sTitle, bool bExpanded)
 		{
-			UiRect row = TakeRow(content, EditorColors.RowHeight);
+			if (bExpanded) collapsedComponents.Remove(sTitle);
+			else collapsedComponents.Add(sTitle);
+		}
+
+		private bool DrawSectionHeader(UiRect content, string title)
+		{
+			cursorTop += 8;
+			UiRect row = TakeRow(content, 26);
+			bool bExpanded = IsSectionExpanded(title);
+			if (Ui.ButtonControl(18000 + m_iSectionIndex++, row))
+			{
+				bExpanded = !bExpanded;
+				SetSectionExpanded(title, bExpanded);
+			}
 			Ui.Rectangle(row, EditorColors.HeaderBackground);
-			Ui.Label(Font, title, new Vector2(row.Left + 6.0f, row.Top + 3.0f), EditorColors.TextBright);
+			Ui.Label(Font, bExpanded ? "v" : ">", new Vector2(row.Left + 6, row.Top + 5), EditorColors.TextDim);
+			Ui.Label(Font, title, new Vector2(row.Left + 22, row.Top + 5), EditorColors.TextBright);
 			FieldCount++;
+			return bExpanded;
 		}
 
 		/// <summary>A row whose value cannot be edited here.</summary>
@@ -525,7 +568,7 @@ namespace VspEditor
 			float fieldsWidth = MathF.Max(30.0f, row.Width - EditorColors.FieldNameWidth - 4.0f);
 			float fieldWidth = MathF.Max(20.0f, (fieldsWidth - (axisLetterWidth * 3.0f)) / 3.0f);
 
-			float[] components = { value.X, value.Y, value.Z };
+			Span<float> components = stackalloc float[] { value.X, value.Y, value.Z };
 			bool wasChanged = false;
 			for (int axis = 0; axis < 3; ++axis)
 			{

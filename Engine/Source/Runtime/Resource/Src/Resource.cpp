@@ -6,6 +6,7 @@
 #include "Core/FileSystem.h"
 #include "Core/PlatformMisc.h"
 #include <filesystem>
+#include <fstream>
 #include "Yaml/YamlReader.h"
 #include "Yaml/YamlWriter.h"
 #include "Core/Logging/Log.h"
@@ -25,12 +26,18 @@ namespace Vsp
 			static String s_Root;
 			return s_Root;
 		}
+		std::vector<Resource::UAsset>& GetUAssetStorage()
+		{
+			static std::vector<Resource::UAsset> s_Assets;
+			return s_Assets;
+		}
 
 	}
 
 	void Resource::SetRoot(const String& sRootDirectory)
 	{
 		GetRootStorage() = sRootDirectory;
+		RefreshUAssets();
 	}
 
 	const String& Resource::GetRoot()
@@ -141,5 +148,75 @@ namespace Vsp
 		YamlValue emptyDocument;
 		emptyDocument.SetObject();
 		return YamlWriter::WriteFile(sPath, emptyDocument);
+	}
+
+	bool Resource::LoadUAsset(const String& sResourceName, UAsset& outAsset)
+	{
+		outAsset = UAsset();
+		std::vector<uint8> bytes;
+		if (!FileSystem::ReadFileBytes(ResolvePath(sResourceName), bytes) || bytes.size() < sizeof(UAssetsHeader)) return false;
+		UAssetsHeader header{};
+		std::memcpy(&header, bytes.data(), sizeof(header));
+		if (std::memcmp(header.Magic, UAssetsMagic, sizeof(header.Magic)) != 0 ||
+			std::memcmp(header.Version, UAssetsVersion, sizeof(header.Version)) != 0 ||
+			header.HeaderSize != sizeof(UAssetsHeader) ||
+			header.MetadataSize > bytes.size() - sizeof(UAssetsHeader)) return false;
+		std::string metadata(reinterpret_cast<const char*>(bytes.data() + sizeof(UAssetsHeader)),
+			static_cast<size_t>(header.MetadataSize));
+		String error;
+		if (!YamlReader::Parse(metadata.c_str(), outAsset.Metadata, error)) return false;
+		outAsset.Name = sResourceName;
+		outAsset.Type = static_cast<UAssetsFileType>(header.FileType);
+		return true;
+	}
+
+	bool Resource::SaveUAsset(const String& sResourceName, UAssetsFileType Type, const YamlValue& Metadata)
+	{
+		const String path = ResolvePath(sResourceName);
+		const String temporary = path + String(".tmp");
+		String yaml;
+		YamlWriter::Write(Metadata, yaml);
+		UAssetsHeader header{};
+		std::memcpy(header.Magic, UAssetsMagic, sizeof(header.Magic));
+		std::memcpy(header.Version, UAssetsVersion, sizeof(header.Version));
+		header.FileType = static_cast<uint32_t>(Type);
+		header.HeaderSize = sizeof(UAssetsHeader);
+		header.MetadataSize = yaml.GetByteLength();
+		std::ofstream stream(temporary.ToWideText().GetData(), std::ios::binary | std::ios::trunc);
+		if (!stream) return false;
+		stream.write(reinterpret_cast<const char*>(&header), sizeof(header));
+		stream.write(yaml.GetData(), static_cast<std::streamsize>(yaml.GetByteLength()));
+		stream.close();
+		if (!stream) return false;
+		std::error_code error;
+		std::filesystem::rename(temporary.ToWideText().GetData(), path.ToWideText().GetData(), error);
+		if (error)
+		{
+			std::filesystem::remove(path.ToWideText().GetData(), error);
+			error.clear();
+			std::filesystem::rename(temporary.ToWideText().GetData(), path.ToWideText().GetData(), error);
+		}
+		return !error;
+	}
+
+	void Resource::RefreshUAssets()
+	{
+		GetUAssetStorage().clear();
+		const String& root = GetRootStorage();
+		if (root.IsEmpty()) return;
+		std::error_code error;
+		for (const auto& entry : std::filesystem::recursive_directory_iterator(root.ToWideText().GetData(), error))
+		{
+			if (error || !entry.is_regular_file()) continue;
+			if (entry.path().extension() != L".uassets") continue;
+			UAsset asset;
+			const String relative(entry.path().lexically_relative(root.ToWideText().GetData()).c_str());
+			if (LoadUAsset(relative, asset)) GetUAssetStorage().push_back(std::move(asset));
+		}
+	}
+
+	const std::vector<Resource::UAsset>& Resource::GetUAssets()
+	{
+		return GetUAssetStorage();
 	}
 }

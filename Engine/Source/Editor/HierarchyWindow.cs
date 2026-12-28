@@ -49,6 +49,9 @@ namespace VspEditor
 
 		private string searchText = string.Empty;
 		private float scroll;
+		private readonly Stack<List<uint>> m_vChildListPool = new Stack<List<uint>>();
+		private readonly HashSet<uint> m_vVisited = new HashSet<uint>();
+		private readonly Stack<(uint Handle, int Depth, bool Visible)> m_vPending = new Stack<(uint, int, bool)>();
 
 		/// <summary>Opens the window at a rectangle. The application places it.</summary>
 		public HierarchyWindow(string title, UiRect initialBounds)
@@ -105,7 +108,7 @@ namespace VspEditor
 			ObjectCount = 0;
 			RowCount = 0;
 			DeepestDepth = 0;
-			BuildRows();
+
 
 			UiRect content = ContentBounds;
 			if (content.Width <= 8.0f || content.Height <= 8.0f)
@@ -116,7 +119,10 @@ namespace VspEditor
 			// The search field sits above the tree, in the window's own content
 			// rectangle: it is how a person finds an object in a scene of hundreds.
 			UiRect searchBounds = new UiRect(content.Left, content.Top, content.Width, EditorColors.RowHeight);
-			Ui.InputFieldControl(SearchFieldId, searchBounds, ref searchText, Font, "Search");
+			string sPreviousSearch = searchText;
+			Ui.InputFieldControl(SearchFieldId, searchBounds, ref searchText, Font, "Search objects");
+			if (searchText != sPreviousSearch) scroll = 0;
+			BuildRows();
 
 			float rowsTop = searchBounds.Bottom + 2.0f;
 			UiRect rowsArea = new UiRect(content.Left, rowsTop, content.Width, MathF.Max(0.0f, content.Bottom - rowsTop));
@@ -140,10 +146,12 @@ namespace VspEditor
 			bool hasScrollbar = contentHeight > rowsArea.Height + 0.5f;
 			float rowWidth = hasScrollbar ? MathF.Max(20.0f, rowsArea.Width - ScrollbarWidth - 2.0f) : rowsArea.Width;
 
-			for (int rowIndex = 0; rowIndex < rows.Count; ++rowIndex)
-			{
-				DrawRow(rowsArea, rowWidth, rowIndex);
-			}
+			Ui.DrawList?.PushClip(rowsArea);
+			int iFirstRow = Math.Max(0, (int)(scroll / EditorColors.RowHeight));
+			int iLastRow = Math.Min(rows.Count, (int)((scroll + rowsArea.Height) / EditorColors.RowHeight) + 1);
+			for (int rowIndex = iFirstRow; rowIndex < iLastRow; ++rowIndex) DrawRow(rowsArea, rowWidth, rowIndex);
+			if (rows.Count == 0) Ui.Label(Font, searchText.Length > 0 ? "No matching objects" : "The scene is empty", rowsArea.Min + new Vector2(8, 12), EditorColors.TextDim);
+			Ui.DrawList?.PopClip();
 
 			RowCount = rows.Count;
 
@@ -261,7 +269,9 @@ namespace VspEditor
 			roots.Clear();
 			sceneOrder.Clear();
 			recordsByHandle.Clear();
+			foreach (List<uint> vChildren in childrenByHandle.Values) { vChildren.Clear(); m_vChildListPool.Push(vChildren); }
 			childrenByHandle.Clear();
+			m_vVisited.Clear();
 
 			SceneRecord? scene = Scene;
 			if (scene == null)
@@ -295,7 +305,7 @@ namespace VspEditor
 				{
 					if (!childrenByHandle.TryGetValue(parentHandle, out List<uint>? children))
 					{
-						children = new List<uint>(4);
+						children = m_vChildListPool.Count > 0 ? m_vChildListPool.Pop() : new List<uint>(4);
 						childrenByHandle.Add(parentHandle, children);
 					}
 					children.Add(handle);
@@ -310,8 +320,11 @@ namespace VspEditor
 
 			for (int rootIndex = 0; rootIndex < roots.Count; ++rootIndex)
 			{
-				AddRowsRecursive(roots[rootIndex], 0);
+				AddRowsIterative(roots[rootIndex]);
 			}
+			// Malformed parenting must remain inspectable, including disconnected cycles.
+			foreach (uint uHandle in sceneOrder)
+				if (!m_vVisited.Contains(uHandle)) AddRowsIterative(uHandle);
 		}
 
 		/// <summary>
@@ -350,30 +363,24 @@ namespace VspEditor
 		/// an object when it matched - and because a match brings its whole ancestor
 		/// chain with it, the rows above it are kept by the same test.
 		/// </summary>
-		private void AddRowsRecursive(uint handle, int depth)
+		private void AddRowsIterative(uint uRoot)
 		{
-			if (searchText.Length > 0 && !matchedHandles.Contains(handle))
+			m_vPending.Clear();
+			m_vPending.Push((uRoot, 0, true));
+			while (m_vPending.TryPop(out var pNode))
 			{
-				return;
-			}
-
-			bool hasChildren = childrenByHandle.TryGetValue(handle, out List<uint>? children) && children.Count > 0;
-			bool isExpanded = hasChildren && !collapsedHandles.Contains(handle);
-
-			rows.Add(new HierarchyRow(handle, depth, hasChildren, isExpanded, IsActive(handle)));
-			if (depth > DeepestDepth)
-			{
-				DeepestDepth = depth;
-			}
-
-			if (!isExpanded)
-			{
-				return;
-			}
-
-			for (int childIndex = 0; childIndex < children!.Count; ++childIndex)
-			{
-				AddRowsRecursive(children[childIndex], depth + 1);
+				if (!m_vVisited.Add(pNode.Handle)) continue;
+				bool bHasChildren = childrenByHandle.TryGetValue(pNode.Handle, out List<uint>? vChildren) && vChildren.Count > 0;
+				bool bExpanded = bHasChildren && (searchText.Length > 0 || !collapsedHandles.Contains(pNode.Handle));
+				bool bVisible = pNode.Visible && (searchText.Length == 0 || matchedHandles.Contains(pNode.Handle));
+				if (bVisible)
+				{
+					rows.Add(new HierarchyRow(pNode.Handle, pNode.Depth, bHasChildren, bExpanded, IsActive(pNode.Handle)));
+					DeepestDepth = Math.Max(DeepestDepth, pNode.Depth);
+				}
+				if (vChildren == null) continue;
+				for (int iChild = vChildren.Count - 1; iChild >= 0; --iChild)
+					m_vPending.Push((vChildren[iChild], pNode.Depth + 1, bVisible && bExpanded));
 			}
 		}
 

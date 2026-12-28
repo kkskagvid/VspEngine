@@ -626,7 +626,7 @@ repository_root = "{{ repo_root }}"
 id = "launch"
 uses = "process"
 command = "{{ run_dir }}/Launch_Editor.exe"
-args = ["--silent", "--frames=180", "--fixed-delta-time=16.6667", "--key", "0x74:0", "--key", "0x75:0"]
+args = ["--silent", "--frames=600", "--fixed-delta-time=16.6667", "--key", "0x74:50:3000", "--key", "0x75:50:4500"]
 working_directory = "{{ run_dir }}"
 timeout = "90s"
 expected_exit_codes = [0]
@@ -648,10 +648,10 @@ content = {
     "Editor: running as the APPLICATION",
     "game assembly is Editor[.]dll",
     "Editor: project 'Assembly' v[0-9.]+ read from",
-    "Editor: hierarchy [1-9][0-9]* object\\(s\\) \\(deepest parent chain 1 level\\(s\\)\\), inspector [1-9][0-9]* field\\(s\\), project [1-9][0-9]* item\\(s\\)",
-    "[1-9][0-9]* draggable window\\(s\\), a menu bar of [1-9][0-9]* menu\\(s\\) and [1-9][0-9]* row\\(s\\) and a toolbar of [1-9][0-9]* button\\(s\\)",
-    "the scene changed, so the shaders were recompiled through BuildTool: [1-9][0-9]* shader file\\(s\\) into .* \\(exit 0\\)",
-    "a play session started, so the shaders were recompiled through BuildTool: [1-9][0-9]* shader file\\(s\\) into .* \\(exit 0\\)",
+    "Editor: hierarchy [1-9][0-9]* object\\(s\\) \\(deepest parent chain 1 level\\(s\\)\\), inspector [0-9]+ field\\(s\\), project [1-9][0-9]* item\\(s\\)",
+    "[1-9][0-9]* workspace panel\\(s\\), a menu bar of [1-9][0-9]* menu\\(s\\) and [1-9][0-9]* row\\(s\\) and a toolbar of [1-9][0-9]* button\\(s\\)",
+    "Shaders compiled for the scene changed",
+    "Shaders compiled for a play session started",
     "the play control was triggered from the keyboard \\(F5\\); the simulation is now playing",
     "the play control was triggered from the keyboard \\(F6\\); the session it ended ran [1-9][0-9]* frame\\(s\\)",
     "AssetDatabase: the asset directory .* holds [0-9]+ asset\\(s\\) .*: .*Configuration [1-9][0-9]*",

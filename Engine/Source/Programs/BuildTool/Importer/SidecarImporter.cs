@@ -11,7 +11,7 @@ internal static class SidecarImporter
 		List<string> updatedPaths,
 		Action<string>? log)
 	{
-		string canonicalPath = sourceFilePath + MetaDocument.FileExtension;
+		string canonicalPath = Path.ChangeExtension(sourceFilePath, MetaDocument.FileExtension);
 		string legacyPath = sourceFilePath + MetaDocument.LegacyFileExtension;
 		string relativePath = DescribeRelative(assetsRoot, sourceFilePath);
 
@@ -28,7 +28,7 @@ internal static class SidecarImporter
 				}
 
 				document.EnsureComplete(sourceFilePath);
-				if (WriteSidecar(canonicalPath, document, dryRun, log, "repaired", out string repairError))
+				if (WriteSidecar(canonicalPath, sourceFilePath, document, dryRun, log, "repaired", out string repairError))
 				{
 					++result.Updated;
 					updatedPaths.Add(DescribeRelative(assetsRoot, canonicalPath));
@@ -48,7 +48,7 @@ internal static class SidecarImporter
 				+ "' is unreadable (" + loadError + "); "
 				+ (dryRun ? "it would be rebuilt" : "it is rebuilt") + " from the importer catalog.");
 			MetaDocument rebuilt = MetaDocument.CreateFor(sourceFilePath);
-			if (WriteSidecar(canonicalPath, rebuilt, dryRun, log, "rebuilt", out string rebuildError))
+			if (WriteSidecar(canonicalPath, sourceFilePath, rebuilt, dryRun, log, "rebuilt", out string rebuildError))
 			{
 				++result.Updated;
 				updatedPaths.Add(DescribeRelative(assetsRoot, canonicalPath));
@@ -80,7 +80,7 @@ internal static class SidecarImporter
 			}
 
 			migrated.EnsureComplete(sourceFilePath);
-			if (WriteSidecar(canonicalPath, migrated, dryRun, log, "migrated", out string migrationError))
+			if (WriteSidecar(canonicalPath, sourceFilePath, migrated, dryRun, log, "migrated", out string migrationError))
 			{
 				++result.Updated;
 				updatedPaths.Add(DescribeRelative(assetsRoot, canonicalPath));
@@ -99,7 +99,7 @@ internal static class SidecarImporter
 		}
 
 		MetaDocument created = MetaDocument.CreateFor(sourceFilePath);
-		if (!WriteSidecar(canonicalPath, created, dryRun, log, "created", out string createError))
+		if (!WriteSidecar(canonicalPath, sourceFilePath, created, dryRun, log, "created", out string createError))
 		{
 			++result.Failed;
 			log?.Invoke("SourceImporter: " + createError + ".");
@@ -118,7 +118,7 @@ internal static class SidecarImporter
 		}
 	}
 
-	private static bool WriteSidecar(string sidecarPath, MetaDocument document, bool dryRun, Action<string>? log, string action, out string errorText)
+	private static bool WriteSidecar(string sidecarPath, string sourceFilePath, MetaDocument document, bool dryRun, Action<string>? log, string action, out string errorText)
 	{
 		if (dryRun)
 		{
@@ -127,7 +127,7 @@ internal static class SidecarImporter
 			return true;
 		}
 
-		return MetaWriter.TrySave(document, sidecarPath, out errorText);
+		return UAssetsWriter.TrySave(document, sidecarPath, sourceFilePath, out errorText);
 	}
 
 	private static string DescribeRelative(string root, string path) =>

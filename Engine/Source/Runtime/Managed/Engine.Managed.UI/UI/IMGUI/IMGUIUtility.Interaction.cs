@@ -30,6 +30,8 @@ namespace VspEngine.UI.IMGUI
 	/// </summary>
 	public sealed partial class IMGUIUtility
 	{
+		/// <summary>Suppresses controls behind a modal menu while their geometry is still drawn.</summary>
+		public bool IsInputBlocked { get; set; }
 		/// <summary>Raised for every pointer event of the frame.</summary>
 		public event Action<UiPointerEvent>? PointerEvent;
 
@@ -44,7 +46,7 @@ namespace VspEngine.UI.IMGUI
 		/// </summary>
 		internal bool UpdateInteraction(int id, UiRect rect, bool isEnabled, out bool isPressed)
 		{
-			bool isHovered = isFrameOpen && isEnabled && rect.Contains(input.MousePosition);
+			bool isHovered = !IsInputBlocked && !IsPopupBlockingPointer && isFrameOpen && isEnabled && rect.Contains(input.MousePosition) && (drawList?.ContainsVisiblePoint(input.MousePosition) ?? true);
 			if (isHovered)
 			{
 				if (previousFrameHotId != id && hotId != id)
@@ -90,7 +92,7 @@ namespace VspEngine.UI.IMGUI
 		/// <summary>True when the pointer is over this rectangle and the control is enabled.</summary>
 		internal bool IsPointerOver(UiRect rect, bool isEnabled)
 		{
-			return isFrameOpen && isEnabled && rect.Contains(input.MousePosition);
+			return !IsInputBlocked && !IsPopupBlockingPointer && isFrameOpen && isEnabled && rect.Contains(input.MousePosition) && (drawList?.ContainsVisiblePoint(input.MousePosition) ?? true);
 		}
 
 		/// <summary>
@@ -145,16 +147,24 @@ namespace VspEngine.UI.IMGUI
 		internal bool UpdateFocus(int id, UiRect rect, bool isEnabled)
 		{
 			bool wasFocused = focusedId == id;
+			if (IsInputBlocked || IsPopupBlockingPointer) return false;
 
 			if (!isFrameOpen || !isEnabled)
 			{
-				focusedId = InvalidId;
+				if (focusedId == id) focusedId = InvalidId;
 				return false;
 			}
 
 			if (input.WasMouseButtonPressed)
 			{
-				focusedId = rect.Contains(input.MousePosition) ? id : InvalidId;
+				if (rect.Contains(input.MousePosition) && (drawList?.ContainsVisiblePoint(input.MousePosition) ?? true))
+				{
+					focusedId = id;
+				}
+				else if (focusedId == id)
+				{
+					focusedId = InvalidId;
+				}
 			}
 
 			bool isFocused = focusedId == id;
@@ -204,6 +214,6 @@ namespace VspEngine.UI.IMGUI
 		/// It is READ-only and it is the frame's: nothing a caller does here can change
 		/// what the layer will report.
 		/// </summary>
-		public UiInputState FrameInput => input;
+		public UiInputState FrameInput => IsInputBlocked || IsPopupBlockingPointer ? default : input;
 	}
 }

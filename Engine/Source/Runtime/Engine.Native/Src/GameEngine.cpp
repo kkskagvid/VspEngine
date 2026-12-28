@@ -27,6 +27,7 @@
 #include "Platforms/Platforms.h"
 #include "Renderer/GraphicsSystem.h"
 #include "Resource/Scene/Scene.h"
+#include "Resource/Resource.h"
 #include "RHI/GraphicsBackendFactory.h"
 #include "RHI/IGraphics.h"
 #include "RHI/RenderCore.h"
@@ -215,6 +216,7 @@ namespace Vsp
 		}
 		Vsp::Log::SetCrashPromptEnabled(m_Config.bShowErrorDialog);
 		Vsp::Config::Get().SetDirectory(Vsp::Application::GetPath("resourceDirectory"));
+		Vsp::Resource::SetRoot(Vsp::Application::GetPath("resourceDirectory"));
 		m_Logging = std::make_unique<RuntimeLog>();
 		m_Logging->Start(m_Config.sLogDirectory);
 		Vsp::SetCrashLogDirectory(m_Config.sLogDirectory);

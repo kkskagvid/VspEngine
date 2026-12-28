@@ -312,11 +312,11 @@ namespace VspTests
 			// 22 - the editor hosts THREE windows: the hierarchy, the inspector and the
 			//      project browser.
 			Check(EditorApplication.WindowCount == 3,
-				"the editor hosts three draggable windows");
+				"the editor hosts three docked panels");
 
-			// 23 - and its menu bar offers the five menus a person reaches for.
-			Check(EditorApplication.MenuCount == 5,
-				"the editor's menu bar offers five menus");
+			// 23 - and its menu bar offers the six menus a person reaches for.
+			Check(EditorApplication.MenuCount == 6,
+				"the editor's menu bar offers six menus");
 
 			// 24 - the toolbar offers buttons, which is what the editor's report counts.
 			Check(EditorApplication.ToolbarButtonCount > 0,

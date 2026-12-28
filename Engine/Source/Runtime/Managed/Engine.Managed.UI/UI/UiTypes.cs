@@ -115,14 +115,49 @@ namespace VspEngine.UI
 		private readonly List<uint> indices = new List<uint>(1536);
 		private readonly List<UiDrawCommand> commands = new List<UiDrawCommand>(16);
 
+		private readonly Stack<UiRect> m_vClips = new Stack<UiRect>();
+
+		/// <summary>Restricts subsequent geometry to the intersection of nested pixel rectangles.</summary>
+		public void PushClip(UiRect pBounds)
+		{
+			if (m_vClips.TryPeek(out UiRect pParent))
+			{
+				float fLeft = Math.Max(pBounds.Left, pParent.Left);
+				float fTop = Math.Max(pBounds.Top, pParent.Top);
+				pBounds = new UiRect(fLeft, fTop, Math.Max(0, Math.Min(pBounds.Right, pParent.Right) - fLeft),
+					Math.Max(0, Math.Min(pBounds.Bottom, pParent.Bottom) - fTop));
+			}
+			m_vClips.Push(pBounds);
+		}
+
+		public void PopClip()
+		{
+			if (m_vClips.Count > 0) m_vClips.Pop();
+		}
+
+		/// <summary>Uses the same visible bounds for pointer interaction and geometry.</summary>
+		public bool ContainsVisiblePoint(Vector2 vPoint) => !m_vClips.TryPeek(out UiRect pClip) || pClip.Contains(vPoint);
+
 		public IReadOnlyList<UiVertex> Vertices => vertices;
 		public IReadOnlyList<uint> Indices => indices;
 		public IReadOnlyList<UiDrawCommand> Commands => commands;
 
 		public int QuadCount => vertices.Count / 4;
 
+		/// <summary>Appends an already projected overlay after the frame's ordinary geometry.</summary>
+		public void Append(UiDrawList pOverlay)
+		{
+			uint uVertexOffset = (uint)vertices.Count;
+			int iIndexOffset = indices.Count;
+			vertices.AddRange(pOverlay.vertices);
+			foreach (uint uIndex in pOverlay.indices) indices.Add(uIndex + uVertexOffset);
+			foreach (UiDrawCommand pCommand in pOverlay.commands)
+				commands.Add(new UiDrawCommand(pCommand.FirstIndex + iIndexOffset, pCommand.IndexCount, pCommand.TextureBindlessSlot));
+		}
+
 		public void Clear()
 		{
+			m_vClips.Clear();
 			vertices.Clear();
 			indices.Clear();
 			commands.Clear();
@@ -146,6 +181,28 @@ namespace VspEngine.UI
 			int textureBindlessSlot,
 			Matrix4x4 projection)
 		{
+			if (max.X <= min.X || max.Y <= min.Y) return;
+			if (m_vClips.TryPeek(out UiRect pClip))
+			{
+				Vector2 vMin = Vector2.Max(min, pClip.Min);
+				Vector2 vMax = Vector2.Min(max, pClip.Max);
+				if (vMax.X <= vMin.X || vMax.Y <= vMin.Y) return;
+				Vector2 vStart = (vMin - min) / (max - min);
+				Vector2 vEnd = (vMax - min) / (max - min);
+				Vector2 vUvRange = uvMax - uvMin;
+				uvMax = uvMin + vUvRange * vEnd;
+				uvMin += vUvRange * vStart;
+				Vector4 vTopLeft = Vector4.Lerp(topLeftColor, topRightColor, vStart.X);
+				Vector4 vTopRight = Vector4.Lerp(topLeftColor, topRightColor, vEnd.X);
+				Vector4 vBottomLeft = Vector4.Lerp(bottomLeftColor, bottomRightColor, vStart.X);
+				Vector4 vBottomRight = Vector4.Lerp(bottomLeftColor, bottomRightColor, vEnd.X);
+				topLeftColor = Vector4.Lerp(vTopLeft, vBottomLeft, vStart.Y);
+				topRightColor = Vector4.Lerp(vTopRight, vBottomRight, vStart.Y);
+				bottomLeftColor = Vector4.Lerp(vTopLeft, vBottomLeft, vEnd.Y);
+				bottomRightColor = Vector4.Lerp(vTopRight, vBottomRight, vEnd.Y);
+				min = vMin;
+				max = vMax;
+			}
 			int firstIndex = indices.Count;
 
 			// A run of quads that sample the same texture stays one draw.

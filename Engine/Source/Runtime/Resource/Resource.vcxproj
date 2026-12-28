@@ -90,6 +90,7 @@
   <ItemGroup>
     <ClInclude Include="Public\Resource\I18N.h" />
     <ClInclude Include="Public\Resource\Resource.h" />
+    <ClInclude Include="Public\Resource\UAssetsFormat.h" />
     <ClInclude Include="Public\Resource\Scene\Camera.h" />
     <ClInclude Include="Public\Resource\Scene\Collider.h" />
     <ClInclude Include="Public\Resource\Scene\CollisionTypes.h" />

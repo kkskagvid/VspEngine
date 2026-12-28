@@ -21,6 +21,7 @@ namespace VspEngine.UI
 		public void OnLoad()
 		{
 			UiFrameBridge.RenderFrame = UiSystem.RenderFrame;
+			UiFrameBridge.RenderSceneFrame = UiSystem.RenderSceneFrame;
 			UiFrameBridge.Release = UiSystem.Release;
 
 			Debug.Log("Engine.Managed.UI: the interface module is loaded; the engine's frame now draws the interface.");

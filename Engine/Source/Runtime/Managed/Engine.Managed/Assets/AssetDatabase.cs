@@ -44,7 +44,7 @@ namespace VspEngine.Assets
 		/// a project written before the rename may still carry a legacy one, which
 		/// <see cref="AssetMetaDataFile.GetSidecarPath"/> finds.
 		/// </summary>
-		public string MetadataPath => FilePath + AssetMetaDataFile.FileExtension;
+		public string MetadataPath => Path.ChangeExtension(FilePath, AssetMetaDataFile.FileExtension);
 
 		public override string ToString() =>
 			HasMetadata ? FileName + " (" + AssetType + ")" : FileName + " (" + AssetType + ", no metadata)";
@@ -95,6 +95,10 @@ namespace VspEngine.Assets
 				{
 					string relativePath = Path.GetRelativePath(assetDirectory, filePath);
 					string extension = Path.GetExtension(filePath);
+					if (string.Equals(extension, AssetMetaDataFile.FileExtension, StringComparison.OrdinalIgnoreCase))
+					{
+						continue;
+					}
 					if (string.Equals(extension, AssetMetaDataFile.FileExtension, StringComparison.OrdinalIgnoreCase) ||
 						string.Equals(extension, AssetMetaDataFile.LegacyFileExtension, StringComparison.OrdinalIgnoreCase))
 					{
@@ -204,6 +208,10 @@ namespace VspEngine.Assets
 		/// <summary>The type an asset without metadata is treated as, from its extension.</summary>
 		private static string TypeFromExtension(string extension)
 		{
+			if (string.Equals(extension, ".uassets", StringComparison.OrdinalIgnoreCase))
+			{
+				return "UAssets";
+			}
 			if (string.Equals(extension, AssetDocumentFile.FileExtension, StringComparison.OrdinalIgnoreCase))
 			{
 				return "Assets";

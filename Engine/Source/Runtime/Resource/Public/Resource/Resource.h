@@ -5,6 +5,7 @@
 #include "Core/Core.h"
 #include "Core/String/String.h"
 #include "Yaml/YamlValue.h"
+#include "Resource/UAssetsFormat.h"
 
 namespace Vsp
 {
@@ -34,6 +35,12 @@ namespace Vsp
 	class RUNTIME_API Resource
 	{
 	public:
+		struct UAsset
+		{
+			String Name;
+			UAssetsFileType Type = UAssetsFileType::Unknown;
+			YamlValue Metadata;
+		};
 		// The directory a relative name resolves against. Empty (the default) means
 		// "the name is already a path", which is what a caller that resolved one
 		// itself wants.
@@ -70,5 +77,12 @@ namespace Vsp
 		// not be written - so a caller that just wants "a file to edit" can ignore
 		// the answer, and one that wants "only when new" reads it.
 		static bool CreateYamlDocument(const String& sResourceName);
+
+		// UAssets containers are the native resource format. SetRoot refreshes this
+		// collection so a run automatically sees every *.uassets below its root.
+		static bool LoadUAsset(const String& sResourceName, UAsset& outAsset);
+		static bool SaveUAsset(const String& sResourceName, UAssetsFileType Type, const YamlValue& Metadata);
+		static void RefreshUAssets();
+		static const std::vector<UAsset>& GetUAssets();
 	};
 }

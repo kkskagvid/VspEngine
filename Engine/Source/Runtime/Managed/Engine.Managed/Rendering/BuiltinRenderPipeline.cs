@@ -66,12 +66,12 @@ public sealed class BuiltinRenderPipeline : RenderPipeline
 
 	public override void RenderPrepasses(ScriptableRenderContext context)
 	{
-		if (Camera != null) current?.RenderShadows(context);
+		if (RenderPipelineManager.HasPreviewView || Camera != null) current?.RenderShadows(context);
 	}
 
 	public override void Render(ScriptableRenderContext context)
 	{
-		if (Camera != null) current?.Render(context);
+		if (RenderPipelineManager.HasPreviewView || Camera != null) current?.Render(context);
 	}
 
 	public override void Dispose()

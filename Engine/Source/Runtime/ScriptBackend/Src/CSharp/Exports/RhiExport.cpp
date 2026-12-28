@@ -1,6 +1,7 @@
 #include "Core/RuntimePCH.h"
 
 #include <cstring>
+#include "Core/Math/Matrix4x4.h"
 
 #include "Resource/Scene/Camera.h"
 #include "Resource/Scene/Scene.h"
@@ -198,6 +199,30 @@ CSHARP_EXPORT void VspRhi_SetFrameLight(float fLightX, float fLightY, float fLig
 CSHARP_EXPORT void VspRhi_SetFrameLightColor(float fColorRed, float fColorGreen, float fColorBlue)
 {
 	Vsp::RenderCore::Get().SetFrameLightColor(fColorRed, fColorGreen, fColorBlue);
+}
+
+// A tool can look around the world without creating or modifying a scene object.
+CSHARP_EXPORT void VspRhi_SetFrameView(float fEyeX, float fEyeY, float fEyeZ, float fTargetX,
+	float fTargetY, float fTargetZ, float fAspect)
+{
+	const Vsp::Vector3 vEye(fEyeX, fEyeY, fEyeZ);
+	const Vsp::Vector3 vTarget(fTargetX, fTargetY, fTargetZ);
+	const Vsp::Matrix4x4 mView = Vsp::Matrix4x4::LookAt(vEye, vTarget, Vsp::Vector3(0.0f, 1.0f, 0.0f));
+	const Vsp::Matrix4x4 mProjection = Vsp::Matrix4x4::Perspective(0.872664626f, fAspect, 0.01f, 10000.0f);
+	const Vsp::Matrix4x4 mViewProjection = mProjection * mView;
+	const Vsp::Matrix4x4 mCameraToWorld = mView.GetInverse();
+	Vsp::RhiFrameCamera pCamera;
+	std::memcpy(pCamera.m4View, mView.fElements, sizeof(pCamera.m4View));
+	std::memcpy(pCamera.m4Projection, mProjection.fElements, sizeof(pCamera.m4Projection));
+	std::memcpy(pCamera.m4ViewProjection, mViewProjection.fElements, sizeof(pCamera.m4ViewProjection));
+	std::memcpy(pCamera.m4CameraToWorld, mCameraToWorld.fElements, sizeof(pCamera.m4CameraToWorld));
+	pCamera.fPosition[0] = fEyeX;
+	pCamera.fPosition[1] = fEyeY;
+	pCamera.fPosition[2] = fEyeZ;
+	pCamera.fNearClipPlane = 0.01f;
+	pCamera.fFarClipPlane = 10000.0f;
+	pCamera.bIsSet = true;
+	Vsp::RenderCore::Get().SetFrameCamera(pCamera);
 }
 
 CSHARP_EXPORT void VspRhi_SetFrameCamera(uint32 uCameraHandle)

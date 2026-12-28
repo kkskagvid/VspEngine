@@ -160,6 +160,9 @@ namespace VspEngine.UI.IMGUI
 				return;
 			}
 
+			m_pPopupDrawList.Clear();
+			m_bPopupSubmitted = false;
+			IsInputBlocked = false;
 			isFrameOpen = true;
 			input = frameInput;
 			drawList = frameDrawList;
@@ -179,6 +182,8 @@ namespace VspEngine.UI.IMGUI
 				return;
 			}
 
+			drawList?.Append(m_pPopupDrawList);
+			if (!m_bPopupSubmitted) openDropdownId = InvalidId;
 			isFrameOpen = false;
 			drawList = null;
 

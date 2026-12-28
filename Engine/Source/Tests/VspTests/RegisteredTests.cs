@@ -42,6 +42,7 @@ namespace VspTests
 			RegisterRunner("the editor's project operations", EditorSelfTest.Run);
 			RegisterRunner("the play mode", PlayModeSelfTest.Run);
 			RegisterRunner("the editor window", EditorWindowSelfTest.Run);
+			RegisterRunner("the editor workspace", EditorWorkspaceTests.Run);
 			RegisterRunner("the editor's windows and chrome", EditorUiSelfTest.Run);
 			RegisterRunner("the shader build", ShaderBuildSelfTest.Run);
 			RegisterRunner("the immediate-mode UI controls", ImGuiUtilityTests.Run);

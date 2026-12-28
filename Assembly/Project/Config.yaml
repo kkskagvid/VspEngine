@@ -15,7 +15,7 @@ build:
   targetConfiguration: Debug
   compileShadersAtBuild: true
 resources:
-  saveFormat: Yaml
+  saveFormat: UAssets
 packaging:
   outputDirectory: Package
   directories:

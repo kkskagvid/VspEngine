@@ -8,12 +8,13 @@
 // has no matrix to multiply and the whole interface is one buffer upload.
 //
 // The fragment stage multiplies the vertex colour by the sampled texture's
-// ALPHA. That single convention covers everything a flat interface draws:
+// RGBA. White textures and glyph atlases preserve the vertex tint.
 //   * a solid panel samples the engine's 1x1 white texture, whose alpha is 1,
 //     so the colour comes through untouched;
 //   * a glyph samples the font's coverage atlas, which stores the glyph
 //     coverage in the alpha channel and white in the colour channels, so the
 //     glyph takes the colour it was asked to draw with.
+//   * images and viewport textures supply their own colour.
 //
 // THE INTERFACE IS DECLARED BY SEMANTIC: each vertex input and each value the
 // fragment stage reads carries its HLSL semantic, and the location follows from

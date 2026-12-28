@@ -13,10 +13,7 @@ namespace VspEngine.UI.IMGUI
 	/// open lists over one another would be two menus with neither in front, so
 	/// opening one CLOSES whatever was open.
 	///
-	/// THE OPEN LIST IS DRAWN AFTER THE HEADER, in the frame's own order, which is
-	/// what puts it over the controls below it - and the caller therefore adds the
-	/// drop-down after the elements its open list must cover, exactly like the
-	/// retained-mode Dropdown documents.
+	/// Open lists are collected separately and appended at EndFrame, above every control.
 	/// </summary>
 	public sealed partial class IMGUIUtility
 	{
@@ -26,6 +23,12 @@ namespace VspEngine.UI.IMGUI
 		// Which drop-down is open (InvalidId when none) and the row the pointer is
 		// over, so the open list can be hovered and picked.
 		private int openDropdownId = InvalidId;
+		private readonly UiDrawList m_pPopupDrawList = new UiDrawList();
+		private UiRect m_pPopupBounds;
+		private bool m_bRenderingPopup;
+		private bool m_bPopupSubmitted;
+		public bool IsPopupOpen => openDropdownId != InvalidId;
+		private bool IsPopupBlockingPointer => IsPopupOpen && !m_bRenderingPopup && m_pPopupBounds.Contains(input.MousePosition);
 
 		/// <summary>
 		/// Draws the drop-down and reports whether the SELECTION changed this frame.
@@ -53,7 +56,7 @@ namespace VspEngine.UI.IMGUI
 			// A PRESS ANYWHERE ELSE CLOSES THE LIST: it is the same rule a menu
 			// follows, and it is what keeps an open list from outliving the gesture
 			// that opened it.
-			if (input.WasMouseButtonPressed && !bounds.Contains(input.MousePosition) && !IsPointerOverOpenDropdownRows(id, bounds, options.Count))
+			if (isOpen && input.WasMouseButtonPressed && !bounds.Contains(input.MousePosition) && !m_pPopupBounds.Contains(input.MousePosition))
 			{
 				openDropdownId = InvalidId;
 				isOpen = false;
@@ -94,9 +97,17 @@ namespace VspEngine.UI.IMGUI
 				return false;
 			}
 
+			m_bPopupSubmitted = true;
 			bool wasSelectionChanged = false;
 			float rowHeight = DropdownRowHeight;
-			UiRect listBounds = new UiRect(bounds.Left, bounds.Bottom, bounds.Width, options.Count * rowHeight);
+			float fListHeight = options.Count * rowHeight;
+			float fViewportHeight = Math.Abs(projection.M22) > 0 ? 2 / Math.Abs(projection.M22) : 0;
+			float fListTop = fViewportHeight > 32 && bounds.Bottom + fListHeight > fViewportHeight ? Math.Max(0, bounds.Top - fListHeight) : bounds.Bottom;
+			UiRect listBounds = new UiRect(bounds.Left, fListTop, bounds.Width, fListHeight);
+			m_pPopupBounds = listBounds;
+			UiDrawList? pParentDrawList = drawList;
+			drawList = m_pPopupDrawList;
+			m_bRenderingPopup = true;
 			Rectangle(listBounds, theme.PanelColor);
 			Border(listBounds, theme.BorderColor, theme.LineThickness);
 
@@ -104,7 +115,7 @@ namespace VspEngine.UI.IMGUI
 			{
 				UiRect rowBounds = new UiRect(listBounds.Left + 1.0f, listBounds.Top + (optionIndex * rowHeight),
 					MathF.Max(0.0f, listBounds.Width - 2.0f), rowHeight);
-				int rowId = id + 1 + optionIndex;
+				int rowId = unchecked(-1000000000 - ((id * 397) ^ optionIndex));
 				bool isRowHovered = UpdateInteraction(rowId, rowBounds, isEnabled, out bool isRowPressed);
 				bool isRowSelected = optionIndex == selectedIndex;
 
@@ -121,28 +132,18 @@ namespace VspEngine.UI.IMGUI
 						isEnabled ? theme.TextColor : theme.TextDisabledColor);
 				}
 
-				if (CompleteClick(rowId, isRowHovered, isRowPressed) && isEnabled && optionIndex != selectedIndex)
+				if (CompleteClick(rowId, isRowHovered, isRowPressed) && isEnabled)
 				{
+					wasSelectionChanged = optionIndex != selectedIndex;
 					selectedIndex = optionIndex;
-					wasSelectionChanged = true;
-					RaiseValueEvent(id, UiValueEventKind.Selection, selectedIndex, false);
+					if (wasSelectionChanged) RaiseValueEvent(id, UiValueEventKind.Selection, selectedIndex, false);
 					openDropdownId = InvalidId;
 				}
 			}
 
+			m_bRenderingPopup = false;
+			drawList = pParentDrawList;
 			return wasSelectionChanged;
-		}
-
-		/// <summary>True while the pointer is over the rows the OPEN list of this drop-down drew.</summary>
-		private bool IsPointerOverOpenDropdownRows(int id, UiRect bounds, int optionCount)
-		{
-			if (openDropdownId != id)
-			{
-				return false;
-			}
-
-			UiRect listBounds = new UiRect(bounds.Left, bounds.Bottom, bounds.Width, optionCount * DropdownRowHeight);
-			return listBounds.Contains(input.MousePosition);
 		}
 
 		/// <summary>The little triangle that says a control opens onto a list.</summary>

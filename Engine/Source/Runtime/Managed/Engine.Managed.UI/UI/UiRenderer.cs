@@ -65,6 +65,7 @@ namespace VspEngine.UI
 		// The immediate-mode layer's frame state, kept between frames so an overlay
 		// allocates nothing once it has drawn once.
 		private IMGUIUtility? immediateOverlayUi;
+		private readonly UiDrawList m_pFrameDrawList = new UiDrawList();
 		private UiVertex[] vertexScratch = new UiVertex[MaxVertexCount];
 		private uint[] indexScratch = new uint[MaxIndexCount];
 
@@ -221,7 +222,8 @@ namespace VspEngine.UI
 			}
 
 			// 2. Build the list; this is what rasterizes glyphs on first use.
-			UiDrawList drawList = new UiDrawList();
+			UiDrawList drawList = m_pFrameDrawList;
+			drawList.Clear();
 			BuildDrawList(drawList, canvases, width, height);
 
 			// 3. A glyph rasterized in step 2 changed an atlas; upload it and

@@ -1,4 +1,6 @@
 using Vsp.Shared;
+using System.Buffers.Binary;
+using System.Text;
 
 namespace BuildTool;
 
@@ -23,7 +25,23 @@ internal static class MetaReader
 				errorText = "the metadata '" + filePath + "' does not exist";
 				return false;
 			}
-			text = File.ReadAllText(filePath);
+			if (Path.GetExtension(filePath).Equals(".uassets", StringComparison.OrdinalIgnoreCase))
+			{
+				byte[] bytes = File.ReadAllBytes(filePath);
+				if (bytes.Length < 32 || Encoding.ASCII.GetString(bytes, 0, 7) != "UASSETS" ||
+					BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(20, 4)) != 32)
+				{
+					errorText = "the UAssets header is invalid";
+					return false;
+				}
+				ulong size = BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(24, 8));
+				if (size > (ulong)(bytes.Length - 32)) { errorText = "the UAssets metadata is truncated"; return false; }
+				text = Encoding.UTF8.GetString(bytes, 32, checked((int)size));
+			}
+			else
+			{
+				text = File.ReadAllText(filePath);
+			}
 		}
 		catch (Exception exception)
 		{

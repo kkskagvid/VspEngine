@@ -9,7 +9,7 @@ internal static class CompositionRoot
 		var shaders = new ShaderCommand(new HlslCompiler(runner), new VsfoValidator(), new ShaderPublisher());
 		var import = new ImportCommand();
 		var pack = new PackCommand();
-		var build = new BuildCommand(compile, stage, shaders);
+		var build = new BuildCommand(import, compile, stage, shaders);
 		var all = new AllCommand(import, build, pack);
 		var registry = new CommandRegistry([compile, stage, shaders, import, pack, build, all, new ListCommand()]);
 		return new BuildApplication(registry, output, errors);

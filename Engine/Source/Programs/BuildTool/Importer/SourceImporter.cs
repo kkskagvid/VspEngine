@@ -31,8 +31,8 @@ public static class SourceImporter
 		{
 			if (AssetFilter.IsUnderHiddenDirectory(root, path) || PathUtilities.IsHiddenOrTemporary(path)) continue;
 			string extension = Path.GetExtension(path);
-			if (extension.Equals(MetaDocument.FileExtension, StringComparison.OrdinalIgnoreCase) ||
-				extension.Equals(MetaDocument.LegacyFileExtension, StringComparison.OrdinalIgnoreCase))
+			if (extension.Equals(MetaDocument.FileExtension, StringComparison.OrdinalIgnoreCase)) continue;
+			if (extension.Equals(MetaDocument.LegacyFileExtension, StringComparison.OrdinalIgnoreCase))
 			{
 				if (!File.Exists(path[..^extension.Length]))
 				{

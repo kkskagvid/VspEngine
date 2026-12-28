@@ -40,6 +40,41 @@ namespace VspEngine.Rendering
 		private static RenderTarget? frameTarget;
 		private static int frameTargetWidth;
 		private static int frameTargetHeight;
+		private static RenderTarget? s_pSceneOutput;
+		private static int s_iOutputWidth;
+		private static int s_iOutputHeight;
+		private static (Vector3 Eye, Vector3 Target)? s_pPreviewView;
+		public static bool HasPreviewView => s_pPreviewView.HasValue;
+
+		/// <summary>Sets an independent scene preview camera. Pass null to resume the game camera.</summary>
+		public static void SetPreviewView(Vector3? vEye, Vector3 vTarget = default)
+		{
+			s_pPreviewView = vEye is Vector3 vPosition && Vector3.DistanceSquared(vPosition, vTarget) > 0.000001f
+				? (vPosition, vTarget) : null;
+		}
+
+		/// <summary>Latest scene image, including post-processing, for an embedded viewport.</summary>
+		public static int SceneOutputBindlessSlot => s_pSceneOutput?.ColorBindlessSlot ?? -1;
+
+		/// <summary>Routes scene rendering to a texture while keeping UI on the window.</summary>
+		public static void ConfigureSceneOutput(int iWidth, int iHeight)
+		{
+			s_iOutputWidth = Math.Max(0, iWidth);
+			s_iOutputHeight = Math.Max(0, iHeight);
+		}
+
+		private static void EnsureSceneOutput()
+		{
+			if (s_iOutputWidth <= 0 || s_iOutputHeight <= 0)
+			{
+				s_pSceneOutput?.Dispose();
+				s_pSceneOutput = null;
+				return;
+			}
+			if (s_pSceneOutput?.Width == s_iOutputWidth && s_pSceneOutput.Height == s_iOutputHeight) return;
+			s_pSceneOutput?.Dispose();
+			s_pSceneOutput = RenderTarget.Create(s_iOutputWidth, s_iOutputHeight, true);
+		}
 
 		/// <summary>
 		/// The pipeline the next frame runs. The
@@ -110,7 +145,10 @@ namespace VspEngine.Rendering
 			// A scene with no directional light is lit by nothing, which is what makes
 			// "the scene must have a Directional Light to be lit" true rather than a
 			// default nobody asked for.
-			renderContext.BeginFrame(frameDrawItems, RhiApi.VspRhi_GetBackbufferWidth(), RhiApi.VspRhi_GetBackbufferHeight());
+			int iWindowWidth = RhiApi.VspRhi_GetBackbufferWidth();
+			int iWindowHeight = RhiApi.VspRhi_GetBackbufferHeight();
+			EnsureSceneOutput();
+			renderContext.BeginFrame(frameDrawItems, s_pSceneOutput?.Width ?? iWindowWidth, s_pSceneOutput?.Height ?? iWindowHeight);
 			try { BeforeFrame?.Invoke(renderContext); }
 			catch (Exception error) { Debug.LogError($"Scene preparation failed. {error.Message}"); }
 			ResolveFrameLight();
@@ -121,7 +159,12 @@ namespace VspEngine.Rendering
 			// lets it build its resources before its first pass runs, so the very first
 			// frame already has a camera and a sky.
 			Camera? frameCamera = pipeline?.Camera;
-			if (frameCamera != null)
+			if (s_pPreviewView is { } pView)
+			{
+				RhiApi.VspRhi_SetFrameView(pView.Eye.X, pView.Eye.Y, pView.Eye.Z, pView.Target.X,
+					pView.Target.Y, pView.Target.Z, renderContext.BackbufferWidth / (float)Math.Max(1, renderContext.BackbufferHeight));
+			}
+			else if (frameCamera != null)
 			{
 				commandBuffer.SetCamera(frameCamera);
 			}
@@ -153,7 +196,7 @@ namespace VspEngine.Rendering
 
 			if (!bUsePostProcess)
 			{
-				RenderIntoBackBuffer(commandBuffer, pipeline, frameCamera);
+				RenderIntoBackBuffer(commandBuffer, pipeline, frameCamera, iWindowWidth, iWindowHeight);
 				renderContext.Submit();
 				return;
 			}
@@ -163,7 +206,7 @@ namespace VspEngine.Rendering
 			RenderTarget sceneTarget = frameTarget!;
 			commandBuffer.SetRenderTarget(sceneTarget, RenderSettings.BackgroundColor);
 			commandBuffer.BeginRenderPass(RenderSettings.BackgroundColor);
-			if (frameCamera != null && pipeline?.DrawSky != false)
+			if ((frameCamera != null || HasPreviewView) && pipeline?.DrawSky != false)
 			{
 				SkyboxRenderer.DrawSky(commandBuffer);
 			}
@@ -184,16 +227,17 @@ namespace VspEngine.Rendering
 			// 3. The window's pass: the effects composite their result into it and the
 			//    engine's interface is drawn on top, in the same pass, so the UI is
 			//    never post-processed and a glow cannot blur the HUD.
-			commandBuffer.SetRenderTarget(null, RenderSettings.BackgroundColor);
+			commandBuffer.SetRenderTarget(s_pSceneOutput, RenderSettings.BackgroundColor);
 			commandBuffer.BeginRenderPass(RenderSettings.BackgroundColor);
 			postProcess.Composite(postContext);
+			BeginInterfacePass(commandBuffer);
 
 			// The INTERFACE is the engine's, like the sky: it is drawn here - after
 			// the pipeline's passes and inside the frame the engine opened - so a
 			// game shows a UI without recording it, and a game that records nothing
 			// still shows one. Both layout sources go through it: the JSON layout
 			// first, then the canvas the game builds in code (VspEngine.UI.UiSystem).
-			UiFrameBridge.RenderFrame?.Invoke(commandBuffer, renderContext.BackbufferWidth, renderContext.BackbufferHeight);
+			UiFrameBridge.RenderFrame?.Invoke(commandBuffer, iWindowWidth, iWindowHeight);
 
 			commandBuffer.EndRenderPass();
 
@@ -207,27 +251,37 @@ namespace VspEngine.Rendering
 		private static void RenderIntoBackBuffer(
 			CommandBuffer commandBuffer,
 			RenderPipeline? pipeline,
-			Camera? frameCamera)
+			Camera? frameCamera, int iWindowWidth, int iWindowHeight)
 		{
-			commandBuffer.SetRenderTarget(null, RenderSettings.BackgroundColor);
+			commandBuffer.SetRenderTarget(s_pSceneOutput, RenderSettings.BackgroundColor);
 
 			// The frame's render pass belongs to the frame, not to a pass of the game:
 			// it is opened here, cleared to the colour the game set, and the engine's
 			// sky is painted into it before the first thing the game draws - so the sky
 			// is behind everything, whatever the pipeline does.
 			commandBuffer.BeginRenderPass(RenderSettings.BackgroundColor);
-			if (frameCamera != null && pipeline?.DrawSky != false)
+			if ((frameCamera != null || HasPreviewView) && pipeline?.DrawSky != false)
 			{
 				SkyboxRenderer.DrawSky(commandBuffer);
 			}
 
 			RenderPipelinePasses(pipeline, renderContext);
 
-			UiFrameBridge.RenderFrame?.Invoke(commandBuffer, renderContext.BackbufferWidth, renderContext.BackbufferHeight);
+			BeginInterfacePass(commandBuffer);
+			UiFrameBridge.RenderFrame?.Invoke(commandBuffer, iWindowWidth, iWindowHeight);
 
 			// ... and it is closed here, so a pass that forgot to is still inside a
 			// complete frame rather than one the backend refuses.
 			commandBuffer.EndRenderPass();
+		}
+
+		private static void BeginInterfacePass(CommandBuffer pCommands)
+		{
+			if (s_pSceneOutput == null) return;
+			UiFrameBridge.RenderSceneFrame?.Invoke(pCommands, s_pSceneOutput.Width, s_pSceneOutput.Height);
+			pCommands.EndRenderPass();
+			pCommands.SetRenderTarget(null, RenderSettings.BackgroundColor);
+			pCommands.BeginRenderPass(RenderSettings.BackgroundColor);
 		}
 
 		/// <summary>
@@ -346,6 +400,10 @@ namespace VspEngine.Rendering
 		/// </summary>
 		public static void ReleaseActivePipeline()
 		{
+			s_pSceneOutput?.Dispose();
+			s_pSceneOutput = null;
+			s_iOutputWidth = s_iOutputHeight = 0;
+			s_pPreviewView = null;
 			activePipeline?.Dispose();
 			activePipeline = null;
 			SkyboxRenderer.ReleaseResources();

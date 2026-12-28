@@ -53,67 +53,6 @@ namespace VspEditor
 	/// chrome - the window frame, the title bar, the close box and the grip - and
 	/// the views draw their rows with the engine's own immediate-mode controls.
 	/// </summary>
-	internal static class EditorColors
-	{
-		public static readonly Color WindowBackground = new Color(0.1569f, 0.1569f, 0.1569f, 1f);
-		public static readonly Color PanelBackground = new Color(0.2196f, 0.2196f, 0.2196f, 1f);
-		public static readonly Color TitleBackground = new Color(0.1765f, 0.1765f, 0.1765f, 1f);
-		public static readonly Color HeaderBackground = new Color(0.2353f, 0.2353f, 0.2353f, 1f);
-		public static readonly Color InputBackground = new Color(0.1647f, 0.1647f, 0.1647f, 1f);
-		public static readonly Color Border = new Color(0.098f, 0.098f, 0.098f, 1f);
-		public static readonly Color Text = new Color(0.8235f, 0.8235f, 0.8235f, 1f);
-		public static readonly Color TextDim = new Color(0.5882f, 0.5882f, 0.5882f, 1f);
-		public static readonly Color TextBright = new Color(1f, 1f, 1f, 1f);
-		public static readonly Color TextFaint = new Color(0.4784f, 0.4784f, 0.4784f, 1f);
-		public static readonly Color Selection = new Color(0.1725f, 0.3647f, 0.5294f, 1f);
-		public static readonly Color Hover = new Color(0.2824f, 0.2824f, 0.2824f, 1f);
-
-		/// <summary>Height of the menu bar across the top of the editor.</summary>
-		public static readonly float MenuBarHeight = 24f;
-
-		/// <summary>Height of the toolbar under the menu bar.</summary>
-		public static readonly float ToolbarHeight = 30f;
-
-		/// <summary>Height of the status bar across the bottom.</summary>
-		public static readonly float StatusBarHeight = 20f;
-
-		/// <summary>Height of one row of a list.</summary>
-		public static readonly float RowHeight = 20f;
-
-		/// <summary>Gap between two windows, and between the chrome and them.</summary>
-		public static readonly float PanelGap = 3f;
-
-		/// <summary>Width a field's name takes before its value starts.</summary>
-		public static readonly float FieldNameWidth = 110f;
-
-		// One mark colour per icon, in EditorIcon order.
-		private static readonly Color[] iconColors =
-		{
-			new Color(0.6039f, 0.6039f, 0.6039f, 1f),      // None
-			new Color(0.7216f, 0.7216f, 0.7216f, 1f),     // Hierarchy
-			new Color(0.6078f, 0.6824f, 0.7686f, 1f),     // Inspector
-			new Color(0.8314f, 0.6902f, 0.3843f, 1f),       // Project
-			new Color(0.498f, 0.7686f, 0.4196f, 1f),          // Play
-			new Color(1f, 0.8471f, 0.4196f, 1f),         // Pause
-			new Color(0.8784f, 0.4157f, 0.4157f, 1f),          // Stop
-			new Color(0.5608f, 0.6471f, 0.7529f, 1f),          // Save
-			new Color(0.4784f, 0.7647f, 0.4196f, 1f),        // Create
-		};
-
-		/// <summary>An 8-bit RGB literal as the linear colour the renderer takes.</summary>
-		public static Color FromRgb(int rgb) => new Color(
-			((rgb >> 16) & 0xFF) / 255.0f,
-			((rgb >> 8) & 0xFF) / 255.0f,
-			(rgb & 0xFF) / 255.0f,
-			1.0f);
-
-		/// <summary>The mark colour of one icon: what a window shows, at a glance.</summary>
-		public static Color ForIcon(EditorIcon icon)
-		{
-			int iconIndex = (int)icon;
-			return (iconIndex >= 0 && iconIndex < iconColors.Length) ? iconColors[iconIndex] : iconColors[0];
-		}
-	}
 
 	/// <summary>
 	/// THE BASE CLASS OF EVERY WINDOW THE EDITOR SHOWS: a rectangle that SURVIVES THE
@@ -151,7 +90,7 @@ namespace VspEditor
 	public abstract class EditorWindow
 	{
 		/// <summary>The height of the bar a window is dragged by, in pixels.</summary>
-		public static readonly float TitleBarHeight = 22f;
+		public static readonly float TitleBarHeight = 30f;
 
 		/// <summary>The side of the corner grip, in pixels.</summary>
 		public static readonly float ResizeGripSize = 14f;
@@ -348,12 +287,20 @@ namespace VspEditor
 			// it shows, with the chrome already done and the frame's resources in hand. The
 			// rectangle it is given is derived from the window's CURRENT bounds, which is
 			// what makes every window adapt to the size it has been given.
-			Ui = ui;
-			Font = font;
-			ContentBounds = GetContentBounds(padding);
-			OnGUI();
+			DrawContent(ui, font, GetContentBounds(padding));
 
 			return ContentBounds;
+		}
+
+		/// <summary>Draws a view inside a dock tab owned by the workspace.</summary>
+		internal void DrawContent(IMGUIUtility pUi, Font? pFont, UiRect pBounds)
+		{
+			Ui = pUi;
+			Font = pFont;
+			ContentBounds = pBounds;
+			pUi.DrawList?.PushClip(pBounds);
+			try { OnGUI(); }
+			finally { pUi.DrawList?.PopClip(); }
 		}
 
 		/// <summary>The title bar: one tab's title and mark, or the tab bar when the window holds several views.</summary>
@@ -361,13 +308,18 @@ namespace VspEditor
 		{
 			if (tabTitles.Count > 1)
 			{
-				// A WINDOW WITH SEVERAL VIEWS draws them as TABS: the engine's own tab bar
-				// is the control, so the hit rules are the immediate layer's.
-				int clickedTabIndex = ui.TabBarControl(windowId + 4, titleBar, tabTitles, ActiveTabIndex, font);
-				DidChangeTab = clickedTabIndex >= 0 && clickedTabIndex != ActiveTabIndex;
-				if (clickedTabIndex >= 0)
+				ui.Rectangle(titleBar, EditorColors.TitleBackground);
+				DidChangeTab = false;
+				float fTabWidth = Math.Min(116, Math.Max(0, titleBar.Width - (ShowCloseBox ? TitleBarHeight : 0)) / tabTitles.Count);
+				for (int iTab = 0; iTab < tabTitles.Count; ++iTab)
 				{
-					ActiveTabIndex = clickedTabIndex;
+					UiRect pTab = new UiRect(titleBar.Left + iTab * fTabWidth, titleBar.Top, fTabWidth, titleBar.Height);
+					if (ui.ButtonControl(windowId + 4 + iTab, pTab, tabTitles[iTab], font))
+					{
+						DidChangeTab = ActiveTabIndex != iTab;
+						ActiveTabIndex = iTab;
+					}
+					if (iTab == ActiveTabIndex) ui.Rectangle(new UiRect(pTab.Left, pTab.Bottom - 2, pTab.Width, 2), EditorColors.Selection);
 				}
 				return;
 			}
@@ -383,7 +335,8 @@ namespace VspEditor
 			ui.Rectangle(new UiRect(markLeft, markTop, markSize, markSize), EditorColors.ForIcon(Icon));
 
 			Vector2 titlePosition = new Vector2(markLeft + markSize + 6.0f, titleBar.Top + 3.0f);
-			ui.Label(font, Title, titlePosition, EditorColors.Text);
+			ui.Label(font, Title, titlePosition + new Vector2(0, 4), EditorColors.Text);
+			ui.Rectangle(new UiRect(titleBar.Left, titleBar.Bottom - 2, MathF.Min(120, titleBar.Width), 2), EditorColors.Selection);
 		}
 
 		/// <summary>
@@ -420,10 +373,10 @@ namespace VspEditor
 
 			float left = closeBox.Left + ((closeBox.Width - 7.0f) * 0.5f);
 			float top = closeBox.Top + ((closeBox.Height - 7.0f) * 0.5f);
-			for (int step = 0; step < 4; ++step)
+			for (int step = 0; step < 7; ++step)
 			{
 				ui.Rectangle(new UiRect(left + step, top + step, 2.0f, 2.0f), EditorColors.TextDim);
-				ui.Rectangle(new UiRect(left + 5.0f - step, top + step, 2.0f, 2.0f), EditorColors.TextDim);
+				ui.Rectangle(new UiRect(left + 6.0f - step, top + step, 2.0f, 2.0f), EditorColors.TextDim);
 			}
 		}
 

@@ -400,7 +400,12 @@ namespace VspEngine
 	public static class SceneSerializer
 	{
 		/// <summary>Records the live scene, every component kind included.</summary>
-		public static SceneRecord CaptureScene()
+		public static SceneRecord CaptureScene() => CaptureScene(true);
+
+		/// <summary>Live hierarchy metadata for tools. Omits geometry and material payloads and must never be used for saving.</summary>
+		public static SceneRecord CaptureHierarchy() => CaptureScene(false);
+
+		private static SceneRecord CaptureScene(bool bIncludeAssets)
 		{
 			SceneRecord record = new SceneRecord();
 
@@ -455,7 +460,7 @@ namespace VspEngine
 				// the components a scene has to carry back.
 				if (renderableByOwner.TryGetValue(gameObjectHandle, out uint renderableHandle))
 				{
-					CaptureMeshComponents(gameObject, renderableHandle, objectRecord);
+					CaptureMeshComponents(gameObject, renderableHandle, objectRecord, bIncludeAssets);
 				}
 
 				if (cameraByOwner.TryGetValue(gameObjectHandle, out Camera? camera))
@@ -624,7 +629,8 @@ namespace VspEngine
 		private static void CaptureMeshComponents(
 			GameObject gameObject,
 			uint renderableHandle,
-			SceneObjectRecord objectRecord)
+			SceneObjectRecord objectRecord,
+			bool bIncludeAssets)
 		{
 			// The renderable HANDLE comes from the engine's draw list; its material is
 			// read through the renderer facade, which is where a pipeline reads it too.
@@ -634,7 +640,7 @@ namespace VspEngine
 				ComponentType = SceneComponentRecord.MeshRendererType,
 				Enabled = renderer.Enabled,
 				RendererIsRenderable = renderer.IsRenderable,
-				Material = CaptureMaterial(renderer.Material),
+				Material = bIncludeAssets ? CaptureMaterial(renderer.Material) : null,
 			};
 
 			MeshFilter? meshFilter = MeshRenderer.FindMeshFilter(gameObject);
@@ -653,7 +659,7 @@ namespace VspEngine
 			};
 
 			Mesh? mesh = meshFilter.Mesh;
-			if (mesh != null && mesh.IsValid)
+			if (bIncludeAssets && mesh != null && mesh.IsValid)
 			{
 				filterRecord.MeshName = mesh.Name;
 				filterRecord.MeshVertices = mesh.Vertices;

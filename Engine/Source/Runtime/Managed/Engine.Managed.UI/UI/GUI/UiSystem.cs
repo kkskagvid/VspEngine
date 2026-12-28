@@ -58,6 +58,11 @@ namespace VspEngine.UI
 		private static readonly List<Canvas> frameCanvases = new List<Canvas>(2);
 
 		private static UiRenderer? uiRenderer;
+		private static UiRenderer? s_pEditorRenderer;
+		private static UiInputState s_pCapturedInput;
+		private static bool s_bHasCapturedInput;
+		/// <summary>Maps or suppresses game-canvas input while the editor owns the window.</summary>
+		public static Func<UiInputState, UiInputState>? SceneInputFilter { get; set; }
 		private static Canvas? layoutCanvas;
 		private static Canvas? immediateCanvas;
 
@@ -107,10 +112,10 @@ namespace VspEngine.UI
 		public static ImmediateOverlayCallback? ImmediateOverlay { get; set; }
 
 		/// <summary>True once the engine's UI renderer (shader, pipeline, buffers) is ready.</summary>
-		public static bool IsReady => uiRenderer != null && uiRenderer.IsReady;
+		public static bool IsReady => uiRenderer?.IsReady == true || s_pEditorRenderer?.IsReady == true;
 
 		/// <summary>Bindless slot of the 1x1 white texture solid quads sample (-1 while not ready).</summary>
-		public static int SolidTextureBindlessSlot => uiRenderer?.SolidTextureBindlessSlot ?? -1;
+		public static int SolidTextureBindlessSlot => uiRenderer?.SolidTextureBindlessSlot ?? s_pEditorRenderer?.SolidTextureBindlessSlot ?? -1;
 
 		// -----------------------------------------------------------------
 		// Layout sources
@@ -211,48 +216,65 @@ namespace VspEngine.UI
 		/// </summary>
 		public static bool RenderFrame(CommandBuffer commandBuffer, int width, int height)
 		{
+			bool bEmbedded = RenderPipelineManager.SceneOutputBindlessSlot >= 0;
+			return RenderInterface(commandBuffer, width, height, false, bEmbedded);
+		}
+
+		public static bool RenderSceneFrame(CommandBuffer pCommands, int iWidth, int iHeight)
+		{
+			s_pCapturedInput = UiInputState.Capture();
+			s_bHasCapturedInput = true;
+			return RenderInterface(pCommands, iWidth, iHeight, true, false);
+		}
+
+		private static bool RenderInterface(CommandBuffer commandBuffer, int width, int height, bool bSceneOnly, bool bEditorOnly)
+		{
 			if (commandBuffer == null || width <= 0 || height <= 0)
 			{
 				return false;
 			}
 
 			frameCanvases.Clear();
-			if (layoutCanvas != null)
+			if (!bEditorOnly && layoutCanvas != null)
 			{
 				frameCanvases.Add(layoutCanvas);
 			}
-			if (immediateCanvas != null && !ReferenceEquals(immediateCanvas, layoutCanvas))
+			if (!bEditorOnly && immediateCanvas != null && !ReferenceEquals(immediateCanvas, layoutCanvas))
 			{
 				frameCanvases.Add(immediateCanvas);
 			}
-			if (EditorCanvas != null && !ReferenceEquals(EditorCanvas, layoutCanvas) && !ReferenceEquals(EditorCanvas, immediateCanvas))
+			if (!bSceneOnly && EditorCanvas != null && !ReferenceEquals(EditorCanvas, layoutCanvas) && !ReferenceEquals(EditorCanvas, immediateCanvas))
 			{
 				frameCanvases.Add(EditorCanvas);
 			}
 
-			if (frameCanvases.Count == 0 && ImmediateOverlay == null)
+			ImmediateOverlayCallback? fnOverlay = bSceneOnly ? null : ImmediateOverlay;
+			UiInputState input = s_bHasCapturedInput ? s_pCapturedInput : UiInputState.Capture();
+			if (!bSceneOnly) s_bHasCapturedInput = false;
+			else if (SceneInputFilter != null) input = SceneInputFilter(input);
+			if (frameCanvases.Count == 0 && fnOverlay == null)
 			{
 				// No interface is a complete answer, not a failure. An overlay alone
 				// still draws: the editor needs no canvas of its own.
 				return true;
 			}
 
-			if (!EnsureRenderer())
+			UiRenderer pRenderer = bEditorOnly ? s_pEditorRenderer ??= new UiRenderer() : uiRenderer ??= new UiRenderer();
+			if (!pRenderer.EnsureReady())
 			{
-				// EnsureRenderer already said why; the interface is simply not drawn.
+				// Initialization already reported the failure.
 				return false;
 			}
 
 			// Input reacts before a single command is recorded: hover state, presses
 			// and clicks are resolved here, and the draw list is built from the
 			// result.
-			UiInputState input = UiInputState.Capture();
 			for (int canvasIndex = 0; canvasIndex < frameCanvases.Count; ++canvasIndex)
 			{
 				frameCanvases[canvasIndex].Update(input, width, height);
 			}
 
-			return uiRenderer!.Render(commandBuffer, frameCanvases, width, height, input, ImmediateOverlay);
+			return pRenderer.Render(commandBuffer, frameCanvases, width, height, input, fnOverlay);
 		}
 
 		/// <summary>
@@ -264,6 +286,10 @@ namespace VspEngine.UI
 		{
 			uiRenderer?.Dispose();
 			uiRenderer = null;
+			s_pEditorRenderer?.Dispose();
+			s_pEditorRenderer = null;
+			s_bHasCapturedInput = false;
+			SceneInputFilter = null;
 
 			ReleaseLayoutCanvas();
 			immediateCanvas = null;
@@ -277,15 +303,6 @@ namespace VspEngine.UI
 		// -----------------------------------------------------------------
 		// Implementation
 		// -----------------------------------------------------------------
-
-		private static bool EnsureRenderer()
-		{
-			if (uiRenderer == null)
-			{
-				uiRenderer = new UiRenderer();
-			}
-			return uiRenderer.EnsureReady();
-		}
 
 		private static void ReleaseLayoutCanvas()
 		{

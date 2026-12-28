@@ -82,8 +82,8 @@ namespace VspEditor
 				}
 				else
 				{
-					cameraObject.Transform.LocalPosition = new Vector3(0.0f, 1.5f, -5.0f);
-					cameraObject.Transform.LocalEulerAngles = new Vector3(16.0f, 0.0f, 0.0f);
+					cameraObject.Transform.LocalPosition = new Vector3(0.0f, 1.5f, 5.0f);
+					cameraObject.Transform.LocalEulerAngles = new Vector3(-16.0f, 0.0f, 0.0f);
 
 					// AND THE SCENE'S OWN CAMERA IS THE MAIN ONE: a scene is rendered
 					// through the camera somebody SELECTED, so the editor's default scene

@@ -61,8 +61,7 @@
         <ItemGroup>
             <EngineShaderSource Include="$(EngineRoot)Resources\Shaders\Runtime\**\*.vsf" />
         </ItemGroup>
-        <Error Condition="!Exists('$(EngineBinariesRoot)Shaders\%(EngineShaderSource.Filename).vsfo')"
-               Text="The engine shader '%(EngineShaderSource.Identity)' produced no .vsfo container in $(EngineBinariesRoot)Shaders. Shader compilation is part of the build; set VspSkipShaderCompilation=true only for a docs-only build." />
+        <Error Condition="!Exists('$(EngineBinariesRoot)Shaders\%(EngineShaderSource.Filename).vsfo')" Text="The engine shader '%(EngineShaderSource.Identity)' produced no .vsfo container in $(EngineBinariesRoot)Shaders. Shader compilation is part of the build; set VspSkipShaderCompilation=true only for a docs-only build." />
     </Target>
 
 </Project>

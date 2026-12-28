@@ -75,6 +75,25 @@ internal static class ImporterCatalog
 					},
 				};
 
+			case ".mp4":
+			case ".mov":
+			case ".webm":
+			case ".avi":
+				return new ImporterProfile
+				{
+					AssetType = "Video",
+					ImporterType = "VideoImporter",
+					Settings = Array.Empty<KeyValuePair<string, string>>(),
+				};
+
+			case ".txt":
+				return new ImporterProfile
+				{
+					AssetType = "Text",
+					ImporterType = "TextImporter",
+					Settings = Array.Empty<KeyValuePair<string, string>>(),
+				};
+
 			case ".cs":
 				return new ImporterProfile
 				{

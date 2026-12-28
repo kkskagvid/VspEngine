@@ -3,7 +3,7 @@ namespace BuildTool;
 internal sealed class MetaDocument
 {
 	/// <summary>The sidecar extension every asset carries (the engine's canonical one).</summary>
-	public const string FileExtension = ".meta";
+	public const string FileExtension = ".uassets";
 
 	/// <summary>The sidecar extension an older build wrote; still read, never written.</summary>
 	public const string LegacyFileExtension = ".vmeta";

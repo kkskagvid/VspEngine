@@ -55,9 +55,7 @@ Shader "Assembly/UiQuad"
         {
             // The engine's Ui block: the tint and the bindless slot this draw
             // samples, which is the first component of the block's uint4.
-            float fCoverage = SampleTexture(DrawParameters.x, input.Uv).a;
-            float4 color = input.Color * TintColor;
-            return float4(color.rgb, color.a * fCoverage);
+            return SampleTexture(DrawParameters.x, input.Uv) * input.Color * TintColor;
         }
     }
 }

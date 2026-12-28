@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Buffers.Binary;
+using System.Text;
 
 using VspEngine.Serialization;
 
@@ -47,7 +49,7 @@ namespace VspEngine.Assets
 	public static class AssetMetaDataFile
 	{
 		/// <summary>Extension every asset metadata file carries (the engine-internal name).</summary>
-		public const string FileExtension = ".meta";
+		public const string FileExtension = ".uassets";
 
 		/// <summary>
 		/// The extension an OLDER build wrote. It is still READ - an asset that has
@@ -75,7 +77,7 @@ namespace VspEngine.Assets
 				return string.Empty;
 			}
 
-			string canonicalPath = assetFilePath + FileExtension;
+			string canonicalPath = Path.ChangeExtension(assetFilePath, FileExtension);
 			if (File.Exists(canonicalPath))
 			{
 				return canonicalPath;
@@ -116,7 +118,22 @@ namespace VspEngine.Assets
 					Debug.LogError("AssetMetaDataFile: " + errorText + ".");
 					return false;
 				}
-				yaml = File.ReadAllText(filePath);
+				byte[] bytes = File.ReadAllBytes(filePath);
+				if (bytes.Length >= 32 && Encoding.ASCII.GetString(bytes, 0, 7) == "UASSETS")
+				{
+					uint headerSize = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(20, 4));
+					ulong metadataSize = BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(24, 8));
+					if (headerSize != 32 || metadataSize > (ulong)(bytes.Length - headerSize))
+					{
+						errorText = "the asset metadata UAssets container is truncated";
+						return false;
+					}
+					yaml = Encoding.UTF8.GetString(bytes, (int)headerSize, checked((int)metadataSize));
+				}
+				else
+				{
+					yaml = Encoding.UTF8.GetString(bytes);
+				}
 			}
 			catch (Exception exception)
 			{
@@ -326,7 +343,15 @@ namespace VspEngine.Assets
 					Directory.CreateDirectory(directory);
 				}
 
-				File.WriteAllText(filePath, ToYaml(meta));
+				byte[] payload = Encoding.UTF8.GetBytes(ToYaml(meta));
+				byte[] bytes = new byte[32 + payload.Length];
+				Encoding.ASCII.GetBytes("UASSETS\0").CopyTo(bytes, 0);
+				Encoding.ASCII.GetBytes("1.00.00\0").CopyTo(bytes, 8);
+				BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(16, 4), 6);
+				BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(20, 4), 32);
+				BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(24, 8), (ulong)payload.Length);
+				payload.CopyTo(bytes, 32);
+				File.WriteAllBytes(filePath, bytes);
 				return true;
 			}
 			catch (Exception exception)
