@@ -136,6 +136,9 @@ namespace VspEngine
 		/// </summary>
 		public static void ClearCache() => ShaderImpl.VspShaderLibrary_ClearCache();
 
+		public string FileName =>
+			ReadText((buffer, capacity) => ShaderImpl.VspShaderAsset_GetFileName(NativeHandle, buffer, capacity));
+
 		/// <summary>Name of the shader inside its .vsf file ("Vsp/Triangle2D").</summary>
 		public string ShaderName =>
 			ReadText((buffer, capacity) => ShaderImpl.VspShaderAsset_GetShaderName(NativeHandle, buffer, capacity));

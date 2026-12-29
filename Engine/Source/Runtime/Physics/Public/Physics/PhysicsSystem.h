@@ -93,13 +93,22 @@ namespace Vsp
 	// -------------------------------------------------------------------------
 #pragma warning(push)
 #pragma warning(disable : 4251)   // ArrayList members: header-only template.
+	// Sequential layout shared with PhysicsSettings.World. Supplied before simulation starts.
+	struct WorldSettings
+	{
+		float gravityX, gravityY, gravityZ;
+		uint32 iterations, maxSubsteps, maxPairs, maxContacts, automatic;
+		float maxStep, fixedStep, bounceSpeed, minTangentSpeed, wakeSpeed, groundedNormal;
+		float sleepSpeed, sleepAngularSpeed, sleepDelay, minDirection;
+	};
+
 	class RUNTIME_API PhysicsSystem
 	{
 	public:
 
 		static PhysicsSystem& Get();
 
-		// -------- Settings --------
+		void Configure(const WorldSettings& settings);
 		const Vector3& GetGravity() const { return m_Gravity; }
 		void SetGravity(const Vector3& Gravity) { m_Gravity = Gravity; }
 
@@ -188,7 +197,8 @@ namespace Vsp
 		// lifetime, so it has to be able to construct it.
 		friend class EngineServices;
 
-		PhysicsSystem();
+		PhysicsSystem() = default;
+		WorldSettings m_Settings{};
 
 		// One body, as the step works on it. The values are read from the
 		// Rigidbody at the start of the step and written back at its end, so the
@@ -205,7 +215,7 @@ namespace Vsp
 			Vector3 AccumulatedForce = Vector3::Zero;
 
 			float fInverseMass = 0.0f;
-			float fGravityScale = 1.0f;
+			float fGravityScale = 0.0f;
 			float fLinearDrag = 0.0f;
 			float fAngularDrag = 0.0f;
 			float fRestingSeconds = 0.0f;
@@ -221,7 +231,7 @@ namespace Vsp
 			// WORLD space and the write-back goes through the parent chain.
 			bool bHasParent = false;
 
-			bool bUseGravity = true;
+			bool bUseGravity = false;
 			bool bIsKinematic = false;
 			bool bFreezeRotation = false;
 			bool bIsSleeping = false;

@@ -127,7 +127,7 @@ autotest.toml ─────▶│ TomlParser → PlanLoader      │──▶ 
 | kind | 处理器 | 作用 |
 |---|---|---|
 | `vsp_shot_assert` | `ShotAssertStepHandler` / `BmpImage` | 移植 `AnalyzeShots.ps1`：320×180 扫描，逐张 `shot*.bmp` 检查天空、cube、灰色、顶光、界面；`expect_sky_material_replacement` 时再检查天空材质替换；写 `shot-metrics.json` |
-| `vsp_game_behaviour_assert` | `GameBehaviourStepHandler` | 从日志重算引擎时钟、生命周期钩子率、CubeController 状态、camera 几何、按键/指针效果（26 项检查） |
+| `vsp_game_behaviour_assert` | `GameBehaviourStepHandler` | 从日志重算引擎时钟、生命周期钩子率、PlayerController 状态、camera 几何、按键/指针效果（26 项检查） |
 | `vsp_shader_verify` | `ShaderVerifyStepHandler`（partial：Shader / Container / Fixtures） | 移植 `VerifyShaderCompilation.ps1`：调 staged `HLSLCC.exe` 编译 9 个 shader，检查反射 / manifest / 容器 / 变体 / 夹具 / SPIR-V，并安装容器 |
 | `vsp_container_patch` | `ContainerPatchStepHandler` | 在 `.vsfo` 里改一个绑定（`block_binding` 或 `resource_set_binding`），供 `assembly.tamper-*` 验证加载器拒绝；恢复由用例的其他步骤负责 |
 | `vsp_enable_vulkan_validation` | `VulkanValidationStepHandler` | 移植 `Enable-VulkanValidationWhenAvailable`：在 `VULKAN_SDK` / 仓库 Thirdparty / `C:\VulkanSDK\*` 找到 `VkLayer_khronos_validation.json` 后设置 AutoTest 进程的 `VK_LAYER_PATH`（后续子进程继承）；找不到时成功返回 `enabled=false`。计划在 9 个 game/editor 用例里把它放在启动步骤之前 |

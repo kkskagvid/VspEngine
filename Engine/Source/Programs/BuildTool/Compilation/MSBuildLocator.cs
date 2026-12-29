@@ -12,6 +12,6 @@ internal sealed class MSBuildLocator(IProcessRunner runner)
 			["-latest", "-products", "*", "-requires", "Microsoft.Component.MSBuild", "-property", "installationPath"],
 			CaptureOutput: true));
 		string directory = result.Output.Trim();
-		return directory.Length > 0 ? Path.Combine(directory, "MSBuild", "Current", "Bin", "MSBuild.exe") : "MSBuild.exe";
+		return directory.Length > 0 ? Path.Combine(directory, "MSBuild", "Current", "Bin", "amd64", "MSBuild.exe") : "MSBuild.exe";
 	}
 }

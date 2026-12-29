@@ -25,6 +25,24 @@ namespace VspEngine
 		internal static extern int VspObject_IsValid(uint handle);
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern uint VspGameObject_FindComponent(uint owner, uint kind, uint index);
+
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspComponent_GetScriptType(uint handle, [Out] byte[]? name, int capacity);
+
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern uint VspGameObject_AttachScript(uint owner, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspGameObject_DetachScript(uint owner, uint index);
+
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspScene_ResetScriptInstances();
+
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern void VspScene_SetAttachedScriptsRunning(int running);
+
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspObject_GetName(uint handle, byte[] bufferUtf8, int bufferCapacityBytes);
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]

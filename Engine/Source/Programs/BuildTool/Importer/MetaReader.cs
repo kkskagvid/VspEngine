@@ -1,54 +1,12 @@
 using Vsp.Shared;
-using System.Buffers.Binary;
-using System.Text;
-
 namespace BuildTool;
 
 internal static class MetaReader
 {
-	/// <summary>
-	/// Reads a sidecar. Returns false only when the file cannot be read or is not
-	/// a YAML mapping: a member that is missing or mistyped keeps its default,
-	/// exactly like the engine's reader, so a hand-edited file degrades instead
-	/// of being lost.
-	/// </summary>
-	public static bool TryLoad(string filePath, out MetaDocument document, out string errorText)
+	public static bool TryParse(string text, string filePath, out MetaDocument document, out string errorText)
 	{
 		document = new MetaDocument();
 		errorText = string.Empty;
-
-		string text;
-		try
-		{
-			if (!File.Exists(filePath))
-			{
-				errorText = "the metadata '" + filePath + "' does not exist";
-				return false;
-			}
-			if (Path.GetExtension(filePath).Equals(".uassets", StringComparison.OrdinalIgnoreCase))
-			{
-				byte[] bytes = File.ReadAllBytes(filePath);
-				if (bytes.Length < 32 || Encoding.ASCII.GetString(bytes, 0, 7) != "UASSETS" ||
-					BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(20, 4)) != 32)
-				{
-					errorText = "the UAssets header is invalid";
-					return false;
-				}
-				ulong size = BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(24, 8));
-				if (size > (ulong)(bytes.Length - 32)) { errorText = "the UAssets metadata is truncated"; return false; }
-				text = Encoding.UTF8.GetString(bytes, 32, checked((int)size));
-			}
-			else
-			{
-				text = File.ReadAllText(filePath);
-			}
-		}
-		catch (Exception exception)
-		{
-			errorText = "cannot read the metadata '" + filePath + "': " + exception.Message;
-			return false;
-		}
-
 		if (!YamlParser.TryParse(text, out YamlNode root, out string yamlError))
 		{
 			errorText = "the metadata '" + filePath + "' is not valid YAML: " + yamlError;

@@ -8,6 +8,19 @@ internal sealed class BuildCommand(IBuildCommand import, IBuildCommand compile, 
 		yield return import;
 		yield return compile;
 		yield return stage;
-		if (!options.SkipShaders) yield return shaders;
+		if (!options.SkipShaders)
+		{
+			yield return new RuntimeShaders(shaders);
+			yield return shaders;
+		}
+	}
+
+	private sealed class RuntimeShaders(IBuildCommand shaders) : IBuildCommand
+	{
+		public string Name => "runtime shaders";
+		public void Execute(BuildContext context) => shaders.Execute(context with
+		{
+			ShaderSource = Path.Combine(context.Root!, "Engine", "Resources", "Shaders", "Runtime")
+		});
 	}
 }

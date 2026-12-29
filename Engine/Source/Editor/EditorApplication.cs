@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.Loader;
 
 using VspEngine;
+using VspEngine.Assets;
 using VspEngine.Rendering;
 using VspEngine.UI;
 using VspEngine.UI.IMGUI;
@@ -78,6 +80,8 @@ namespace VspEditor
 		// assembly at compile time - only the IEditorPanel contract.
 		private static IEditorPanel? profilerPanel;
 
+		private static SceneRecord? editScene;
+		private static float savedEditorScale;
 		private static SceneRecord currentScene = new SceneRecord();
 		private static uint selectedGameObjectHandle;
 		private static bool hasReportedViews;
@@ -181,6 +185,12 @@ namespace VspEditor
 
 
 			bool didLoadProject = LoadDefaultProject();
+			PlayMode.Reset();
+			savedEditorScale = Time.TimeScale;
+			Time.TimeScale = 0;
+			NativeBridge.SetAttachedScriptsRunning(false);
+			SceneSerializer.AssetDirectory = Project.Current.GetAssetDirectoryPath();
+			inspectorWindow.RefreshResources();
 			PipelineFiles.DirectoryPath = Path.Combine(Project.Current.GetAssetDirectoryPath(), "Rendering");
 			BuildChrome();
 
@@ -188,27 +198,15 @@ namespace VspEditor
 			// is EMPTY: an editor that opened on the game's running scene must not
 			// destroy it.
 			bool replaceExistingScene = VspEngine.Application.GameObjectCount == 0;
-			if (!LoadDefaultScene(replaceExistingScene, out string sceneError))
+			if (DefaultSceneExists && !LoadDefaultScene(replaceExistingScene, out string sceneError))
 			{
 				Debug.LogWarning("Editor: the project's default scene could not be opened: " + sceneError);
 			}
 
-			// A SCENE THAT SHIPS CAMERAS BUT NEVER SAID WHICH ONE IS THE MAIN ONE gets its
-			// first camera selected, ONCE, and the editor says so. A frame is rendered
-			// through a SELECTED camera (VspEngine.Camera.Main), and a project that ships
-			// a camera is a project that means to be looked through.
-			if (VspEngine.Camera.GetMainCamera() == null)
-			{
-				VspEngine.Camera[] sceneCameras = VspEngine.Camera.All();
-				if (sceneCameras.Length > 0)
-				{
-					VspEngine.Camera.Main = sceneCameras[0];
-					Debug.Log("Editor: the project's scene named no main camera, so the editor selected its first "
-						+ "camera ('" + sceneCameras[0].Name + "') as the one the run is rendered through.");
-				}
-			}
-
-			editorFont = Font.LoadDefault(13f);
+			float pixels = MathF.Round(EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "text.pixelSize"));
+			editorFont = Font.LoadDefault(pixels);
+			s_pSceneCamera.Configure();
+			Debug.Log($"Editor font rasterized at {pixels} pixels.");
 			InitializeWorkspace();
 
 			hasReportedViews = false;
@@ -240,7 +238,10 @@ namespace VspEditor
 				UiSystem.ImmediateOverlay = null;
 			}
 
+			if (PlayMode.IsActive) StopPlay();
+			Time.TimeScale = savedEditorScale;
 			ShaderBuild.Shutdown();
+			NativeBridge.SetAttachedScriptsRunning(true);
 			ShutdownWorkspace();
 			hierarchyWindow = null;
 			inspectorWindow = null;
@@ -286,17 +287,6 @@ namespace VspEditor
 			fileMenu.Items.Add(new MenuItem("Exit", RequestExit));
 			menus.Add(fileMenu);
 
-			Menu editMenu = new Menu("Edit");
-			editMenu.Items.Add(new MenuItem("Delete Selection", DeleteSelection));
-			menus.Add(editMenu);
-
-			Menu gameObjectMenu = new Menu("GameObject");
-			gameObjectMenu.Items.Add(new MenuItem("Create Empty", CreateEmptyObject));
-			gameObjectMenu.Items.Add(new MenuItem("Create Cube", CreateCube));
-			gameObjectMenu.Items.Add(new MenuItem("Create Camera", CreateCameraObject));
-			gameObjectMenu.Items.Add(new MenuItem("Create Directional Light", CreateLightObject));
-			menus.Add(gameObjectMenu);
-
 			Menu viewMenu = new Menu("View");
 			viewMenu.Items.Add(new MenuItem("Hierarchy", ToggleHierarchyWindow));
 			viewMenu.Items.Add(new MenuItem("Inspector", ToggleInspectorWindow));
@@ -335,12 +325,12 @@ namespace VspEditor
 		{
 			// The View menu's ticks follow the windows: a menu that said a window was
 			// shown while it was closed would be lying about the editor's own state.
-			menus[3].Items[0].IsChecked = hierarchyWindow?.IsVisible ?? false;
-			menus[3].Items[1].IsChecked = inspectorWindow?.IsVisible ?? false;
-			menus[3].Items[2].IsChecked = s_pBottomDock is { IsVisible: true, ActiveTabIndex: 0 };
-			menus[3].Items[3].IsChecked = s_pBottomDock is { IsVisible: true, ActiveTabIndex: 1 };
+			menus[1].Items[0].IsChecked = hierarchyWindow?.IsVisible ?? false;
+			menus[1].Items[1].IsChecked = inspectorWindow?.IsVisible ?? false;
+			menus[1].Items[2].IsChecked = s_pBottomDock is { IsVisible: true, ActiveTabIndex: 0 };
+			menus[1].Items[3].IsChecked = s_pBottomDock is { IsVisible: true, ActiveTabIndex: 1 };
 			if (RenderPipelineManager.ActivePipeline is BuiltinRenderPipeline renderer)
-				foreach (var item in menus[5].Items)
+				foreach (var item in menus[3].Items)
 					item.IsChecked = item.Label == renderer.ActiveName;
 
 			UiRect barBounds = new UiRect(0.0f, 0.0f, width, EditorColors.MenuBarHeight);
@@ -493,11 +483,7 @@ namespace VspEditor
 		// The keys
 		// -----------------------------------------------------------------
 
-		/// <summary>
-		/// THE KEYBOARD: F5 is the play/pause toggle every editor has, F6 ends the
-		/// session and F2 saves the scene. All three go through the same calls the menu
-		/// and the toolbar make, so a key and a click cannot do different things.
-		/// </summary>
+		/// <summary>Handle play controls. Save runs after the Inspector commits the focused field.</summary>
 		private static void HandleShortcuts()
 		{
 			if (Input.GetKeyDown(KeyCode.F5))
@@ -510,14 +496,6 @@ namespace VspEditor
 				// key reached the editor. This is.
 				Debug.Log("Editor: the play control was triggered from the keyboard (F5); the simulation is now "
 					+ PlayMode.Describe() + ".");
-			}
-
-			// F2 SAVES THE SCENE the editor is editing: the same call the menu and the
-			// toolbar make, so a scene written from a key and one written from a click
-			// are the same file.
-			if (Input.GetKeyDown(KeyCode.F2) || (Input.GetModifier(InputModifier.Control) && Input.GetKeyDown(KeyCode.S)))
-			{
-				SaveScene();
 			}
 
 			if (Input.GetKeyDown(KeyCode.F6))
@@ -538,7 +516,15 @@ namespace VspEditor
 		/// <summary>Play, pause or resume, and a shader build when a session starts running.</summary>
 		private static void TogglePlay()
 		{
-			if (PlayMode.IsStopped) s_bSceneView = false;
+			if (PlayMode.IsStopped)
+			{
+				var playCamera = Camera.Main ?? Array.Find(Camera.All(), c => c.OwnerGameObject?.ActiveSelf == true);
+				if (playCamera == null) { Notify("Add a Camera in Hierarchy before playing"); return; }
+				editScene = SceneSerializer.CaptureScene();
+				Camera.Main = playCamera;
+				s_bSceneView = false;
+				s_pSceneCamera.CancelDrag();
+			}
 			PlayMode.Toggle();
 			RecompileShadersForPlayIfNeeded();
 		}
@@ -549,7 +535,16 @@ namespace VspEditor
 		/// <summary>Ends the session, putting the time scale back the way it was found.</summary>
 		private static void StopPlay()
 		{
+			if (PlayMode.IsStopped) return;
 			PlayMode.Stop();
+			NativeBridge.ResetScriptInstances();
+			if (editScene != null)
+			{
+				if (!SceneSerializer.RestoreScene(editScene, true, out string error))
+					Debug.LogError("Unable to restore edit scene. " + error);
+				editScene = null;
+				selectedGameObjectHandle = 0;
+			}
 			s_bSceneView = true;
 		}
 
@@ -596,6 +591,15 @@ namespace VspEditor
 			return ProjectFile.Load(projectPath);
 		}
 
+		internal static bool DefaultSceneExists
+		{
+			get
+			{
+				string path = Project.Current.GetDefaultScenePath();
+				return File.Exists(path) || File.Exists(AssetMetaDataFile.GetSidecarPath(path));
+			}
+		}
+
 		/// <summary>
 		/// Reads the project's default scene. With <paramref name="replaceExistingScene"/>
 		/// the live scene is emptied and restored from the file; without it the file is
@@ -613,6 +617,8 @@ namespace VspEditor
 				return false;
 			}
 
+			if (!File.Exists(scenePath) && File.Exists(AssetMetaDataFile.GetSidecarPath(scenePath)))
+				scenePath = AssetMetaDataFile.GetSidecarPath(scenePath);
 			if (!SceneSerializer.TryLoadScene(scenePath, out SceneRecord record, out errorText))
 			{
 				return false;
@@ -626,6 +632,9 @@ namespace VspEditor
 				{
 					return false;
 				}
+				selectedGameObjectHandle = 0;
+				hierarchyWindow?.ResetView();
+				currentScene = SceneSerializer.CaptureHierarchy();
 				Debug.Log("Editor: the live scene was replaced by the project's default scene.");
 			}
 			else
@@ -659,6 +668,7 @@ namespace VspEditor
 		/// <summary>THE SCENE IS SAVED, and the editor says what happened: a save that failed silently is a person's work lost.</summary>
 		public static bool SaveScene()
 		{
+			if (PlayMode.IsActive) { Notify("Stop playing before saving"); return false; }
 			if (!SaveSceneToDefaultScene(out string errorText))
 			{
 				Notify("Save failed. See Console for details");
@@ -666,6 +676,7 @@ namespace VspEditor
 				return false;
 			}
 
+			projectWindow?.RequestRefresh();
 			Debug.Log("Editor: saved the scene to the project's default scene.");
 			Notify("Scene saved");
 			return true;
@@ -674,10 +685,14 @@ namespace VspEditor
 		/// <summary>Reads the project's default scene back over the live one.</summary>
 		public static void ReloadScene()
 		{
+			if (PlayMode.IsActive) StopPlay();
 			if (!LoadDefaultScene(true, out string errorText))
 			{
 				Debug.LogWarning("Editor: the project's default scene could not be reloaded: " + errorText);
+				Notify("Reload failed. See Console");
+				return;
 			}
+			Notify("Scene reloaded");
 		}
 
 		// -----------------------------------------------------------------
@@ -697,30 +712,37 @@ namespace VspEditor
 			string deletedName = selectedObject.Name;
 			selectedObject.Destroy();
 			selectedGameObjectHandle = 0u;
-			Debug.Log("Editor: deleted '" + deletedName + "' and everything under it.");
+			Debug.Log("Editor: deleted '" + deletedName + "'.");
 		}
+
+		internal static void RefreshInspectorResources() => inspectorWindow?.RefreshResources();
 
 		private static void CreateEmptyObject() => CreateGameObject("GameObject");
 
 		/// <summary>Adds a cube - the engine's own primitive with the two components that draw it.</summary>
 		private static void CreateCube()
 		{
-			GameObject? cubeObject = CreateGameObject("Cube");
-			if (cubeObject == null)
+			GameObject? cube = CreateGameObject("Cube");
+			if (cube == null) return;
+			var filter = MeshFilter.Create(cube);
+			if (filter != null) filter.Mesh = Mesh.CreateCube(1);
+			if (filter?.Mesh == null || MeshRenderer.Create(cube) == null)
 			{
+				cube.Destroy();
+				selectedGameObjectHandle = 0;
+				Debug.LogError("Editor: could not create a drawable cube.");
 				return;
 			}
 
-			MeshFilter? meshFilter = MeshFilter.Create(cubeObject);
-			if (meshFilter != null)
-			{
-				meshFilter.Mesh = Mesh.CreateCube(1.0f);
-			}
-
-			if (MeshRenderer.Create(cubeObject) == null)
-			{
-				Debug.LogError("Editor: the new cube's mesh renderer could not be created, so it is not drawn.");
-			}
+			// Walk across the view so another cube at the focus point stays visible.
+			Vector3 position = s_pSceneCamera.Target;
+			Vector3 right = s_pSceneCamera.Right;
+			for (int i = 0; i < currentScene.Objects.Count && currentScene.Objects.Exists(item =>
+				Vector3.DistanceSquared(item.Transform.WorldPosition, position) < 1 &&
+				item.Components.Exists(component => component.ComponentType == SceneComponentRecord.MeshRendererType)); ++i)
+				position += right * 1.5f;
+			cube.Transform.Position = position;
+			if (s_bSceneView) s_pSceneCamera.Frame(cube);
 		}
 
 		private static void CreateCameraObject()
@@ -764,7 +786,10 @@ namespace VspEditor
 		/// <summary>Creates one empty object, selects it and reports it.</summary>
 		private static GameObject? CreateGameObject(string name)
 		{
-			GameObject? gameObject = GameObject.Create(name);
+			string uniqueName = name;
+			for (int i = 2; currentScene.Objects.Exists(item => item.Name == uniqueName); ++i)
+				uniqueName = $"{name} ({i})";
+			GameObject? gameObject = GameObject.Create(uniqueName);
 			if (gameObject == null)
 			{
 				Debug.LogError("Editor: the engine could not create '" + name + "'.");
@@ -772,7 +797,8 @@ namespace VspEditor
 			}
 
 			selectedGameObjectHandle = gameObject.NativeHandle;
-			Debug.Log("Editor: created '" + name + "' (the hierarchy's selection followed it).");
+			hierarchyWindow?.Reveal(selectedGameObjectHandle);
+			Debug.Log("Editor: created '" + uniqueName + "'.");
 			return gameObject;
 		}
 

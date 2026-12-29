@@ -215,7 +215,7 @@ namespace Vsp
 			return false;
 		}
 		Vsp::Log::SetCrashPromptEnabled(m_Config.bShowErrorDialog);
-		Vsp::Config::Get().SetDirectory(Vsp::Application::GetPath("resourceDirectory"));
+		Vsp::Config::Get().SetDirectory(Vsp::Application::ResolvePath("Config"));
 		Vsp::Resource::SetRoot(Vsp::Application::GetPath("resourceDirectory"));
 		m_Logging = std::make_unique<RuntimeLog>();
 		m_Logging->Start(m_Config.sLogDirectory);
@@ -238,11 +238,6 @@ namespace Vsp
 		clock.SetFixedDeltaSeconds(m_Config.fFixedDeltaSeconds);
 		LOG_INFO(kLogTag, "Frame clock: {}.",
 			clock.IsFixedTimeStep() ? "fixed step, reproducible run" : "wall clock");
-
-		auto& physics = Vsp::PhysicsSystem::Get();
-		LOG_INFO(kLogTag, "Physics world ready (gravity {} down, {} solver pass(es) per step, automatic step {}).",
-			physics.GetGravity().fY, physics.GetSolverIterationCount(),
-			physics.IsAutoSimulationEnabled() ? "on" : "off");
 
 		m_FrameStarted = true;
 		Vsp::String error;
@@ -470,18 +465,11 @@ namespace Vsp
 				return false;
 		}
 
-		// OnInit can access every object. OnStart waits for the first update.
-		auto& scripts = *m_Scripts;
-		if (!scripts.CreateAllScriptInstances(error))
-			return false;
-
-		for (uint32 i = 0; i < scripts.GetScriptInstanceCount(); ++i)
+		// The module loads its scene. Only attached, enabled scripts get instances.
+		if (!backend.StartGameModule())
 		{
-			const auto id = scripts.GetScriptInstanceIdAt(i);
-			if (id)
-				scripts.CallScriptInit(id);
-			else
-				VSP_LOG_ERROR(kLogTag, "Script instance {} could not be initialized.", i);
+			error = "Managed project startup failed.";
+			return false;
 		}
 		return true;
 	}

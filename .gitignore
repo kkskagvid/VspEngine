@@ -60,6 +60,7 @@ BenchmarkDotNet.Artifacts/
 
 # .NET Core
 project.lock.json
+/Assembly/Assets/**/*.uassets
 project.fragment.lock.json
 artifacts/
 

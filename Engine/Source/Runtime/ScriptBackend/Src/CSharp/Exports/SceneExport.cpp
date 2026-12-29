@@ -1,10 +1,12 @@
 #include "Core/RuntimePCH.h"
 
 #include "Resource/Scene/Component.h"
+#include "Physics/PhysicsSystem.h"
 #include "Resource/Scene/GameObject.h"
 #include "Resource/Scene/Scene.h"
 #include "Resource/Scene/Transform.h"
 #include "ScriptBackend/InteropExport.h"
+#include "ScriptBackend/ScriptHost.h"
 
 // -------------------------------------------------------------------------
 // Scene exports consumed by managed code (C# -> C++ direction).
@@ -66,6 +68,52 @@ CSHARP_EXPORT int32 VspObject_GetName(uint32 uHandle, char* pBufferUtf8, int32 n
 CSHARP_EXPORT int32 VspObject_SetName(uint32 uHandle, const char* pNameUtf8)
 {
 	return Vsp::Scene::Get().SetObjectName(uHandle, MakeText(pNameUtf8)) ? 1 : 0;
+}
+
+CSHARP_EXPORT uint32 VspGameObject_FindComponent(uint32 owner, uint32 kind, uint32 index)
+{
+	const auto& scene = Vsp::Scene::Get();
+	const auto* object = scene.FindGameObject(owner);
+	if (!object) return 0;
+	const auto& handles = object->GetComponentHandles();
+	for (size_t i = 0; i < handles.GetSize(); ++i)
+	{
+		const auto* component = scene.FindComponent(handles[i]);
+		if (component && static_cast<uint32>(component->GetComponentKind()) == kind && index-- == 0)
+			return handles[i];
+	}
+	return 0;
+}
+
+CSHARP_EXPORT int32 VspComponent_GetScriptType(uint32 handle, char* buffer, int32 capacity)
+{
+	const auto* component = Vsp::Scene::Get().FindComponent(handle);
+	if (!component) return 0;
+	const auto& name = component->GetScriptTypeName();
+	return buffer ? CopyTextToBuffer(name, buffer, capacity) : static_cast<int32>(name.GetByteLength());
+}
+
+CSHARP_EXPORT uint32 VspGameObject_AttachScript(uint32 owner, const char* typeName)
+{
+	return Vsp::ScriptHost::Get().AttachScript(owner, MakeText(typeName));
+}
+
+CSHARP_EXPORT int32 VspGameObject_DetachScript(uint32 owner, uint32 index)
+{
+	const auto handle = VspGameObject_FindComponent(owner, static_cast<uint32>(Vsp::ComponentKind::Script), index);
+	// ScriptHost retires the instance on its next update, just as for a deleted owner.
+	return handle && Vsp::Scene::Get().DestroyComponent(handle) ? 1 : 0;
+}
+
+CSHARP_EXPORT void VspScene_ResetScriptInstances()
+{
+	Vsp::ScriptHost::Get().ResetScriptInstances();
+	Vsp::PhysicsSystem::Get().Clear();
+}
+
+CSHARP_EXPORT void VspScene_SetAttachedScriptsRunning(int32 running)
+{
+	Vsp::ScriptHost::Get().SetAttachedScriptsRunning(running != 0);
 }
 
 // -------- Game objects --------

@@ -5,16 +5,7 @@
 
 namespace Vsp
 {
-	Rigidbody::Rigidbody()
-	{
-		m_fMass = 1.0f;
-		m_bIsKinematic = false;
-		m_bUseGravity = true;
-		m_fGravityScale = 1.0f;
-		m_fLinearDrag = 0.0f;
-		m_fAngularDrag = 0.05f;
-		m_bFreezeRotation = false;
-	}
+	Rigidbody::Rigidbody() = default;
 
 	void Rigidbody::SetOwnerGameObjectHandle(NativeObjectHandle uGameObjectHandle)
 	{
@@ -31,7 +22,7 @@ namespace Vsp
 		// A mass is a positive amount of matter. Zero and below mean "cannot be
 		// moved", which is what a static body is, and the inverse mass reports
 		// that as 0 rather than as an infinity.
-		m_fMass = (fMass > Rigidbody::k_fMinimumMass) ? fMass : 0.0f;
+		m_fMass = (fMass > m_MinimumMass) ? fMass : 0.0f;
 		if (m_fMass <= 0.0f)
 		{
 			// A body without mass cannot be pushed: it is static by definition.
@@ -117,7 +108,7 @@ namespace Vsp
 	void Rigidbody::Sleep()
 	{
 		m_bIsSleeping = true;
-		m_fRestingSeconds = Rigidbody::k_fSleepDelaySeconds;
+		m_fRestingSeconds = 0.0f;
 		m_Velocity = Vector3::Zero;
 		m_AngularVelocity = Vector3::Zero;
 	}
@@ -125,6 +116,7 @@ namespace Vsp
 	void Rigidbody::Reset()
 	{
 		const Rigidbody defaults;
+		m_MinimumMass = 0.0f;
 		m_uOwnerGameObjectHandle = defaults.m_uOwnerGameObjectHandle;
 		m_fMass = defaults.m_fMass;
 		m_bIsKinematic = defaults.m_bIsKinematic;

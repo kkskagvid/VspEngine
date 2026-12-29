@@ -242,37 +242,7 @@ namespace VspEngine.UI.IMGUI
 			// time what it shows IS the colour, so a colour changed by something else
 			// (a picker beside the field) is shown immediately.
 			string shownColor = FormatColor(color);
-			bool wasEditing = colorFieldId == id;
-			string hexText = wasEditing ? colorFieldText : shownColor;
-			bool wasSubmitted = InputFieldControl(id, fieldBounds, ref hexText, font, shownColor, isEnabled);
-
-			bool isFocused = focusedId == id;
-			if (isFocused && !wasSubmitted)
-			{
-				// TYPING REPLACES THE COLOUR: the field that just took the focus starts
-				// from nothing and shows the colour it holds as its placeholder, so a
-				// person typing #3366CC gets that colour rather than it appended to the
-				// nine characters of the old one.
-				colorFieldId = id;
-				colorFieldText = wasEditing ? hexText : string.Empty;
-				return false;
-			}
-
-			// A colour is committed on ENTER or when the field loses the focus - never
-			// on every keystroke, which would refuse "#1" on the way to "#1A2B3C".
-			bool didLoseFocus = wasEditing && !isFocused;
-			if (!wasSubmitted && !didLoseFocus)
-			{
-				colorFieldId = InvalidId;
-				return false;
-			}
-
-			colorFieldId = InvalidId;
-			if (hexText.Length == 0)
-			{
-				// An empty field committed is "no change".
-				return false;
-			}
+			if (!BufferedField(id, fieldBounds, shownColor, font, isEnabled, out string hexText)) return false;
 
 			if (!TryParseColor(hexText, out Color parsedColor))
 			{
@@ -289,12 +259,6 @@ namespace VspEngine.UI.IMGUI
 			RaiseValueEvent(id, UiValueEventKind.Color, color.A, false);
 			return true;
 		}
-
-		// The hex text a colour field is being edited with, per id: it exists only
-		// while the field is focused, because that is the only time it differs from
-		// the colour itself.
-		private int colorFieldId = InvalidId;
-		private string colorFieldText = string.Empty;
 
 		/// <summary>A colour as #RRGGBBAA, which is how a colour is written down.</summary>
 		public static string FormatColor(Color color) =>

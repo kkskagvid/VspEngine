@@ -11,7 +11,7 @@ namespace AutoTest.VspChecks;
 
 /// <summary>
 /// Ported from the numeric half of the removed legacy RunAcceptance.ps1: the fixed-clock capture lines,
-/// the lifecycle hook rates and the CubeController state lines recomputed against the
+/// the lifecycle hook rates and the PlayerController state lines recomputed against the
 /// demo's own camera and simulation maths. The log is read as a black box (text only).
 /// </summary>
 public sealed class GameBehaviourStepHandler : StepHandlerBase
@@ -20,13 +20,13 @@ public sealed class GameBehaviourStepHandler : StepHandlerBase
 
     private const string Number = @"-?[0-9]+(?:\.[0-9]+)?";
     private const string StatePattern =
-        @"CubeController: cube \((" + Number + @"), (" + Number + @"), (" + Number + @")\) " +
+        @"Player simulation at \((" + Number + @"), (" + Number + @"), (" + Number + @")\) " +
         @"velocity \((" + Number + @"), (" + Number + @"), (" + Number + @")\) " +
         @"grounded (True|False) spins (counter-clockwise|clockwise) about Y; " +
         @"camera yaw (" + Number + @") pitch (" + Number + @") distance (" + Number + @") " +
         @"at \((" + Number + @"), (" + Number + @"), (" + Number + @")\)";
     private const string LifecyclePattern =
-        @"CubeController: lifecycle - frames ([0-9]+), late updates ([0-9]+), " +
+        @"Player lifecycle - frames ([0-9]+), late updates ([0-9]+), " +
         @"physics steps ([0-9]+) at (" + Number + @") s each";
 
     public override Task<StepOutcome> ExecuteAsync(StepInvocation invocation, CancellationToken cancellationToken)
@@ -95,33 +95,33 @@ public sealed class GameBehaviourStepHandler : StepHandlerBase
         {
             DemoState first = states[0];
             DemoState last = states[^1];
-            checks.Add(new CheckResult("the cube starts above the ground and falls",
-                first.Y > 1.0 && first.VelocityY < -1.0));
-            checks.Add(new CheckResult("the cube landed on the ground plate",
+            checks.Add(new CheckResult("the player starts above the ground and falls",
+                first.Y > 0 && first.VelocityY < -1.0 && !first.Grounded));
+            checks.Add(new CheckResult("the player landed on the ground plate",
                 states.Count(state => state.Grounded) >= 3));
             var restingStates = states.Where(state => Math.Abs(state.Y) < 0.05 && Math.Abs(state.VelocityY) < 0.05 && state.Grounded).ToList();
-            checks.Add(new CheckResult("the cube came to rest on the plate at y = 0.00",
+            checks.Add(new CheckResult("the player came to rest on the plate at y = 0.00",
                 restingStates.Count >= 4 && Math.Abs(last.Y) < 0.05 && last.Grounded));
 
             int firstRestIndex = states.FindIndex(state => state.Grounded && Math.Abs(state.Y) < 0.05);
             int reDropIndex = -1;
             if (firstRestIndex >= 0)
                 for (int index = firstRestIndex + 1; index < states.Count; index++)
-                    if (states[index].Y > 1.5) { reDropIndex = index; break; }
+                    if (states[index].Y > 0.9) { reDropIndex = index; break; }
             bool restedAgain = false;
             if (reDropIndex >= 0)
                 for (int index = reDropIndex + 1; index < states.Count; index++)
                     if (states[index].Grounded && Math.Abs(states[index].Y) < 0.05) { restedAgain = true; break; }
-            checks.Add(new CheckResult("R dropped the cube again and it landed a second time",
+            checks.Add(new CheckResult("R dropped the player again and it landed a second time",
                 firstRestIndex >= 0 && reDropIndex >= 0 && restedAgain));
 
-            checks.Add(new CheckResult("W pushed the cube away from the camera (world -Z)",
+            checks.Add(new CheckResult("W pushed the player away from the camera (world -Z)",
                 states.Any(state => state.Z < -1.5)));
-            checks.Add(new CheckResult("D pushed the cube to +X", states.Any(state => state.X > 2.0)));
-            checks.Add(new CheckResult("A pushed the cube back towards the origin",
+            checks.Add(new CheckResult("D pushed the player to +X", states.Any(state => state.X > 2.0)));
+            checks.Add(new CheckResult("A pushed the player back towards the origin",
                 last.X < 1.0 && Math.Abs(last.Z) < 1.0));
 
-            checks.Add(new CheckResult("the cube opens spinning clockwise about Y", first.Spin == "clockwise"));
+            checks.Add(new CheckResult("the player opens spinning clockwise about Y", first.Spin == "clockwise"));
             checks.Add(new CheckResult("T flipped the spin to counter-clockwise",
                 states.Any(state => state.Spin == "counter-clockwise")));
             checks.Add(new CheckResult("the second T flipped the spin back to clockwise",
@@ -136,14 +136,14 @@ public sealed class GameBehaviourStepHandler : StepHandlerBase
                 double spatialDistance = Math.Sqrt(offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ);
                 double heightForPitch = -state.Distance * Math.Sin(state.Pitch * Math.PI / 180.0);
                 if (Math.Abs(spatialDistance - state.Distance) > 0.05)
-                    cameraProblems.Add("the camera is " + Math.Round(spatialDistance, 3) + " from the cube but reports " + state.Distance);
+                    cameraProblems.Add("the camera is " + Math.Round(spatialDistance, 3) + " from the player but reports " + state.Distance);
                 else if (Math.Abs(offsetY - heightForPitch) > 0.05)
-                    cameraProblems.Add("the camera is " + Math.Round(offsetY, 3) + " above the cube where pitch " + state.Pitch + " asks for " + Math.Round(heightForPitch, 3));
+                    cameraProblems.Add("the camera is " + Math.Round(offsetY, 3) + " above the player where pitch " + state.Pitch + " asks for " + Math.Round(heightForPitch, 3));
             }
             checks.Add(new CheckResult("the camera sits exactly where its yaw, pitch and distance put it",
                 cameraProblems.Count == 0, cameraProblems.Count == 0 ? null : string.Join("; ", cameraProblems.Take(3))));
 
-            checks.Add(new CheckResult("the camera opens 45 degrees above the cube",
+            checks.Add(new CheckResult("the camera opens 45 degrees above the player",
                 Math.Abs(first.Pitch + 45.0) < 0.5));
             bool yawWithinRange = states.All(state => state.Yaw >= -180.0 && state.Yaw <= 180.0);
             bool yawPastHalfTurn = states.Any(state => state.Yaw < -100.0);

@@ -4,12 +4,12 @@ using System.Collections.Generic;
 namespace VspEngine.Assets
 {
 	/// <summary>
-	/// ONE ASSET'S METADATA, as the .meta file describes it.
+	/// ONE ASSET'S METADATA, as stored in the asset table.
 	///
 	/// An asset is a FILE; its metadata is what makes the file an ASSET. The
 	/// document has four parts, and each answers a different question:
 	///
-	///   FILE FORMAT VERSION  which shape of .meta document this is, so a reader
+	///   FILE FORMAT VERSION  which shape of metadata document this is, so a reader
 	///                        can tell a file written by an older engine from one
 	///                        it understands completely;
 	///   GUID                 the asset's IDENTITY, which survives a rename or a

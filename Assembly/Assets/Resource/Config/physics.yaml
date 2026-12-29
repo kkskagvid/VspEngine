@@ -1,0 +1,33 @@
+world:
+  gravityX: 0
+  gravityY: -9.81
+  gravityZ: 0
+  solverIterations: 4
+  maxSubsteps: 8
+  maxPairs: 16384
+  maxContacts: 4096
+  automatic: true
+  maximumStep: 0.05
+  fixedStep: 0.016666667
+  bounceSpeed: 0.5
+  minTangentSpeed: 0.0001
+  wakeSpeed: 0.05
+  groundedNormal: 0.5
+  sleepSpeed: 0.08
+  sleepAngularSpeed: 2
+  sleepDelay: 0.25
+  minDirection: 0.000001
+body:
+  mass: 1
+  minimumMass: 0.0001
+  gravityScale: 1
+  useGravity: true
+  linearDrag: 0
+  angularDrag: 0.05
+collider:
+  halfX: 0.5
+  halfY: 0.5
+  halfZ: 0.5
+  radius: 0.5
+  restitution: 0
+  friction: 0.5

@@ -64,7 +64,7 @@ enabled = true
 [[stages]]
 id = "assembly"
 title = "Assembly game behaviour (old RunAcceptance.Assembly.ps1 + full RunAcceptance.ps1)"
-description = "640-frame scheduled run: keys, pointer, resizes and 10 captures; the full log assertion list, AnalyzeShots with the sky material swap, the CubeController numeric state checks, cursor-lock run and the two shader-container rejection cases."
+description = "640-frame scheduled run: keys, pointer, resizes and 10 captures; the full log assertion list, AnalyzeShots with the imported scene, the PlayerController numeric state checks, cursor-lock run and the two shader-container rejection cases."
 enabled = true
 
 [[stages]]
@@ -121,7 +121,7 @@ stdout = {
     "SUMMARY: 7 of 7 check\\(s\\) passed",
     "SUMMARY: 6 of 6 check\\(s\\) passed",
     "SUMMARY: 18 of 18 check\\(s\\) passed",
-    "SUMMARY: 17 of 17 check\\(s\\) passed",
+    "SUMMARY: 16 of 16 check\\(s\\) passed",
     "SUMMARY: 8 of 8 check\\(s\\) passed",
     "SUMMARY: 12 of 12 check\\(s\\) passed",
     "SUMMARY: 11 of 11 check\\(s\\) passed",
@@ -172,7 +172,6 @@ content = {
     "Vulkan context ready",
     "Swapchain created",
     "Renderer ready",
-    "PhysicsSelfTest: 4 of 4 collision checks passed",
     "UiRenderer: shader 'Assembly/UiQuad' ready",
     "Exit requested \\(reason: frame budget reached\\)",
   ],
@@ -225,16 +224,14 @@ content = {
     "Vulkan context ready",
     "Swapchain created",
     "Renderer ready",
-    "Physics world ready \\(gravity -9\\.81 down",
-    "PhysicsSelfTest: 4 of 4 collision checks passed",
-    "MeshSelfTest: cube of size 2 has 24 vertices, 12 triangles",
-    "the application window is [0-9]+x[0-9]+",
+    "External physics settings: gravity Y -9[.]81",
     "Loaded shader 'Vsp/Surface3D'",
     "UiRenderer: shader 'Assembly/UiQuad' ready",
     "UiSystem: the layout '[^']*DemoHud[.]yaml' is loaded \\([1-9][0-9]* element\\(s\\)\\) and is drawn by the engine",
-    "CubeController: locale '[^']+' with [1-9][0-9]* translation",
+    "Game loaded Scenes/Demo[.]assets with 4 objects",
+    "Player started on Player, speed 2[.]4, spin 65, mass 1",
+    "Player stopped[.]",
     "Shutdown: engine services are next",
-    "CubeController: cursor mode is Locked",
     "leaves the pointer to the user",
     "Exit requested \\(reason: frame budget reached\\)",
   ],
@@ -297,17 +294,13 @@ content = {
     "UiRenderer: shader 'Assembly/UiQuad' ready",
     "SkyboxRenderer: the engine's sky is ready",
     "UiSystem: the layout '[^']*DemoHud[.]yaml' is loaded \\([1-9][0-9]* element\\(s\\)\\) and is drawn by the engine",
-    "CubeController: locale '[^']+' with [1-9][0-9]* translation",
-    "PhysicsSelfTest: 4 of 4 collision checks passed",
-    "MeshSelfTest: cube of size 2 has 24 vertices, 12 triangles",
-    "the application window is 1280x720, title '",
+    "Game loaded Scenes/Demo[.]assets with 4 objects",
+    "Player started on Player, speed 2[.]4, spin 65, mass 1",
+    "Player stopped[.]",
     "3D pipeline 'Default' active",
     "BloomEffect: bloom is ready",
     "RenderPipelineManager: the frame renders into an offscreen 1280x720 target",
-    "the scene's DirectionalLight is ready",
-    "3D scene ready",
     "Render batcher: [0-9]+ redundant state change\\(s\\) skipped",
-    "CubeController: cursor mode is Locked",
     "leaves the pointer to the user",
     "Exit requested \\(reason: frame budget reached\\)",
   ],
@@ -370,24 +363,15 @@ content = {
     "Loaded shader 'Vsp/Skybox'",
     "UiRenderer: shader 'Assembly/UiQuad' ready",
     "SkyboxRenderer: the engine's sky is ready",
-    "the sky was replaced at frame [0-9]+ by putting a material of the game's in RenderSettings[.]Skybox",
-    "the frame's sky is the engine's",
     "UiSystem: the layout '[^']*DemoHud[.]yaml' is loaded \\([1-9][0-9]* element\\(s\\)\\) and is drawn by the engine",
-    "CubeController: locale '[^']+' with [1-9][0-9]* translation",
-    "Physics world ready \\(gravity -9\\.81 down",
-    "ground ready \\(mesh collider with 2 triangle",
-    "cube is a physics object \\(box collider 1 wide, mass 1",
-    "the cube bounced off the ground \\(impact [0-9.]+ down, rebound [0-9.]+ up, bounce [0-9]+\\)",
-    "PhysicsSelfTest: 4 of 4 collision checks passed",
-    "MeshSelfTest: cube of size 2 has 24 vertices, 12 triangles",
-    "CubeController: cursor mode is Locked",
+    "Game loaded Scenes/Demo[.]assets with 4 objects",
+    "Player started on Player, speed 2[.]4, spin 65, mass 1",
+    "Player stopped[.]",
+    "External physics settings: gravity Y -9[.]81",
     "leaves the pointer to the user",
-    "the application window is 1280x720, title '",
     "3D pipeline 'Default' active",
     "BloomEffect: bloom is ready",
     "RenderPipelineManager: the frame renders into an offscreen 1280x720 target",
-    "the scene's DirectionalLight is ready",
-    "3D scene ready",
     "Render batcher: [0-9]+ redundant state change\\(s\\) skipped and [0-9]+ material block\\(s\\) reused",
     "Resizing the window to [0-9]+x[0-9]+ at [0-9]+ ms",
     "Resizing the window to 640x360",
@@ -407,7 +391,7 @@ id = "shots"
 uses = "vsp_shot_assert"
 directory = "{{ caseDir }}"
 pattern = "shot*.bmp"
-expect_sky_material_replacement = true
+expect_sky_material_replacement = false
 
 [[cases.steps]]
 id = "behaviour"
@@ -648,9 +632,10 @@ content = {
     "Editor: running as the APPLICATION",
     "game assembly is Editor[.]dll",
     "Editor: project 'Assembly' v[0-9.]+ read from",
-    "Editor: hierarchy [1-9][0-9]* object\\(s\\) \\(deepest parent chain 1 level\\(s\\)\\), inspector [0-9]+ field\\(s\\), project [1-9][0-9]* item\\(s\\)",
+    "Editor: hierarchy [1-9][0-9]* object\\(s\\) \\(deepest parent chain 0 level\\(s\\)\\), inspector [0-9]+ field\\(s\\), project [1-9][0-9]* item\\(s\\)",
     "[1-9][0-9]* workspace panel\\(s\\), a menu bar of [1-9][0-9]* menu\\(s\\) and [1-9][0-9]* row\\(s\\) and a toolbar of [1-9][0-9]* button\\(s\\)",
-    "Shaders compiled for the scene changed",
+    "Player started on Player",
+    "Player stopped[.]",
     "Shaders compiled for a play session started",
     "the play control was triggered from the keyboard \\(F5\\); the simulation is now playing",
     "the play control was triggered from the keyboard \\(F6\\); the session it ended ran [1-9][0-9]* frame\\(s\\)",
@@ -719,7 +704,7 @@ min_size_bytes = 1
 id = "scene-content"
 uses = "read_file"
 path = "{{ run_dir }}/Assets/Scenes/Demo.assets"
-content = { matches = ["kind: Scene", "parentIndex", "meshName|triangles"] }
+content = { matches = ["kind: Scene", "parentIndex", "meshAsset|meshName|triangles"] }
 
 [[cases.steps]]
 id = "reload"
@@ -745,7 +730,7 @@ path = "{{ steps.reload-log-file.path }}"
 content = {
   matches = [
     "Editor: read the project's default scene .* \\([1-9][0-9]* object\\(s\\)\\)",
-    "Editor: hierarchy [1-9][0-9]* object\\(s\\) \\(deepest parent chain 1 level\\(s\\)\\)",
+    "Editor: hierarchy [1-9][0-9]* object\\(s\\) \\(deepest parent chain 0 level\\(s\\)\\)",
   ],
   not_matches = ["\\[FATAL\\]", "\\[(ERROR|WARNING|FATAL)\\] .*\\[VulkanValidation\\]"],
 }
@@ -971,7 +956,7 @@ stdout = { matches = ["(?s)Import finished.*Building .*Staging .*Package contain
 id = "no-meta-after-dry-run"
 uses = "find_file"
 directory = "{{ caseDir }}/Test Project/Assembly/Assets"
-pattern = "sample.txt.meta"
+pattern = "sample.txt.uassets"
 required = false
 
 [[cases.steps]]
@@ -1026,7 +1011,7 @@ stdout = { matches = ["Import finished"] }
 [[cases.steps]]
 id = "import-meta"
 uses = "hash_file"
-path = "{{ caseDir }}/Test Project/Assembly/Assets/sample.txt.meta"
+path = "{{ caseDir }}/Test Project/Assembly/Assets/sample.txt.uassets"
 
 [[cases.steps]]
 id = "import-again"
@@ -1041,7 +1026,7 @@ stdout = { matches = ["1 unchanged"] }
 [[cases.steps]]
 id = "import-meta-unchanged"
 uses = "hash_file"
-path = "{{ caseDir }}/Test Project/Assembly/Assets/sample.txt.meta"
+path = "{{ caseDir }}/Test Project/Assembly/Assets/sample.txt.uassets"
 equals = "{{ steps.import-meta.hash }}"
 
 [[cases.steps]]

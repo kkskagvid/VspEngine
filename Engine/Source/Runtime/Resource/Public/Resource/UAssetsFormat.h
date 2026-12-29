@@ -1,35 +1,43 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 namespace Vsp
 {
-	// The on-disk UAssets container. The payload immediately follows this header
-	// and is engine-readable YAML metadata, rather than a copy of the source file.
-	static constexpr char UAssetsMagic[8] = { 'U', 'A', 'S', 'S', 'E', 'T', 'S', 0 };
-	static constexpr char UAssetsVersion[8] = { '1', '.', '0', '0', '.', '0', '0', 0 };
+	inline constexpr char UAssetsMagic[8] = "UASSETS";
+	inline constexpr uint32_t UAssetsVersion = 2;
+	using AssetId = std::array<uint8_t, 16>;
 
-	enum class UAssetsFileType : uint32_t
-	{
-		Unknown = 0,
-		Model = 1,
-		Image = 2,
-		Audio = 3,
-		Video = 4,
-		Scene = 5,
-		Text = 6,
-	};
+	enum class UAssetsFileType : uint32_t { Unknown = 0, Mesh, Texture, Audio, Video, Scene, Text };
 
 #pragma pack(push, 1)
 	struct UAssetsHeader
 	{
 		char Magic[8];
-		char Version[8];
-		uint32_t FileType;
-		uint32_t HeaderSize;
-		uint64_t MetadataSize;
+		uint32_t Version, Endianness, Alignment, Platform, AssetCount, Checksum;
+		uint64_t DependencyOffset;
+		uint32_t DependencyCount, Reserved;
+	};
+
+	struct UAssetsEntry
+	{
+		AssetId Id;
+		UAssetsFileType Type;
+		uint32_t Checksum;
+		uint64_t Offset, Length, MetadataOffset;
+		uint32_t MetadataLength, DescriptorLength, FirstDependency, DependencyCount;
+	};
+
+	struct UAssetsDependency
+	{
+		AssetId Id;
+		uint32_t Type;
+		int32_t LoadOrder;
 	};
 #pragma pack(pop)
 
-	static_assert(sizeof(UAssetsHeader) == 32, "UAssetsHeader layout is part of the file format");
+	static_assert(sizeof(UAssetsHeader) == 48);
+	static_assert(sizeof(UAssetsEntry) == 64);
+	static_assert(sizeof(UAssetsDependency) == 24);
 }

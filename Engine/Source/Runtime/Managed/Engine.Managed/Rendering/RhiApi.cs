@@ -195,8 +195,8 @@ namespace VspEngine.Rendering
 		internal static extern void VspRhi_SetFrameCamera(uint camera);
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
-		internal static extern void VspRhi_SetFrameView(float fEyeX, float fEyeY, float fEyeZ,
-			float fTargetX, float fTargetY, float fTargetZ, float fAspect);
+		internal static extern void VspRhi_SetFrameViewDirection(float fEyeX, float fEyeY, float fEyeZ,
+			float fForwardX, float fForwardY, float fForwardZ, float fAspect, float fFieldOfViewRadians, float fOrthographicSize);
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern void VspRhi_SetFrameLight(float lightX, float lightY, float lightZ, float lightW);

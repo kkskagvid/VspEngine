@@ -25,6 +25,28 @@ namespace VspEngine.UI.IMGUI
 	/// </summary>
 	public sealed partial class IMGUIUtility
 	{
+		// Keep the previous field until it can commit, even if the new field
+		// is drawn first. Only the focused field carries text into the next frame.
+		private (int Id, string Text) previousEdit, currentEdit;
+		private int submitId;
+
+		/// <summary>Commit the focused field when it is drawn this frame, including any new input.</summary>
+		public void SubmitFocusedField() => submitId = focusedId;
+
+		private bool BufferedField(int id, UiRect bounds, string shown, Font? font, bool enabled, out string text)
+		{
+			bool editing = id != InvalidId && previousEdit.Id == id;
+			text = editing ? previousEdit.Text : string.Empty;
+			bool submitted = DrawInputField(id, bounds, ref text, font, shown, enabled, true);
+			if (focusedId == id && !submitted)
+			{
+				currentEdit = (id, text);
+				return false;
+			}
+			if (submitted) SetFocus(InvalidId);
+			return (editing || submitted) && text.Length > 0;
+		}
+
 		/// <summary>Longest value an input field keeps, in UTF-16 units.</summary>
 		public int InputFieldMaximumLength { get; set; } = 256;
 
@@ -39,7 +61,10 @@ namespace VspEngine.UI.IMGUI
 			ref string value,
 			Font? font = null,
 			string placeholder = "",
-			bool isEnabled = true)
+			bool isEnabled = true) =>
+			DrawInputField(id, bounds, ref value, font, placeholder, isEnabled, false);
+
+		private bool DrawInputField(int id, UiRect bounds, ref string value, Font? font, string placeholder, bool isEnabled, bool buffered)
 		{
 			value ??= string.Empty;
 			bool isFocused = UpdateFocus(id, bounds, isEnabled);
@@ -54,7 +79,7 @@ namespace VspEngine.UI.IMGUI
 				caretIndex = Math.Clamp(caretIndex, 0, value.Length);
 			}
 
-			bool wasSubmitted = isFocused && ApplyTypedText(ref value);
+			bool wasSubmitted = isFocused && (ApplyTypedText(ref value) || (submitId != InvalidId && submitId == id));
 
 			bool isHovered = IsPointerOver(bounds, isEnabled);
 			Rectangle(bounds, ResolveSurfaceColor(isEnabled, isHovered, false));
@@ -68,17 +93,12 @@ namespace VspEngine.UI.IMGUI
 				float textTop = bounds.Top + MathF.Max(0.0f, (bounds.Height - font.LineHeight) * 0.5f);
 				float textLeft = bounds.Left + theme.ControlPaddingX;
 
-				if (value.Length == 0 && !isFocused && !string.IsNullOrEmpty(placeholder))
-				{
-					Label(font, Ellipsize(font, placeholder, MathF.Max(0.0f, bounds.Width - (theme.ControlPaddingX * 2.0f))),
-						new System.Numerics.Vector2(textLeft, textTop), theme.TextMutedColor);
-				}
-				else
-				{
-					string visibleText = ClipToBounds(font, value, bounds.Width - (theme.ControlPaddingX * 2.0f));
-					Label(font, visibleText, new System.Numerics.Vector2(textLeft, textTop),
-						isEnabled ? theme.TextColor : theme.TextDisabledColor);
-				}
+				bool showPlaceholder = value.Length == 0 && (buffered || !isFocused);
+				float width = MathF.Max(0, bounds.Width - theme.ControlPaddingX * 2);
+				string visibleText = showPlaceholder ? Ellipsize(font, placeholder, width) : ClipToBounds(font, value, width);
+				var textColor = showPlaceholder && (!buffered || isFocused) ? theme.TextMutedColor : theme.TextColor;
+				Label(font, visibleText, new System.Numerics.Vector2(textLeft, textTop),
+					isEnabled ? textColor : theme.TextDisabledColor);
 
 				if (isFocused)
 				{
@@ -141,7 +161,7 @@ namespace VspEngine.UI.IMGUI
 				caretIndex -= removeCount;
 			}
 
-			string typedText = input.TypedText;
+			string typedText = input.TypedText ?? string.Empty;
 			for (int index = 0; index < typedText.Length; ++index)
 			{
 				char character = typedText[index];

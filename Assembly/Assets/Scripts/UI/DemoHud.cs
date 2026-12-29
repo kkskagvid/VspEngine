@@ -58,7 +58,7 @@ namespace Assembly.UI
 		/// <summary>Raised when the spin button asks for a direction change.</summary>
 		public event Action? SpinToggleRequested;
 
-		/// <summary>Raised when the reset button asks for the cube to go home.</summary>
+		/// <summary>Raised when the reset button asks for the player to go home.</summary>
 		public event Action? ResetRequested;
 
 		/// <summary>Raised when the camera button asks for the view to be reset.</summary>
@@ -180,6 +180,11 @@ namespace Assembly.UI
 			pointerMarker.IsVisible = !Cursor.IsPointerTaken;
 
 			Vector2 pointerPosition = Input.MousePosition;
+			if (UiSystem.SceneInputFilter is { } filter)
+			{
+				pointerPosition = filter(new UiInputState(pointerPosition, false, false, false, "", false, false)).MousePosition;
+				pointerMarker.IsVisible = pointerPosition.X >= 0;
+			}
 			float markerSize = project.HudPointerMarkerSize;
 			pointerMarker.Bounds = new UiRect(
 				pointerPosition.X - (markerSize * 0.5f),
@@ -189,11 +194,11 @@ namespace Assembly.UI
 		}
 
 		/// <summary>
-		/// Reports where the cube is and which way it spins. Both lines are
+		/// Reports where the player is and which way it spins. Both lines are
 		/// translated TEMPLATES with placeholders, which is what keeps word order
 		/// a property of the translation rather than of this code.
 		/// </summary>
-		public void ReportCubeState(Vector3 position, bool isCounterClockwise)
+		public void ReportPlayerState(Vector3 position, bool isCounterClockwise)
 		{
 			string spinDirection = I18N.Translate(isCounterClockwise ? SpinCounterClockwiseKey : SpinClockwiseKey);
 			SetLiveText(statusText, I18N.Translate(

@@ -265,10 +265,10 @@ namespace VspEngine.UI
 			for (int quadIndex = 0; quadIndex < quadCount; ++quadIndex)
 			{
 				int offset = quadIndex * QuadFloatCount;
-				float left = glyphQuads[offset + 0] + origin.X;
-				float top = glyphQuads[offset + 1] + origin.Y;
-				float right = glyphQuads[offset + 2] + origin.X;
-				float bottom = glyphQuads[offset + 3] + origin.Y;
+				float left = MathF.Round(glyphQuads[offset + 0] + origin.X);
+				float top = MathF.Round(glyphQuads[offset + 1] + origin.Y);
+				float right = left + MathF.Round(glyphQuads[offset + 2] - glyphQuads[offset]);
+				float bottom = top + MathF.Round(glyphQuads[offset + 3] - glyphQuads[offset + 1]);
 
 				// A space carries an empty rectangle on purpose; skipping it here
 				// keeps the vertex buffer free of degenerate quads.
@@ -321,6 +321,7 @@ namespace VspEngine.UI
 
 		/// <summary>True only on the frame the primary button went down.</summary>
 		public readonly bool WasMouseButtonPressed;
+		public readonly bool WasRightMouseButtonPressed;
 
 		/// <summary>True only on the frame the primary button was released.</summary>
 		public readonly bool WasMouseButtonReleased;
@@ -350,7 +351,8 @@ namespace VspEngine.UI
 			string typedText,
 			bool wasBackspacePressed,
 			bool wasEnterPressed,
-			Vector2 scrollDelta = default)
+			Vector2 scrollDelta = default,
+			bool wasRightMouseButtonPressed = false)
 		{
 			MousePosition = mousePosition;
 			IsMouseButtonDown = isMouseButtonDown;
@@ -360,6 +362,7 @@ namespace VspEngine.UI
 			WasBackspacePressed = wasBackspacePressed;
 			WasEnterPressed = wasEnterPressed;
 			ScrollDelta = scrollDelta;
+			WasRightMouseButtonPressed = wasRightMouseButtonPressed;
 		}
 
 		/// <summary>
@@ -378,7 +381,7 @@ namespace VspEngine.UI
 				Input.ReadTypedText(),
 				Input.GetKeyDown(KeyCode.Backspace),
 				Input.GetKeyDown(KeyCode.Enter),
-				Input.MouseScroll);
+				Input.MouseScroll, Input.GetMouseButtonDown(1));
 		}
 	}
 }

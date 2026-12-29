@@ -60,7 +60,7 @@ namespace VspEngine
 				throw new ArgumentNullException(nameof(gameObject));
 			}
 
-			uint nativeHandle = PhysicsImpl.VspCollider_Create(gameObject.NativeHandle);
+			uint nativeHandle = PhysicsImpl.VspCollider_Create(gameObject.NativeHandle, PhysicsSettings.NewCollider);
 			if (nativeHandle == 0)
 			{
 				return null;
@@ -69,6 +69,15 @@ namespace VspEngine
 			PhysicsImpl.VspCollider_SetShape(nativeHandle, (int)shape);
 			return new Collider(nativeHandle);
 		}
+
+		internal static Collider FromHandle(uint colliderHandle) =>
+			(ColliderShape)PhysicsImpl.VspCollider_GetShape(colliderHandle) switch
+			{
+				ColliderShape.Box => new BoxCollider(colliderHandle),
+				ColliderShape.Sphere => new SphereCollider(colliderHandle),
+				ColliderShape.Mesh => new MeshCollider(colliderHandle),
+				_ => throw new InvalidOperationException("Unknown native collider shape.")
+			};
 
 		/// <summary>Every collider of the scene, in the order the scene stores them.</summary>
 		public static Collider[] All()
@@ -80,7 +89,7 @@ namespace VspEngine
 				uint colliderHandle = SceneImpl.VspScene_GetColliderHandle(colliderIndex);
 				if (colliderHandle != 0)
 				{
-					colliders.Add(new Collider(colliderHandle));
+					colliders.Add(FromHandle(colliderHandle));
 				}
 			}
 			return colliders.ToArray();

@@ -26,7 +26,7 @@ internal static class VspChecksTests
         yield return new("vsp_interop_surface_assert matches native exports to managed P/Invokes by name and arity", InteropSurfacePasses);
         yield return new("vsp_interop_surface_assert reports unbound, dead and arity-mismatched declarations", InteropSurfaceFailures);
         yield return new("vsp_msbuild rejects a missing solution without launching MSBuild", MsBuildMissingSolution);
-        yield return new("vsp_msbuild reports a clear failure when MSBuild cannot be started", MsBuildStartFailure);
+        yield return new("vsp_msbuild never falls back to a direct compiler when BuildTool is missing", MsBuildStartFailure);
     }
 
     private static string VspChecksPluginPath()
@@ -55,13 +55,13 @@ internal static class VspChecksTests
         AssertEx.Equal(builtInCount + kinds.Length, registry.HandlerKinds.Count, "the extension adds exactly its eight VspChecks handlers");
     }
 
-    // ---- BMP fixtures: a synthetic "good" frame (blue sky, grey top-lit cube, blue interface panel) ----
+    // ---- BMP fixtures: a synthetic "good" frame (blue sky, blue top-lit mesh, blue interface panel) ----
 
     private static (byte R, byte G, byte B) ShotPixel(int x, int y, int scale, byte skyR, byte skyG, byte skyB)
     {
         if (x >= 120 * scale && y < 10 * scale) return (skyR, skyG, skyB);
         if (x >= 120 * scale && x < 200 * scale && y >= 50 * scale && y < 130 * scale)
-            return y < 90 * scale ? ((byte)160, (byte)160, (byte)160) : ((byte)80, (byte)80, (byte)80);
+            return y < 90 * scale ? ((byte)61, (byte)208, (byte)255) : ((byte)13, (byte)45, (byte)78);
         if (x >= 20 * scale && x < 100 * scale && y >= 20 * scale && y < 80 * scale) return (10, 40, 120);
         return (0, 0, 0);
     }
@@ -126,7 +126,7 @@ internal static class VspChecksTests
         AssertEx.Contains("\"Name\": \"shot2.bmp\"", metrics);
         AssertEx.Contains("\"SkyBlueLead\": 170", metrics);
         AssertEx.Contains("\"SkyBlueLead\": -200", metrics);
-        AssertEx.Contains("\"CubePixels\": 6400", metrics);
+        AssertEx.Contains("\"PlayerPixels\": 6400", metrics);
     }
 
     private static async Task ShotAssertFailures()
@@ -150,8 +150,8 @@ internal static class VspChecksTests
         AssertEx.Equal(1, blank.Result.ExitCode);
         StepResult blankStep = TestSupport.OnlyStep(blank);
         AssertEx.Equal(5, blankStep.Checks.Count, "all five per-frame checks are still reported");
-        AssertEx.Equal(4, blankStep.FailedChecks.Count(), "only the grey-cube check passes on an all-black frame");
-        AssertEx.True(blankStep.FailedChecks.Any(check => check.Name.Contains("the cube is on screen", StringComparison.Ordinal)), "the missing cube is reported");
+        AssertEx.Equal(5, blankStep.FailedChecks.Count(), "an all-black frame fails every visual check");
+        AssertEx.True(blankStep.FailedChecks.Any(check => check.Name.Contains("the player is on screen", StringComparison.Ordinal)), "the missing cube is reported");
         AssertEx.True(blankStep.FailedChecks.Any(check => check.Name.Contains("the interface panel is drawn", StringComparison.Ordinal)), "the missing interface panel is reported");
 
         string missingToml = VspToml("[[cases]]\nid = \"missing\"\n[[cases.steps]]\nid = \"shots\"\nuses = \"vsp_shot_assert\"\npaths = [\"shots/absent.bmp\"]\n");
@@ -203,7 +203,7 @@ internal static class VspChecksTests
         double xOffset = horizontal * Math.Sin(yaw * Math.PI / 180.0);
         double zOffset = horizontal * Math.Cos(yaw * Math.PI / 180.0);
         return string.Create(CultureInfo.InvariantCulture,
-            $"CubeController: cube ({R(x)}, {R(y)}, {R(z)}) velocity (0, {R(velocityY)}, 0) grounded {(grounded ? "True" : "False")} spins {spin} about Y; camera yaw {R(yaw)} pitch {R(pitch)} distance {R(distance)} at ({R(x + xOffset)}, {R(y + yOffset)}, {R(z + zOffset)})");
+            $"Player simulation at ({R(x)}, {R(y)}, {R(z)}) velocity (0, {R(velocityY)}, 0) grounded {(grounded ? "True" : "False")} spins {spin} about Y; camera yaw {R(yaw)} pitch {R(pitch)} distance {R(distance)} at ({R(x + xOffset)}, {R(y + yOffset)}, {R(z + zOffset)})");
     }
 
     private static string GameLog()
@@ -214,7 +214,7 @@ internal static class VspChecksTests
         for (int index = 1; index <= 6; index++)
         {
             int frames = index * 20;
-            lines.Add("CubeController: lifecycle - frames " + frames + ", late updates " + frames + ", physics steps " + frames + " at 0.0166667 s each");
+            lines.Add("Player lifecycle - frames " + frames + ", late updates " + frames + ", physics steps " + frames + " at 0.0166667 s each");
         }
         lines.Add(State(0, 3, 0, -2, false, "clockwise", 45, -45, 8));
         lines.Add(State(0, 2, 0, -3, false, "clockwise", 45, -45, 8));
@@ -253,7 +253,7 @@ internal static class VspChecksTests
         AssertEx.Equal(6, step.Data["capture_lines"]);
         AssertEx.Equal(workspace.PathOf("run.log"), step.Data["path"]);
         AssertEx.True(step.Checks.Count >= 25, "the log is checked from several independent angles");
-        AssertEx.True(step.Checks.Any(check => check.Name.Contains("the cube came to rest on the plate at y = 0.00", StringComparison.Ordinal)), "resting state checked");
+        AssertEx.True(step.Checks.Any(check => check.Name.Contains("the player came to rest on the plate at y = 0.00", StringComparison.Ordinal)), "resting state checked");
         AssertEx.True(step.Checks.Any(check => check.Name.Contains("the camera sits exactly where its yaw, pitch and distance put it", StringComparison.Ordinal)), "camera maths checked");
     }
 
@@ -261,8 +261,8 @@ internal static class VspChecksTests
     {
         using var workspace = new TempWorkspace();
         string sparse = "Capture at frame 0: shot elapsed=17 ms\nCapture at frame 1: shot elapsed=33 ms\n"
-            + "CubeController: lifecycle - frames 20, late updates 20, physics steps 20 at 0.0166667 s each\n"
-            + "CubeController: lifecycle - frames 40, late updates 40, physics steps 40 at 0.0166667 s each\n";
+            + "Player lifecycle - frames 20, late updates 20, physics steps 20 at 0.0166667 s each\n"
+            + "Player lifecycle - frames 40, late updates 40, physics steps 40 at 0.0166667 s each\n";
         workspace.Write("sparse.log", sparse);
         string sparseToml = VspToml("[[cases]]\nid = \"sparse\"\n[[cases.steps]]\nid = \"log\"\nuses = \"vsp_game_behaviour_assert\"\npath = \"sparse.log\"\n");
         var sparseRun = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, sparseToml, "sparse.toml"), reports: false);
@@ -817,10 +817,10 @@ internal static class VspChecksTests
             AssertEx.Equal(1, observation.Result.ExitCode, observation.ConsoleText);
             StepResult step = TestSupport.OnlyStep(observation);
             AssertEx.Equal(StepFailureKind.Assertion, step.FailureKind);
-            AssertEx.True(step.FailedChecks.Any(check => check.Name == "MSBuild could be started"), "the start failure is reported as a check");
-            AssertEx.False(step.FailedChecks.Any(check => check.Name == "exit code is 0"), "no exit code is reported for a process that never started");
-            AssertEx.True(step.Data["exit_code"] is null, "no exit code was produced");
-            AssertEx.Contains("could not be started", step.Summary);
+            AssertEx.True(step.FailedChecks.Any(check => check.Name == "BuildTool invoked MSBuild"), "no compiler ran without BuildTool");
+            AssertEx.True(step.FailedChecks.Any(check => check.Name == "exit code is 0"), "dotnet rejected the missing BuildTool project");
+            AssertEx.Contains("BuildTool.csproj", File.ReadAllText((string)step.Data["transcript"]!));
+            AssertEx.Contains("BuildTool exited", step.Summary);
         }
         finally
         {

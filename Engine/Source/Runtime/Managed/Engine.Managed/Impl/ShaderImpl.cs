@@ -32,6 +32,9 @@ namespace VspEngine
 			[MarshalAs(UnmanagedType.LPUTF8Str)] string? directoryUtf8);
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspShaderAsset_GetFileName(uint shaderHandle, byte[] bufferUtf8, int bufferCapacityBytes);
+
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspShaderAsset_GetShaderName(uint shaderHandle, byte[] bufferUtf8, int bufferCapacityBytes);
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]

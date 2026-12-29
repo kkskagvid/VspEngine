@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.IO;
+using System.Linq;
+using VspEngine.Assets;
 
 using VspEngine;
 using VspEngine.Rendering;
@@ -41,23 +44,24 @@ namespace VspEditor
 		private const int FarClipFieldId = 9203;
 		private const int OrthographicSizeFieldId = 9204;
 		private const int MainCameraToggleId = 9205;
-		private const int AssignMeshButtonId = 9300;
+		private const int MeshDropdownId = 9300;
 		private const int LightDirectionFieldIdBase = 9310;
 		private const int LightIntensityFieldId = 9320;
 		private const int LightColorFieldId = 9321;
 		private const int LightTransformToggleId = 9322;
 		private const int LightMainToggleId = 9323;
-		private const int ColliderCenterFieldIdBase = 9330;
-		private const int ColliderSizeFieldIdBase = 9340;
-		private const int ColliderRadiusFieldId = 9350;
-		private const int RestitutionFieldId = 9351;
-		private const int FrictionFieldId = 9352;
+		private const int ColliderCenterFieldIdBase = 29330;
+		private const int ColliderSizeFieldIdBase = 29340;
+		private const int ColliderRadiusFieldId = 29350;
+		private const int RestitutionFieldId = 29351;
+		private const int FrictionFieldId = 29352;
 		private const int MassFieldId = 9400;
 		private const int UseGravityToggleId = 9401;
 		private const int IsKinematicToggleId = 9402;
 		private const int LinearDragFieldId = 9403;
 		private const int AddComponentDropdownId = 9500;
-		private const int AddComponentButtonId = 9501;
+		private const int AttachScriptDropdownId = 9501;
+		private const int ScriptRowIdBase = 9700;
 
 		private static readonly string[] AddableComponents = new[] { "Mesh Filter", "Mesh Renderer", "Camera", "Directional Light", "Box Collider", "Sphere Collider", "Rigidbody" };
 
@@ -75,8 +79,28 @@ namespace VspEditor
 		private static readonly string[] s_vProjections = { "Perspective", "Orthographic" };
 		private string nameText = string.Empty;
 		private uint nameTextHandle;
-		private int addComponentIndex = -1;
-		private int assignMeshIndex;
+		private string[] shaderNames = ["Default"];
+		private string[] meshNames = BuiltinMeshNames;
+		private string[] scriptNames = [];
+
+		internal void RefreshResources()
+		{
+			try
+			{
+				string directory = VspEngine.Application.ExecutableDirectory;
+				string shaders = Path.Combine(directory, "Shaders");
+				shaderNames = Directory.Exists(shaders) ? Directory.GetFiles(shaders, "*.vsfo")
+					.Select(path => Path.GetFileNameWithoutExtension(path)).Where(IsMeshShader).Order().Prepend("Default").ToArray() : ["Default"];
+				scriptNames = NativeBridge.DiscoverProjectScripts(Path.Combine(directory, Project.Current.GameAssemblyFileName));
+				string root = ProjectAssets.AssetDirectoryPath;
+				meshNames = !Directory.Exists(root) ? BuiltinMeshNames : BuiltinMeshNames.Concat(
+					Directory.EnumerateFiles(root, "*.uassets", SearchOption.AllDirectories)
+						.Where(path => Path.GetExtension(Path.GetFileNameWithoutExtension(path)).ToLowerInvariant()
+							is ".fbx" or ".obj" or ".gltf" or ".glb" or ".dae" or ".blend")
+						.Select(path => Path.GetRelativePath(root, path)).Order()).ToArray();
+			}
+			catch (Exception error) { Debug.LogError("Inspector resource discovery failed. " + error.Message); }
+		}
 		private readonly HashSet<string> collapsedComponents = new HashSet<string>(StringComparer.Ordinal);
 
 		/// <summary>Opens the window at a rectangle. The application places it.</summary>
@@ -138,7 +162,7 @@ namespace VspEditor
 
 			if (meshFilter != null || HasRecordedComponent(record, SceneComponentRecord.MeshFilterType))
 			{
-				DrawMeshFilterSection(content, target, meshFilter);
+				DrawMeshFilterSection(content, meshFilter);
 			}
 			if (HasRecordedComponent(record, SceneComponentRecord.MeshRendererType))
 			{
@@ -154,6 +178,7 @@ namespace VspEditor
 			DrawDirectionalLightSection(content, target);
 			DrawColliderSection(content, target);
 			DrawRigidbodySection(content, target);
+			DrawScripts(content, target, record);
 			DrawAddComponentSection(content, target);
 			Ui.DrawList?.PopClip();
 			m_fContentHeight = cursorTop - content.Top + m_fScroll;
@@ -172,12 +197,10 @@ namespace VspEditor
 		/// <summary>The object's identity: its name, whether it is active and its layer.</summary>
 		private void DrawObjectHeader(UiRect content, GameObject target)
 		{
-			// The name is edited in a field, so the buffer is refilled when the
-			// SELECTION changes rather than every frame: a field that reset its text
-			// each frame could not be typed into.
-			if (nameTextHandle != target.NativeHandle || nameText.Length == 0)
+			string currentName = target.Name;
+			if (nameTextHandle != target.NativeHandle || Ui.FocusedId != NameFieldId)
 			{
-				nameText = target.Name;
+				nameText = currentName;
 				nameTextHandle = target.NativeHandle;
 			}
 
@@ -185,7 +208,9 @@ namespace VspEditor
 			Ui.Label(Font, "Name", new Vector2(nameRow.Left + 4.0f, nameRow.Top + 3.0f), EditorColors.TextDim);
 			UiRect nameField = FieldBounds(nameRow);
 			FieldCount++;
-			if (Ui.InputFieldControl(NameFieldId, nameField, ref nameText, Font, "Name") && nameText.Length > 0)
+			if (Ui.InputFieldControl(NameFieldId, nameField, ref nameText, Font, "Name"))
+				Ui.SetFocus(IMGUIUtility.InvalidId);
+			if (nameText.Length > 0 && nameText != currentName)
 			{
 				target.Name = nameText;
 			}
@@ -241,29 +266,61 @@ namespace VspEditor
 		// -----------------------------------------------------------------
 
 		/// <summary>A mesh filter: which mesh it holds, and the engine's own primitives to give it.</summary>
-		private void DrawMeshFilterSection(UiRect content, GameObject target, MeshFilter? meshFilter)
+		private void DrawMeshFilterSection(UiRect content, MeshFilter? meshFilter)
 		{
 			if (!DrawSectionHeader(content, "Mesh Filter")) return;
-			DrawReadOnlyRow(content, "Mesh", meshFilter != null && meshFilter.Mesh != null ? meshFilter.Mesh.Name : "(none)");
-
-			UiRect row = TakeRow(content, EditorColors.RowHeight);
-			UiRect button = new UiRect(row.Left + 4.0f, row.Top, MathF.Min(160.0f, row.Width - 8.0f), row.Height);
+			if (meshFilter == null) return;
+			string current = meshFilter.Mesh?.Name ?? "Mesh";
+			int index = Array.IndexOf(meshNames, current);
 			FieldCount++;
-			if (Ui.ButtonControl(AssignMeshButtonId, button, "Assign " + BuiltinMeshNames[assignMeshIndex], Font))
+			if (!Ui.DropdownControl(MeshDropdownId, TakeRow(content, EditorColors.RowHeight),
+				meshNames, ref index, Font, current)) return;
+			try
 			{
-				AssignBuiltinMesh(meshFilter, target);
+				meshFilter.Mesh = index switch
+				{
+					0 => Mesh.CreateCube(1),
+					1 => Mesh.CreateSphere(0.5f, 24, 16),
+					2 => Mesh.CreatePlane(10, 10, 4, 4),
+					_ => SceneSerializer.LoadMeshAsset(meshNames[index])
+				};
 			}
+			catch (Exception error) { Debug.LogError("Mesh assignment failed. " + error.Message); }
 		}
 
-		/// <summary>A mesh renderer: what it draws, read-only, plus whether it is enabled.</summary>
 		private void DrawMeshRendererSection(UiRect content, GameObject target)
 		{
-			if (!DrawSectionHeader(content, "Mesh Renderer")) return;
-			MeshFilter? meshFilter = MeshRenderer.FindMeshFilter(target);
-			DrawReadOnlyRow(content, "Mesh", meshFilter != null && meshFilter.Mesh != null ? meshFilter.Mesh.Name : "(none)");
-			DrawReadOnlyRow(content, "Material", HasRecordedComponent(FindRecord(Scene, target.NativeHandle), SceneComponentRecord.MeshRendererType)
-				? "shader material"
-				: "(none)");
+			if (!DrawSectionHeader(content, "Mesh Renderer") || target.Renderer is not { } renderer) return;
+			string? current = renderer.Material?.Shader?.FileName;
+			int index = current == null ? 0 : Array.IndexOf(shaderNames, current, 1);
+			UiRect row = TakeRow(content, EditorColors.RowHeight);
+			Ui.Label(Font, "Shader", row.Min + new Vector2(4, 3), EditorColors.TextDim);
+			FieldCount++;
+			if (!Ui.DropdownControl(9301, FieldBounds(row), shaderNames, ref index, Font, current ?? "Default")) return;
+			if (index == 0) renderer.Material = null;
+			else if (!ApplyShader(renderer, shaderNames[index]))
+				Debug.LogError($"Could not apply '{shaderNames[index]}' to '{target.Name}'.");
+		}
+
+		internal static bool IsMeshShader(string name)
+		{
+			var shader = VspEngine.Shader.Load(name);
+			if (shader == null || shader.RenderQueue != 2000) return false;
+			int pass = shader.FindPassByLightMode(0, "Forward");
+			return pass >= 0 && shader.GetPassStageReflection(0, pass, ShaderStage.Vertex).InputCount is 2 or 3;
+		}
+
+		internal static bool ApplyShader(MeshRenderer renderer, string name)
+		{
+			var shader = VspEngine.Shader.Load(name);
+			if (shader == null) return false;
+			// A shared material may be in use on another object.
+			var material = Material.Create(shader);
+			if (material == null) return false;
+			renderer.Material = material;
+			if (renderer.Material?.NativeHandle == material.NativeHandle) return true;
+			material.Destroy();
+			return false;
 		}
 
 		/// <summary>A camera: its lens, its clipping planes and whether it is the one the run renders through.</summary>
@@ -305,7 +362,7 @@ namespace VspEditor
 			float nearClip = camera.NearClipPlane;
 			if (DrawFloatRow(content, "Near", NearClipFieldId, ref nearClip, 0.001f, 10000.0f))
 			{
-				camera.NearClipPlane = nearClip;
+				camera.NearClipPlane = Math.Min(nearClip, MathF.BitDecrement(camera.FarClipPlane));
 			}
 
 			float farClip = camera.FarClipPlane;
@@ -319,18 +376,13 @@ namespace VspEditor
 			bool isMain = camera.IsMain;
 			FieldCount++;
 			UiRect mainBox = new UiRect(mainRow.Left + EditorColors.FieldNameWidth, mainRow.Top + 2.0f, 16.0f, 16.0f);
-			if (Ui.ToggleControl(MainCameraToggleId, mainBox, ref isMain) && isMain)
-			{
-				// ONE MAIN CAMERA: selecting this one clears every other, which is the
-				// rule the engine's own scene keeps.
-				Camera.Main = camera;
-			}
+			if (Ui.ToggleControl(MainCameraToggleId, mainBox, ref isMain)) camera.IsMain = isMain;
 		}
 
 		/// <summary>A directional light: its one direction, its colour and its intensity.</summary>
 		private void DrawDirectionalLightSection(UiRect content, GameObject target)
 		{
-			DirectionalLight? light = FindDirectionalLight(target);
+			DirectionalLight? light = target.DirectionalLight;
 			if (light == null || !light.IsValid)
 			{
 				return;
@@ -374,10 +426,7 @@ namespace VspEditor
 			bool isMain = light.IsMain;
 			FieldCount++;
 			UiRect mainBox = new UiRect(mainRow.Left + EditorColors.FieldNameWidth, mainRow.Top + 2.0f, 16.0f, 16.0f);
-			if (Ui.ToggleControl(LightMainToggleId, mainBox, ref isMain) && isMain)
-			{
-				DirectionalLight.Main = light;
-			}
+			if (Ui.ToggleControl(LightMainToggleId, mainBox, ref isMain)) light.IsMain = isMain;
 		}
 
 		/// <summary>Every collider the object carries, one section each.</summary>
@@ -398,7 +447,7 @@ namespace VspEditor
 				if (collider is BoxCollider boxCollider)
 				{
 					Vector3 size = boxCollider.Size;
-					if (DrawVectorRow(content, "Size", ColliderSizeFieldIdBase + (colliderIndex * 10), ref size, 0.001f, 10000.0f))
+					if (DrawVectorRow(content, "Size", ColliderSizeFieldIdBase + (colliderIndex * 32), ref size, 0.001f, 10000.0f))
 					{
 						boxCollider.Size = size;
 					}
@@ -406,26 +455,26 @@ namespace VspEditor
 				else if (collider is SphereCollider sphereCollider)
 				{
 					float radius = sphereCollider.Radius;
-					if (DrawFloatRow(content, "Radius", ColliderRadiusFieldId + (colliderIndex * 10), ref radius, 0.001f, 10000.0f))
+					if (DrawFloatRow(content, "Radius", ColliderRadiusFieldId + (colliderIndex * 32), ref radius, 0.001f, 10000.0f))
 					{
 						sphereCollider.Radius = radius;
 					}
 				}
 
 				Vector3 center = collider.Center;
-				if (DrawVectorRow(content, "Center", ColliderCenterFieldIdBase + (colliderIndex * 10), ref center, -10000.0f, 10000.0f))
+				if (DrawVectorRow(content, "Center", ColliderCenterFieldIdBase + (colliderIndex * 32), ref center, -10000.0f, 10000.0f))
 				{
 					collider.Center = center;
 				}
 
 				float restitution = collider.Restitution;
-				if (DrawFloatRow(content, "Restitution", RestitutionFieldId + (colliderIndex * 10), ref restitution, 0.0f, 1.0f))
+				if (DrawFloatRow(content, "Restitution", RestitutionFieldId + (colliderIndex * 32), ref restitution, 0.0f, 1.0f))
 				{
 					collider.Restitution = restitution;
 				}
 
 				float friction = collider.Friction;
-				if (DrawFloatRow(content, "Friction", FrictionFieldId + (colliderIndex * 10), ref friction, 0.0f, 1.0f))
+				if (DrawFloatRow(content, "Friction", FrictionFieldId + (colliderIndex * 32), ref friction, 0.0f, 1.0f))
 				{
 					collider.Friction = friction;
 				}
@@ -476,21 +525,44 @@ namespace VspEditor
 			}
 		}
 
-		/// <summary>The Add Component control: one component of the chosen kind is added.</summary>
+		private void DrawScripts(UiRect content, GameObject target, SceneObjectRecord? record)
+		{
+			if (record == null || (scriptNames.Length == 0 && !HasRecordedComponent(record, SceneComponentRecord.ScriptType))) return;
+			if (!DrawSectionHeader(content, "Scripts")) return;
+			uint index = 0;
+			foreach (var component in record.Components)
+			{
+				if (component.ComponentType != SceneComponentRecord.ScriptType) continue;
+				UiRect row = TakeRow(content, EditorColors.RowHeight);
+				int id = ScriptRowIdBase + (int)index * 2;
+				bool enabled = component.Enabled;
+				if (Ui.ToggleControl(id, new UiRect(row.Left + 4, row.Top + 4, 16, 16), ref enabled)
+					&& !target.SetAttachedScriptEnabled(index, enabled))
+					Debug.LogError($"Could not update '{component.ScriptTypeName}'.");
+				Ui.LabelControl(IMGUIUtility.InvalidId, new UiRect(row.Left + 22, row.Top, row.Width - 88, row.Height),
+					component.ScriptTypeName, Font, EditorColors.Text);
+				if (Ui.ButtonControl(id + 1, new UiRect(row.Right - 64, row.Top, 64, row.Height), "Remove", Font)
+					&& !target.DetachScript(index))
+					Debug.LogError($"Could not remove '{component.ScriptTypeName}'.");
+				FieldCount++;
+				++index;
+			}
+			if (scriptNames.Length == 0) return;
+			int choice = -1;
+			if (Ui.DropdownControl(AttachScriptDropdownId, TakeRow(content, EditorColors.RowHeight), scriptNames,
+				ref choice, Font, "Attach Script") && !target.AttachScript(scriptNames[choice]))
+				Debug.LogError($"Could not attach '{scriptNames[choice]}'.");
+			FieldCount++;
+		}
+
 		private void DrawAddComponentSection(UiRect content, GameObject target)
 		{
-			if (!DrawSectionHeader(content, "Add Component")) return;
-
-			UiRect row = TakeRow(content, EditorColors.RowHeight);
-			UiRect dropdown = new UiRect(row.Left + 4.0f, row.Top, MathF.Max(60.0f, row.Width - 90.0f), row.Height);
-			UiRect button = new UiRect(dropdown.Right + 4.0f, row.Top, MathF.Min(80.0f, MathF.Max(40.0f, row.Right - dropdown.Right - 8.0f)), row.Height);
+			cursorTop += 8;
+			int choice = -1;
+			if (Ui.DropdownControl(AddComponentDropdownId, TakeRow(content, EditorColors.RowHeight),
+				AddableComponents, ref choice, Font, "Add Component"))
+				AddComponent(AddableComponents[choice], target);
 			FieldCount++;
-
-			Ui.DropdownControl(AddComponentDropdownId, dropdown, AddableComponents, ref addComponentIndex, Font, "Component");
-			if (Ui.ButtonControl(AddComponentButtonId, button, "Add", Font) && addComponentIndex >= 0 && addComponentIndex < AddableComponents.Length)
-			{
-				AddComponent(AddableComponents[addComponentIndex], target);
-			}
 		}
 
 		// -----------------------------------------------------------------
@@ -564,8 +636,8 @@ namespace VspEditor
 			Ui.Label(Font, label, new Vector2(row.Left + 4.0f, row.Top + 3.0f), EditorColors.TextDim);
 
 			float axisLetterWidth = AxisLetterWidth;
-			float fieldsLeft = row.Left + EditorColors.FieldNameWidth;
-			float fieldsWidth = MathF.Max(30.0f, row.Width - EditorColors.FieldNameWidth - 4.0f);
+			float fieldsLeft = row.Left + MathF.Min(EditorColors.FieldNameWidth, row.Width * 0.30f);
+			float fieldsWidth = MathF.Max(30.0f, row.Right - fieldsLeft - 4.0f);
 			float fieldWidth = MathF.Max(20.0f, (fieldsWidth - (axisLetterWidth * 3.0f)) / 3.0f);
 
 			Span<float> components = stackalloc float[] { value.X, value.Y, value.Z };
@@ -655,37 +727,6 @@ namespace VspEditor
 			}
 		}
 
-		/// <summary>
-		/// Gives the object's mesh filter one of the engine's own primitives, cycling
-		/// through them: a mesh is what makes an object visible, and the engine builds
-		/// these three itself, so the inspector can hand one over without a mesh browser.
-		/// </summary>
-		private void AssignBuiltinMesh(MeshFilter? meshFilter, GameObject selectedObject)
-		{
-			if (meshFilter == null || !meshFilter.IsValid)
-			{
-				Debug.LogError("InspectorWindow: '" + selectedObject.Name + "' has no mesh filter, so no mesh was assigned.");
-				return;
-			}
-
-			Mesh? mesh = assignMeshIndex switch
-			{
-				1 => Mesh.CreateSphere(0.5f, 24, 16),
-				2 => Mesh.CreatePlane(10.0f, 10.0f, 4, 4),
-				_ => Mesh.CreateCube(1.0f),
-			};
-
-			if (mesh == null)
-			{
-				Debug.LogError("InspectorWindow: the engine could not build the '" + BuiltinMeshNames[assignMeshIndex] + "' mesh.");
-				return;
-			}
-
-			meshFilter.Mesh = mesh;
-			Debug.Log("Editor: the inspector set '" + selectedObject.Name + "' mesh to " + BuiltinMeshNames[assignMeshIndex] + ".");
-			assignMeshIndex = (assignMeshIndex + 1) % BuiltinMeshNames.Length;
-		}
-
 		// -----------------------------------------------------------------
 		// Reading the object
 		// -----------------------------------------------------------------
@@ -736,21 +777,6 @@ namespace VspEditor
 				if (owner != null && owner.NativeHandle == gameObject.NativeHandle)
 				{
 					return cameras[cameraIndex];
-				}
-			}
-			return null;
-		}
-
-		/// <summary>The directional light on one object, found by its owner.</summary>
-		private static DirectionalLight? FindDirectionalLight(GameObject gameObject)
-		{
-			DirectionalLight[] lights = DirectionalLight.All();
-			for (int lightIndex = 0; lightIndex < lights.Length; ++lightIndex)
-			{
-				GameObject owner = lights[lightIndex].GameObject;
-				if (owner != null && owner.NativeHandle == gameObject.NativeHandle)
-				{
-					return lights[lightIndex];
 				}
 			}
 			return null;

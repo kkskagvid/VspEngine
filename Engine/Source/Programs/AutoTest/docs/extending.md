@@ -219,7 +219,7 @@ reporters = ["json", "junit", "markdown", "my-format"]
 | kind | 处理器 | 选项要点 |
 |---|---|---|
 | `vsp_shot_assert` | `ShotAssertStepHandler` | `paths` 或 `directory` + `pattern`（默认 `shot*.bmp`，仅顶层）；`expect_sky_material_replacement`；每张 5 项像素检查（2 张时再加 2 项天空替换），写 `caseDir/shot-metrics.json` |
-| `vsp_game_behaviour_assert` | `GameBehaviourStepHandler` | `path`（日志）、`fixed_step_ms`（默认 `16.6667`）；26 项时钟 / 生命周期 / CubeController / 相机数值检查 |
+| `vsp_game_behaviour_assert` | `GameBehaviourStepHandler` | `path`（日志）、`fixed_step_ms`（默认 `16.6667`）；26 项时钟 / 生命周期 / PlayerController / 相机数值检查 |
 | `vsp_shader_verify` | `ShaderVerifyStepHandler` | 必填 `repository_root`、`run_dir`、`assets_dir`、`shader_files`；可选 `output_dir`、`scratch_dir`、`spirv_val`、`spirv_dis`；调 staged HLSLCC 编译并安装容器 |
 | `vsp_container_patch` | `ContainerPatchStepHandler` | `path`、`target`；`block_binding` 用 `block_name` + `binding`，`resource_set_binding` 用 `select_set` + `set` + `new_binding`；就地改 `.vsfo` 字段 |
 | `vsp_enable_vulkan_validation` | `VulkanValidationStepHandler` | `repository_root`；从 `VULKAN_SDK` / 仓库 Thirdparty / `C:\VulkanSDK\*` 找 `VkLayer_khronos_validation.json` 并设置 `VK_LAYER_PATH`；找不到时成功返回 `enabled=false` |

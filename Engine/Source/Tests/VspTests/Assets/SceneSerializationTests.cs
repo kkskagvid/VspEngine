@@ -140,44 +140,8 @@ namespace VspTests
 			ReportDetail(versionOneLoaded ? string.Empty : versionOneError);
 
 			// -----------------------------------------------------------------
-			// 3 - the one-way importer for the old JSON scene
-			// -----------------------------------------------------------------
+			Check(!SceneSerializer.TryParseScene("{}", out _, out _), "JSON scenes are refused");
 
-			string legacyJson =
-				"{ \"version\": 1, \"objectCount\": 2, \"objects\": [" +
-				"{ \"name\": \"OldRoot\", \"activeSelf\": true, \"layer\": 3, \"parentGameObjectHandle\": 0, " +
-				"\"localPosition\": { \"x\": 1.5, \"y\": 2.5, \"z\": 3.5 }, " +
-				"\"localRotation\": { \"x\": 10.0, \"y\": 20.0, \"z\": 30.0 }, " +
-				"\"localScale\": { \"x\": 2.0, \"y\": 2.0, \"z\": 2.0 }, " +
-				"\"worldPosition\": { \"x\": 4.0, \"y\": 5.0, \"z\": 6.0 }, " +
-				"\"worldRotation\": { \"x\": 0.0, \"y\": 0.0, \"z\": 0.0 }, " +
-				"\"worldScale\": { \"x\": 1.0, \"y\": 1.0, \"z\": 1.0 } }, " +
-				"{ \"name\": \"OldChild\", \"activeSelf\": false, \"layer\": 5, \"parentGameObjectHandle\": 4242, " +
-				"\"localPosition\": { \"x\": -1.0, \"y\": -2.0, \"z\": -3.0 }, " +
-				"\"localRotation\": { \"x\": 0.0, \"y\": 0.0, \"z\": 0.0 }, " +
-				"\"localScale\": { \"x\": 1.0, \"y\": 1.0, \"z\": 1.0 }, " +
-				"\"worldPosition\": { \"x\": 0.0, \"y\": 0.0, \"z\": 0.0 }, " +
-				"\"worldRotation\": { \"x\": 0.0, \"y\": 0.0, \"z\": 0.0 }, " +
-				"\"worldScale\": { \"x\": 1.0, \"y\": 1.0, \"z\": 1.0 } } ] }";
-
-			bool didImport = SceneSerializer.TryImportLegacyJsonScene(legacyJson, out SceneRecord imported, out string importError);
-			Check(didImport && imported.Objects.Count == 2 && imported.ImportedFromLegacyJson &&
-				imported.Objects[0].Name == "OldRoot" &&
-				imported.Objects[0].Transform.LocalPosition == new Vector3(1.5f, 2.5f, 3.5f) &&
-				imported.Objects[1].ParentRecordIndex == -1,
-				"the old JSON scene is imported ONCE, with its objects and transforms and a flat hierarchy");
-			ReportDetail(didImport ? string.Empty : importError);
-
-			bool versionRefused = !SceneSerializer.TryImportLegacyJsonScene(
-					"{ \"version\": 9, \"objects\": [] }", out SceneRecord _, out string legacyVersionError) &&
-				legacyVersionError.Contains("version 9", StringComparison.Ordinal);
-			Check(versionRefused, "a JSON scene from another version is refused, with its version in the reason");
-
-			bool jsonRefusedByParser = !SceneSerializer.TryParseScene(legacyJson, out SceneRecord _, out string parserError) &&
-				parserError.Contains("TryImportLegacyJsonScene", StringComparison.Ordinal);
-			Check(jsonRefusedByParser, "the authoritative scene parser REFUSES the old JSON and names the importer");
-
-			// -----------------------------------------------------------------
 			// 4 - the live round trip
 			// -----------------------------------------------------------------
 
@@ -272,7 +236,7 @@ namespace VspTests
 					// A GAME HAS NO EDITOR TO REGISTER A CODEC. Setting the published codec to
 					// null restores the engine's built-in one, which is what a game gets.
 					SceneAssetCodecs.Current = null;
-					bool didGameLoad = SceneSerializer.TryLoadScene(scenePath, out SceneRecord gameRecord, out string gameError);
+					bool didGameLoad = SceneSerializer.TryLoadScene(AssetMetaDataFile.GetSidecarPath(scenePath), out SceneRecord gameRecord, out string gameError);
 					bool didGameRestore = didGameLoad && SceneSerializer.RestoreScene(gameRecord, true, out _);
 					string gameDifference = didGameRestore ? DescribeDifference(expected, SceneSerializer.CaptureScene()) : gameError;
 					Check(didGameRestore && gameDifference.Length == 0,
@@ -362,6 +326,8 @@ namespace VspTests
 			root.Components.Add(new SceneComponentRecord
 			{
 				ComponentType = SceneComponentRecord.CameraType,
+				CameraProjectionMode = CameraProjectionMode.Orthographic,
+				CameraOrthographicSize = 7.25f,
 				CameraFieldOfView = 47.5f,
 				CameraNearClipPlane = 0.25f,
 				CameraFarClipPlane = 4321.0f,
@@ -435,7 +401,7 @@ namespace VspTests
 			child.Components.Add(new SceneComponentRecord
 			{
 				ComponentType = SceneComponentRecord.ScriptType,
-				ScriptTypeName = "Assembly.Assets.Scripts.CubeController",
+				ScriptTypeName = "Assembly.PlayerController",
 			});
 
 			record.Objects.Add(root);
@@ -476,7 +442,7 @@ namespace VspTests
 				return false;
 			}
 			meshFilter.Mesh = Mesh.CreateCube(1.0f);
-			if (MeshRenderer.Create(root) == null)
+			if (MeshRenderer.Create(root) == null || !child.AttachScript("Project.TestBehaviour", false))
 			{
 				return false;
 			}
@@ -607,7 +573,10 @@ namespace VspTests
 					SameMaterial(expected.Material, actual.Material);
 
 			case SceneComponentRecord.CameraType:
-				return expected.CameraFieldOfView == actual.CameraFieldOfView &&
+				return expected.CameraIsMain == actual.CameraIsMain &&
+					expected.CameraProjectionMode == actual.CameraProjectionMode &&
+					expected.CameraOrthographicSize == actual.CameraOrthographicSize &&
+					expected.CameraFieldOfView == actual.CameraFieldOfView &&
 					expected.CameraNearClipPlane == actual.CameraNearClipPlane &&
 					expected.CameraFarClipPlane == actual.CameraFarClipPlane;
 
@@ -650,7 +619,7 @@ namespace VspTests
 					expected.MeshColliderTriangleCount == actual.MeshColliderTriangleCount;
 
 			case SceneComponentRecord.ScriptType:
-				return expected.ScriptTypeName == actual.ScriptTypeName;
+				return expected.ScriptTypeName == actual.ScriptTypeName && expected.Enabled == actual.Enabled;
 
 			default:
 				return true;

@@ -21,9 +21,12 @@ internal static class MeshPassCompiler
 		using var fragment = Stage(ShaderStage.Fragment);
 		using var builder = new GraphicsPipelineBuilder();
 		if (!builder.IsValid) throw new InvalidOperationException("Cannot allocate a graphics pipeline builder.");
+		VertexAttribute[] layout = shader.GetPassStageReflection(pass.Variant, index, ShaderStage.Vertex).InputCount == 3
+			? [new(0, 3, 0), new(1, 3, 12), new(2, 4, 48)]
+			: [new(0, 3, 0), new(1, 3, 12)];
 		return builder.SetShader(ShaderStage.Vertex, vertex)
 			.SetShader(ShaderStage.Fragment, fragment)
-			.SetVertexLayout(SceneMeshes.VertexStride, new VertexAttribute(0, 3, 0), new VertexAttribute(1, 3, 12))
+			.SetVertexLayout(SceneMeshes.VertexStride, layout)
 			.SetTopology(PrimitiveTopology.TriangleList)
 			.SetCullMode(pass.Cull)
 			.SetDepthTest(true, pass.WriteDepth, pass.Depth)

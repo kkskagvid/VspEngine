@@ -40,17 +40,14 @@ namespace Vsp
 
 			// OnStart belongs immediately BEFORE this instance's first OnUpdate.
 			bool bHasStarted = false;
+			bool bMissing = false;
 		};
 
 		static ScriptHost& Get();
 
-		// Asks the managed bridge for every concrete ScriptBehaviour type and
-		// creates one instance of each with a host-generated InstanceID.
-		bool CreateAllScriptInstances(String& outErrorText);
-
-		// Creates one instance of the given assembly-qualified type name.
-		ScriptInstanceId CreateScriptInstance(const String& sTypeName);
-
+		void ResetScriptInstances();
+		NativeObjectHandle AttachScript(NativeObjectHandle owner, const String& typeName);
+		void SetAttachedScriptsRunning(bool running) { m_AttachedScriptsRunning = running; }
 		void CallScriptInit(ScriptInstanceId uInstanceId);
 		void CallScriptStart(ScriptInstanceId uInstanceId);
 		void CallScriptUpdate(ScriptInstanceId uInstanceId);
@@ -117,6 +114,8 @@ namespace Vsp
 		const ScriptInstanceEntry* FindInstanceEntry(ScriptInstanceId uInstanceId) const;
 
 		ArrayList<ScriptInstanceEntry> m_ScriptInstances;
+		bool CanRun(const ScriptInstanceEntry& entry) const;
+		bool m_AttachedScriptsRunning = true;
 		ScriptInstanceId m_nNextInstanceId = 1;
 
 		// The debug-count of the teardown contract: one increment per instance

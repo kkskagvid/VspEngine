@@ -1,84 +1,3 @@
-# VspEngine configuration (YAML). JSON is deprecated; see docs/Yaml-Configuration.md.
-
-shading:
-  sceneShader: LitCube
-  sceneBaseColorProperty: _BaseColor
-  sceneBaseColor:
-    - 1
-    - 1
-    - 1
-    - 1
-  sceneAmbientProperty: _Ambient
-  ambientColor:
-    - 0.34
-    - 0.35
-    - 0.4
-  lightDirection:
-    - 0.45
-    - -1
-    - 0.35
-  lightIntensity: 1
-  backgroundColor:
-    - 0.05
-    - 0.06
-    - 0.09
-    - 1
-  cubeColor:
-    - 0.62
-    - 0.62
-    - 0.62
-    - 1
-  groundColor:
-    - 0.3
-    - 0.33
-    - 0.38
-    - 1
-  engineShadowShader: ShadowMap
-  forwardLightMode: Forward
-  shadowKeyword: _SHADOWS_ENABLED
-sky:
-  replaceAtFrame: 400
-  zenithColorProperty: _ZenithColor
-  horizonColorProperty: _HorizonColor
-  groundColorProperty: _GroundColor
-  sunColorProperty: _SunColor
-  replacementZenithColor:
-    - 0.24
-    - 0.16
-    - 0.38
-    - 1
-  replacementHorizonColor:
-    - 0.95
-    - 0.52
-    - 0.28
-    - 1
-  replacementGroundColor:
-    - 0.3
-    - 0.19
-    - 0.22
-    - 1
-  replacementSunColor:
-    - 1
-    - 0.78
-    - 0.45
-    - 1
-world:
-  groundHalfExtent: 8
-  groundSurfaceHeight: -0.5
-  groundFriction: 0.5
-  groundRestitution: 0
-  cameraFieldOfView: 55
-  cameraNearClipPlane: 0.1
-  cameraFarClipPlane: 200
-shadows:
-  enabled: true
-  resolution: 1024
-  distance: 24
-postProcess:
-  bloom: true
-  bloomThreshold: 0.62
-  bloomKnee: 0.3
-  bloomIntensity: 0.75
 cameraRig:
   startPitchDegrees: -45
   startDistance: 6.5
@@ -89,17 +8,11 @@ cameraRig:
   minimumCollisionDistance: 1.2
   minimumPitchDegrees: -89
   maximumPitchDegrees: 89
-cube:
+player:
   moveSpeed: 2.4
   spinDegreesPerSecond: 65
-  dropHeight: 3
-  size: 1
-  mass: 1
-  restitution: 0.4
-  friction: 0.35
   spinsCounterClockwise: false
   stateLineIntervalSeconds: 0.5
-  bounceDetectionSpeed: 0.75
 input:
   forwardKey: W
   backKey: S

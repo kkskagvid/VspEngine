@@ -43,14 +43,24 @@ namespace VspEngine.Rendering
 		private static RenderTarget? s_pSceneOutput;
 		private static int s_iOutputWidth;
 		private static int s_iOutputHeight;
-		private static (Vector3 Eye, Vector3 Target)? s_pPreviewView;
+		public const float PreviewFieldOfViewRadians = 50f * MathF.PI / 180f;
+		private static (Vector3 Eye, Vector3 Forward, float OrthographicSize)? s_pPreviewView;
 		public static bool HasPreviewView => s_pPreviewView.HasValue;
 
 		/// <summary>Sets an independent scene preview camera. Pass null to resume the game camera.</summary>
-		public static void SetPreviewView(Vector3? vEye, Vector3 vTarget = default)
+		public static void SetPreviewView(Vector3? vEye, Vector3 vTarget = default) => SetPreviewView(vEye, vTarget, 0);
+
+		/// <summary>A positive half-height selects orthographic projection.</summary>
+		public static void SetPreviewView(Vector3? vEye, Vector3 vTarget, float orthographicSize)
 		{
-			s_pPreviewView = vEye is Vector3 vPosition && Vector3.DistanceSquared(vPosition, vTarget) > 0.000001f
-				? (vPosition, vTarget) : null;
+			if (vEye is Vector3 eye) SetPreviewDirection(eye, vTarget - eye, orthographicSize);
+			else s_pPreviewView = null;
+		}
+
+		/// <summary>Uses the preview rig's world-space forward axis directly, even at large coordinates.</summary>
+		public static void SetPreviewDirection(Vector3 eye, Vector3 forward, float orthographicSize)
+		{
+			s_pPreviewView = forward.LengthSquared() > 0.000001f ? (eye, forward, orthographicSize) : null;
 		}
 
 		/// <summary>Latest scene image, including post-processing, for an embedded viewport.</summary>
@@ -147,6 +157,8 @@ namespace VspEngine.Rendering
 			// default nobody asked for.
 			int iWindowWidth = RhiApi.VspRhi_GetBackbufferWidth();
 			int iWindowHeight = RhiApi.VspRhi_GetBackbufferHeight();
+			// A minimized window has no drawable extent until the next resize.
+			if (iWindowWidth <= 0 || iWindowHeight <= 0) return;
 			EnsureSceneOutput();
 			renderContext.BeginFrame(frameDrawItems, s_pSceneOutput?.Width ?? iWindowWidth, s_pSceneOutput?.Height ?? iWindowHeight);
 			try { BeforeFrame?.Invoke(renderContext); }
@@ -161,8 +173,9 @@ namespace VspEngine.Rendering
 			Camera? frameCamera = pipeline?.Camera;
 			if (s_pPreviewView is { } pView)
 			{
-				RhiApi.VspRhi_SetFrameView(pView.Eye.X, pView.Eye.Y, pView.Eye.Z, pView.Target.X,
-					pView.Target.Y, pView.Target.Z, renderContext.BackbufferWidth / (float)Math.Max(1, renderContext.BackbufferHeight));
+				RhiApi.VspRhi_SetFrameViewDirection(pView.Eye.X, pView.Eye.Y, pView.Eye.Z, pView.Forward.X,
+					pView.Forward.Y, pView.Forward.Z, renderContext.BackbufferWidth / (float)Math.Max(1, renderContext.BackbufferHeight),
+					PreviewFieldOfViewRadians, pView.OrthographicSize);
 			}
 			else if (frameCamera != null)
 			{

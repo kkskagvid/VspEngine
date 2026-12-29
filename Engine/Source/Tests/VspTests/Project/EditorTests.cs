@@ -14,7 +14,7 @@ namespace VspTests
 	/// ASKS THE EDITOR'S PROJECT OPERATIONS TO ANSWER FOR THEMSELVES, headlessly.
 	///
 	/// It builds a throwaway project in a scratch directory - the Project/Config.yaml
-	/// the editor reads, two assets each with a .meta and an .assets - then
+	/// the editor reads, two assets each with a .uassets and an .assets - then
 	/// RE-READS them and LISTS them exactly the way the asset browser does, and
 	/// finally deletes one. That is the whole edit loop a person drives from the UI,
 	/// minus the UI, which is what makes it a check of the operations rather than of
@@ -73,62 +73,40 @@ namespace VspTests
 					reloadedProject.Resources.SaveFormat == "Yaml",
 					"a project configuration is read back by the editor's own operation");
 
-				// (c): two assets, each an .assets document and a .meta.
-				Check(CreateAsset(assetDirectory, "Cube.assets", "Mesh", "11111111-1111-1111-1111-111111111111") &&
+				// (c): two assets, each an .assets document and a .uassets.
+				Check(CreateAsset(assetDirectory, "Surface.assets", "Material", "11111111-1111-1111-1111-111111111111") &&
 					CreateAsset(Path.Combine(assetDirectory, "Scenes"), "Demo.assets", "Scene", "22222222-2222-2222-2222-222222222222"),
-					"two assets are created, each with an .assets document and a .meta");
+					"two assets are created, each with an .assets document and a .uassets");
 
 				// (d): re-read the metadata and the document.
-				string cubeMetadataPath = Path.Combine(assetDirectory, "Cube.assets.meta");
-				Check(AssetMetaDataFile.TryLoad(cubeMetadataPath, out AssetMetaData cubeMetadata, out string _) &&
-					cubeMetadata.AssetType == "Mesh" &&
-					cubeMetadata.AssetGuid == "11111111-1111-1111-1111-111111111111",
-					"an asset's .meta is read back with its type and GUID");
+				string surfaceMetadataPath = Path.Combine(assetDirectory, "Surface.assets.uassets");
+				Check(AssetMetaDataFile.TryLoad(surfaceMetadataPath, out AssetMetaData surfaceMetadata, out string _) &&
+					surfaceMetadata.AssetType == "Material" &&
+					surfaceMetadata.AssetGuid == "11111111-1111-1111-1111-111111111111",
+					"an asset's .uassets is read back with its type and GUID");
 
-				Check(AssetDocumentFile.TryLoad(Path.Combine(assetDirectory, "Cube.assets"), out AssetDocument cubeDocument, out string _) &&
-					cubeDocument.Kind == "Mesh" && cubeDocument.Version == AssetDocument.CurrentVersion,
+				Check(AssetDocumentFile.TryLoad(Path.Combine(assetDirectory, "Surface.assets"), out AssetDocument surfaceDocument, out string _) &&
+					surfaceDocument.Kind == "Material" && surfaceDocument.Version == AssetDocument.CurrentVersion,
 					"an asset's .assets document is read back with its kind and version");
 
 				// (e): list the assets the way the browser does.
 				List<AssetEntry> entries = AssetDatabase.List(assetDirectory, out string _);
 
-				AssetEntry? cubeEntry = null;
+				AssetEntry? surfaceEntry = null;
 				foreach (AssetEntry entry in entries)
 				{
-					if (entry.FileName == "Cube.assets")
+					if (entry.FileName == "Surface.assets")
 					{
-						cubeEntry = entry;
+						surfaceEntry = entry;
 					}
 				}
-				Check(cubeEntry != null && cubeEntry.HasMetadata && cubeEntry.AssetType == "Mesh" &&
-					cubeEntry.AssetGuid == "11111111-1111-1111-1111-111111111111" &&
-					cubeEntry.MetadataProblem.Length == 0,
-					"the browser reports an asset's type and GUID from its .meta");
+				Check(surfaceEntry != null && surfaceEntry.HasMetadata && surfaceEntry.AssetType == "Material" &&
+					surfaceEntry.AssetGuid == "11111111-1111-1111-1111-111111111111" &&
+					surfaceEntry.MetadataProblem.Length == 0,
+					"the browser reports an asset's type and GUID from its .uassets");
 
 				Check(entries.Count == 2 && EntriesCarryFolder(entries, "Scenes"),
-					"the browser finds both assets (not the .meta sidecars) and groups them by folder");
-
-				// (e2): a project that predates the .meta rename still browses - the
-				// legacy sidecar is READ when there is no canonical one.
-				string legacyAssetPath = Path.Combine(assetDirectory, "Legacy.assets");
-				string legacyMetadataPath = string.Empty;
-				bool didWriteLegacy = AssetDocumentFile.Save(legacyAssetPath, new AssetDocument { Kind = "Unknown" }, out string _) &&
-					AssetMetaDataFile.Save(legacyAssetPath + AssetMetaDataFile.LegacyFileExtension,
-						new AssetMetaData { AssetGuid = "33333333-3333-3333-3333-333333333333", AssetType = "Unknown" },
-						out string _);
-				bool didFindLegacySidecar = AssetMetaDataFile.TryFindSidecar(legacyAssetPath, out legacyMetadataPath);
-				Check(didWriteLegacy && didFindLegacySidecar &&
-					legacyMetadataPath.EndsWith(AssetMetaDataFile.LegacyFileExtension, StringComparison.OrdinalIgnoreCase) &&
-					AssetDatabase.List(assetDirectory, out string _).Count == 3,
-					"a legacy .vmeta sidecar is read when there is no canonical .meta");
-				if (didFindLegacySidecar && File.Exists(legacyMetadataPath))
-				{
-					File.Delete(legacyMetadataPath);
-				}
-				if (File.Exists(legacyAssetPath))
-				{
-					File.Delete(legacyAssetPath);
-				}
+					"the browser finds both assets (not the .uassets sidecars) and groups them by folder");
 
 				// (f): delete one asset, file and sidecar.
 				string sceneAssetPath = Path.Combine(assetDirectory, "Scenes", "Demo.assets");
@@ -137,7 +115,7 @@ namespace VspTests
 					DeleteAsset(sceneAssetPath) &&
 					!File.Exists(sceneAssetPath) &&
 					!File.Exists(sceneAssetPath + AssetMetaDataFile.FileExtension);
-				Check(didDelete, "an asset and its .meta sidecar are deleted together");
+				Check(didDelete, "an asset and its .uassets sidecar are deleted together");
 
 				Check(AssetDatabase.List(assetDirectory, out string _).Count == 1,
 					"the listing holds one asset after the deletion");

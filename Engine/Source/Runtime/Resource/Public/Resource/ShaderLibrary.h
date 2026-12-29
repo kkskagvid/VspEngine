@@ -60,6 +60,7 @@ namespace Vsp
 
 		// Handle of an already loaded shader; loads it on first use.
 		NativeObjectHandle FindOrLoadShader(const String& sShaderName, String& outErrorText);
+		String GetFileName(NativeObjectHandle shader) const;
 
 		// Creates a material for an already loaded shader.
 		NativeObjectHandle CreateMaterial(NativeObjectHandle uShaderHandle, String& outErrorText);

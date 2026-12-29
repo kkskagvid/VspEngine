@@ -35,7 +35,7 @@ namespace Vsp
 
 	void FrameAutomation::PostInput(void* window)
 	{
-		const auto now = static_cast<uint32>(Time::Get().GetElapsedTime() * 1000.0f);
+		const auto now = static_cast<uint32>(Time::Get().GetUnscaledElapsedTime() * 1000.0f);
 		const auto& keys = m_Config.KeySimulationSteps;
 		while (m_NextKey < keys.GetSize() && keys[m_NextKey].uStartMilliseconds <= now)
 		{

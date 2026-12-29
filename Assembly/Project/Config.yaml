@@ -19,6 +19,8 @@ resources:
 packaging:
   outputDirectory: Package
   directories:
+    - source: Config
+      destination: Config
     - source: Shaders
       destination: Shaders
     - source: Assets

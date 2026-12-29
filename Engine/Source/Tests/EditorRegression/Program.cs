@@ -3,6 +3,7 @@ using VspTests;
 using VspEngine.UI.IMGUI;
 
 int iFailures = 0;
+Run("UAssets", UAssetsTests.Run);
 Run("Workspace", EditorWorkspaceTests.Run);
 Run("Immediate-mode controls", ImGuiUtilityTests.Run);
 Run("Editor windows", EditorWindowSelfTest.Run);

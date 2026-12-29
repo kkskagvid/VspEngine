@@ -28,8 +28,7 @@ namespace VspEngine.Assets
 	///     geometry inline, which is what makes a scene self-contained),
 	///     MeshRenderer (with its material: the shader NAME as the reference and the
 	///     values it overrides inline), Camera, DirectionalLight, Rigidbody,
-	///     BoxCollider/SphereCollider/MeshCollider, and a Script record the document
-	///     may name even though this build cannot attach one.
+	///     BoxCollider/SphereCollider/MeshCollider, and a Script record with its managed type.
 	///
 	/// THE DOCUMENT IS VERSIONED. <c>assets.version</c> is the container's version
 	/// (<see cref="AssetDocument.CurrentVersion"/>) and <c>sections.scene.version</c>
@@ -179,6 +178,7 @@ namespace VspEngine.Assets
 			}
 			record.Version = sceneVersion;
 
+			bool firstCamera = true;
 			foreach (AssetRecord assetRecord in document.Records)
 			{
 				if (assetRecord.RecordType != GameObjectRecordType)
@@ -212,7 +212,14 @@ namespace VspEngine.Assets
 				{
 					for (int componentIndex = 0; componentIndex < componentsValue.ItemCount; ++componentIndex)
 					{
-						SceneComponentRecord? componentRecord = ReadComponent(componentsValue.GetItem(componentIndex));
+						YamlValue? item = componentsValue.GetItem(componentIndex);
+						SceneComponentRecord? componentRecord = ReadComponent(item);
+						if (componentRecord?.ComponentType == SceneComponentRecord.CameraType && firstCamera)
+						{
+							// Legacy scenes without a main-camera flag used the first camera.
+							if (item?.GetMember("isMain") == null) componentRecord.CameraIsMain = true;
+							firstCamera = false;
+						}
 						if (componentRecord != null)
 						{
 							objectRecord.Components.Add(componentRecord);
@@ -274,6 +281,11 @@ namespace VspEngine.Assets
 			{
 			case SceneComponentRecord.MeshFilterType:
 				WriteEnabled(component, componentRecord);
+				if (componentRecord.MeshAsset.Length > 0)
+				{
+					component.Set("meshAsset", YamlValue.NewString(componentRecord.MeshAsset));
+					break;
+				}
 				component.Set("meshName", YamlValue.NewString(componentRecord.MeshName));
 				component.Set("vertices", WriteVectorSequence(componentRecord.MeshVertices));
 				component.Set("normals", WriteVectorSequence(componentRecord.MeshNormals));
@@ -291,7 +303,10 @@ namespace VspEngine.Assets
 				break;
 
 			case SceneComponentRecord.CameraType:
+				component.Set("isMain", YamlValue.NewBoolean(componentRecord.CameraIsMain));
+				component.Set("projection", YamlValue.NewString(componentRecord.CameraProjectionMode.ToString()));
 				component.Set("fieldOfView", YamlValue.NewNumber(componentRecord.CameraFieldOfView));
+				component.Set("orthographicSize", YamlValue.NewNumber(componentRecord.CameraOrthographicSize));
 				component.Set("nearClipPlane", YamlValue.NewNumber(componentRecord.CameraNearClipPlane));
 				component.Set("farClipPlane", YamlValue.NewNumber(componentRecord.CameraFarClipPlane));
 				break;
@@ -330,11 +345,14 @@ namespace VspEngine.Assets
 				// INFORMATIONAL: managed code cannot read the positions or indices of a
 				// mesh collider, so these counts are what the document can say about the
 				// shape it had. The restore creates the shape and reports the loss.
+				component.Set("vertices", WriteVectorSequence(componentRecord.MeshVertices));
+				component.Set("triangles", WriteIntegerSequence(componentRecord.MeshTriangles));
 				component.Set("meshVertexCount", YamlValue.NewInteger(componentRecord.MeshColliderVertexCount));
 				component.Set("meshTriangleCount", YamlValue.NewInteger(componentRecord.MeshColliderTriangleCount));
 				break;
 
 			case SceneComponentRecord.ScriptType:
+				WriteEnabled(component, componentRecord);
 				component.Set("scriptType", YamlValue.NewString(componentRecord.ScriptTypeName));
 				break;
 
@@ -420,6 +438,7 @@ namespace VspEngine.Assets
 			{
 			case SceneComponentRecord.MeshFilterType:
 				componentRecord.Enabled = ReadBoolean(componentValue, EnabledMember, true);
+				componentRecord.MeshAsset = componentValue.GetMember("meshAsset")?.GetString() ?? string.Empty;
 				componentRecord.MeshName = componentValue.GetMember("meshName")?.GetString() ?? string.Empty;
 				componentRecord.MeshVertices = ReadVectorSequence(componentValue.GetMember("vertices"));
 				componentRecord.MeshNormals = ReadVectorSequence(componentValue.GetMember("normals"));
@@ -434,7 +453,15 @@ namespace VspEngine.Assets
 				break;
 
 			case SceneComponentRecord.CameraType:
+				componentRecord.CameraIsMain = ReadBoolean(componentValue, "isMain", false);
+				componentRecord.CameraProjectionMode = componentValue.GetMember("projection")?.GetString() switch
+				{
+					"Orthographic" => CameraProjectionMode.Orthographic,
+					"Physical" => CameraProjectionMode.Physical,
+					_ => CameraProjectionMode.Perspective,
+				};
 				componentRecord.CameraFieldOfView = ReadNumber(componentValue, "fieldOfView", 60.0f);
+				componentRecord.CameraOrthographicSize = ReadNumber(componentValue, "orthographicSize", 1.0f);
 				componentRecord.CameraNearClipPlane = ReadNumber(componentValue, "nearClipPlane", 0.1f);
 				componentRecord.CameraFarClipPlane = ReadNumber(componentValue, "farClipPlane", 1000.0f);
 				break;
@@ -449,32 +476,36 @@ namespace VspEngine.Assets
 				break;
 
 			case SceneComponentRecord.RigidbodyType:
-				componentRecord.BodyMass = ReadNumber(componentValue, "mass", 1.0f);
+				componentRecord.BodyMass = ReadNumber(componentValue, "mass", PhysicsSettings.NewBody.Mass);
 				componentRecord.BodyIsKinematic = ReadBoolean(componentValue, "isKinematic", false);
-				componentRecord.BodyUseGravity = ReadBoolean(componentValue, "useGravity", true);
-				componentRecord.BodyGravityScale = ReadNumber(componentValue, "gravityScale", 1.0f);
+				componentRecord.BodyUseGravity = ReadBoolean(componentValue, "useGravity", PhysicsSettings.NewBody.UseGravity != 0);
+				componentRecord.BodyGravityScale = ReadNumber(componentValue, "gravityScale", PhysicsSettings.NewBody.GravityScale);
 				componentRecord.BodyFreezeRotation = ReadBoolean(componentValue, "freezeRotation", false);
-				componentRecord.BodyLinearDrag = ReadNumber(componentValue, "linearDrag", 0.0f);
-				componentRecord.BodyAngularDrag = ReadNumber(componentValue, "angularDrag", 0.05f);
+				componentRecord.BodyLinearDrag = ReadNumber(componentValue, "linearDrag", PhysicsSettings.NewBody.LinearDrag);
+				componentRecord.BodyAngularDrag = ReadNumber(componentValue, "angularDrag", PhysicsSettings.NewBody.AngularDrag);
 				break;
 
 			case SceneComponentRecord.BoxColliderType:
 				ReadColliderCommon(componentValue, componentRecord);
-				componentRecord.BoxHalfExtents = ReadVector(componentValue, "halfExtents", new Vector3(0.5f, 0.5f, 0.5f));
+				componentRecord.BoxHalfExtents = ReadVector(componentValue, "halfExtents", new Vector3(PhysicsSettings.NewCollider.HalfX,
+					PhysicsSettings.NewCollider.HalfY, PhysicsSettings.NewCollider.HalfZ));
 				break;
 
 			case SceneComponentRecord.SphereColliderType:
 				ReadColliderCommon(componentValue, componentRecord);
-				componentRecord.SphereRadius = ReadNumber(componentValue, "radius", 0.5f);
+				componentRecord.SphereRadius = ReadNumber(componentValue, "radius", PhysicsSettings.NewCollider.Radius);
 				break;
 
 			case SceneComponentRecord.MeshColliderType:
 				ReadColliderCommon(componentValue, componentRecord);
+				componentRecord.MeshVertices = ReadVectorSequence(componentValue.GetMember("vertices"));
+				componentRecord.MeshTriangles = ReadIntegerSequence(componentValue.GetMember("triangles"));
 				componentRecord.MeshColliderVertexCount = ReadInteger(componentValue, "meshVertexCount", 0);
 				componentRecord.MeshColliderTriangleCount = ReadInteger(componentValue, "meshTriangleCount", 0);
 				break;
 
 			case SceneComponentRecord.ScriptType:
+				componentRecord.Enabled = ReadBoolean(componentValue, EnabledMember, true);
 				componentRecord.ScriptTypeName = componentValue.GetMember("scriptType")?.GetString() ?? string.Empty;
 				break;
 
@@ -491,8 +522,8 @@ namespace VspEngine.Assets
 		private static void ReadColliderCommon(YamlValue componentValue, SceneComponentRecord componentRecord)
 		{
 			componentRecord.ColliderCenter = ReadVector(componentValue, "center", Vector3.Zero);
-			componentRecord.ColliderRestitution = ReadNumber(componentValue, "restitution", 0.0f);
-			componentRecord.ColliderFriction = ReadNumber(componentValue, "friction", 0.5f);
+			componentRecord.ColliderRestitution = ReadNumber(componentValue, "restitution", PhysicsSettings.NewCollider.Restitution);
+			componentRecord.ColliderFriction = ReadNumber(componentValue, "friction", PhysicsSettings.NewCollider.Friction);
 		}
 
 		/// <summary>Reads a material mapping, or null when the renderer has none.</summary>

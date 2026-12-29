@@ -29,14 +29,8 @@ namespace VspEditor
 		}
 
 		/// <summary>
-		/// THE EDITOR'S SIMULATION SWITCH: whether the game is being PLAYED, PAUSED or
-		/// left alone.
-		///
-		/// WHAT PLAY MODE IS, HERE. There is no second world, no copy of the scene and no
-		/// snapshot of the game objects - what a person plays is the SAME scene the editor
-		/// is looking at, advanced by the engine's own clock. Playing is turning the clock
-		/// on, pausing is turning it off, and stopping is putting the clock back the way
-		/// it was found.
+		/// Controls the simulation clock. EditorApplication captures the edit scene
+		/// before play, then releases script instances and restores the scene on Stop.
 		///
 		/// THE CLOCK IS <see cref="Time.TimeScale"/>, so that is what the three states
 		/// write: Playing sets it to 1, Paused and Stopped set it to 0. THE VALUE FOUND ON

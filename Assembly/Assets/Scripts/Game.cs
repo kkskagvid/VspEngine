@@ -1,24 +1,28 @@
-using Assembly.Rendering;
+using System.IO;
 using VspEngine;
-using VspEngine.Rendering;
+using VspEngine.Assets;
+using VspEngine.Serialization;
 
 namespace Assembly;
 
 public sealed class Game : IGameModule
 {
-	private DemoScene? scene;
-
 	public void OnGameLoad()
 	{
-		DemoProjectConfig.Load(DemoProjectConfig.DefaultFilePath);
-		scene = new DemoScene();
-		RenderPipelineManager.BeforeFrame += scene.Update;
+		string config = Application.GetExecutableFilePath("Project/Config.yaml");
+		if (!YamlReader.TryParse(File.ReadAllText(config), out var root, out string error))
+			throw new InvalidDataException(error);
+		string assets = root.GetMember("paths")?.GetMember("assetDirectory")?.GetString()
+			?? throw new InvalidDataException("Missing paths.assetDirectory");
+		string scene = root.GetMember("project")?.GetMember("defaultScene")?.GetString()
+			?? throw new InvalidDataException("Missing project.defaultScene");
+		SceneSerializer.AssetDirectory = Path.GetFullPath(assets, Application.ExecutableDirectory);
+		string path = Path.Combine(SceneSerializer.AssetDirectory, scene);
+		if (!path.EndsWith(AssetMetaDataFile.FileExtension, System.StringComparison.OrdinalIgnoreCase))
+			path = AssetMetaDataFile.GetSidecarPath(path);
+		UAssets.Load(path).InstantiateScene(true);
+		Debug.Log($"Game loaded {scene} with {Application.GameObjectCount} objects.");
 	}
 
-	public void OnGameUnload()
-	{
-		if (scene == null) return;
-		RenderPipelineManager.BeforeFrame -= scene.Update;
-		scene.Dispose();
-	}
+	public void OnGameUnload() { }
 }

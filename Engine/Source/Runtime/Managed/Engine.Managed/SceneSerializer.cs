@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using System.Text.Json;
+using System.IO;
 
 using VspEngine.Assets;
 using VspEngine.Rendering;
@@ -120,24 +120,8 @@ namespace VspEngine
 	/// kind (a string, so a document may name a kind this build does not know), and
 	/// the members below are that kind's payload.
 	///
-	/// WHY THE GEOMETRY IS INLINE. A mesh filter is recorded with the mesh's OWN
-	/// vertices, normals, texture coordinates and triangles rather than with a path
-	/// to a mesh asset, because a project's asset files are metadata documents today
-	/// (a mesh container may hold no geometry at all) and a scene that
-	/// referenced one could not be restored into anything drawable. Carrying the
-	/// geometry is what makes a saved scene SELF-CONTAINED; an asset reference
-	/// replaces it once the importer stores geometry, and this record keeps its shape
-	/// when it does.
-	///
-	/// A record that carries no geometry is still a component: a filter that names no
-	/// mesh is a filter, and a scene says so rather than dropping it.
-	///
-	/// THE SCRIPT KIND IS RECOGNISED BUT NOT CAPTURED. The native scene stores the
-	/// managed type name of a script component, but the managed ABI exposes no
-	/// component walk and no script-type getter, and a managed script instance has no
-	/// serialized-field model yet; so this build can READ a Script record (a newer
-	/// tool's document) and says so instead of inventing fields. A user field model
-	/// extends this record without changing the file shape.
+	/// Inline geometry keeps the scene self-contained. Script records reference
+	/// concrete behaviours by their full managed type name.
 	/// </summary>
 	public sealed class SceneComponentRecord
 	{
@@ -165,7 +149,7 @@ namespace VspEngine
 		/// <summary>A triangle-soup collider; its geometry is not readable from managed code.</summary>
 		public const string MeshColliderType = "MeshCollider";
 
-		/// <summary>A managed script component; a document may name one, this build cannot rebuild it.</summary>
+		/// <summary>A managed script component identified by its full type name.</summary>
 		public const string ScriptType = "Script";
 
 		public string ComponentType { get; set; } = string.Empty;
@@ -182,6 +166,7 @@ namespace VspEngine
 		// -------- MeshFilter --------
 
 		/// <summary>Name the rebuilt mesh is given (a mesh has no other identity here).</summary>
+		public string MeshAsset { get; set; } = string.Empty;
 		public string MeshName { get; set; } = string.Empty;
 
 		public Vector3[] MeshVertices { get; set; } = System.Array.Empty<Vector3>();
@@ -202,7 +187,10 @@ namespace VspEngine
 
 		// -------- Camera --------
 
+		public bool CameraIsMain { get; set; }
+		public CameraProjectionMode CameraProjectionMode { get; set; } = CameraProjectionMode.Perspective;
 		public float CameraFieldOfView { get; set; } = 60.0f;
+		public float CameraOrthographicSize { get; set; } = 1.0f;
 		public float CameraNearClipPlane { get; set; } = 0.1f;
 		public float CameraFarClipPlane { get; set; } = 1000.0f;
 
@@ -223,13 +211,13 @@ namespace VspEngine
 		// scene data, so it is deliberately not stored: a scene loads at rest, and a
 		// script that wants motion sets it after the load.
 
-		public float BodyMass { get; set; } = 1.0f;
+		public float BodyMass { get; set; } = PhysicsSettings.NewBody.Mass;
 		public bool BodyIsKinematic { get; set; }
-		public bool BodyUseGravity { get; set; } = true;
-		public float BodyGravityScale { get; set; } = 1.0f;
+		public bool BodyUseGravity { get; set; } = PhysicsSettings.NewBody.UseGravity != 0;
+		public float BodyGravityScale { get; set; } = PhysicsSettings.NewBody.GravityScale;
 		public bool BodyFreezeRotation { get; set; }
-		public float BodyLinearDrag { get; set; }
-		public float BodyAngularDrag { get; set; } = 0.05f;
+		public float BodyLinearDrag { get; set; } = PhysicsSettings.NewBody.LinearDrag;
+		public float BodyAngularDrag { get; set; } = PhysicsSettings.NewBody.AngularDrag;
 
 		// -------- Colliders --------
 		// One record per collider; an object may carry several. The shape is the
@@ -237,21 +225,15 @@ namespace VspEngine
 		// MeshCollider, and the placement and surface are shared by all three.
 
 		public Vector3 ColliderCenter { get; set; } = Vector3.Zero;
-		public float ColliderRestitution { get; set; }
-		public float ColliderFriction { get; set; } = 0.5f;
+		public float ColliderRestitution { get; set; } = PhysicsSettings.NewCollider.Restitution;
+		public float ColliderFriction { get; set; } = PhysicsSettings.NewCollider.Friction;
 
 		/// <summary>Half the box's size along each local axis (a <see cref="BoxColliderType"/> record).</summary>
-		public Vector3 BoxHalfExtents { get; set; } = new Vector3(0.5f, 0.5f, 0.5f);
+		public Vector3 BoxHalfExtents { get; set; } = new(PhysicsSettings.NewCollider.HalfX, PhysicsSettings.NewCollider.HalfY, PhysicsSettings.NewCollider.HalfZ);
 
 		/// <summary>The ball's radius, in the object's own units (a <see cref="SphereColliderType"/> record).</summary>
-		public float SphereRadius { get; set; } = 0.5f;
+		public float SphereRadius { get; set; } = PhysicsSettings.NewCollider.Radius;
 
-		/// <summary>
-		/// The mesh collider's vertex and triangle counts, INFORMATIONAL ONLY: managed
-		/// code can read the counts but not the positions or indices, so a restored
-		/// mesh collider is created empty and the document still says what the shape
-		/// was.
-		/// </summary>
 		public int MeshColliderVertexCount { get; set; }
 		public int MeshColliderTriangleCount { get; set; }
 
@@ -356,33 +338,13 @@ namespace VspEngine
 		/// <summary>The scene document version this build writes and reads.</summary>
 		public const int CurrentVersion = 2;
 
-		/// <summary>The version of the old, run-local-handle JSON scene format, readable one way.</summary>
-		public const int LegacyJsonVersion = 1;
-
 		public int Version { get; set; } = CurrentVersion;
 
 		public List<SceneObjectRecord> Objects { get; } = new List<SceneObjectRecord>();
 
-		/// <summary>
-		/// True when the record came out of the old JSON format through
-		/// <see cref="SceneSerializer.TryImportLegacyJsonScene"/>. The JSON document
-		/// carried a RUN-LOCAL parent handle and no components, so such a record has
-		/// flat hierarchy and no components; the flag is what lets a caller know the
-		/// difference between "the scene had none" and "the format could not say".
-		/// </summary>
-		public bool ImportedFromLegacyJson { get; set; }
 	}
 
 	/// <summary>
-	/// THE ONE SCENE DOCUMENT: capture, write, read, restore.
-	///
-	/// THE .assets DOCUMENT IS THE AUTHORITATIVE FORMAT. Every public entry point
-	/// below (SaveScene, TryLoadScene, SerializeScene, TryParseScene) speaks the
-	/// document <see cref="SceneAssetCodec"/> encodes; the old JSON writer that
-	/// carried a run-local parent handle and no components is GONE, and the JSON
-	/// reader survives only as <see cref="TryImportLegacyJsonScene"/>, a one-way
-	/// importer for a file written before this format existed.
-	///
 	/// A scene document stores the LOCAL coordinates - that is what a transform is
 	/// defined by - and records the WORLD coordinates next to them, so a file
 	/// says both where an object sits relative to its parent and where that put
@@ -399,6 +361,14 @@ namespace VspEngine
 	/// </summary>
 	public static class SceneSerializer
 	{
+		public static string AssetDirectory { get; set; } = string.Empty;
+
+		// Resources created by a restore belong to that scene. Other meshes or
+		// materials may be shared by the application and retain their own lifetime.
+		private static readonly List<Mesh> sceneMeshes = new();
+		private static readonly List<Material> sceneMaterials = new();
+		private static readonly Dictionary<uint, string> meshSources = new();
+
 		/// <summary>Records the live scene, every component kind included.</summary>
 		public static SceneRecord CaptureScene() => CaptureScene(true);
 
@@ -409,15 +379,7 @@ namespace VspEngine
 		{
 			SceneRecord record = new SceneRecord();
 
-			// WHAT THE SCENE IS MADE OF, collected once for the whole walk: the
-			// renderables the frame gathers, the cameras a view looks through, the
-			// lights that light it, the bodies that move objects and the colliders
-			// that make them solid are all read from the ENGINE, never guessed from a
-			// name. Script components are NOT here: the managed ABI has no component
-			// walk, so there is no way to ask the scene for one (see the record model).
-			Dictionary<uint, uint> renderableByOwner = CollectRenderablesByOwner();
 			Dictionary<uint, Camera> cameraByOwner = CollectCamerasByOwner();
-			Dictionary<uint, DirectionalLight> lightByOwner = CollectLightsByOwner();
 			Dictionary<uint, Rigidbody> bodyByOwner = CollectRigidbodiesByOwner();
 			Dictionary<uint, List<Collider>> collidersByOwner = CollectCollidersByOwner();
 
@@ -453,22 +415,15 @@ namespace VspEngine
 					objectRecord.Transform = TransformRecord.FromTransform(transform);
 				}
 
-				// A renderer is why the object is in the frame's draw list, and a filter
-				// is what holds the geometry it draws; a camera is what a view looks
-				// through; a light is what lights the frame; a body is what the
-				// simulation moves and a collider is what it collides with. They are
-				// the components a scene has to carry back.
-				if (renderableByOwner.TryGetValue(gameObjectHandle, out uint renderableHandle))
-				{
-					CaptureMeshComponents(gameObject, renderableHandle, objectRecord, bIncludeAssets);
-				}
+				CaptureMeshComponents(gameObject, objectRecord, bIncludeAssets);
+				gameObject.CaptureScripts(objectRecord);
 
 				if (cameraByOwner.TryGetValue(gameObjectHandle, out Camera? camera))
 				{
 					objectRecord.Components.Add(CaptureCameraComponent(camera));
 				}
 
-				if (lightByOwner.TryGetValue(gameObjectHandle, out DirectionalLight? light))
+				if (gameObject.DirectionalLight is { } light)
 				{
 					objectRecord.Components.Add(CaptureLightComponent(light));
 				}
@@ -484,7 +439,7 @@ namespace VspEngine
 				{
 					foreach (Collider collider in colliders)
 					{
-						objectRecord.Components.Add(CaptureColliderComponent(collider));
+						objectRecord.Components.Add(CaptureColliderComponent(collider, bIncludeAssets));
 					}
 				}
 
@@ -507,34 +462,6 @@ namespace VspEngine
 			return record;
 		}
 
-		/// <summary>
-		/// The renderable component of every object that has one, by the object's
-		/// handle. The engine's own renderable list is the source: a component the
-		/// frame gathers is a component a scene has to record.
-		/// </summary>
-		private static Dictionary<uint, uint> CollectRenderablesByOwner()
-		{
-			Dictionary<uint, uint> renderableByOwner = new Dictionary<uint, uint>();
-
-			uint renderableCount = SceneImpl.VspComponent_GetRenderableCount();
-			for (uint renderableIndex = 0; renderableIndex < renderableCount; ++renderableIndex)
-			{
-				uint componentHandle = SceneImpl.VspComponent_GetRenderableHandle(renderableIndex);
-				if (componentHandle == 0)
-				{
-					continue;
-				}
-
-				uint ownerHandle = SceneImpl.VspComponent_GetOwnerGameObject(componentHandle);
-				if (ownerHandle != 0)
-				{
-					renderableByOwner[ownerHandle] = componentHandle;
-				}
-			}
-
-			return renderableByOwner;
-		}
-
 		/// <summary>The camera of every object that has one, by the object's handle.</summary>
 		private static Dictionary<uint, Camera> CollectCamerasByOwner()
 		{
@@ -552,25 +479,6 @@ namespace VspEngine
 			}
 
 			return cameraByOwner;
-		}
-
-		/// <summary>The directional light of every object that has one, by the object's handle.</summary>
-		private static Dictionary<uint, DirectionalLight> CollectLightsByOwner()
-		{
-			Dictionary<uint, DirectionalLight> lightByOwner = new Dictionary<uint, DirectionalLight>();
-
-			DirectionalLight[] lights = DirectionalLight.All();
-			for (int lightIndex = 0; lightIndex < lights.Length; ++lightIndex)
-			{
-				DirectionalLight light = lights[lightIndex];
-				GameObject owner = light.GameObject;
-				if (owner.NativeHandle != 0)
-				{
-					lightByOwner[owner.NativeHandle] = light;
-				}
-			}
-
-			return lightByOwner;
 		}
 
 		/// <summary>The rigidbody of every object that has one, by the object's handle.</summary>
@@ -628,30 +536,25 @@ namespace VspEngine
 		/// </summary>
 		private static void CaptureMeshComponents(
 			GameObject gameObject,
-			uint renderableHandle,
 			SceneObjectRecord objectRecord,
 			bool bIncludeAssets)
 		{
-			// The renderable HANDLE comes from the engine's draw list; its material is
-			// read through the renderer facade, which is where a pipeline reads it too.
-			MeshRenderer renderer = new MeshRenderer(renderableHandle);
-			SceneComponentRecord rendererRecord = new SceneComponentRecord
-			{
-				ComponentType = SceneComponentRecord.MeshRendererType,
-				Enabled = renderer.Enabled,
-				RendererIsRenderable = renderer.IsRenderable,
-				Material = bIncludeAssets ? CaptureMaterial(renderer.Material) : null,
-			};
+			var renderer = gameObject.Renderer;
+			var meshFilter = MeshRenderer.FindMeshFilter(gameObject);
+			if (meshFilter != null && meshFilter.IsValid)
+				CaptureFilter(meshFilter, objectRecord, bIncludeAssets);
+			if (renderer != null)
+				objectRecord.Components.Add(new SceneComponentRecord
+				{
+					ComponentType = SceneComponentRecord.MeshRendererType,
+					Enabled = renderer.Enabled,
+					RendererIsRenderable = renderer.IsRenderable,
+					Material = bIncludeAssets ? CaptureMaterial(renderer.Material) : null,
+				});
+		}
 
-			MeshFilter? meshFilter = MeshRenderer.FindMeshFilter(gameObject);
-			if (meshFilter == null || !meshFilter.IsValid)
-			{
-				// A renderable with no filter draws nothing. It is recorded anyway, so a
-				// scene says what the object HAD instead of quietly dropping it.
-				objectRecord.Components.Add(rendererRecord);
-				return;
-			}
-
+		private static void CaptureFilter(MeshFilter meshFilter, SceneObjectRecord objectRecord, bool bIncludeAssets)
+		{
 			SceneComponentRecord filterRecord = new SceneComponentRecord
 			{
 				ComponentType = SceneComponentRecord.MeshFilterType,
@@ -662,6 +565,12 @@ namespace VspEngine
 			if (bIncludeAssets && mesh != null && mesh.IsValid)
 			{
 				filterRecord.MeshName = mesh.Name;
+				if (meshSources.TryGetValue(mesh.NativeHandle, out string? source))
+				{
+					filterRecord.MeshAsset = source;
+					objectRecord.Components.Add(filterRecord);
+					return;
+				}
 				filterRecord.MeshVertices = mesh.Vertices;
 				filterRecord.MeshNormals = mesh.Normals;
 				filterRecord.MeshUv = mesh.Uv;
@@ -671,7 +580,6 @@ namespace VspEngine
 			// The filter comes first: the renderer draws THROUGH it, and this is the
 			// order the restore creates them in.
 			objectRecord.Components.Add(filterRecord);
-			objectRecord.Components.Add(rendererRecord);
 		}
 
 		/// <summary>
@@ -695,7 +603,7 @@ namespace VspEngine
 
 			SceneMaterialRecord materialRecord = new SceneMaterialRecord
 			{
-				ShaderName = shader.ShaderName,
+				ShaderName = shader.FileName,
 			};
 
 			for (int propertyIndex = 0; propertyIndex < shader.PropertyCount; ++propertyIndex)
@@ -760,7 +668,10 @@ namespace VspEngine
 			return new SceneComponentRecord
 			{
 				ComponentType = SceneComponentRecord.CameraType,
+				CameraIsMain = camera.IsMain,
+				CameraProjectionMode = camera.ProjectionMode,
 				CameraFieldOfView = camera.FieldOfView,
+				CameraOrthographicSize = camera.OrthographicSize,
 				CameraNearClipPlane = camera.NearClipPlane,
 				CameraFarClipPlane = camera.FarClipPlane,
 			};
@@ -811,7 +722,7 @@ namespace VspEngine
 		/// the ball's radius are the shape's own numbers; a mesh collider's geometry is
 		/// not readable from managed code, so only its counts are said.
 		/// </summary>
-		private static SceneComponentRecord CaptureColliderComponent(Collider collider)
+		private static SceneComponentRecord CaptureColliderComponent(Collider collider, bool includeGeometry)
 		{
 			SceneComponentRecord colliderRecord = new SceneComponentRecord
 			{
@@ -838,6 +749,14 @@ namespace VspEngine
 				MeshCollider meshCollider = new MeshCollider(collider.NativeHandle);
 				colliderRecord.MeshColliderVertexCount = meshCollider.VertexCount;
 				colliderRecord.MeshColliderTriangleCount = meshCollider.TriangleCount;
+				if (includeGeometry && meshCollider.VertexCount > 0)
+				{
+					colliderRecord.MeshVertices = new Vector3[meshCollider.VertexCount];
+					colliderRecord.MeshTriangles = new uint[meshCollider.TriangleCount * 3];
+					if (PhysicsImpl.VspCollider_CopyMesh(collider.NativeHandle, colliderRecord.MeshVertices,
+						(uint)meshCollider.VertexCount, colliderRecord.MeshTriangles, (uint)colliderRecord.MeshTriangles.Length) == 0)
+						throw new InvalidOperationException("Could not capture collider geometry.");
+				}
 				break;
 			}
 
@@ -975,7 +894,7 @@ namespace VspEngine
 					System.IO.Directory.CreateDirectory(directory);
 				}
 
-				System.IO.File.WriteAllText(filePath, documentText);
+				if (!AssetCompiler.Import(filePath, out errorText, "--scene-stdin", documentText)) return false;
 				Debug.Log("SceneSerializer: the scene (" + record.Objects.Count + " object(s)) was written to '"
 					+ filePath + "'.");
 				return true;
@@ -988,12 +907,6 @@ namespace VspEngine
 			}
 		}
 
-		/// <summary>
-		/// Reads the scene document text. The document is the .assets YAML the codec
-		/// reads; a JSON document is REFUSED here with a message naming the one-way
-		/// importer, because the old JSON format is no longer the scene format and a
-		/// reader that accepted it would be the second reader this format removed.
-		/// </summary>
 		public static bool TryParseScene(string documentText, out SceneRecord record, out string errorText)
 		{
 			record = new SceneRecord();
@@ -1005,10 +918,9 @@ namespace VspEngine
 				return false;
 			}
 
-			if (LooksLikeLegacyJson(documentText))
+			if (documentText.TrimStart().StartsWith('{'))
 			{
-				errorText = "the scene document is JSON, which is the OLD scene format rather than the scene format; "
-					+ "import it once with SceneSerializer.TryImportLegacyJsonScene and save it again";
+				errorText = "Expected a YAML scene document.";
 				return false;
 			}
 
@@ -1016,10 +928,6 @@ namespace VspEngine
 			return codec.TryRead(documentText, out record, out errorText);
 		}
 
-		/// <summary>
-		/// Reads a scene file: the scene document, or - one way, with a warning - the
-		/// old JSON format, which the importer converts.
-		/// </summary>
 		public static bool TryLoadScene(string filePath, out SceneRecord record, out string errorText)
 		{
 			record = new SceneRecord();
@@ -1028,6 +936,11 @@ namespace VspEngine
 			string documentText;
 			try
 			{
+				if (filePath.EndsWith(AssetMetaDataFile.FileExtension, StringComparison.OrdinalIgnoreCase))
+				{
+					record = UAssets.Load(filePath).ReadScene();
+					return true;
+				}
 				documentText = System.IO.File.ReadAllText(filePath);
 			}
 			catch (Exception exception)
@@ -1037,181 +950,13 @@ namespace VspEngine
 				return false;
 			}
 
-			bool didLoad = LooksLikeLegacyJson(documentText)
-				? TryImportLegacyJsonScene(documentText, out record, out errorText)
-				: TryParseScene(documentText, out record, out errorText);
+			bool didLoad = TryParseScene(documentText, out record, out errorText);
 			if (!didLoad)
 			{
 				Debug.LogError("SceneSerializer: '" + filePath + "' is not a readable scene: " + errorText + ".");
 			}
 			return didLoad;
 		}
-
-		// -----------------------------------------------------------------
-		// The one-way importer for the OLD JSON scene format
-		// -----------------------------------------------------------------
-
-		/// <summary>
-		/// IMPORTS the old JSON scene format (version 1) ONE WAY.
-		///
-		/// The old file stored each object's parent as a LIVE HANDLE and stored no
-		/// components at all, so an import cannot recover the hierarchy or the
-		/// component data: a handle means nothing outside the run that wrote it, and
-		/// that run is over. What CAN be recovered is every object's name, activation,
-		/// layer and both transform spaces, and that is what this returns, flat - with
-		/// <see cref="SceneRecord.ImportedFromLegacyJson"/> set and a warning naming what
-		/// was lost, so a caller can tell an imported scene from one that never had a
-		/// hierarchy.
-		///
-		/// A document from a DIFFERENT JSON version is refused with both versions in the
-		/// message: importing a newer document as this one would silently drop whatever
-		/// the newer one added.
-		/// </summary>
-		public static bool TryImportLegacyJsonScene(string json, out SceneRecord record, out string errorText)
-		{
-			record = new SceneRecord();
-			errorText = string.Empty;
-
-			if (string.IsNullOrEmpty(json))
-			{
-				errorText = "the JSON scene document is empty";
-				return false;
-			}
-
-			try
-			{
-				// Fully qualified on purpose: this is the BCL's JSON reader, used HERE
-				// ONLY as the importer of a retired format. The scene format itself is
-				// the engine's YAML document; nothing else in a scene path parses JSON.
-				using System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(json);
-				JsonElement root = document.RootElement;
-
-				if (root.ValueKind != JsonValueKind.Object)
-				{
-					errorText = "the JSON scene document is not a JSON object";
-					return false;
-				}
-
-				int legacyVersion = SceneRecord.LegacyJsonVersion;
-				if (root.TryGetProperty("version", out JsonElement versionElement) &&
-					versionElement.ValueKind == JsonValueKind.Number)
-				{
-					legacyVersion = versionElement.GetInt32();
-				}
-				if (legacyVersion != SceneRecord.LegacyJsonVersion)
-				{
-					errorText = "the JSON scene document has version " + legacyVersion
-						+ ", but the importer reads only the version " + SceneRecord.LegacyJsonVersion
-						+ " JSON scene; a JSON document from another version cannot be imported";
-					return false;
-				}
-
-				if (!root.TryGetProperty("objects", out JsonElement objectsElement) ||
-					objectsElement.ValueKind != JsonValueKind.Array)
-				{
-					errorText = "the JSON scene document lists no objects";
-					return false;
-				}
-
-				int lostParentCount = 0;
-				foreach (JsonElement objectElement in objectsElement.EnumerateArray())
-				{
-					if (objectElement.ValueKind != JsonValueKind.Object)
-					{
-						continue;
-					}
-
-					SceneObjectRecord objectRecord = new SceneObjectRecord
-					{
-						Name = ReadString(objectElement, "name"),
-						ActiveSelf = ReadBoolean(objectElement, "activeSelf", true),
-						Layer = ReadInt(objectElement, "layer", 0),
-						Transform = new TransformRecord(
-							ReadVector(objectElement, "localPosition"),
-							ReadVector(objectElement, "localRotation"),
-							ReadVector(objectElement, "localScale", Vector3.One),
-							ReadVector(objectElement, "worldPosition"),
-							ReadVector(objectElement, "worldRotation"),
-							ReadVector(objectElement, "worldScale", Vector3.One),
-							Matrix4x4.Identity),
-					};
-
-					if (ReadInt(objectElement, "parentGameObjectHandle", 0) != 0)
-					{
-						++lostParentCount;
-					}
-					record.Objects.Add(objectRecord);
-				}
-
-				// The imported record IS a current record from here on: the flag says where
-				// it came from, and a save writes it in the current format.
-				record.Version = SceneRecord.CurrentVersion;
-				record.ImportedFromLegacyJson = true;
-
-				if (lostParentCount > 0)
-				{
-					Debug.LogWarning("SceneSerializer: imported " + record.Objects.Count
-						+ " object(s) from an old JSON scene; " + lostParentCount
-						+ " parent link(s) could not be recovered (the old format stored a run-local handle) and those "
-						+ "objects are scene roots. The old format also stored no components. Save the scene again to "
-						+ "write the current format.");
-				}
-				else
-				{
-					Debug.LogWarning("SceneSerializer: imported " + record.Objects.Count
-						+ " object(s) from an old JSON scene; the old format stored no components, so the imported "
-						+ "scene is objects and transforms only. Save the scene again to write the current format.");
-				}
-				return true;
-			}
-			catch (JsonException exception)
-			{
-				errorText = "the JSON scene document is not valid JSON: " + exception.Message;
-				return false;
-			}
-		}
-
-		/// <summary>
-		/// Whether a document is the retired JSON scene format rather than the scene
-		/// document. The old writer produced a JSON object and the scene document is
-		/// YAML, so the first meaningful character decides it: no YAML document starts
-		/// with '{'.
-		/// </summary>
-		private static bool LooksLikeLegacyJson(string text)
-		{
-			for (int characterIndex = 0; characterIndex < text.Length; ++characterIndex)
-			{
-				char character = text[characterIndex];
-				if (character == '\uFEFF' || char.IsWhiteSpace(character))
-				{
-					continue;
-				}
-				return character == '{';
-			}
-			return false;
-		}
-
-		// -----------------------------------------------------------------
-		// The former .assets-only entry points (compatibility aliases)
-		// -----------------------------------------------------------------
-
-		/// <summary>Writes the live scene as a scene document; alias of <see cref="SaveScene(string, out string)"/>.</summary>
-		public static bool SaveSceneAssets(string filePath, out string errorText) =>
-			SaveScene(filePath, out errorText);
-
-		/// <summary>
-		/// Writes the live scene as a scene document, leaving out the named objects;
-		/// alias of <see cref="SaveScene(string, IReadOnlyCollection{uint}?, out string)"/>.
-		/// </summary>
-		public static bool SaveSceneAssets(
-			string filePath,
-			IReadOnlyCollection<uint>? excludedGameObjectHandles,
-			out string errorText) =>
-			SaveScene(filePath, excludedGameObjectHandles, out errorText);
-
-		/// <summary>Reads a scene document; alias of <see cref="TryLoadScene"/>.</summary>
-		public static bool TryLoadSceneAssets(string filePath, out SceneRecord record, out string errorText) =>
-			TryLoadScene(filePath, out record, out errorText);
 
 		/// <summary>Destroys every game object of the live scene.</summary>
 		public static void DestroyAllGameObjects()
@@ -1233,6 +978,11 @@ namespace VspEngine
 			{
 				SceneImpl.VspGameObject_Destroy(gameObjectHandle);
 			}
+			foreach (var material in sceneMaterials) if (material.IsValid) material.Destroy();
+			foreach (var mesh in sceneMeshes) if (mesh.IsValid) mesh.Destroy();
+			sceneMaterials.Clear();
+			sceneMeshes.Clear();
+			meshSources.Clear();
 		}
 
 		/// <summary>
@@ -1314,8 +1064,7 @@ namespace VspEngine
 			{
 				if (!RestoreComponents(createdObjects[objectIndex], record.Objects[objectIndex].Components))
 				{
-					// The reason is in the log; the objects that were created stay, so a
-					// partly-restored scene is still a scene to look at.
+					errorText = "Cannot restore the components of " + createdObjects[objectIndex].Name;
 					return false;
 				}
 			}
@@ -1384,7 +1133,10 @@ namespace VspEngine
 						return false;
 					}
 
+					if (componentRecord.CameraIsMain) Camera.Main = camera;
 					camera.FieldOfView = componentRecord.CameraFieldOfView;
+					camera.ProjectionMode = componentRecord.CameraProjectionMode;
+					camera.OrthographicSize = componentRecord.CameraOrthographicSize;
 					camera.NearClipPlane = componentRecord.CameraNearClipPlane;
 					camera.FarClipPlane = componentRecord.CameraFarClipPlane;
 					break;
@@ -1418,7 +1170,7 @@ namespace VspEngine
 						componentRecord.LightColor.Y,
 						componentRecord.LightColor.Z);
 					light.Intensity = componentRecord.LightIntensity;
-					light.IsMain = componentRecord.LightIsMain;
+					if (light.IsMain != componentRecord.LightIsMain) light.IsMain = componentRecord.LightIsMain;
 					break;
 				}
 
@@ -1483,29 +1235,14 @@ namespace VspEngine
 					}
 
 					RestoreColliderSurface(collider, componentRecord);
-					if (componentRecord.MeshColliderVertexCount > 0 || componentRecord.MeshColliderTriangleCount > 0)
-					{
-						// The document says the shape was a mesh of these counts, but managed
-						// code can read neither positions nor indices, so there is nothing to
-						// upload. The collider exists and the loss is REPORTED.
-						Debug.LogWarning("SceneSerializer.RestoreScene: the mesh collider of '" + gameObject.Name
-							+ "' is restored EMPTY: its geometry (" + componentRecord.MeshColliderVertexCount
-							+ " vertex/vertices, " + componentRecord.MeshColliderTriangleCount
-							+ " triangle(s)) is not readable through the managed scene API, so only the shape "
-							+ "and surface are restored.");
-					}
+					if (componentRecord.MeshVertices.Length > 0 &&
+						!collider.SetMesh(componentRecord.MeshVertices, componentRecord.MeshTriangles)) return false;
 					break;
 				}
 
 				case SceneComponentRecord.ScriptType:
 				{
-					// The native scene can hold a script component and its managed type
-					// name, but managed code has no API to attach a script component; the
-					// document is READ and the limitation is SAID instead of silently
-					// pretending the script came back.
-					Debug.LogWarning("SceneSerializer.RestoreScene: '" + gameObject.Name
-						+ "' carries a script component ('" + componentRecord.ScriptTypeName
-						+ "') that this build cannot attach from a scene; it is skipped.");
+					if (!gameObject.AttachScript(componentRecord.ScriptTypeName, componentRecord.Enabled)) return false;
 					break;
 				}
 
@@ -1570,6 +1307,7 @@ namespace VspEngine
 				material.SetKeywordEnabled(keyword, true);
 			}
 
+			sceneMaterials.Add(material);
 			renderer.Material = material;
 		}
 
@@ -1587,6 +1325,19 @@ namespace VspEngine
 		}
 
 
+		/// <summary>Load a project mesh and preserve its relative source on scene save.</summary>
+		public static Mesh LoadMeshAsset(string relativePath)
+		{
+			string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AssetDirectory)) + Path.DirectorySeparatorChar;
+			string path = Path.GetFullPath(relativePath, root);
+			if (Path.IsPathRooted(relativePath) || !path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+				throw new InvalidDataException("Mesh path must be inside the project assets.");
+			var imported = UAssets.Load(path).ReadMesh().CreateMesh(Path.GetRelativePath(root, path));
+			sceneMeshes.Add(imported);
+			meshSources[imported.NativeHandle] = relativePath.Replace('\\', '/');
+			return imported;
+		}
+
 		/// <summary>
 		/// Rebuilds the mesh a filter draws, from the geometry the record carries. A
 		/// record with no geometry restores a filter that draws nothing, which is
@@ -1594,6 +1345,19 @@ namespace VspEngine
 		/// </summary>
 		private static bool RestoreMesh(MeshFilter meshFilter, SceneComponentRecord componentRecord)
 		{
+			if (componentRecord.MeshAsset.Length > 0)
+			{
+				try
+				{
+					meshFilter.Mesh = LoadMeshAsset(componentRecord.MeshAsset);
+					return true;
+				}
+				catch (Exception error)
+				{
+					Debug.LogError($"Cannot load mesh {componentRecord.MeshAsset}. {error.Message}");
+					return false;
+				}
+			}
 			if (componentRecord.MeshVertices.Length == 0 || componentRecord.MeshTriangles.Length == 0)
 			{
 				return true;
@@ -1609,6 +1373,7 @@ namespace VspEngine
 				return false;
 			}
 
+			sceneMeshes.Add(mesh);
 			for (int vertexIndex = 0; vertexIndex < componentRecord.MeshVertices.Length; ++vertexIndex)
 			{
 				Vector3 normal = vertexIndex < componentRecord.MeshNormals.Length
@@ -1644,46 +1409,5 @@ namespace VspEngine
 			meshFilter.Mesh = mesh;
 			return true;
 		}
-
-		// -----------------------------------------------------------------
-		// JSON helpers, used ONLY by the legacy-scene importer
-		// -----------------------------------------------------------------
-
-
-		private static string ReadString(JsonElement element, string name) =>
-			element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
-				? value.GetString() ?? string.Empty
-				: string.Empty;
-
-		private static bool ReadBoolean(JsonElement element, string name, bool fallback) =>
-			element.TryGetProperty(name, out JsonElement value) &&
-			(value.ValueKind == JsonValueKind.True || value.ValueKind == JsonValueKind.False)
-				? value.GetBoolean()
-				: fallback;
-
-		private static int ReadInt(JsonElement element, string name, int fallback) =>
-			element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number
-				? value.GetInt32()
-				: fallback;
-
-		private static Vector3 ReadVector(JsonElement element, string name) =>
-			ReadVector(element, name, Vector3.Zero);
-
-		private static Vector3 ReadVector(JsonElement element, string name, Vector3 fallback)
-		{
-			if (!element.TryGetProperty(name, out JsonElement value) || value.ValueKind != JsonValueKind.Object)
-			{
-				return fallback;
-			}
-			return new Vector3(
-				ReadFloat(value, "x"),
-				ReadFloat(value, "y"),
-				ReadFloat(value, "z"));
-		}
-
-		private static float ReadFloat(JsonElement element, string name) =>
-			element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number
-				? value.GetSingle()
-				: 0.0f;
 	}
 }

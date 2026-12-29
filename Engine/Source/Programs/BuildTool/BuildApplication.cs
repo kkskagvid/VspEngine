@@ -14,6 +14,7 @@ internal sealed class BuildApplication(CommandRegistry commands, TextWriter outp
 
 			var options = CommandLineParser.Parse(args);
 			var command = commands.Resolve(options.Command);
+			output.WriteLine($"BuildTool [{Environment.ProcessId}] {command.Name} ({options.Configuration})");
 			command.Execute(BuildContextResolver.Resolve(options, output));
 			return 0;
 		}

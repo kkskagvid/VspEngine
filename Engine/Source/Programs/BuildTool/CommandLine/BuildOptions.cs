@@ -10,10 +10,14 @@ internal sealed record BuildOptions
 	public string? Assets { get; init; }
 	public string? ShaderSource { get; init; }
 	public string? ShaderCompiler { get; init; }
+	public string? Target { get; init; }
+	public string[] CompilerArguments { get; init; } = [];
 	public string? MSBuild { get; init; }
 	public string? RuntimeSource { get; init; }
 	public bool DryRun { get; init; }
 	public bool Verbose { get; init; }
+	public bool MetadataStdin { get; init; }
+	public bool SceneStdin { get; init; }
 	public bool Clean { get; init; }
 	public bool SkipShaders { get; init; }
 }

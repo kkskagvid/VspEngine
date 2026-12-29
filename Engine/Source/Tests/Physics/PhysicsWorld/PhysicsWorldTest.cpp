@@ -106,8 +106,8 @@ namespace Vsp
 			(pChildGameObject != nullptr) ? pChildGameObject->GetTransformHandle() : k_nInvalidObjectHandle;
 		Transform* pParentTransform = scene.FindTransform(scene.FindGameObjectTransformHandle(uParentObject));
 		Transform* pChildTransform = scene.FindTransform(uChildTransformHandle);
-		const NativeObjectHandle uChildBody = scene.CreateRigidbody(uChildObject);
-		const NativeObjectHandle uChildCollider = scene.CreateCollider(uChildObject);
+		const NativeObjectHandle uChildBody = scene.CreateRigidbody(uChildObject, {1, 0.0001f, 1, 0, 0.05f, 1});
+		const NativeObjectHandle uChildCollider = scene.CreateCollider(uChildObject, {0.5f, 0.5f, 0.5f, 0.5f, 0, 0.5f});
 		Rigidbody* pChildBody = scene.FindRigidbody(uChildBody);
 		Collider* pChildCollider = scene.FindCollider(uChildCollider);
 
@@ -189,7 +189,7 @@ namespace Vsp
 		// what it was before the world-space contract: the same semi-implicit fall.
 		const NativeObjectHandle uRootObject = scene.CreateGameObject("PhysicsSelfTest_Root");
 		Transform* pRootTransform = scene.FindTransform(scene.FindGameObjectTransformHandle(uRootObject));
-		const NativeObjectHandle uRootBody = scene.CreateRigidbody(uRootObject);
+		const NativeObjectHandle uRootBody = scene.CreateRigidbody(uRootObject, {1, 0.0001f, 1, 0, 0.05f, 1});
 		Rigidbody* pRootBody = scene.FindRigidbody(uRootBody);
 		const bool bRootSetup = pRootTransform != nullptr && pRootBody != nullptr;
 		AppendPhysicsSelfTestCheck(sReport, bRootSetup,
@@ -233,10 +233,10 @@ namespace Vsp
 		const NativeObjectHandle uSphereObject = scene.CreateGameObject("PhysicsSelfTest_ContactSphere");
 		Transform* pBoxTransform = scene.FindTransform(scene.FindGameObjectTransformHandle(uBoxObject));
 		Transform* pSphereTransform = scene.FindTransform(scene.FindGameObjectTransformHandle(uSphereObject));
-		const NativeObjectHandle uBoxCollider = scene.CreateCollider(uBoxObject);
-		const NativeObjectHandle uBoxBody = scene.CreateRigidbody(uBoxObject);
-		const NativeObjectHandle uSphereCollider = scene.CreateCollider(uSphereObject);
-		const NativeObjectHandle uSphereBody = scene.CreateRigidbody(uSphereObject);
+		const NativeObjectHandle uBoxCollider = scene.CreateCollider(uBoxObject, {0.5f, 0.5f, 0.5f, 0.5f, 0, 0.5f});
+		const NativeObjectHandle uBoxBody = scene.CreateRigidbody(uBoxObject, {1, 0.0001f, 1, 0, 0.05f, 1});
+		const NativeObjectHandle uSphereCollider = scene.CreateCollider(uSphereObject, {0.5f, 0.5f, 0.5f, 0.5f, 0, 0.5f});
+		const NativeObjectHandle uSphereBody = scene.CreateRigidbody(uSphereObject, {1, 0.0001f, 1, 0, 0.05f, 1});
 		Collider* pBoxCollider = scene.FindCollider(uBoxCollider);
 		Rigidbody* pBoxBody = scene.FindRigidbody(uBoxBody);
 		Collider* pSphereCollider = scene.FindCollider(uSphereCollider);

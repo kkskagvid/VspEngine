@@ -7,47 +7,10 @@ using VspEngine.Rendering;
 
 namespace VspEngine
 {
-	/// <summary>
-	/// THE MANAGED SIDE OF THE ENGINE'S EXTERNAL CONFIGURATION.
-	///
-	/// THE RULE THIS CLASS EXISTS FOR: a business value or string lives in an
-	/// external YAML document next to the executable (Resource/engine.yaml,
-	/// Resource/ui.yaml, Resource/editor.yaml, Resource/profiler.yaml, ...), NOT in
-	/// managed code - and every managed module reads it through THIS one facade.
-	///
-	/// THE DOCUMENTS ARE THE REPOSITORY'S YAML SUBSET (docs/Yaml-Configuration.md);
-	/// the native Core/Config loader parses them and this facade asks it for dotted
-	/// keys, so a managed module never parses a configuration file itself.
-	///
-	/// THE MANAGED LAYER IS COUPLED TO THE SCRIPT BACKEND'S C ABI AND TO NOTHING
-	/// ELSE IN C++. Engine.Managed is the ONE assembly that declares any
-	/// DllImport; every declaration in it - the ones below included - binds to
-	/// the intermediate C ABI the SCRIPT BACKEND owns (Runtime/ScriptBackend),
-	/// which Runtime/ScriptBackend implements and Engine.Native.dll exports. No managed
-	/// assembly sees a C++ type, a C++ header or a second native library, so the
-	/// two sides can change independently as long as that ABI holds.
-	///
-	/// The declarations below are the CONFIGURATION part of that ABI: the native
-	/// side already parses and caches the documents (Core/Config) and exports
-	/// them through Interop/ConfigExport.cpp. ui.yaml, editor.yaml and
-	/// profiler.yaml are reached through this same facade.
-	///
-	/// SEMANTICS, and they are the native ones: a key is a DOTTED PATH into a
-	/// loaded document ("window.width", "physics.gravity[1]"), file names address a
-	/// document by name ("ui.yaml"), and a key that is missing returns the empty
-	/// string / zero and is already reported once by Core/Config. There is no
-	/// silent built-in fallback: a managed module asks for the key it needs, and a
-	/// shipped document is what makes the run well-defined.
-	///
-	/// A module's document is loaded on first use, once (the host loads
-	/// engine.yaml itself; loading it again here is harmless and keeps the facade
-	/// uniform). ui.yaml, editor.yaml and profiler.yaml are the managed modules'
-	/// own documents and are staged into the run's Resource directory by the
-	/// build.
-	/// </summary>
+	/// <summary>Typed access to staged project YAML files under Config.</summary>
 	public static class EngineConfiguration
 	{
-		/// <summary>The engine's document: loaded and validated by the host before any managed code runs.</summary>
+		/// <summary>The engine's document: loaded on demand.</summary>
 		public const string EngineFileName = "engine.yaml";
 
 		/// <summary>The UI wrapper's document.</summary>
@@ -70,7 +33,7 @@ namespace VspEngine
 
 		// The documents this process already tried to load. A load is attempted
 		// once per name; a failed one is not retried on every getter call.
-		private static readonly HashSet<string> attemptedFiles = new HashSet<string>(StringComparer.Ordinal);
+		private static readonly HashSet<string> loadedFiles = new HashSet<string>(StringComparer.Ordinal);
 
 		// The buffer VspConfig_GetString copies into. The facade is used from the
 		// single managed thread (the engine's frame thread), so one buffer is
@@ -113,7 +76,8 @@ namespace VspEngine
 		private static extern int VspConfig_GetDirectory([Out] byte[] outUtf8, int capacity);
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
-		private static extern int VspConfig_LoadFile([MarshalAs(UnmanagedType.LPUTF8Str)] string fileName);
+		private static extern int VspConfig_LoadFile([MarshalAs(UnmanagedType.LPUTF8Str)] string fileName,
+			[MarshalAs(UnmanagedType.LPUTF8Str)] string directory);
 
 		/// <summary>
 		/// Loads one configuration document into the native cache, once. Returns
@@ -124,13 +88,14 @@ namespace VspEngine
 		/// </summary>
 		public static bool Prepare(string fileName)
 		{
-			if (string.IsNullOrEmpty(fileName) || attemptedFiles.Contains(fileName))
+			if (loadedFiles.Contains(fileName))
 			{
 				return true;
 			}
 
-			attemptedFiles.Add(fileName);
-			return VspConfig_LoadFile(fileName) != 0;
+			if (string.IsNullOrEmpty(fileName) || VspConfig_LoadFile(fileName, System.IO.Path.Combine(AppContext.BaseDirectory, "Config")) == 0) return false;
+			loadedFiles.Add(fileName);
+			return true;
 		}
 
 		/// <summary>True when the loaded documents name the key.</summary>
@@ -252,7 +217,7 @@ namespace VspEngine
 				VspConfig_GetFloat(fileName, key + "[3]"));
 		}
 
-		/// <summary>The directory the configuration documents are read from (the run's Resource directory).</summary>
+		/// <summary>The directory the configuration documents are read from (the run's Config directory).</summary>
 		public static string GetDirectory()
 		{
 			int byteCount = VspConfig_GetDirectory(stringBuffer, stringBuffer.Length);
@@ -262,13 +227,7 @@ namespace VspEngine
 		/// <summary>Loads a module's document before its first key is read.</summary>
 		private static void EnsureLoaded(string fileName)
 		{
-			if (string.IsNullOrEmpty(fileName) || attemptedFiles.Contains(fileName))
-			{
-				return;
-			}
-
-			attemptedFiles.Add(fileName);
-			VspConfig_LoadFile(fileName);
+			if (!Prepare(fileName)) throw new System.IO.InvalidDataException("Could not load Config/" + fileName);
 		}
 	}
 }

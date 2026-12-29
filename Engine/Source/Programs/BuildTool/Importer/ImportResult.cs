@@ -26,13 +26,13 @@ namespace BuildTool
 		/// <summary>The run only reported what it would do.</summary>
 		public bool DryRun { get; internal set; }
 
-		/// <summary>Source files that received a new .meta.</summary>
+		/// <summary>Source files that received a new package.</summary>
 		public int Created { get; internal set; }
 
-		/// <summary>Source files whose existing .meta was repaired or migrated from a legacy .vmeta.</summary>
+		/// <summary>Source files whose package changed.</summary>
 		public int Updated { get; internal set; }
 
-		/// <summary>Source files whose .meta was already usable and was left untouched.</summary>
+		/// <summary>Source files whose package was identical and was left untouched.</summary>
 		public int Unchanged { get; internal set; }
 
 		/// <summary>Sidecars whose source file no longer exists (reported, never deleted).</summary>

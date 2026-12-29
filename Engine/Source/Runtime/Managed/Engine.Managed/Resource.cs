@@ -18,9 +18,6 @@ namespace VspEngine
 	/// </summary>
 	public static class Resource
 	{
-		private const int ReportBufferByteCount = 4096;
-		private const int LoadBufferByteCount = 8192;
-
 		/// <summary>
 		/// The directory a relative resource name resolves against. Empty (the
 		/// default) means every name is already a path.
@@ -46,15 +43,12 @@ namespace VspEngine
 		public static bool CreateDirectory(string resourceName) =>
 			ResourceImpl.VspResource_CreateDirectory(resourceName) != 0;
 
-		/// <summary>
-		/// Reads a resource as text. False when it cannot be read, or when its text
-		/// does not fit the facade's buffer - the native side logs which, and a
-		/// caller that needs to tell them apart asks <see cref="Exists"/> and
-		/// <see cref="GetByteSize"/> first.
-		/// </summary>
+		/// <summary>Reads UTF-8 text or a single Text entry in a UAssets package.</summary>
 		public static bool TryLoadText(string resourceName, out string text)
 		{
-			byte[] buffer = new byte[LoadBufferByteCount];
+			ulong size = GetByteSize(resourceName);
+			if (size >= (ulong)Array.MaxLength) { text = string.Empty; return false; }
+			byte[] buffer = new byte[(int)size + 1];
 			int byteCount = ResourceImpl.VspResource_LoadText(resourceName, buffer, buffer.Length);
 			if (byteCount < 0)
 			{

@@ -96,10 +96,10 @@ namespace VspTests
 			// 1 - the table's self-description is the one BridgeFunctions.h validates.
 			//     A header of two slots (version + function count) in front of the
 			//     function slots is what both sides compile against.
-			Check(NativeBridge.BridgeProtocolVersion == 2,
-				"the managed bridge speaks protocol version 2");
-			Check(NativeBridge.BridgeFunctionSlotCount == 13,
-				"the managed bridge fills 13 function slots (12 lifecycle/render slots + AppExit)");
+			Check(NativeBridge.BridgeProtocolVersion == 3,
+				"the managed bridge speaks protocol version 3");
+			Check(NativeBridge.BridgeFunctionSlotCount == 12,
+				"the managed bridge fills 12 function slots including explicit module startup");
 			Check(NativeBridge.BridgeTableSlotCount == NativeBridge.BridgeFunctionSlotCount + 2,
 				"the bridge table is a two-slot header followed by the function slots");
 

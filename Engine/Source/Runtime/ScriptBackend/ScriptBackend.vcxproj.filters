@@ -117,9 +117,6 @@
     <ClInclude Include="Public\ScriptBackend\InteropExport.h">
       <Filter>Public\ScriptBackend</Filter>
     </ClInclude>
-    <ClInclude Include="Public\ScriptBackend\ManagedScript.h">
-      <Filter>Public\ScriptBackend</Filter>
-    </ClInclude>
     <ClInclude Include="Public\ScriptBackend\ScriptBackend.h">
       <Filter>Public\ScriptBackend</Filter>
     </ClInclude>

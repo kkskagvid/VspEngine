@@ -101,7 +101,64 @@ namespace VspEngine
 			}
 		}
 
-		/// <summary>Releases the native object, its transform and its components.</summary>
+		/// <summary>The object's mesh renderer, if present.</summary>
+		public MeshRenderer? Renderer
+		{
+			get
+			{
+				uint handle = SceneImpl.VspGameObject_FindComponent(NativeHandle, 3, 0);
+				return handle == 0 ? null : new MeshRenderer(handle);
+			}
+		}
+
+		/// <summary>The attached light, including lights on inactive objects.</summary>
+		public DirectionalLight? DirectionalLight
+		{
+			get
+			{
+				uint handle = SceneImpl.VspGameObject_FindComponent(NativeHandle, 4, 0);
+				return handle == 0 ? null : new DirectionalLight(handle);
+			}
+		}
+
+		public bool AttachScript(string typeName, bool enabled = true)
+		{
+			if (string.IsNullOrWhiteSpace(typeName) || typeName.Contains('\0')) return false;
+			uint handle = SceneImpl.VspGameObject_AttachScript(NativeHandle, typeName);
+			if (handle == 0) return false;
+			SceneImpl.VspComponent_SetEnabled(handle, enabled ? 1 : 0);
+			return true;
+		}
+
+		/// <summary>Removes one script in the order shown in the scene record.</summary>
+		public bool DetachScript(uint index) => SceneImpl.VspGameObject_DetachScript(NativeHandle, index) != 0;
+
+		public bool SetAttachedScriptEnabled(uint index, bool enabled)
+		{
+			uint handle = SceneImpl.VspGameObject_FindComponent(NativeHandle, 1, index);
+			if (handle == 0) return false;
+			SceneImpl.VspComponent_SetEnabled(handle, enabled ? 1 : 0);
+			return true;
+		}
+
+		internal void CaptureScripts(SceneObjectRecord record)
+		{
+			for (uint i = 0; ; ++i)
+			{
+				uint handle = SceneImpl.VspGameObject_FindComponent(NativeHandle, 1, i);
+				if (handle == 0) return;
+				int length = SceneImpl.VspComponent_GetScriptType(handle, null, 0);
+				byte[] name = new byte[length + 1];
+				SceneImpl.VspComponent_GetScriptType(handle, name, name.Length);
+				record.Components.Add(new SceneComponentRecord
+				{
+					ComponentType = SceneComponentRecord.ScriptType,
+					ScriptTypeName = System.Text.Encoding.UTF8.GetString(name, 0, length),
+					Enabled = SceneImpl.VspComponent_IsEnabled(handle) != 0
+				});
+			}
+		}
+
 		public void Destroy()
 		{
 			SceneImpl.VspGameObject_Destroy(NativeHandle);

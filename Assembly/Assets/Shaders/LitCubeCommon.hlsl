@@ -27,11 +27,7 @@
 // and a block is opened with it before it is used.
 // ---------------------------------------------------------------------------
 
-// One vertex of the demo mesh: position, normal and vertex colour, each named by
-// its semantic. They line up with Assembly.Rendering.DemoVertex, field for field
-// - a shader declares exactly the attributes it reads, because an attribute the
-// vertex stage never consumes is a pipeline/shader mismatch the validation
-// layer reports.
+// Vertex attributes consumed by the shader.
 struct LitCubeVertexInput
 {
     float3 Position : POSITION;
@@ -65,11 +61,7 @@ struct LitCubeFragmentInput
 // this Pass declares besides the camera - so the engine puts it on its per-draw
 // binding and binds it with the offset of THIS draw.
 //
-// The block is NATURALLY ALIGNED - a float4x4 is 64 bytes and a float4 is 16, so
-// a member sits at the sum of the sizes before it and no offset is written - and
-// that layout is byte-identical to the managed Assembly.Rendering.LitCubeDrawConstants
-// struct, so the pipeline writes it straight into the draw's block:
-//
+// Per-draw layout in bytes
 //     WorldMatrix      0    (64 bytes)
 //     AmbientColor    64    (rgb = ambient fill, a = unused)
 //                     80 bytes in total

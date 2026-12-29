@@ -1,0 +1,9 @@
+render:
+  clearColor:
+    - 0.06
+    - 0.06
+    - 0.1
+    - 1
+  shadowDistance: 0
+scripting:
+  exceptionPolicy: log

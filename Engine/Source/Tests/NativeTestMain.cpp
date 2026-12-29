@@ -60,7 +60,8 @@ int main()
 	}
 #endif
 
-	Vsp::PhysicsSystem::Get().SetSolverIterationCount(8);
+	Vsp::PhysicsSystem::Get().Configure({0, -9.81f, 0, 8, 8, 16384, 4096, 1,
+		0.05f, 1.0f/60, 0.5f, 0.0001f, 0.05f, 0.5f, 0.08f, 2, 0.25f, 1e-6f});
 
 	RunOne("Resource", Vsp::RunResourceSelfTest, nFailedCheckCount);
 	RunOne("ShaderBindings", Vsp::RunShaderBindingsSelfTest, nFailedCheckCount);

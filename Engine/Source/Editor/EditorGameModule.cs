@@ -47,12 +47,8 @@ namespace VspEditor
 				return;
 			}
 
-			// THE SCENE THE WINDOWS SHOW. A project whose scene is EMPTY has nothing for
-			// an editor to look at, and an editor window that shows nothing is not a
-			// working editor. The host therefore gives an empty scene a camera, a light
-			// and a mesh - and only an empty one: a scene with content is the project's,
-			// and changing it would be the editor editing without being asked.
-			SeedEmptyScene();
+			// A saved scene may intentionally contain zero objects.
+			if (!EditorApplication.DefaultSceneExists) SeedEmptyScene();
 
 			Debug.Log("Editor: running as the APPLICATION (the game assembly is Editor.dll): there is "
 				+ "no game above it, so the editor's own windows are the whole interface.");

@@ -10,14 +10,7 @@
 
 namespace Vsp
 {
-	Collider::Collider()
-	{
-		m_eShape = ColliderShape::Box;
-		m_BoxHalfExtents = Vector3(0.5f, 0.5f, 0.5f);
-		m_fSphereRadius = 0.5f;
-		m_fRestitution = 0.0f;
-		m_fFriction = 0.5f;
-	}
+	Collider::Collider() = default;
 
 	static constexpr const char* kLogTag = "Collider";
 

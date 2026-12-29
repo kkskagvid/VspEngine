@@ -6,9 +6,9 @@ namespace VspEngine.Assets
 {
 	/// <summary>
 	/// ONE ASSET THE BROWSER FOUND: the file, where it sits under the asset
-	/// directory, what type it is and - when it has one - the GUID of its .meta.
+	/// directory, what type it is and - when it has one - the GUID of its .uassets package.
 	///
-	/// <see cref="MetadataProblem"/> is the point: an asset whose .meta is missing
+	/// <see cref="MetadataProblem"/> is the point: an asset whose .uassets is missing
 	/// or malformed is still LISTED, with the reason, instead of taking the whole
 	/// listing down. A browser that hid a broken asset would be lying about what
 	/// the project holds.
@@ -27,7 +27,7 @@ namespace VspEngine.Assets
 		/// <summary>File name without any directory.</summary>
 		public string FileName { get; set; } = string.Empty;
 
-		/// <summary>Whether a .meta sidecar (or a legacy .vmeta) was found and read.</summary>
+		/// <summary>Whether a .uassets package was found and read.</summary>
 		public bool HasMetadata { get; set; }
 
 		/// <summary>The type the metadata names, or one derived from the extension.</summary>
@@ -39,31 +39,13 @@ namespace VspEngine.Assets
 		/// <summary>Why the metadata could not be used; empty when there is none.</summary>
 		public string MetadataProblem { get; set; } = string.Empty;
 
-		/// <summary>
-		/// Where the CANONICAL metadata sidecar lives (whether or not it exists);
-		/// a project written before the rename may still carry a legacy one, which
-		/// <see cref="AssetMetaDataFile.GetSidecarPath"/> finds.
-		/// </summary>
-		public string MetadataPath => Path.ChangeExtension(FilePath, AssetMetaDataFile.FileExtension);
+		public string MetadataPath => AssetMetaDataFile.GetSidecarPath(FilePath);
 
 		public override string ToString() =>
 			HasMetadata ? FileName + " (" + AssetType + ")" : FileName + " (" + AssetType + ", no metadata)";
 	}
 
-	/// <summary>
-	/// THE PROJECT'S ASSETS, AS A LIST.
-	///
-	/// It walks the asset directory the project configuration names, treats every file that is
-	/// not itself a sidecar as an asset, and reads each asset's .meta SIDECAR
-	/// (&lt;file&gt;.meta, falling back to the legacy &lt;file&gt;.vmeta) when there
-	/// is one. A missing sidecar is reported as "no metadata"; a malformed one is
-	/// reported with its reason; neither stops the listing. The walk is done on
-	/// demand rather than cached, so a file that was just created shows up without
-	/// a refresh.
-	///
-	/// Nothing throws: a directory failure comes back as an empty list with the
-	/// reason logged and returned.
-	/// </summary>
+	/// <summary>Lists source files together with metadata from their imported packages.</summary>
 	public static class AssetDatabase
 	{
 		/// <summary>Walks an asset directory and reads every asset's metadata sidecar.</summary>
@@ -99,15 +81,6 @@ namespace VspEngine.Assets
 					{
 						continue;
 					}
-					if (string.Equals(extension, AssetMetaDataFile.FileExtension, StringComparison.OrdinalIgnoreCase) ||
-						string.Equals(extension, AssetMetaDataFile.LegacyFileExtension, StringComparison.OrdinalIgnoreCase))
-					{
-						// A sidecar is metadata about an asset, not an asset - under
-						// either name, or a project that predates the rename would list
-						// its metadata as content.
-						continue;
-					}
-
 					AssetEntry entry = new AssetEntry
 					{
 						FilePath = filePath,
@@ -116,8 +89,6 @@ namespace VspEngine.Assets
 						Folder = DescribeFolder(Path.GetDirectoryName(relativePath)),
 					};
 
-					// The canonical .meta wins; a legacy .vmeta is read when there is
-					// no canonical one, so an unmigrated project still browses.
 					string metadataPath = AssetMetaDataFile.GetSidecarPath(filePath);
 					if (File.Exists(metadataPath))
 					{
@@ -206,63 +177,20 @@ namespace VspEngine.Assets
 		}
 
 		/// <summary>The type an asset without metadata is treated as, from its extension.</summary>
-		private static string TypeFromExtension(string extension)
+		private static string TypeFromExtension(string extension) => extension.ToLowerInvariant() switch
 		{
-			if (string.Equals(extension, ".uassets", StringComparison.OrdinalIgnoreCase))
-			{
-				return "UAssets";
-			}
-			if (string.Equals(extension, AssetDocumentFile.FileExtension, StringComparison.OrdinalIgnoreCase))
-			{
-				return "Assets";
-			}
-			// The project's authored configuration is YAML now; a configuration document is
-			// an asset of the "Configuration" kind, not a bare "yaml" extension. The JSON
-			// kind stays for documents that are genuinely data in the JSON format.
-			if (string.Equals(extension, ".yaml", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(extension, ".yml", StringComparison.OrdinalIgnoreCase))
-			{
-				return "Configuration";
-			}
-			if (string.Equals(extension, ".json", StringComparison.OrdinalIgnoreCase))
-			{
-				return "Json";
-			}
-			if (string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(extension, ".jpg", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(extension, ".dds", StringComparison.OrdinalIgnoreCase))
-			{
-				return "Texture";
-			}
-			if (string.Equals(extension, ".vsf", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(extension, ".hlsl", StringComparison.OrdinalIgnoreCase))
-			{
-				return "Shader";
-			}
-			if (string.Equals(extension, SceneAssetCodec.FileExtension, StringComparison.OrdinalIgnoreCase))
-			{
-				// A scene may be named .sceneasset (what a person calls a scene) or
-				// .assets (the container it is written as); both ARE scenes.
-				return "Scene";
-			}
-			if (string.Equals(extension, ".wav", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(extension, ".mp3", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(extension, ".ogg", StringComparison.OrdinalIgnoreCase))
-			{
-				return "Audio";
-			}
-			if (string.Equals(extension, ".cs", StringComparison.OrdinalIgnoreCase))
-			{
-				return "Script";
-			}
-			if (string.Equals(extension, ".obj", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(extension, ".fbx", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(extension, ".gltf", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(extension, ".glb", StringComparison.OrdinalIgnoreCase))
-			{
-				return "Model";
-			}
-			return extension.Length > 1 ? extension.Substring(1) : "Unknown";
-		}
+			".assets" => "Assets",
+			".yaml" or ".yml" => "Configuration",
+			".json" => "Json",
+			".png" or ".jpg" or ".jpeg" or ".bmp" or ".tga" or ".dds" or ".hdr" or ".psd" => "Texture",
+			".vsf" or ".hlsl" or ".hlsli" or ".fx" => "Shader",
+			".sceneasset" => "Scene",
+			".wav" or ".mp3" or ".ogg" or ".flac" => "Audio",
+			".mp4" or ".mov" or ".webm" or ".avi" => "Video",
+			".txt" => "Text",
+			".cs" => "Script",
+			".obj" or ".fbx" or ".gltf" or ".glb" or ".dae" or ".blend" => "Mesh",
+			_ => extension.Length > 1 ? extension.Substring(1) : "Unknown"
+		};
 	}
 }

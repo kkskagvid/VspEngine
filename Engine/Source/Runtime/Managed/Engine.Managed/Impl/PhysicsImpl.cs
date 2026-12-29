@@ -22,7 +22,10 @@ namespace VspEngine
 		/// </summary>
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
-		internal static extern uint VspRigidbody_Create(uint gameObjectHandle);
+		internal static extern void VspPhysics_Configure(in PhysicsSettings.World settings);
+
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern uint VspRigidbody_Create(uint gameObjectHandle, in PhysicsSettings.Body settings);
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspRigidbody_Destroy(uint rigidbodyHandle);
@@ -106,7 +109,7 @@ namespace VspEngine
 		internal static extern void VspRigidbody_Sleep(uint rigidbodyHandle);
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
-		internal static extern uint VspCollider_Create(uint gameObjectHandle);
+		internal static extern uint VspCollider_Create(uint gameObjectHandle, in PhysicsSettings.Collider settings);
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspCollider_Destroy(uint colliderHandle);
@@ -134,6 +137,10 @@ namespace VspEngine
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern int VspCollider_SetMesh(uint colliderHandle, [In] float[] localPositionsXyz, uint vertexCount, [In] uint[] localIndices, uint indexCount);
+
+		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+		internal static extern int VspCollider_CopyMesh(uint handle, [Out] System.Numerics.Vector3[] vertices,
+			uint vertexCount, [Out] uint[] indices, uint indexCount);
 
 		[DllImport(NativeLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
 		internal static extern uint VspCollider_GetMeshVertexCount(uint colliderHandle);

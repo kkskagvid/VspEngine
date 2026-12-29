@@ -90,6 +90,12 @@ CSHARP_EXPORT void VspShaderLibrary_SetShaderDirectory(const char* pDirectoryUtf
 	library.SetShaderDirectory(Vsp::String(pDirectoryUtf8));
 }
 
+CSHARP_EXPORT int32 VspShaderAsset_GetFileName(uint32 shader, char* buffer, int32 capacity)
+{
+	const auto name = Vsp::ShaderLibrary::Get().GetFileName(shader);
+	return CopyTextToBuffer(name.GetData(), buffer, capacity);
+}
+
 CSHARP_EXPORT int32 VspShaderAsset_GetShaderName(uint32 uShaderHandle, char* pBufferUtf8, int32 nCapacityBytes)
 {
 	const Vsp::Shader* pShader = Vsp::Scene::Get().FindShader(uShaderHandle);

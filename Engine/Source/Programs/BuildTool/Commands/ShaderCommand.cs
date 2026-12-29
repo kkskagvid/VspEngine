@@ -8,6 +8,16 @@ internal sealed class ShaderCommand(IShaderCompiler compiler, IShaderValidator v
 	public void Execute(BuildContext context)
 	{
 		string source = context.ShaderSource;
+		// A single source is useful for variant verification and compiler diagnostics.
+		if (File.Exists(source))
+		{
+			if (!context.Options.DryRun)
+			{
+				Directory.CreateDirectory(context.RunDirectory);
+				compiler.Compile(context with { ShaderSource = Path.GetDirectoryName(source)! }, source, context.RunDirectory);
+			}
+			return;
+		}
 		string output = Path.Combine(context.RunDirectory, "Shaders");
 		string[] files = ShaderDiscovery.FindSources(source);
 		if (context.Options.Verbose || context.Options.DryRun)

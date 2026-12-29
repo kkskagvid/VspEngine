@@ -1,3 +1,4 @@
+using VspEngine;
 using VspEngine.Rendering;
 using VspEngine.UI;
 
@@ -5,6 +6,9 @@ namespace VspEditor
 {
 	internal static class EditorColors
 	{
+		private static float Dimension(string key) =>
+			System.Math.Max(1, EngineConfiguration.GetFloat(EngineConfiguration.EditorFileName, "layout." + key));
+
 		public static UiTheme CreateTheme() => new UiTheme
 		{
 			CanvasColor = WindowBackground, PanelColor = PanelBackground, SurfaceColor = InputBackground,
@@ -29,22 +33,22 @@ namespace VspEditor
 		public static readonly Color Hover = FromRgb(0x303641);
 
 		/// <summary>Height of the menu bar across the top of the editor.</summary>
-		public static readonly float MenuBarHeight = 28f;
+		public static readonly float MenuBarHeight = Dimension("menuBarHeight");
 
 		/// <summary>Height of the toolbar under the menu bar.</summary>
-		public static readonly float ToolbarHeight = 42f;
+		public static readonly float ToolbarHeight = Dimension("toolbarHeight");
 
 		/// <summary>Height of the status bar across the bottom.</summary>
-		public static readonly float StatusBarHeight = 24f;
+		public static readonly float StatusBarHeight = Dimension("statusBarHeight");
 
 		/// <summary>Height of one row of a list.</summary>
-		public static readonly float RowHeight = 24f;
+		public static readonly float RowHeight = Dimension("rowHeight");
 
 		/// <summary>Gap between two windows, and between the chrome and them.</summary>
-		public static readonly float PanelGap = 5f;
+		public static readonly float PanelGap = Dimension("panelGap");
 
 		/// <summary>Width a field's name takes before its value starts.</summary>
-		public static readonly float FieldNameWidth = 110f;
+		public static readonly float FieldNameWidth = Dimension("fieldNameWidth");
 
 		// One mark colour per icon, in EditorIcon order.
 		private static readonly Color[] s_vIconColors =

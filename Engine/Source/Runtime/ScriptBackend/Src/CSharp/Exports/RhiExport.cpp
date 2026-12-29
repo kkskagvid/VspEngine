@@ -202,13 +202,15 @@ CSHARP_EXPORT void VspRhi_SetFrameLightColor(float fColorRed, float fColorGreen,
 }
 
 // A tool can look around the world without creating or modifying a scene object.
-CSHARP_EXPORT void VspRhi_SetFrameView(float fEyeX, float fEyeY, float fEyeZ, float fTargetX,
-	float fTargetY, float fTargetZ, float fAspect)
+CSHARP_EXPORT void VspRhi_SetFrameViewDirection(float fEyeX, float fEyeY, float fEyeZ, float fForwardX,
+	float fForwardY, float fForwardZ, float fAspect, float fFieldOfViewRadians, float fOrthographicSize)
 {
 	const Vsp::Vector3 vEye(fEyeX, fEyeY, fEyeZ);
-	const Vsp::Vector3 vTarget(fTargetX, fTargetY, fTargetZ);
-	const Vsp::Matrix4x4 mView = Vsp::Matrix4x4::LookAt(vEye, vTarget, Vsp::Vector3(0.0f, 1.0f, 0.0f));
-	const Vsp::Matrix4x4 mProjection = Vsp::Matrix4x4::Perspective(0.872664626f, fAspect, 0.01f, 10000.0f);
+	const Vsp::Vector3 vForward(fForwardX, fForwardY, fForwardZ);
+	const Vsp::Matrix4x4 mView = Vsp::Matrix4x4::LookTo(vEye, vForward, Vsp::Vector3(0.0f, 1.0f, 0.0f));
+	const Vsp::Matrix4x4 mProjection = fOrthographicSize > 0.0f
+		? Vsp::Matrix4x4::Orthographic(fOrthographicSize, fAspect, 0.01f, 10000.0f)
+		: Vsp::Matrix4x4::Perspective(fFieldOfViewRadians, fAspect, 0.01f, 10000.0f);
 	const Vsp::Matrix4x4 mViewProjection = mProjection * mView;
 	const Vsp::Matrix4x4 mCameraToWorld = mView.GetInverse();
 	Vsp::RhiFrameCamera pCamera;
@@ -223,6 +225,19 @@ CSHARP_EXPORT void VspRhi_SetFrameView(float fEyeX, float fEyeY, float fEyeZ, fl
 	pCamera.fFarClipPlane = 10000.0f;
 	pCamera.bIsSet = true;
 	Vsp::RenderCore::Get().SetFrameCamera(pCamera);
+}
+
+CSHARP_EXPORT void VspRhi_SetFrameViewProjection(float fEyeX, float fEyeY, float fEyeZ, float fTargetX,
+	float fTargetY, float fTargetZ, float fAspect, float fFieldOfViewRadians, float fOrthographicSize)
+{
+	VspRhi_SetFrameViewDirection(fEyeX, fEyeY, fEyeZ, fTargetX - fEyeX, fTargetY - fEyeY, fTargetZ - fEyeZ,
+		fAspect, fFieldOfViewRadians, fOrthographicSize);
+}
+
+CSHARP_EXPORT void VspRhi_SetFrameView(float fEyeX, float fEyeY, float fEyeZ, float fTargetX,
+	float fTargetY, float fTargetZ, float fAspect)
+{
+	VspRhi_SetFrameViewProjection(fEyeX, fEyeY, fEyeZ, fTargetX, fTargetY, fTargetZ, fAspect, 0.872664626f, 0.0f);
 }
 
 CSHARP_EXPORT void VspRhi_SetFrameCamera(uint32 uCameraHandle)

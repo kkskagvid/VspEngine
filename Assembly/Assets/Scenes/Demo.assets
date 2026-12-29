@@ -1,0 +1,102 @@
+assets:
+  version: 1
+  kind: Scene
+sections:
+  - name: scene
+    data:
+      version: 2
+      objectCount: 4
+records:
+  - type: GameObject
+    name: Main Camera
+    data:
+      localPosition:
+        y: 1.5
+        z: 6
+      localRotation:
+        x: -12
+      components:
+        - type: Camera
+          isMain: true
+          fieldOfView: 55
+          nearClipPlane: 0.1
+          farClipPlane: 200
+  - type: GameObject
+    name: Sun
+    data:
+      components:
+        - type: DirectionalLight
+          isMain: true
+          useTransformRotation: false
+          direction:
+            x: 0.45
+            y: -1
+            z: 0.35
+          intensity: 1.2
+  - type: GameObject
+    name: Player
+    data:
+      localPosition:
+        y: 1.2
+      localScale:
+        x: 0.005
+        y: 0.005
+        z: 0.005
+      components:
+        - type: MeshFilter
+          meshAsset: Resource/Models/Cube.fbx.uassets
+        - type: MeshRenderer
+          material:
+            shader: Surface3D
+            properties:
+              - name: _BaseColor
+                vector:
+                  x: 0.16
+                  y: 0.55
+                  z: 0.95
+                  w: 1
+              - name: _Roughness
+                float: 0.35
+        - type: BoxCollider
+          halfExtents:
+            x: 100
+            y: 100
+            z: 100
+          restitution: 0.4
+          friction: 0.35
+        - type: Rigidbody
+          mass: 1
+          angularDrag: 0
+        - type: Script
+          scriptType: Assembly.PlayerController
+  - type: GameObject
+    name: Ground
+    data:
+      localPosition:
+        y: -0.6
+      localScale:
+        x: 0.08
+        y: 0.001
+        z: 0.08
+      components:
+        - type: MeshFilter
+          meshAsset: Resource/Models/Cube.fbx.uassets
+        - type: MeshRenderer
+          material:
+            shader: Surface3D
+            properties:
+              - name: _BaseColor
+                vector:
+                  x: 0.3
+                  y: 0.33
+                  z: 0.38
+                  w: 1
+              - name: _Roughness
+                float: 0.92
+        - type: BoxCollider
+          halfExtents:
+            x: 100
+            y: 100
+            z: 100
+          friction: 0.5
+          restitution: 0

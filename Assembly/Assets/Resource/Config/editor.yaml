@@ -1,0 +1,15 @@
+text:
+  pixelSize: 15
+navigation:
+  radiansPerPixel: 0.006
+  zoomPerStep: 0.86
+  dollyPerPixel: 0.01
+  flySpeed: 4
+  fastMultiplier: 4
+layout:
+  menuBarHeight: 28
+  toolbarHeight: 42
+  statusBarHeight: 24
+  rowHeight: 24
+  panelGap: 5
+  fieldNameWidth: 110

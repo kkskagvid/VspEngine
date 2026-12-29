@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include <string>
 
 #include "Core/Core.h"
 #include "Core/String/String.h"
@@ -39,7 +40,11 @@ namespace Vsp
 		{
 			String Name;
 			UAssetsFileType Type = UAssetsFileType::Unknown;
+			AssetId Id{};
 			YamlValue Metadata;
+			std::string Descriptor;
+			std::vector<uint8> Data;
+			std::vector<UAssetsDependency> Dependencies;
 		};
 		// The directory a relative name resolves against. Empty (the default) means
 		// "the name is already a path", which is what a caller that resolved one
@@ -78,10 +83,8 @@ namespace Vsp
 		// the answer, and one that wants "only when new" reads it.
 		static bool CreateYamlDocument(const String& sResourceName);
 
-		// UAssets containers are the native resource format. SetRoot refreshes this
-		// collection so a run automatically sees every *.uassets below its root.
-		static bool LoadUAsset(const String& sResourceName, UAsset& outAsset);
-		static bool SaveUAsset(const String& sResourceName, UAssetsFileType Type, const YamlValue& Metadata);
+		// Root discovery retains the index only. Explicit loads include the decoded data.
+		static bool LoadUAssets(const String& name, std::vector<UAsset>& assets);
 		static void RefreshUAssets();
 		static const std::vector<UAsset>& GetUAssets();
 	};

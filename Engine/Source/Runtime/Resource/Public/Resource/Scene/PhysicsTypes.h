@@ -36,6 +36,17 @@ namespace Vsp
 		Mesh = 2,
 	};
 
+	struct BodySettings
+	{
+		float mass, minimumMass, gravityScale, linearDrag, angularDrag;
+		uint32 useGravity;
+	};
+
+	struct ColliderSettings
+	{
+		float halfX, halfY, halfZ, radius, restitution, friction;
+	};
+
 	// -------------------------------------------------------------------------
 	// PhysicsContact
 	// -------------------------------------------------------------------------
@@ -87,16 +98,4 @@ namespace Vsp
 
 		NativeObjectHandle uColliderHandle = k_nInvalidObjectHandle;
 	};
-
-	// -------------------------------------------------------------------------
-	// Limits
-	// -------------------------------------------------------------------------
-	// One step produces at most this many contacts; a simulation that reaches
-	// the limit reports it (GetStats) instead of growing without bound. 4096
-	// contacts is far more than the scenes this engine renders produce.
-	static constexpr uint32 k_nMaximumContactCount = 4096;
-
-	// Collision pairs are tested at most this many times per step, so a scene
-	// whose broadphase stops culling cannot stall a frame.
-	static constexpr uint32 k_nMaximumCollisionPairCount = 16384;
 }

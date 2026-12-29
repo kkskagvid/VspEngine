@@ -74,10 +74,8 @@ namespace VspEngine.Rendering
 		/// <summary>Degrees of arc one radian is worth; the angular size is authored in degrees.</summary>
 		private const float DegreesToRadians = 0.01745329251994329577f;
 
-		// What the shader draws with when a material says nothing. They are the
-		// engine's sky look, not code: Resource/render.managed.yaml ("skybox") owns
-		// them, and a material's own numbers still win (GetFloat's documented
-		// fallback is the value passed here).
+		// The default sky takes its initial values from the project. Explicit
+		// material edits remain authoritative after creation.
 		private static readonly float DefaultSunAngularSizeDegrees = EngineConfiguration.GetFloat(
 			EngineConfiguration.ManagedRenderFileName, "skybox.sunAngularSizeDegrees");
 		private static readonly float DefaultSunIntensity = EngineConfiguration.GetFloat(
@@ -139,6 +137,12 @@ namespace VspEngine.Rendering
 				ReportFailure("the engine's default sky material could not be created");
 				return null;
 			}
+
+			defaultMaterial.SetFloat(PropertyNames.SunAngularSize, DefaultSunAngularSizeDegrees);
+			defaultMaterial.SetFloat(PropertyNames.SunIntensity, DefaultSunIntensity);
+			defaultMaterial.SetFloat(PropertyNames.ZenithFalloff, DefaultZenithFalloff);
+			defaultMaterial.SetFloat(PropertyNames.GroundFalloff, DefaultGroundFalloff);
+			defaultMaterial.SetFloat(PropertyNames.SunGlowFalloff, DefaultSunGlowFalloff);
 
 			Debug.LogInfo("SkyboxRenderer: the engine's sky is ready (shader '" + shader.ShaderName
 				+ "', " + shader.VariantCount + " variant(s)); RenderSettings.Skybox replaces it.");

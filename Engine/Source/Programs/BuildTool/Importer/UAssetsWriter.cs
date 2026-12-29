@@ -1,67 +1,48 @@
-using System.Buffers.Binary;
-using System.Text;
 using Vsp.Shared;
+using VspEngine.Assets;
 
 namespace BuildTool;
 
 internal static class UAssetsWriter
 {
-	private static readonly byte[] Magic = Encoding.ASCII.GetBytes("UASSETS\0");
-	private static readonly byte[] Version = Encoding.ASCII.GetBytes("1.00.00\0");
-
-	public static bool TrySave(MetaDocument document, string filePath, string sourceFilePath, out string errorText)
+	public static UAsset Import(MetaDocument document, string source)
 	{
-		errorText = string.Empty;
-		string temporary = filePath + ".tmp-" + Guid.NewGuid().ToString("N");
-		try
+		Guid id = Guid.Parse(document.AssetGuid);
+		var settings = document.ImportSettings.ToDictionary(x => x.Key, x => x.Value);
+		var profile = ImporterCatalog.ForFile(source);
+		(ResourceType type, object descriptor, byte[] data) = profile.AssetType switch
 		{
-			YamlNode root = YamlNode.NewMapping();
-			root.Set("fileFormatVersion", YamlNode.NewScalar(document.FileFormatVersion.ToString()));
-			root.Set("guid", YamlNode.NewScalar(document.AssetGuid));
-			root.Set("type", YamlNode.NewScalar(document.AssetType));
-			root.Set("source", YamlNode.NewScalar(Path.GetFileName(sourceFilePath)));
-			YamlNode importer = YamlNode.NewMapping();
-			importer.Set("type", YamlNode.NewScalar(document.ImporterType));
-			importer.Set("serializedVersion", YamlNode.NewScalar(document.ImporterSerializedVersion.ToString()));
-			YamlNode settings = YamlNode.NewMapping();
-			foreach (KeyValuePair<string, string> setting in document.ImportSettings)
-				settings.Set(setting.Key, YamlNode.NewScalar(setting.Value));
-			importer.Set("settings", settings);
-			root.Set("Importer", importer);
-			YamlNode references = YamlNode.NewSequence();
-			foreach (string reference in document.References)
-				references.Add(YamlNode.NewScalar(reference));
-			root.Set("references", references);
-			byte[] payload = Encoding.UTF8.GetBytes(YamlWriter.ToYaml(root));
-			uint type = FileType(document.AssetType);
-			byte[] bytes = new byte[32 + payload.Length];
-			Magic.CopyTo(bytes, 0);
-			Version.CopyTo(bytes, 8);
-			BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(16, 4), type);
-			BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(20, 4), 32);
-			BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(24, 8), (ulong)payload.Length);
-			payload.CopyTo(bytes, 32);
-			string? directory = Path.GetDirectoryName(filePath);
-			if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-			File.WriteAllBytes(temporary, bytes);
-			File.Move(temporary, filePath, true);
-			return true;
-		}
-		catch (Exception exception)
-		{
-			errorText = "cannot write the UAssets file '" + filePath + "': " + exception.Message;
-			try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
-			return false;
-		}
+			"Mesh" => MeshImporter.Decode(source, settings),
+			"Texture" or "Audio" or "Video" => MediaImporter.Decode(source, profile.AssetType, settings),
+			_ => ReadDocument(source, document.AssetType, settings)
+		};
+		return UAsset.Create(id, type, MetaWriter.ToYaml(document), descriptor, data, document.References);
 	}
 
-	private static uint FileType(string assetType) => assetType.ToLowerInvariant() switch
+	public static UAsset Scene(MetaDocument meta, string text)
 	{
-		"model" => 1,
-		"texture" or "image" => 2,
-		"audio" => 3,
-		"video" => 4,
-		"scene" => 5,
-		_ => 6,
-	};
+		var (type, descriptor, bytes) = EncodeDocument(text, "Scene", new());
+		return UAsset.Create(Guid.Parse(meta.AssetGuid), type, MetaWriter.ToYaml(meta), descriptor, bytes, meta.References);
+	}
+
+	private static (ResourceType, object, byte[]) ReadDocument(string source, string kind, Dictionary<string, string> settings)
+		=> EncodeDocument(File.ReadAllText(source, UAssets.Utf8), kind, settings);
+
+	private static (ResourceType, object, byte[]) EncodeDocument(string text, string kind, Dictionary<string, string> settings)
+	{
+		if (kind == "Scene")
+		{
+			if (!YamlParser.TryParse(text, out var root, out string error) ||
+				root.GetMember("assets")?.GetMember("kind")?.Scalar != "Scene" ||
+				root.GetMember("assets")?.GetMember("version")?.Scalar != "1" ||
+				root.GetMember("records")?.IsSequence != true)
+				throw new InvalidDataException("Expected a scene document. " + error);
+			var scene = root.GetMember("sections")?.Items.Find(item => item.GetMember("name")?.Scalar == "scene");
+			if (scene?.GetMember("data")?.GetMember("version")?.Scalar is string version && version is not ("1" or "2"))
+				throw new InvalidDataException("Unsupported scene version " + version);
+			return (ResourceType.Scene, UAsset.SceneDescriptor, UAssets.Utf8.GetBytes(text));
+		}
+
+		return (ResourceType.Text, UAsset.TextDescriptor(text, settings), UAssets.Utf8.GetBytes(text));
+	}
 }

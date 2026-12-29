@@ -5,6 +5,7 @@
 #include "Resource/Scene/Rigidbody.h"
 #include "Resource/Scene/Scene.h"
 #include "Physics/Physics.h"
+#include "Physics/PhysicsSystem.h"
 #include "ScriptBackend/InteropExport.h"
 
 // -------------------------------------------------------------------------
@@ -23,11 +24,16 @@
 // failing.
 // -------------------------------------------------------------------------
 
+CSHARP_EXPORT void VspPhysics_Configure(const Vsp::WorldSettings* settings)
+{
+	if (settings) Vsp::PhysicsSystem::Get().Configure(*settings);
+}
+
 // -------- Rigidbody --------
 
-CSHARP_EXPORT uint32 VspRigidbody_Create(uint32 uGameObjectHandle)
+CSHARP_EXPORT uint32 VspRigidbody_Create(uint32 uGameObjectHandle, const Vsp::BodySettings* settings)
 {
-	return Vsp::Scene::Get().CreateRigidbody(uGameObjectHandle);
+	return settings ? Vsp::Scene::Get().CreateRigidbody(uGameObjectHandle, *settings) : 0;
 }
 
 CSHARP_EXPORT int32 VspRigidbody_Destroy(uint32 uRigidbodyHandle)
@@ -274,9 +280,9 @@ CSHARP_EXPORT uint32 VspScene_GetLiveRigidbodyCount()
 
 // -------- Collider --------
 
-CSHARP_EXPORT uint32 VspCollider_Create(uint32 uGameObjectHandle)
+CSHARP_EXPORT uint32 VspCollider_Create(uint32 uGameObjectHandle, const Vsp::ColliderSettings* settings)
 {
-	return Vsp::Scene::Get().CreateCollider(uGameObjectHandle);
+	return settings ? Vsp::Scene::Get().CreateCollider(uGameObjectHandle, *settings) : 0;
 }
 
 CSHARP_EXPORT int32 VspCollider_Destroy(uint32 uColliderHandle)
@@ -365,6 +371,22 @@ CSHARP_EXPORT int32 VspCollider_SetMesh(
 	}
 
 	return pCollider->SetMesh(pLocalPositionsXyz, uVertexCount, pLocalIndices, uIndexCount) ? 1 : 0;
+}
+
+CSHARP_EXPORT int32 VspCollider_CopyMesh(uint32 handle, float* vertices, uint32 vertexCount, uint32* indices, uint32 indexCount)
+{
+	const auto* collider = Vsp::Scene::Get().FindCollider(handle);
+	if (!collider || !vertices || !indices || vertexCount != collider->GetMeshVertexCount()
+		|| indexCount != collider->GetMeshIndices().GetSize()) return 0;
+	for (uint32 i = 0; i < vertexCount; ++i)
+	{
+		const auto& vertex = collider->GetMeshVertices()[i];
+		vertices[3*i] = vertex.fX;
+		vertices[3*i+1] = vertex.fY;
+		vertices[3*i+2] = vertex.fZ;
+	}
+	for (uint32 i = 0; i < indexCount; ++i) indices[i] = collider->GetMeshIndices()[i];
+	return 1;
 }
 
 CSHARP_EXPORT uint32 VspCollider_GetMeshVertexCount(uint32 uColliderHandle)

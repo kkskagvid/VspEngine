@@ -32,7 +32,7 @@ namespace VspEditor
 
 		/// <summary>
 		/// Creates a new asset: an .assets document of the given type plus the
-		/// .meta that gives it an identity.
+		/// .uassets package that gives it an identity.
 		/// </summary>
 		public static bool Create(string assetType, string fileName, out string errorText)
 		{
@@ -46,12 +46,17 @@ namespace VspEditor
 			}
 
 			string safeType = string.IsNullOrEmpty(assetType) ? "Unknown" : assetType;
-			string safeFileName = string.IsNullOrEmpty(fileName) ? safeType + AssetDocumentFile.FileExtension : fileName;
+			if (safeType is "Mesh" or "Audio" or "Texture" or "Video")
+			{
+				errorText = "Import a source file with BuildTool to create a " + safeType + " asset.";
+				return false;
+			}
+			string safeFileName = string.IsNullOrEmpty(fileName) ? safeType + (safeType == "Text" ? ".txt" : AssetDocumentFile.FileExtension) : fileName;
 
 			try
 			{
 				string assetPath = Path.Combine(assetDirectory, safeFileName);
-				if (File.Exists(assetPath))
+				if (File.Exists(assetPath) || File.Exists(AssetMetaDataFile.GetSidecarPath(assetPath)))
 				{
 					errorText = "the asset '" + assetPath + "' already exists";
 					Debug.LogError("Editor: " + errorText + ".");
@@ -72,6 +77,10 @@ namespace VspEditor
 					}
 					File.WriteAllText(assetPath, sceneDocumentText);
 				}
+				else if (safeType == "Text")
+				{
+					File.WriteAllText(assetPath, string.Empty);
+				}
 				else
 				{
 					AssetDocument document = new AssetDocument { Kind = safeType };
@@ -85,6 +94,8 @@ namespace VspEditor
 				metadata.ImporterType = "EditorCreated";
 				if (!AssetMetaDataFile.Save(assetPath + AssetMetaDataFile.FileExtension, metadata, out errorText))
 				{
+					// Only this transaction's new source needs rolling back.
+					File.Delete(assetPath);
 					return false;
 				}
 
@@ -120,20 +131,10 @@ namespace VspEditor
 					didDelete = true;
 				}
 
-				// The canonical sidecar and, if the project predates the .meta
-				// rename, the legacy one: an asset's identity never outlives it.
 				string metadataPath = assetFilePath + AssetMetaDataFile.FileExtension;
 				if (File.Exists(metadataPath))
 				{
 					File.Delete(metadataPath);
-					didDelete = true;
-				}
-
-				string legacyMetadataPath = assetFilePath + AssetMetaDataFile.LegacyFileExtension;
-				if (!string.Equals(legacyMetadataPath, metadataPath, StringComparison.OrdinalIgnoreCase) &&
-					File.Exists(legacyMetadataPath))
-				{
-					File.Delete(legacyMetadataPath);
 					didDelete = true;
 				}
 

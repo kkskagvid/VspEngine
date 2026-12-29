@@ -59,12 +59,6 @@
       <AdditionalOptions>/WHOLEARCHIVE:"$(VspLibDir)ScriptBackend.lib" %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
-  <!-- Stage everything a run reads from disk - configuration, resources, compiled shaders and
-       the game project content - next to the DLL. This is the ONE staging implementation, so
-       every build stages one tree. -->
-  <Target Name="StageRunDirectory" AfterTargets="Build">
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(VspRoot)Engine\Tools\Build\StageRuntime.ps1&quot; -RepositoryRoot &quot;$(VspRootPath)&quot; -RunDirectory &quot;$(VspRunPath)&quot; -Configuration &quot;$(Configuration)&quot;" />
-  </Target>
   <ItemGroup>
     <ClCompile Include="Src\DllMain.cpp" />
     <ClCompile Include="Src\FrameAutomation.cpp" />

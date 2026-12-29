@@ -224,6 +224,7 @@ namespace VspEngine.UI
 		{
 			s_pCapturedInput = UiInputState.Capture();
 			s_bHasCapturedInput = true;
+			if (VspEngine.Rendering.RenderPipelineManager.HasPreviewView) return true;
 			return RenderInterface(pCommands, iWidth, iHeight, true, false);
 		}
 

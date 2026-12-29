@@ -58,11 +58,11 @@ namespace Vsp
 		// SIGNATURE, MEANING OR INDEX, or a slot is added/removed: an old staged
 		// Engine.Managed.dll is then refused with one clear log instead of being
 		// called through a pointer that does not mean what this build thinks.
-		constexpr int32 kBridgeProtocolVersion = 2;
+		constexpr int32 kBridgeProtocolVersion = 3;
 
 		// The table envelope: two uintptr_t-wide header slots, then the functions.
 		constexpr size_t kBridgeHeaderSlotCount = 2;
-		constexpr size_t kBridgeFunctionSlotCount = 13;
+		constexpr size_t kBridgeFunctionSlotCount = 12;
 		constexpr size_t kBridgeTableSlotCount = kBridgeHeaderSlotCount + kBridgeFunctionSlotCount;
 
 		// Collects every entry point in one call, so there is exactly ONE loaded
@@ -88,12 +88,7 @@ namespace Vsp
 			uint32 uComponentHandle,
 			const char_t* pTypeNameUtf16);
 
-		using GetScriptTypeCountFn = int32 (CORECLR_DELEGATE_CALLTYPE*)();
-		using GetScriptTypeNameFn = void (CORECLR_DELEGATE_CALLTYPE*)(
-			int32 nTypeIndex,
-			char_t* pBufferUtf16,
-			int32 nBufferCapacityUnits);
-
+		using StartGameModuleFn = int32 (CORECLR_DELEGATE_CALLTYPE*)();
 		using CallOnInitFn = void (CORECLR_DELEGATE_CALLTYPE*)(void* pManagedHandle);
 		using CallOnStartFn = void (CORECLR_DELEGATE_CALLTYPE*)(void* pManagedHandle);
 		using CallOnUpdateFn = void (CORECLR_DELEGATE_CALLTYPE*)(void* pManagedHandle);
@@ -123,8 +118,7 @@ namespace Vsp
 		ManagedBridgeDetail::GetBridgeFunctionTableFn GetBridgeFunctionTable = nullptr;
 
 		ManagedBridgeDetail::CreateInstanceFn CreateInstance = nullptr;
-		ManagedBridgeDetail::GetScriptTypeCountFn GetScriptTypeCount = nullptr;
-		ManagedBridgeDetail::GetScriptTypeNameFn GetScriptTypeName = nullptr;
+		ManagedBridgeDetail::StartGameModuleFn StartGameModule = nullptr;
 		ManagedBridgeDetail::CallOnInitFn CallOnInit = nullptr;
 		ManagedBridgeDetail::CallOnStartFn CallOnStart = nullptr;
 		ManagedBridgeDetail::CallOnUpdateFn CallOnUpdate = nullptr;
@@ -141,7 +135,7 @@ namespace Vsp
 		bool IsComplete() const
 		{
 			return GetBridgeFunctionTable != nullptr && CreateInstance != nullptr &&
-				GetScriptTypeCount != nullptr && GetScriptTypeName != nullptr &&
+				StartGameModule != nullptr &&
 				CallOnInit != nullptr && CallOnStart != nullptr && CallOnUpdate != nullptr &&
 				DestroyInstance != nullptr && CallRenderFrame != nullptr &&
 				LoadAssembly != nullptr && ReleaseRenderPipeline != nullptr &&
@@ -168,18 +162,17 @@ namespace Vsp
 		inline constexpr BridgeFunctionSlotInfo kBridgeFunctionSlots[] =
 		{
 			{ "CreateInstance",      offsetof(BridgeFunctions, CreateInstance),      kBridgeHeaderSlotCount + 0 },
-			{ "GetScriptTypeCount",  offsetof(BridgeFunctions, GetScriptTypeCount),  kBridgeHeaderSlotCount + 1 },
-			{ "GetScriptTypeName",   offsetof(BridgeFunctions, GetScriptTypeName),   kBridgeHeaderSlotCount + 2 },
-			{ "CallOnInit",          offsetof(BridgeFunctions, CallOnInit),          kBridgeHeaderSlotCount + 3 },
-			{ "CallOnStart",         offsetof(BridgeFunctions, CallOnStart),         kBridgeHeaderSlotCount + 4 },
-			{ "CallOnUpdate",        offsetof(BridgeFunctions, CallOnUpdate),        kBridgeHeaderSlotCount + 5 },
-			{ "DestroyInstance",     offsetof(BridgeFunctions, DestroyInstance),     kBridgeHeaderSlotCount + 6 },
-			{ "CallRenderFrame",     offsetof(BridgeFunctions, CallRenderFrame),     kBridgeHeaderSlotCount + 7 },
-			{ "LoadAssembly",        offsetof(BridgeFunctions, LoadAssembly),        kBridgeHeaderSlotCount + 8 },
-			{ "ReleaseRenderPipeline", offsetof(BridgeFunctions, ReleaseRenderPipeline), kBridgeHeaderSlotCount + 9 },
-			{ "CallOnLateUpdate",    offsetof(BridgeFunctions, CallOnLateUpdate),    kBridgeHeaderSlotCount + 10 },
-			{ "CallOnPhysicsUpdate", offsetof(BridgeFunctions, CallOnPhysicsUpdate), kBridgeHeaderSlotCount + 11 },
-			{ "NotifyAppExit",       offsetof(BridgeFunctions, NotifyAppExit),       kBridgeHeaderSlotCount + 12 },
+			{ "StartGameModule",  offsetof(BridgeFunctions, StartGameModule),  kBridgeHeaderSlotCount + 1 },
+			{ "CallOnInit",          offsetof(BridgeFunctions, CallOnInit),          kBridgeHeaderSlotCount + 2 },
+			{ "CallOnStart",         offsetof(BridgeFunctions, CallOnStart),         kBridgeHeaderSlotCount + 3 },
+			{ "CallOnUpdate",        offsetof(BridgeFunctions, CallOnUpdate),        kBridgeHeaderSlotCount + 4 },
+			{ "DestroyInstance",     offsetof(BridgeFunctions, DestroyInstance),     kBridgeHeaderSlotCount + 5 },
+			{ "CallRenderFrame",     offsetof(BridgeFunctions, CallRenderFrame),     kBridgeHeaderSlotCount + 6 },
+			{ "LoadAssembly",        offsetof(BridgeFunctions, LoadAssembly),        kBridgeHeaderSlotCount + 7 },
+			{ "ReleaseRenderPipeline", offsetof(BridgeFunctions, ReleaseRenderPipeline), kBridgeHeaderSlotCount + 8 },
+			{ "CallOnLateUpdate",    offsetof(BridgeFunctions, CallOnLateUpdate),    kBridgeHeaderSlotCount + 9 },
+			{ "CallOnPhysicsUpdate", offsetof(BridgeFunctions, CallOnPhysicsUpdate), kBridgeHeaderSlotCount + 10 },
+			{ "NotifyAppExit",       offsetof(BridgeFunctions, NotifyAppExit),       kBridgeHeaderSlotCount + 11 },
 		};
 
 		constexpr size_t kBridgeFunctionSlotInfoCount =

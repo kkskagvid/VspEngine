@@ -3,33 +3,45 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
+using VspEngine.Assets;
+
 namespace VspEngine.Rendering;
 
 internal sealed class SceneMeshes : IDisposable
 {
-	internal const int VertexStride = 24;
+	internal const int VertexStride = MeshGpuBuffers.VertexStride;
 
 	/// <summary>The colour a mesh is drawn in when nothing says what it is made of (render.managed.yaml).</summary>
 	private static readonly Vector4 DefaultMeshColor = EngineConfiguration.GetVector4(
 		EngineConfiguration.ManagedRenderFileName, "builtinPipeline.defaultMeshColor");
 
-	/// <summary>One mesh's geometry on the device, and the shape it was built from.</summary>
-	[StructLayout(LayoutKind.Sequential, Pack = 4)]
-	private struct MeshVertex
-	{
-		public Vector3 Position;
-		public Vector3 Normal;
-	}
+	private readonly Dictionary<uint, MeshGpuBuffers> buffersByMesh = new();
+	private readonly List<uint> releasedMeshes = new();
+	private readonly Dictionary<(MeshPass, uint, int), GraphicsPipeline?> materialPipelines = new();
 
-	private sealed class MeshBuffers
+	private GraphicsPipeline SelectPipeline(GraphicsPipeline fallback, MeshPass pass, Material material, Shader shader)
 	{
-		public VertexBuffer? Vertices;
-		public IndexBuffer? Indices;
-		public int VertexCount;
-		public int TriangleCount;
+		int variant = Math.Max(0, material.ResolveVariantIndex());
+		var key = (pass, shader.NativeHandle, variant);
+		if (materialPipelines.TryGetValue(key, out var cached)) return cached ?? fallback;
+		string file = shader.FileName;
+		GraphicsPipeline? pipeline = null;
+		try
+		{
+			if (file != pass.Shader || variant != pass.Variant)
+			{
+				int index = shader.FindPassByLightMode(variant, "Forward");
+				if (index >= 0)
+					pipeline = MeshPassCompiler.Build(pass with
+					{
+						Shader = file, PassName = shader.GetPassName(variant, index), Variant = variant
+					});
+			}
+		}
+		catch (InvalidOperationException error) { Debug.LogError(error.Message); }
+		materialPipelines[key] = pipeline;
+		return pipeline ?? fallback;
 	}
-
-	private readonly Dictionary<uint, MeshBuffers> buffersByMesh = new Dictionary<uint, MeshBuffers>();
 
 	[StructLayout(LayoutKind.Sequential, Pack = 4)]
 	private struct DrawData
@@ -46,7 +58,7 @@ internal sealed class SceneMeshes : IDisposable
 		var commands = context.CommandBuffer;
 		commands.SetViewport(0, 0, width, height);
 		commands.SetScissor(0, 0, (uint)width, (uint)height);
-		commands.BindPipeline(pipeline);
+		GraphicsPipeline? bound = null;
 		var items = context.DrawItems;
 		for (int i = 0; i < items.Count; i++)
 		{
@@ -56,13 +68,26 @@ internal sealed class SceneMeshes : IDisposable
 			var mesh = MeshRenderer.ResolveMesh(item.ComponentHandle);
 			if (mesh == null || !mesh.IsValid) continue;
 			var buffers = GetOrCreateMeshBuffers(mesh);
-			if (buffers.Vertices == null || buffers.Indices == null) continue;
+			if (buffers == null) continue;
+			var material = item.Material;
+			var selected = pass is { PassName: not "Outline" } && material?.Shader is { } shader
+				? SelectPipeline(pipeline, pass, material, shader) : pipeline;
+			if (bound != selected)
+			{
+				commands.BindPipeline(selected);
+				bound = selected;
+			}
 			var data = new DrawData { World = item.WorldMatrix };
 			if (pass != null)
 			{
-				var material = item.Material;
 				Vector4 color = material?.GetVector("_BaseColor", DefaultMeshColor) ?? DefaultMeshColor;
 				data.Color = color * new Vector4(pass.Red, pass.Green, pass.Blue, pass.Alpha);
+				if (material != null)
+				{
+					commands.SetMaterialConstants(in color);
+					float ambient = material.GetFloat("_Ambient", -1);
+					if (ambient >= 0) data.Color = new Vector4(ambient, ambient, ambient, 1);
+				}
 				float metallic = material?.GetFloat("_Metallic", pass.Metallic) ?? pass.Metallic;
 				float roughness = material?.GetFloat("_Roughness", pass.Roughness) ?? pass.Roughness;
 				data.Surface = new Vector4(metallic < 0 ? pass.Metallic : metallic,
@@ -74,88 +99,55 @@ internal sealed class SceneMeshes : IDisposable
 			commands.BindVertexBuffer(buffers.Vertices);
 			commands.BindIndexBuffer(buffers.Indices);
 			commands.SetDrawConstants(in data);
-			commands.DrawIndexed((uint)(buffers.TriangleCount * 3));
+			commands.DrawIndexed((uint)buffers.IndexCount);
 		}
 	}
 
 	public void Dispose()
 	{
-		foreach (var buffers in buffersByMesh.Values)
-		{
-			buffers.Vertices?.Dispose();
-			buffers.Indices?.Dispose();
-		}
+		foreach (var pipeline in materialPipelines.Values) pipeline?.Dispose();
+		materialPipelines.Clear();
+		foreach (var buffers in buffersByMesh.Values) buffers.Dispose();
 		buffersByMesh.Clear();
 	}
 
-	private MeshBuffers GetOrCreateMeshBuffers(Mesh mesh)
+	private MeshGpuBuffers? GetOrCreateMeshBuffers(Mesh mesh)
 	{
-		uint meshHandle = mesh.NativeHandle;
-		int vertexCount = mesh.VertexCount;
-		int triangleCount = mesh.TriangleCount;
-
-		if (buffersByMesh.TryGetValue(meshHandle, out MeshBuffers? cached))
+		int count = mesh.VertexCount;
+		int indexCount = mesh.TriangleCount * 3;
+		if (buffersByMesh.TryGetValue(mesh.NativeHandle, out var cached))
 		{
-			if (cached.VertexCount == vertexCount && cached.TriangleCount == triangleCount)
-			{
-				return cached;
-			}
-
-			cached.Vertices?.Dispose();
-			cached.Indices?.Dispose();
-			buffersByMesh.Remove(meshHandle);
+			if (cached.VertexCount == count && cached.IndexCount == indexCount) return cached;
+			cached.Dispose();
+			buffersByMesh.Remove(mesh.NativeHandle);
 		}
-
-		if (vertexCount <= 0 || triangleCount <= 0)
+		if (count <= 0 || indexCount <= 0) return null;
+		// On a cache miss reclaim geometry from the previous scene.
+		foreach (uint handle in buffersByMesh.Keys)
+			if (MeshApi.VspMesh_IsValid(handle) == 0) releasedMeshes.Add(handle);
+		foreach (uint handle in releasedMeshes)
 		{
-			return new MeshBuffers();
+			buffersByMesh[handle].Dispose();
+			buffersByMesh.Remove(handle);
 		}
-
-		Vector3[] positions = mesh.Vertices;
-		Vector3[] normals = mesh.Normals;
-		uint[] triangles = mesh.Triangles;
-		if (positions.Length != vertexCount || triangles.Length != triangleCount * 3)
+		releasedMeshes.Clear();
+		var positions = mesh.Vertices;
+		var normals = mesh.Normals;
+		var uv = mesh.Uv;
+		var indices = mesh.Triangles;
+		if (positions.Length != count || indices.Length != indexCount) return null;
+		var vertices = new MeshVertex[count];
+		for (int i = 0; i < count; ++i)
+			vertices[i] = new(positions[i], i < normals.Length ? normals[i] : Vector3.UnitY,
+				Vector4.Zero, i < uv.Length ? uv[i] : Vector2.Zero, Vector4.One);
+		try
 		{
-			Debug.LogError("BuiltinRenderPipeline: mesh " + meshHandle + " reports " + vertexCount
-				+ " vertex(es) and " + triangleCount + " triangle(s) but handed over " + positions.Length
-				+ " and " + (triangles.Length / 3) + "; the draw is skipped rather than read past its data.");
-			return new MeshBuffers();
+			return buffersByMesh[mesh.NativeHandle] = new MeshGpuBuffers(vertices, indices);
 		}
-
-		MeshVertex[] vertices = new MeshVertex[vertexCount];
-		for (int vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex)
+		catch (InvalidOperationException error)
 		{
-			vertices[vertexIndex].Position = positions[vertexIndex];
-			vertices[vertexIndex].Normal = vertexIndex < normals.Length ? normals[vertexIndex] : Vector3.UnitY;
+			Debug.LogError(error.Message);
+			return null;
 		}
-
-		VertexBuffer? vertexBuffer = new VertexBuffer((uint)(vertexCount * VertexStride));
-		IndexBuffer? indexBuffer = new IndexBuffer((uint)triangles.Length);
-		if (!vertexBuffer.IsValid || !indexBuffer.IsValid)
-		{
-			vertexBuffer.Dispose();
-			indexBuffer.Dispose();
-			Debug.LogError("BuiltinRenderPipeline: the buffers of mesh " + meshHandle
-				+ " could not be created; the mesh is not drawn.");
-			return new MeshBuffers();
-		}
-
-		if (!vertexBuffer.Update<MeshVertex>(vertices) || !indexBuffer.Update(triangles))
-		{
-			vertexBuffer.Dispose();
-			indexBuffer.Dispose();
-			Debug.LogError("BuiltinRenderPipeline: the buffers of mesh " + meshHandle
-				+ " could not be filled; the mesh is not drawn.");
-			return new MeshBuffers();
-		}
-
-		MeshBuffers created = new MeshBuffers();
-		created.Vertices = vertexBuffer;
-		created.Indices = indexBuffer;
-		created.VertexCount = vertexCount;
-		created.TriangleCount = triangleCount;
-		buffersByMesh[meshHandle] = created;
-		return created;
 	}
-
 }

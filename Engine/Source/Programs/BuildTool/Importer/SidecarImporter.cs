@@ -1,135 +1,49 @@
+using VspEngine.Assets;
+
 namespace BuildTool;
 
 internal static class SidecarImporter
 {
-	public static void ImportOneFile(
-		string assetsRoot,
-		string sourceFilePath,
-		bool dryRun,
-		ImportResult result,
-		List<string> createdPaths,
-		List<string> updatedPaths,
-		Action<string>? log)
+	public static void ImportOneFile(string root, string source, bool dryRun, ImportResult result,
+		List<string> created, List<string> updated, Action<string>? log)
 	{
-		string canonicalPath = Path.ChangeExtension(sourceFilePath, MetaDocument.FileExtension);
-		string legacyPath = sourceFilePath + MetaDocument.LegacyFileExtension;
-		string relativePath = DescribeRelative(assetsRoot, sourceFilePath);
-
-		if (File.Exists(canonicalPath))
+		string path = source + MetaDocument.FileExtension;
+		string relative = Path.GetRelativePath(root, path).Replace('\\', '/');
+		try
 		{
-			if (MetaReader.TryLoad(canonicalPath, out MetaDocument document, out string loadError))
+			bool exists = File.Exists(path);
+			MetaDocument document = MetaDocument.CreateFor(source);
+			UAsset? previous = null;
+			if (exists)
 			{
-				if (document.HasIdentity)
-				{
-					// THE IDENTITY IS THE CONTRACT: a usable GUID is never
-					// regenerated, whatever else looks stale.
-					++result.Unchanged;
-					return;
-				}
+				previous = UAssets.Load(path);
+				if (!MetaReader.TryParse(previous.Metadata, path, out document, out string error))
+					throw new InvalidDataException(error);
+				if (!document.HasIdentity || Guid.Parse(document.AssetGuid) != previous.AssetId)
+					throw new InvalidDataException("Inconsistent asset identity.");
+			}
 
-				document.EnsureComplete(sourceFilePath);
-				if (WriteSidecar(canonicalPath, sourceFilePath, document, dryRun, log, "repaired", out string repairError))
-				{
-					++result.Updated;
-					updatedPaths.Add(DescribeRelative(assetsRoot, canonicalPath));
-				}
-				else
-				{
-					++result.Failed;
-					log?.Invoke("SourceImporter: " + repairError + ".");
-				}
+			var asset = UAssetsWriter.Import(document, source);
+			if (previous != null && previous.Type == asset.Type && previous.Metadata == asset.Metadata &&
+				previous.Descriptor.GetRawText() == asset.Descriptor.GetRawText() &&
+				previous.Data.Span.SequenceEqual(asset.Data.Span))
+			{
+				result.Unchanged++;
 				return;
 			}
-
-			// The file exists but cannot be understood. Rebuilding it is the only
-			// thing that can be done; the reason is logged so a person can see the
-			// document that was lost.
-			log?.Invoke("SourceImporter: the metadata '" + DescribeRelative(assetsRoot, canonicalPath)
-				+ "' is unreadable (" + loadError + "); "
-				+ (dryRun ? "it would be rebuilt" : "it is rebuilt") + " from the importer catalog.");
-			MetaDocument rebuilt = MetaDocument.CreateFor(sourceFilePath);
-			if (WriteSidecar(canonicalPath, sourceFilePath, rebuilt, dryRun, log, "rebuilt", out string rebuildError))
-			{
-				++result.Updated;
-				updatedPaths.Add(DescribeRelative(assetsRoot, canonicalPath));
-			}
-			else
-			{
-				++result.Failed;
-				log?.Invoke("SourceImporter: " + rebuildError + ".");
-			}
-			return;
+			if (previous != null) asset = asset with { Dependencies = previous.Dependencies };
+			if (!dryRun) UAssets.Save(path, asset);
+			(exists ? updated : created).Add(relative);
+			if (exists) result.Updated++;
+			else result.Created++;
+			log?.Invoke($"{(dryRun ? "Would import" : "Imported")} {relative}");
 		}
-
-		if (File.Exists(legacyPath))
+		catch (Exception error)
 		{
-			// Migration: the canonical name is written, the GUID is carried over,
-			// and the legacy file stays where it is.
-			MetaDocument migrated;
-			if (MetaReader.TryLoad(legacyPath, out MetaDocument legacyDocument, out string legacyError) &&
-				legacyDocument.HasIdentity)
-			{
-				migrated = legacyDocument;
-			}
-			else
-			{
-				migrated = MetaDocument.CreateFor(sourceFilePath);
-				log?.Invoke("SourceImporter: the legacy metadata '" + DescribeRelative(assetsRoot, legacyPath)
-					+ "' has no usable identity (" + legacyError + "); "
-					+ (dryRun ? "it would be rebuilt" : "it is rebuilt") + " from the importer catalog.");
-			}
-
-			migrated.EnsureComplete(sourceFilePath);
-			if (WriteSidecar(canonicalPath, sourceFilePath, migrated, dryRun, log, "migrated", out string migrationError))
-			{
-				++result.Updated;
-				updatedPaths.Add(DescribeRelative(assetsRoot, canonicalPath));
-				if (!dryRun)
-				{
-					log?.Invoke("SourceImporter: migrated '" + DescribeRelative(assetsRoot, legacyPath)
-						+ "' to '" + DescribeRelative(assetsRoot, canonicalPath) + "' (guid preserved).");
-				}
-			}
-			else
-			{
-				++result.Failed;
-				log?.Invoke("SourceImporter: " + migrationError + ".");
-			}
-			return;
-		}
-
-		MetaDocument created = MetaDocument.CreateFor(sourceFilePath);
-		if (!WriteSidecar(canonicalPath, sourceFilePath, created, dryRun, log, "created", out string createError))
-		{
-			++result.Failed;
-			log?.Invoke("SourceImporter: " + createError + ".");
-			return;
-		}
-
-		++result.Created;
-		createdPaths.Add(DescribeRelative(assetsRoot, canonicalPath));
-
-		// A DRY RUN REPORTS ONLY THE CONDITIONAL FORM, which the sidecar writer
-		// already logged ("would have created ..."); a past-tense "created" line
-		// for a file that does not exist would be a lie in the log.
-		if (!dryRun)
-		{
-			log?.Invoke("SourceImporter: created '" + DescribeRelative(assetsRoot, canonicalPath) + "' (" + relativePath + ").");
+			result.Failed++;
+			string message = $"{source}: {error.Message}";
+			result.ErrorText += message + Environment.NewLine;
+			log?.Invoke(message);
 		}
 	}
-
-	private static bool WriteSidecar(string sidecarPath, string sourceFilePath, MetaDocument document, bool dryRun, Action<string>? log, string action, out string errorText)
-	{
-		if (dryRun)
-		{
-			errorText = string.Empty;
-			log?.Invoke("SourceImporter: would have " + action + " the metadata '" + sidecarPath + "' (dry run: nothing was written).");
-			return true;
-		}
-
-		return UAssetsWriter.TrySave(document, sidecarPath, sourceFilePath, out errorText);
-	}
-
-	private static string DescribeRelative(string root, string path) =>
-		Path.GetRelativePath(root, path).Replace('\\', '/');
 }

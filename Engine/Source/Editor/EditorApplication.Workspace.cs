@@ -48,6 +48,7 @@ public static partial class EditorApplication
 		hierarchyWindow!.DockTo(EditorDockSide.Left);
 		inspectorWindow!.DockTo(EditorDockSide.Right);
 		s_pBottomDock.DockTo(EditorDockSide.Bottom);
+		contextOpen = false;
 		s_bMaximizeViewport = false;
 		s_iDraggingSplitter = 0;
 		UiSystem.SceneInputFilter = FilterGameInput;
@@ -73,6 +74,7 @@ public static partial class EditorApplication
 		inspectorWindow!.IsVisible = true;
 		s_pBottomDock!.IsVisible = true;
 		s_pBottomDock.ActiveTabIndex = 0;
+		contextOpen = false;
 		s_bMaximizeViewport = false;
 		s_pSceneCamera.Reset();
 		s_bSceneView = true;
@@ -89,6 +91,13 @@ public static partial class EditorApplication
 	private static void DrawWorkspace(IMGUIUtility pUi, UiInputState pInput, int iWidth, int iHeight)
 	{
 		HandleShortcuts();
+		bool saveRequested = Input.GetKeyDown(KeyCode.F2) || (Input.GetModifier(InputModifier.Control) && Input.GetKeyDown(KeyCode.S));
+		if (saveRequested) pUi.SubmitFocusedField();
+		// Finish any pending edit on its original object before reusing field IDs.
+		uint previousSelection = selectedGameObjectHandle;
+		if (pInput.WasRightMouseButtonPressed) pUi.SetFocus(IMGUIUtility.InvalidId);
+		if (!contextOpen && !pUi.HasFocus && !pUi.IsPopupOpen && pUi.OpenMenuIndex < 0 && selectedGameObjectHandle != 0 && Input.GetKeyDown(KeyCode.Delete))
+			DeleteSelection();
 		editorFont?.SyncAtlas();
 		currentScene = SceneSerializer.CaptureHierarchy();
 		UpdateShaderBuildForScene();
@@ -101,6 +110,19 @@ public static partial class EditorApplication
 			!s_bMaximizeViewport && hierarchyWindow!.IsVisible,
 			!s_bMaximizeViewport && inspectorWindow!.IsVisible,
 			!s_bMaximizeViewport && s_pBottomDock!.IsVisible);
+		bool hierarchyVisible = !s_bMaximizeViewport && hierarchyWindow!.IsVisible && s_pLayout.Hierarchy.Width > 0;
+		if (!hierarchyVisible || pUi.IsPopupOpen || pUi.OpenMenuIndex >= 0 || Input.GetKeyDown(KeyCode.Escape))
+			contextOpen = false;
+		else if (pInput.WasRightMouseButtonPressed)
+		{
+			contextOpen = s_pLayout.Hierarchy.Contains(pInput.MousePosition);
+			if (contextOpen)
+			{
+				contextOrigin = pInput.MousePosition;
+				s_pSceneCamera.CancelDrag();
+			}
+		}
+		pUi.IsInputBlocked |= contextOpen;
 		HandleSplitters(pUi, pInput, iWidth);
 		DrawViewport(pUi, s_pLayout.Viewport, iWidth / (float)iHeight);
 		if (!s_bMaximizeViewport)
@@ -109,25 +131,68 @@ public static partial class EditorApplication
 			hierarchyWindow.Scene = currentScene;
 			hierarchyWindow.SelectedGameObjectHandle = selectedGameObjectHandle;
 			hierarchyWindow.Draw(pUi, editorFont, WindowIdBase, 6);
+			if (contextOpen && pInput.WasRightMouseButtonPressed)
+				hierarchyWindow.SelectedGameObjectHandle = hierarchyWindow.HitTest(contextOrigin);
 			selectedGameObjectHandle = hierarchyWindow.SelectedGameObjectHandle;
 			inspectorWindow!.Bounds = s_pLayout.Inspector;
-			inspectorWindow.SelectedObject = GameObject.FromHandle(selectedGameObjectHandle);
+			bool changingSelection = previousSelection != selectedGameObjectHandle && (pUi.HasFocus || pInput.WasRightMouseButtonPressed);
+			inspectorWindow.SelectedObject = GameObject.FromHandle(changingSelection ? previousSelection : selectedGameObjectHandle);
 			inspectorWindow.Scene = currentScene;
 			inspectorWindow.Draw(pUi, editorFont, WindowIdBase + WindowIdStride, 6);
 			s_pBottomDock!.Bounds = s_pLayout.Bottom;
 			s_pBottomDock.Draw(pUi, editorFont, WindowIdBase + 2 * WindowIdStride, 6);
 		}
+		if (saveRequested) SaveScene();
 		DrawToolbar(pUi, iWidth);
+		NativeBridge.SetAttachedScriptsRunning(PlayMode.IsPlaying || PlayMode.IsStepPending);
 		DrawStatusBar(pUi, iWidth, iHeight, GameObject.FromHandle(selectedGameObjectHandle));
-		pUi.IsInputBlocked = false;
+		pUi.IsInputBlocked = contextOpen;
 		pUi.MenuBarHeight = EditorColors.MenuBarHeight;
 		pUi.MenuRowHeight = 26;
 		DrawMenuBar(pUi, iWidth);
 		if (iWidth > 850)
 			pUi.Label(editorFont, "VSP ENGINE   /   " + Project.Current.ProjectName,
 				new Vector2(iWidth - 280, 6), EditorColors.TextDim);
+		pUi.IsInputBlocked = false;
+		if (contextOpen) DrawHierarchyContext(pUi, pInput);
 		++drawnFrameCount;
 		ReportWhatTheViewsDrew();
+	}
+
+	private static bool contextOpen;
+	private static Vector2 contextOrigin;
+	private static readonly (string Name, Action Run)[] hierarchyActions =
+	[
+		("Create Empty", CreateEmptyObject), ("Create Cube", CreateCube), ("Create Camera", CreateCameraObject),
+		("Create Directional Light", CreateLightObject), ("Delete", DeleteSelection)
+	];
+
+	private static void DrawHierarchyContext(IMGUIUtility ui, UiInputState input)
+	{
+		var panel = s_pLayout.Hierarchy;
+		float width = Math.Min(202, panel.Width);
+		float row = Math.Min(28, (panel.Height - 8) / hierarchyActions.Length);
+		if (row <= 0) { contextOpen = false; return; }
+		float height = row * hierarchyActions.Length + 8;
+		var rect = new UiRect(Math.Clamp(contextOrigin.X, panel.Left, Math.Max(panel.Left, panel.Right - width)),
+			Math.Clamp(contextOrigin.Y, panel.Top, Math.Max(panel.Top, panel.Bottom - height)), width, height);
+		if (input.WasMouseButtonPressed && !rect.Contains(input.MousePosition))
+		{
+			contextOpen = false;
+			return;
+		}
+		ui.Rectangle(rect, EditorColors.TitleBackground);
+		ui.Border(rect, EditorColors.Border, 1);
+		for (int i = 0; i < hierarchyActions.Length; ++i)
+		{
+			var action = hierarchyActions[i];
+			var button = new UiRect(rect.Left + 4, rect.Top + 4 + i * row, width - 8, row - 1);
+			if (!ui.ButtonControl(18500 + i, button, action.Name, editorFont,
+				i < hierarchyActions.Length - 1 || selectedGameObjectHandle != 0)) continue;
+			contextOpen = false;
+			action.Run();
+			break;
+		}
 	}
 
 	private static void HandleSplitters(IMGUIUtility pUi, UiInputState pInput, int iWidth)
@@ -159,27 +224,33 @@ public static partial class EditorApplication
 		pUi.Rectangle(pBounds, EditorColors.InputBackground);
 		UiRect pHeader = new UiRect(pBounds.Left, pBounds.Top, pBounds.Width, EditorWindow.TitleBarHeight);
 		pUi.Rectangle(pHeader, EditorColors.TitleBackground);
-		if (pUi.ButtonControl(17001, new UiRect(pHeader.Left, pHeader.Top, 76, 30), "Scene", editorFont)) s_bSceneView = true;
-		if (pUi.ButtonControl(17002, new UiRect(pHeader.Left + 76, pHeader.Top, 76, 30), "Game", editorFont)) s_bSceneView = false;
-		pUi.Rectangle(new UiRect(pHeader.Left + (s_bSceneView ? 0 : 76), pHeader.Bottom - 2, 76, 2), s_pEditorTheme.AccentColor);
-		if (pHeader.Width > 360 && s_bSceneView && pUi.ButtonControl(17003, new UiRect(pHeader.Left + 162, pHeader.Top + 3, 86, 24), "Frame  F", editorFont))
-			s_pSceneCamera.Frame(GameObject.FromHandle(selectedGameObjectHandle));
-		if (pHeader.Width > 360 && !s_bSceneView) pUi.Label(editorFont, "Main Camera", pHeader.Min + new Vector2(166, 7), EditorColors.TextDim);
-		if (pUi.ButtonControl(17000, new UiRect(pHeader.Right - 80, pHeader.Top + 3, 76, 24), s_bMaximizeViewport ? "Restore" : "Maximize", editorFont)) s_bMaximizeViewport = !s_bMaximizeViewport;
+		float tabWidth = pHeader.Width < 360 ? 54 : 76;
+		if (pUi.ButtonControl(17001, new UiRect(pHeader.Left, pHeader.Top, tabWidth, 30), "Scene", editorFont)) s_bSceneView = true;
+		if (pUi.ButtonControl(17002, new UiRect(pHeader.Left + tabWidth, pHeader.Top, tabWidth, 30), "Game", editorFont)) s_bSceneView = false;
+		pUi.Rectangle(new UiRect(pHeader.Left + (s_bSceneView ? 0 : tabWidth), pHeader.Bottom - 2, tabWidth, 2), s_pEditorTheme.AccentColor);
 		UiRect pImage = new UiRect(pBounds.Left + 1, pHeader.Bottom + 1, Math.Max(0, pBounds.Width - 2), Math.Max(0, pBounds.Height - pHeader.Height - 25));
+		float aspect = pImage.Width / Math.Max(1, pImage.Height);
+		bool wide = pHeader.Width >= 460;
+		bool frame = wide && s_bSceneView && pUi.ButtonControl(17003, new UiRect(pHeader.Left + 162, pHeader.Top + 3, 86, 24), "Frame  F", editorFont);
+		if (s_bSceneView && pHeader.Width >= 224)
+			DrawProjectionButtons(pUi, pHeader.Left + (wide ? 254 : 2 * tabWidth + 4), pHeader.Top + 3, pHeader.Width >= 580);
+		if (pHeader.Width > 360 && !s_bSceneView) pUi.Label(editorFont, "Main Camera", pHeader.Min + new Vector2(166, 7), EditorColors.TextDim);
+		if (pHeader.Width >= 304 && pUi.ButtonControl(17000, new UiRect(pHeader.Right - 80, pHeader.Top + 3, 76, 24), s_bMaximizeViewport ? "Restore" : "Maximize", editorFont)) s_bMaximizeViewport = !s_bMaximizeViewport;
 		if (s_bSceneView)
 		{
 			if (!pUi.IsInputBlocked && !pUi.IsPopupOpen)
 			{
-				if (!pUi.HasFocus && Input.GetKeyDown(KeyCode.F)) s_pSceneCamera.Frame(GameObject.FromHandle(selectedGameObjectHandle));
-				s_pSceneCamera.Update(pImage, pUi.FrameInput);
-				if (pUi.FrameInput.WasMouseButtonPressed && pImage.Contains(pUi.FrameInput.MousePosition))
+				if (frame || (!pUi.HasFocus && Input.GetKeyDown(KeyCode.F))) s_pSceneCamera.Frame(GameObject.FromHandle(selectedGameObjectHandle), aspect);
+				if (s_pSceneCamera.Update(pImage, pUi.FrameInput))
 					selectedGameObjectHandle = s_pSceneCamera.Pick(currentScene, pImage, pUi.FrameInput.MousePosition);
 			}
-			RenderPipelineManager.SetPreviewView(s_pSceneCamera.Eye, s_pSceneCamera.Target);
+			else s_pSceneCamera.CancelDrag();
+			RenderPipelineManager.SetPreviewDirection(s_pSceneCamera.Eye, s_pSceneCamera.Forward,
+				s_pSceneCamera.OrthographicSize);
 		}
 		else
 		{
+			s_pSceneCamera.CancelDrag();
 			RenderPipelineManager.SetPreviewView(null);
 			float fAspect = Camera.GetMainCamera()?.Aspect ?? 0;
 			pImage = FitCameraImage(pImage, fAspect > 0 ? fAspect : fWindowAspect);
@@ -190,11 +261,32 @@ public static partial class EditorApplication
 			pUi.Image(pImage, RenderPipelineManager.SceneOutputBindlessSlot, Color.White);
 		else pUi.LabelCentered(editorFont, "Preparing the game viewport", pImage, EditorColors.TextDim);
 		pUi.Rectangle(new UiRect(pBounds.Left, pBounds.Bottom - 24, pBounds.Width, 24), EditorColors.TitleBackground);
-		pUi.Label(editorFont, ((int)pImage.Width) + " x " + ((int)pImage.Height) + "   |   " +
-			(s_bSceneView ? (pImage.Width > 480 ? "Right drag  Orbit     Middle drag  Pan     Wheel  Zoom" : "Scene") : PlayMode.Describe()),
+		string hint = s_bSceneView ? "Scene" : PlayMode.Describe();
+		if (s_bSceneView && pImage.Width > 600)
+			hint = s_pSceneCamera.IsOrthographic
+				? "Alt+LMB  Orbit    RMB / MMB  Pan    Wheel  Zoom    F  Focus"
+				: "Alt+LMB  Orbit    RMB  Fly    MMB  Pan    Wheel  Zoom    F  Focus";
+		pUi.Label(editorFont, $"{(int)pImage.Width} x {(int)pImage.Height}   |   {hint}",
 			new Vector2(pBounds.Left + 10, pBounds.Bottom - 19), EditorColors.TextDim);
 		pUi.Border(pBounds, EditorColors.Border, 1);
 		pUi.DrawList?.PopClip();
+	}
+
+	private static void DrawProjectionButtons(IMGUIUtility ui, float left, float top, bool fullLabels)
+	{
+		float width = fullLabels ? 120 : 56;
+		UiRect perspective = new UiRect(left, top, width, 24);
+		UiRect orthographic = new UiRect(perspective.Right, top, width, 24);
+		if (ui.ButtonControl(17004, perspective)) s_pSceneCamera.SetOrthographic(false);
+		if (ui.ButtonControl(17005, orthographic)) s_pSceneCamera.SetOrthographic(true);
+
+		// Read the camera after handling both clicks so the highlight updates on release.
+		bool ortho = s_pSceneCamera.IsOrthographic;
+		UiRect active = ortho ? orthographic : perspective;
+		ui.Rectangle(active, EditorColors.Selection);
+		ui.Rectangle(new UiRect(active.Left, active.Bottom - 2, active.Width, 2), s_pEditorTheme.AccentColor);
+		ui.LabelCentered(editorFont, fullLabels ? "Perspective" : "Persp", perspective, ortho ? EditorColors.TextDim : EditorColors.TextBright);
+		ui.LabelCentered(editorFont, fullLabels ? "Orthographic" : "Ortho", orthographic, ortho ? EditorColors.TextBright : EditorColors.TextDim);
 	}
 
 	internal static UiRect FitCameraImage(UiRect pBounds, float fAspect)
@@ -209,7 +301,7 @@ public static partial class EditorApplication
 	private static UiInputState FilterGameInput(UiInputState pInput)
 	{
 		if (!IsVisible) return pInput;
-		return MapGameInput(pInput, s_pGameImageBounds, !s_bSceneView && PlayMode.IsPlaying);
+		return MapGameInput(pInput, s_pGameImageBounds, !s_bSceneView && !contextOpen && PlayMode.IsPlaying);
 	}
 
 	internal static UiInputState MapGameInput(UiInputState pInput, UiRect pImage, bool bEnabled)
@@ -227,12 +319,7 @@ public static partial class EditorApplication
 		pUi.Rectangle(pBar, EditorColors.TitleBackground);
 		float fTop = pBar.Top + 7;
 		if (pUi.ButtonControl(7604, new UiRect(8, fTop, 64, 28), "Save", editorFont)) SaveScene();
-		if (iWidth >= 700)
-		{
-			if (pUi.ButtonControl(7605, new UiRect(80, fTop, 82, 28), "+ Cube", editorFont)) CreateCube();
-			if (pUi.ButtonControl(7606, new UiRect(166, fTop, 82, 28), "+ Light", editorFont)) CreateLightObject();
-		}
-		float fLeft = Math.Max(iWidth < 700 ? 80 : 260, (iWidth - 258) * 0.5f);
+		float fLeft = Math.Max(80, (iWidth - 258) * 0.5f);
 		for (int iButton = 0; iButton < 4; ++iButton)
 		{
 			bool bEnabled = iButton == 0 || (iButton == 1 ? PlayMode.IsPlaying : iButton == 2 ? PlayMode.IsPlaying || PlayMode.IsPaused : PlayMode.IsPaused);
@@ -247,7 +334,7 @@ public static partial class EditorApplication
 		}
 		if (iWidth > 1000) pUi.Label(editorFont, ShaderBuild.IsCompiling ? "Compiling shaders..." : "WORKSPACE   /   Default", new Vector2(iWidth - 205, fTop + 6), EditorColors.TextFaint);
 		pUi.Rectangle(new UiRect(0, pBar.Bottom - 1, iWidth, 1), EditorColors.Border);
-		lastToolbarButtonCount = iWidth < 700 ? 5 : 7;
+		lastToolbarButtonCount = 5;
 	}
 
 	private static void DrawStatusBar(IMGUIUtility pUi, int iWidth, int iHeight, GameObject? pSelection)

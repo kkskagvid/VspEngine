@@ -49,7 +49,7 @@ namespace VspEditor
 		{
 			/// <summary>The build tool's file name; it sits next to the run's executable.</summary>
 			public static readonly string ToolFileName =
-				"BuildTool.exe";
+				"BuildTool.dll";
 
 			/// <summary>The cross compiler's file name; it sits next to the executable too.</summary>
 			public static readonly string CompilerFileName =
@@ -94,7 +94,11 @@ namespace VspEditor
 						{
 							if (s_pDiagnostics?.IsCompleted != true) return;
 							bool bSuccess = s_pProcess.ExitCode == 0;
-							if (bSuccess) Debug.Log("Shaders compiled for " + s_sActiveReason);
+							if (bSuccess)
+							{
+								RefreshInspectorResources();
+								Debug.Log("Shaders compiled for " + s_sActiveReason);
+							}
 							else Debug.LogError("Shader compilation failed. " + s_pDiagnostics.GetAwaiter().GetResult().Trim());
 							Notify(bSuccess ? "Shader build completed" : "Shader build failed. See Console");
 						}
@@ -166,14 +170,15 @@ namespace VspEditor
 
 				try
 				{
-					System.Diagnostics.ProcessStartInfo startInfo = new System.Diagnostics.ProcessStartInfo(toolPath)
+					System.Diagnostics.ProcessStartInfo startInfo = new System.Diagnostics.ProcessStartInfo("dotnet")
 					{
 						UseShellExecute = false,
 						CreateNoWindow = true,
 						RedirectStandardError = true,
 						WorkingDirectory = executableDirectory,
 					};
-					startInfo.ArgumentList.Add("--shaders");
+					startInfo.ArgumentList.Add(toolPath);
+					startInfo.ArgumentList.Add("shaders");
 					startInfo.ArgumentList.Add("--config");
 					startInfo.ArgumentList.Add(Project.Current.Build.TargetConfiguration);
 					startInfo.ArgumentList.Add("--platform");
@@ -198,7 +203,7 @@ namespace VspEditor
 					return false;
 				}
 
-				Debug.Log("Editor: shader compilation started for " + reason + ": "
+				Debug.Log($"Editor: BuildTool [{s_pProcess.Id}] shaders started for {reason}: "
 					+ shaderFileCount + " shader file(s) into '" + shaderOutputDirectory + "'.");
 				return true;
 			}

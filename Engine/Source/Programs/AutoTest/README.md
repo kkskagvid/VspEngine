@@ -47,14 +47,14 @@
 
 ```powershell
 cd Engine\Source\Programs\AutoTest
-dotnet build AutoTest.slnx -c Release
+dotnet run --project ../BuildTool/BuildTool.csproj -c Release -- compile --root ../../../.. --config Release --target AutoTest.slnx
 .\autotest.cmd validate -c autotest.toml
 .\autotest.cmd run -c autotest.toml          # 默认 5 环节 / 8 用例的快速门禁（不构建）
 .\autotest.cmd run -c autotest.toml --stage build    # 构建/暂存/互操作面/冒烟门禁（10 用例）
 .\autotest.cmd run -c autotest.toml --all    # 全部 10 环节 / 25 用例（含编辑器、HLSLCC、BuildTool、渲染管线、构建）
 ```
 
-`dotnet build AutoTest.slnx -c Release` 会同时构建 Core、CLI、两个扩展和自测；`autotest.toml` 通过
+`dotnet run --project ../BuildTool/BuildTool.csproj -c Release -- compile --root ../../../.. --config Release --target AutoTest.slnx` 会同时构建 Core、CLI、两个扩展和自测；`autotest.toml` 通过
 `settings.plugins` 引用 `extensions/AutoTest.VspChecks/bin/Release/net10.0/AutoTest.VspChecks.dll`，
 所以 `validate` 之前要先构建。`autotest.cmd` / `autotest.ps1` 是便捷入口：已构建时直接运行 Release 的
 `autotest.exe`，否则退回 `dotnet run`。也可以在仓库根目录执行：
@@ -386,7 +386,7 @@ TOML ──PlanLoader──▶ TestPlan ──TestSelector──▶ SelectedPlan
 
 ```powershell
 cd Engine\Source\Programs\AutoTest
-dotnet build AutoTest.slnx -c Release
+dotnet run --project ../BuildTool/BuildTool.csproj -c Release -- compile --root ../../../.. --config Release --target AutoTest.slnx
 .\tests\AutoTest.Tests\bin\Release\net10.0\AutoTest.Tests.exe
 ```
 

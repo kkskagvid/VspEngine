@@ -11,6 +11,25 @@ namespace VspTests;
 
 public static class EditorWorkspaceTests
 {
+	public static void CheckFocus(GameObject selection)
+	{
+		var camera = new EditorSceneCamera();
+		camera.Configure();
+		camera.Rotate(new Vector2(170, -350), false);
+		var up = camera.Up;
+		var forward = camera.Forward;
+		foreach (bool ortho in new[] { false, true })
+		{
+			camera.SetOrthographic(ortho);
+			camera.Pan(new Vector2(40, 20), 500);
+			camera.Dolly(new Vector2(100, 0));
+			camera.Frame(selection);
+			if (camera.Up != up || camera.Forward != forward || camera.Right.Y != 0 || camera.IsOrthographic != ortho ||
+				Vector3.Distance(camera.Target, selection.Transform.Position) > 0.0001f)
+				throw new Exception("Framing a centered mesh changed the camera axes, projection or focus point.");
+		}
+	}
+
 	public static int Run(out string sReport)
 	{
 		StringBuilder pReport = new StringBuilder();
@@ -25,11 +44,76 @@ public static class EditorWorkspaceTests
 		EditorWorkspace pWorkspace = new EditorWorkspace();
 		EditorSceneCamera pCamera = new EditorSceneCamera();
 		UiRect pImage = new UiRect(20, 40, 800, 500);
-		Vector3 vDirection = pCamera.RayDirection(pImage, pImage.Center);
+		Vector3 vDirection = pCamera.ViewRay(pImage, pImage.Center).Direction;
 		Check(Vector3.Distance(vDirection, Vector3.Normalize(-pCamera.Eye)) < 0.0001f, "Scene camera center ray points at the orbit target");
 		Check(float.IsFinite(EditorSceneCamera.IntersectBounds(pCamera.Eye, vDirection, -Vector3.One, Vector3.One)), "Scene picking reaches centered geometry");
 		Check(float.IsPositiveInfinity(EditorSceneCamera.IntersectBounds(pCamera.Eye, -vDirection, -Vector3.One, Vector3.One)), "Scene picking ignores objects behind the camera");
 		Check(float.IsPositiveInfinity(EditorSceneCamera.IntersectBounds(new Vector3(2, 0, 0), Vector3.UnitZ, -Vector3.One, Vector3.One)), "Parallel rays outside the box miss");
+		pCamera.Configure();
+		Vector3 eye = pCamera.Eye;
+		pCamera.Rotate(new Vector2(50, 30), false);
+		Check(pCamera.Target == Vector3.Zero && pCamera.Eye != eye && Math.Abs(pCamera.Eye.Length() - eye.Length()) < 0.001f,
+			"Orbit keeps the target and radius");
+		eye = pCamera.Eye;
+		pCamera.Rotate(new Vector2(80, -30), true);
+		Check(Vector3.Distance(eye, pCamera.Eye) < 0.001f && pCamera.Target != Vector3.Zero, "Free look keeps the eye fixed");
+		Vector3 target = pCamera.Target;
+		pCamera.Pan(new Vector2(20, 10), pImage.Height);
+		Check(target != pCamera.Target && Vector3.Distance(pCamera.Target - target, pCamera.Eye - eye) < 0.001f, "Pan translates the eye and target together");
+		target = pCamera.Target;
+		float distance = Vector3.Distance(target, pCamera.Eye);
+		pCamera.Dolly(new Vector2(40, 0));
+		Check(pCamera.Target == target && Vector3.Distance(target, pCamera.Eye) < distance, "Dolly moves closer to the pivot");
+		eye = pCamera.Eye;
+		float halfHeight = pCamera.HalfHeight;
+		Vector2 pixel = pImage.Center + new Vector2(120, -60);
+		var perspective = pCamera.ViewRay(pImage, pixel);
+		Vector3 axis = Vector3.Normalize(target - eye);
+		Vector3 pivotPlaneHit = eye + perspective.Direction * (Vector3.Distance(eye, target) / Vector3.Dot(axis, perspective.Direction));
+		pCamera.SetOrthographic(true);
+		var ortho = pCamera.ViewRay(pImage, pixel);
+		Check(pCamera.IsOrthographic && pCamera.Target == target && pCamera.Eye == eye && pCamera.OrthographicSize == halfHeight,
+			"Switching to orthographic retains pose and scale at the pivot");
+		Check(Vector3.Distance(ortho.Direction, axis) < 0.00001f && Vector3.Distance(ortho.Origin + target - eye, pivotPlaneHit) < 0.0001f,
+			"Off-center orthographic rays are parallel and match the perspective pivot plane");
+		pCamera.Pan(pixel - pImage.Center, pImage.Height);
+		Check(Vector3.Distance(pCamera.ViewRay(pImage, pixel).Origin, eye) < 0.0001f, "Orthographic pan tracks the cursor in world units");
+		eye = pCamera.Eye;
+		target = pCamera.Target;
+		pCamera.Update(pImage, new UiInputState(pixel, false, false, false, "", false, false, Vector2.UnitY));
+		Check(pCamera.OrthographicSize < halfHeight && pCamera.Eye == eye && pCamera.Target == target, "Orthographic wheel zoom changes only the lens");
+		halfHeight = pCamera.HalfHeight;
+		pCamera.Frame(null);
+		Check(pCamera.IsOrthographic && pCamera.Target == target, "Focus without a selection preserves the view");
+		pCamera.SetOrthographic(false);
+		Check(!pCamera.IsOrthographic && pCamera.OrthographicSize == 0 && pCamera.Eye == eye && pCamera.Target == target &&
+			Vector3.Distance(pCamera.ViewRay(pImage, pImage.Center).Direction, axis) < 0.0001f, "Perspective retains the exact pose after orthographic zoom");
+		pCamera.SetOrthographic(true);
+		pCamera.SetOrthographic(true);
+		Check(pCamera.HalfHeight == halfHeight && pCamera.Eye == eye && pCamera.Target == target, "Reselecting orthographic preserves lens and pose");
+
+		bool level = true, poseStable = true;
+		for (int i = 0; i < 4096; ++i)
+		{
+			// Turn through multiple revolutions and hit both pitch stops in each mode.
+			pCamera.Rotate(new Vector2(37, i % 48 < 24 ? 32 : -32), i % 4 == 1);
+			var (forward, right, up) = (pCamera.Forward, pCamera.Right, pCamera.Up);
+			pCamera.Pan(new Vector2(3, -2), pImage.Height);
+			pCamera.Dolly(new Vector2(i % 4 < 2 ? 2 : -2, 0));
+			eye = pCamera.Eye;
+			target = pCamera.Target;
+			pCamera.SetOrthographic(!pCamera.IsOrthographic);
+			poseStable &= pCamera.Eye == eye && pCamera.Target == target && pCamera.Forward == forward &&
+				pCamera.Right == right && pCamera.Up == up;
+			Vector3 worldUpInView = Vector3.Normalize(Vector3.UnitY - forward * forward.Y);
+			level &= right.Y == 0 && up.Y > 0 && Vector3.Distance(up, worldUpInView) < 0.00001f &&
+				MathF.Abs(right.LengthSquared() - 1) < 0.00001f &&
+				Vector3.Distance(pCamera.ViewRay(pImage, pImage.Center).Direction, forward) < 0.00001f;
+		}
+		Check(level, "Repeated movement keeps the horizon level at both pitch limits");
+		Check(poseStable, "4096 projection changes preserve the exact camera pose and axes");
+		pCamera.Reset();
+
 		foreach ((int iWidth, int iHeight) in new[] { (1440, 900), (860, 600), (720, 720), (400, 300), (1920, 200), (0, 0) })
 		{
 			for (int iMask = 0; iMask < 8; ++iMask)
@@ -53,6 +137,15 @@ public static class EditorWorkspaceTests
 		Check(!pMapped.IsMouseButtonDown && !pMapped.WasMouseButtonPressed && pMapped.TypedText == "", "Editor panel gestures do not reach game UI");
 
 		UiDrawList pList = new UiDrawList();
+		foreach (float scale in new[] { 1f, 1.25f, 1.5f, 2f })
+		{
+			pList.AddGlyphs([0.25f, 1.25f, 8.25f, 13.25f, 0, 0, 1, 1], new Vector2(9, 7) * scale,
+				Vector4.One, 3, Matrix4x4.Identity);
+			var start = pList.Vertices[0].Position;
+			Check(start.X == MathF.Round(start.X) && start.Y == MathF.Round(start.Y) &&
+				pList.Vertices[2].Position - start == new Vector2(8, 12), $"Glyph aligns to physical pixels at {scale:P0} layout scale");
+			pList.Clear();
+		}
 		pList.PushClip(new UiRect(10, 20, 50, 40));
 		pList.PushClip(new UiRect(20, 10, 20, 100));
 		pList.AddRectangle(new UiRect(0, 0, 100, 100), Vector4.One, 3, Matrix4x4.Identity);
@@ -87,6 +180,27 @@ public static class EditorWorkspaceTests
 		pUi.InputFieldControl(2, new UiRect(120, 0, 100, 24), ref sSecond);
 		pUi.EndFrame();
 		Check(sFirst == "A" && sSecond == "" && pUi.FocusedId == 1, "Later text fields preserve the first field's keyboard focus");
+
+		float firstNumber = 1, secondNumber = 2;
+		void Numbers()
+		{
+			pUi.FloatFieldControl(11, new UiRect(0, 0, 100, 24), ref firstNumber);
+			pUi.FloatFieldControl(12, new UiRect(120, 0, 100, 24), ref secondNumber);
+			pUi.EndFrame();
+		}
+		Begin(140, 10, true, true); Numbers();
+		Begin(140, 10, sTyped: "-"); Numbers();
+		Begin(140, 10, sTyped: "3.75"); Numbers();
+		Begin(10, 10, true, true); Numbers();
+		Check(firstNumber == 1 && secondNumber == -3.75f, "Switching to an earlier field commits the previous multi-frame edit");
+		Begin(10, 10, sTyped: "4."); Numbers();
+		Begin(10, 10, sTyped: "25"); pUi.SubmitFocusedField(); Numbers();
+		Check(!pUi.HasFocus && firstNumber == 4.25f && secondNumber == -3.75f, "Save submits the focused value including the final typed characters");
+
+		Begin(10, 10, true, true, sTyped: "-"); Numbers();
+		Begin(10, 10, sTyped: "7"); Numbers();
+		Begin(140, 10, true, true); Numbers();
+		Check(firstNumber == -7 && secondNumber == -3.75f, "A character arriving with the focus click starts the replacement value");
 
 		UiRect pHeader = new UiRect(0, 40, 100, 24);
 		string[] vOptions = { "One", "Two", "Three" };

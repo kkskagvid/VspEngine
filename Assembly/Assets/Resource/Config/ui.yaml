@@ -1,0 +1,109 @@
+theme:
+  canvasColor:
+    - 0.05
+    - 0.06
+    - 0.08
+    - 0
+  panelColor:
+    - 0.11
+    - 0.12
+    - 0.15
+    - 0.92
+  surfaceColor:
+    - 0.16
+    - 0.17
+    - 0.21
+    - 1
+  surfaceHoverColor:
+    - 0.21
+    - 0.23
+    - 0.28
+    - 1
+  surfacePressedColor:
+    - 0.1
+    - 0.11
+    - 0.14
+    - 1
+  surfaceDisabledColor:
+    - 0.13
+    - 0.13
+    - 0.15
+    - 1
+  accentColor:
+    - 0.26
+    - 0.56
+    - 0.98
+    - 1
+  accentMutedColor:
+    - 0.26
+    - 0.56
+    - 0.98
+    - 0.45
+  borderColor:
+    - 1
+    - 1
+    - 1
+    - 0.1
+  dividerColor:
+    - 1
+    - 1
+    - 1
+    - 0.06
+  textColor:
+    - 0.92
+    - 0.94
+    - 0.97
+    - 1
+  textMutedColor:
+    - 0.62
+    - 0.66
+    - 0.72
+    - 1
+  textOnAccentColor:
+    - 1
+    - 1
+    - 1
+    - 1
+  textDisabledColor:
+    - 0.45
+    - 0.47
+    - 0.52
+    - 1
+  controlHeight: 34
+  controlPaddingX: 14
+  controlPaddingY: 8
+  spacing: 8
+  panelPadding: 14
+  lineThickness: 1
+  clickDragThreshold: 6
+text:
+  canvasDefaultPixelSize: 18
+  fallbackPixelSize: 16
+  ellipsis: "..."
+widgets:
+  defaultTextColor:
+    - 1
+    - 1
+    - 1
+    - 1
+  defaultImageColor:
+    - 1
+    - 1
+    - 1
+    - 1
+  defaultImageBorderColor:
+    - 0
+    - 0
+    - 0
+    - 0
+  panelTitleHeight: 22
+  scrollbarThumbFraction: 0.25
+  menuMinimumWidth: 60
+  numericFieldDecimals: 3
+  colorPickerCheckerSteps: 8
+  colorPickerHueSteps: 24
+renderer:
+  shaderName: "UiQuad"
+  maxQuadCount: 4096
+layout:
+  fileExtension: ".yaml"

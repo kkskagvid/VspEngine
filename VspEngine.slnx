@@ -55,6 +55,9 @@
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="Engine/Source/Tests/VspEngine.Tests/VspEngine.Tests.vcxproj" Id="8b1f4a2c-6d3e-4f71-9a55-2c7d8e1b4a90" />
+    <Project Path="Engine/Source/Tests/EditorRegression/EditorRegression.csproj">
+      <Platform Project="x64" />
+    </Project>
     <Project Path="Engine/Source/Tests/VspTests/VspTests.csproj">
       <Platform Project="x64" />
     </Project>

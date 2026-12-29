@@ -560,6 +560,13 @@ namespace Vsp
 	}
 
 
+	String ShaderLibrary::GetFileName(NativeObjectHandle shader) const
+	{
+		for (size_t i = 0; i < m_Entries.GetSize(); ++i)
+			if (m_Entries[i].uShaderHandle == shader && IsEntryLive(m_Entries[i])) return m_Entries[i].sFileName;
+		return {};
+	}
+
 	NativeObjectHandle ShaderLibrary::FindOrLoadShader(const String& sShaderName, String& outErrorText)
 	{
 		outErrorText = nullptr;

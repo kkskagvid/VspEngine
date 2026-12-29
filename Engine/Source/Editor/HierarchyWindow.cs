@@ -49,6 +49,15 @@ namespace VspEditor
 
 		private string searchText = string.Empty;
 		private float scroll;
+		private UiRect treeBounds;
+
+		internal uint HitTest(Vector2 pointer)
+		{
+			if (!treeBounds.Contains(pointer)) return 0;
+			int index = (int)((pointer.Y - treeBounds.Top + scroll) / EditorColors.RowHeight);
+			return (uint)index < rows.Count ? rows[index].Handle : 0;
+		}
+		private uint revealHandle;
 		private readonly Stack<List<uint>> m_vChildListPool = new Stack<List<uint>>();
 		private readonly HashSet<uint> m_vVisited = new HashSet<uint>();
 		private readonly Stack<(uint Handle, int Depth, bool Visible)> m_vPending = new Stack<(uint, int, bool)>();
@@ -80,6 +89,20 @@ namespace VspEditor
 		{
 			get => searchText;
 			set => searchText = value ?? string.Empty;
+		}
+
+		internal void ResetView()
+		{
+			searchText = string.Empty;
+			scroll = 0;
+			collapsedHandles.Clear();
+			revealHandle = 0;
+		}
+
+		internal void Reveal(uint handle)
+		{
+			searchText = string.Empty;
+			revealHandle = handle;
 		}
 
 		/// <summary>Collapses or expands every parent at once.</summary>
@@ -126,6 +149,7 @@ namespace VspEditor
 
 			float rowsTop = searchBounds.Bottom + 2.0f;
 			UiRect rowsArea = new UiRect(content.Left, rowsTop, content.Width, MathF.Max(0.0f, content.Bottom - rowsTop));
+			treeBounds = rowsArea;
 			Ui.Rectangle(rowsArea, EditorColors.PanelBackground);
 			if (rowsArea.Height <= 1.0f)
 			{
@@ -134,6 +158,16 @@ namespace VspEditor
 
 			float contentHeight = rows.Count * EditorColors.RowHeight;
 			float maximumScroll = MathF.Max(0.0f, contentHeight - rowsArea.Height);
+			if (revealHandle != 0)
+			{
+				int index = rows.FindIndex(row => row.Handle == revealHandle);
+				if (index >= 0)
+				{
+					float top = index * EditorColors.RowHeight;
+					scroll = Math.Min(top, Math.Max(scroll, top + EditorColors.RowHeight - rowsArea.Height));
+				}
+				revealHandle = 0;
+			}
 
 			// THE WHEEL SCROLLS THE LIST THE POINTER IS OVER, and only that list:
 			// two windows side by side must not both react to one gesture.

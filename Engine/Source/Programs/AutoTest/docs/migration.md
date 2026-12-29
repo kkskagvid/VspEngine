@@ -268,7 +268,7 @@ not_matches = ['\[ERROR\]', '\[WARNING\]', '\[FATAL\]']
 | 等后台进程首帧文件 / 等切换生效 | `start_process` + `wait_for_file` + `sleep` + `wait_process` |
 | 旧 `Test-SuiteReport` 的 marker + summary 块 | 内置 `log_block_assert`（当前计划未使用） |
 | 像素 / 天空替换 / cube 颜色与亮度 | `vsp_shot_assert`（VspChecks） |
-| CubeController 状态、时钟、生命周期钩子率 | `vsp_game_behaviour_assert`（VspChecks） |
+| PlayerController 状态、时钟、生命周期钩子率 | `vsp_game_behaviour_assert`（VspChecks） |
 | 全部 shader 的容器 / 反射 / manifest / 变体 | `vsp_shader_verify`（VspChecks） |
 | 改坏容器字段以测试加载器拒绝 | `vsp_container_patch`（VspChecks） |
 | 构建解决方案 + 检查 staged 产物 + interop 面 + 冒烟（旧 `VerifyVisualStudioBuild.ps1`） | `build` 环节：`vsp_msbuild`（`build.solution` 等）、`vsp_staged_run_dir_assert`、`vsp_interop_surface_assert`、`process` + `read_file`（`build.verify-smoke`） |
@@ -289,7 +289,7 @@ not_matches = ['\[ERROR\]', '\[WARNING\]', '\[FATAL\]']
 | `start_process` / `wait_process` | `render-pipeline.live-switch` 启动 2400 帧游戏并在运行中切换 |
 | `stop_process` | 通用收尾；当前计划未使用（用例尝试结束会自动清理后台进程） |
 | `vsp_shot_assert` | `vspengine.render`（2 张 = 10 项）与 `assembly.full-run`（7 张 + 2 项天空替换 = 37 项） |
-| `vsp_game_behaviour_assert` | `assembly.full-run`：26 项时钟 / 生命周期 / CubeController 数值状态重算 |
+| `vsp_game_behaviour_assert` | `assembly.full-run`：26 项时钟 / 生命周期 / PlayerController 数值状态重算 |
 | `vsp_shader_verify` | `hlslcc.verify`：9 个 shader 的编译、反射、manifest、容器、变体、夹具、SPIR-V、multiview；上一次验证 857 项检查全过 |
 | `vsp_container_patch` | `assembly.tamper-*`：把 `VspPerCamera` 的 binding 改成 5 / 把采样图从 set 1 binding 0 改成 set 0 binding 2 |
 | `vsp_msbuild` | `build.solution`（MSBuild `-restore -m:1` 构建 `VspEngine.slnx`）与六个托管项目 `build.game` / `build.editor` / `build.tests` / `build.engine` / `build.engine-ui` / `build.engine-profiler`，共 7 次；经 MSBuild 构建，不调用 `dotnet` CLI。MSBuild 查找顺序：`MSBUILD` 环境变量 → `vswhere` → Visual Studio 安装探测 → `PATH`（不再读已删除的 `VspPaths.yaml` 的 MSBuild 路径）；选项 `repository_root`（必填）+ `solution` / `configuration` / `platform` / `verbosity` / `extra_args` / `restore`（默认 true） |

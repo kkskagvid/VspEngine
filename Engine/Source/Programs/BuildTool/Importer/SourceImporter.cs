@@ -31,15 +31,15 @@ public static class SourceImporter
 		{
 			if (AssetFilter.IsUnderHiddenDirectory(root, path) || PathUtilities.IsHiddenOrTemporary(path)) continue;
 			string extension = Path.GetExtension(path);
-			if (extension.Equals(MetaDocument.FileExtension, StringComparison.OrdinalIgnoreCase)) continue;
-			if (extension.Equals(MetaDocument.LegacyFileExtension, StringComparison.OrdinalIgnoreCase))
+			if (extension.Equals(MetaDocument.FileExtension, StringComparison.OrdinalIgnoreCase))
 			{
 				if (!File.Exists(path[..^extension.Length]))
-				{
-					string relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-					orphaned.Add(relative);
-					log?.Invoke($"SourceImporter: orphaned sidecar '{relative}' (source missing, file retained).");
-				}
+					orphaned.Add(Path.GetRelativePath(root, path).Replace('\\', '/'));
+				continue;
+			}
+			if (ImporterCatalog.ForFile(path).ImporterType == "DefaultImporter")
+			{
+				log?.Invoke($"Skipped unsupported source {Path.GetRelativePath(root, path)}");
 				continue;
 			}
 			SidecarImporter.ImportOneFile(root, path, dryRun, result, created, updated, log);
@@ -50,7 +50,7 @@ public static class SourceImporter
 		result.RemovedPaths = orphaned;
 		result.Removed = orphaned.Count;
 		result.Success = result.Failed == 0;
-		if (!result.Success) result.ErrorText = $"{result.Failed} source file(s) could not be given metadata. See the log.";
+
 		log?.Invoke($"SourceImporter: {result.Created} created, {result.Updated} updated, {result.Unchanged} unchanged, " +
 			$"{result.Removed} orphaned, {result.Failed} failed" + (dryRun ? " (dry run: nothing was written)." : "."));
 		return result;

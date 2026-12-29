@@ -318,11 +318,14 @@ public sealed partial class ShaderVerifyStepHandler : StepHandlerBase
 
         private ToolResult InvokeHlslcc(string shaderPath, string buildDirectory, IReadOnlyList<string> usedStates, IReadOnlyList<string> extraArguments)
         {
-            var arguments = new List<string> { shaderPath, "--output-directory", buildDirectory };
+            var arguments = new List<string> {
+                Path.Combine(_runDir, "BuildTool.dll"), "shaders", "--shader-source", shaderPath,
+                "--hlslcc", _hlslccPath, "--output", buildDirectory, "--"
+            };
             foreach (string state in usedStates) { arguments.Add("--used-variant"); arguments.Add(state); }
             arguments.AddRange(extraArguments);
             foreach (string includeDirectory in _shaderSourceDirectories) { arguments.Add("-I"); arguments.Add(includeDirectory); }
-            return RunTool(_hlslccPath, _runDir, arguments);
+            return RunTool("dotnet", _runDir, arguments);
         }
 
         private int InvokeShaderBuild(string shaderPath, string buildDirectory, IReadOnlyList<string> usedStates)

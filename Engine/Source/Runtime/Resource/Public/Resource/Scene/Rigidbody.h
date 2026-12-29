@@ -34,8 +34,7 @@ namespace Vsp
 	class RUNTIME_API Rigidbody : public NativeObject
 	{
 	public:
-		static constexpr float k_fMinimumMass = 0.0001f;
-		static constexpr float k_fSleepDelaySeconds = 0.25f;
+		void SetMinimumMass(float value) { m_MinimumMass = value; }
 
 
 		Rigidbody();
@@ -53,7 +52,7 @@ namespace Vsp
 		void SetMass(float fMass);
 
 		// 1 / mass, and 0 for a body the simulation may not move.
-		float GetInverseMass() const { return (m_fMass > Rigidbody::k_fMinimumMass) ? (1.0f / m_fMass) : 0.0f; }
+		float GetInverseMass() const { return (m_fMass > m_MinimumMass) ? (1.0f / m_fMass) : 0.0f; }
 
 		// -------- What drives the body --------
 		// A kinematic body is placed by its transform instead of by the
@@ -126,6 +125,7 @@ namespace Vsp
 	private:
 		NativeObjectHandle m_uOwnerGameObjectHandle = k_nInvalidObjectHandle;
 
+		float m_MinimumMass = 0;
 		float m_fMass = 0.0f;
 		bool m_bIsKinematic = false;
 		bool m_bUseGravity = false;

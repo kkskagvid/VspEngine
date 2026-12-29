@@ -6,15 +6,15 @@ using VspEngine;
 namespace Assembly.Rendering
 {
 	/// <summary>
-	/// The demo's third-person camera: it ORBITS a target - the cube - at a fixed
-	/// distance, so the camera always looks at the cube whatever the pointer
+	/// The demo's third-person camera: it ORBITS a target at a fixed
+	/// distance, so the camera always looks at the player whatever the pointer
 	/// does. That is the whole trick of a follow camera, and it is why the view
 	/// needs no "look at" step: the camera's orientation IS the orbit, and the
 	/// target is always dead centre.
 	///
 	///     yaw    turns the orbit about the world's up axis (mouse left/right).
 	///            A full TURN is 360 degrees and the angle wraps, so the camera
-	///            swings all the way round the cube and keeps going.
+	///            swings all the way round the player and keeps going.
 	///     pitch  raises or lowers the camera (mouse up/down), 45 degrees by
 	///            default, which is the "three-quarter" view a third-person game
 	///            opens with. It covers 178 of the 180 degrees a vertical view
@@ -32,15 +32,15 @@ namespace Assembly.Rendering
 	/// and it ends up below the floor. The rig therefore asks the PHYSICS world
 	/// for the first collider between the target and the place the camera wants to
 	/// be, and stops in front of it - which is what keeps the view out of the
-	/// ground while the cube stays centred.
+	/// ground while the player stays centred.
 	/// </summary>
 	public sealed class ThirdPersonCameraRig
 	{
 		// How far the camera may look up or down. The project says (Config/
 		// DemoProject.yaml, "cameraRig.minimumPitchDegrees"/"maximumPitchDegrees");
 		// a rig with no project parameters yet keeps the full vertical range.
-		private float minimumPitchDegrees = -89.0f;
-		private float maximumPitchDegrees = 89.0f;
+		private float minimumPitchDegrees;
+		private float maximumPitchDegrees;
 
 		/// <summary>The rig the game's script drives; set by the render pipeline.</summary>
 		public static ThirdPersonCameraRig? Active { get; internal set; }
@@ -133,11 +133,11 @@ namespace Assembly.Rendering
 		public float ResolvedDistance { get; private set; }
 
 		/// <summary>How many degrees one pixel of mouse movement turns.</summary>
-		public float MouseSensitivityDegreesPerPixel { get; set; } = 0.15f;
+		public float MouseSensitivityDegreesPerPixel { get; set; }
 
 		/// <summary>Bounds the wheel can move the distance between.</summary>
-		public float MinimumDistance { get; set; } = 2.5f;
-		public float MaximumDistance { get; set; } = 20.0f;
+		public float MinimumDistance { get; set; }
+		public float MaximumDistance { get; set; }
 		/// <summary>
 		/// Whether the view is kept out of the world. On by default; a game that
 		/// wants a camera that can walk through walls turns it off.
@@ -145,14 +145,14 @@ namespace Assembly.Rendering
 		public bool CollisionEnabled { get; set; } = true;
 
 		/// <summary>How far in front of a surface the camera is kept, in world units.</summary>
-		public float CollisionPadding { get; set; } = 0.35f;
+		public float CollisionPadding { get; set; }
 
 		/// <summary>
 		/// Closest the camera is brought to its target when something is in the
 		/// way. Closing in is what a camera does when it is cornered, but a camera
 		/// that reaches the target shows the inside of the object it follows.
 		/// </summary>
-		public float MinimumCollisionDistance { get; set; } = 1.2f;
+		public float MinimumCollisionDistance { get; set; }
 
 		/// <summary>
 		/// The object the camera follows. Its colliders are looked PAST, because
@@ -227,7 +227,7 @@ namespace Assembly.Rendering
 			Distance = Clamp(Distance - (wheelDelta * 0.5f), MinimumDistance, MaximumDistance);
 		}
 
-		/// <summary>Places the target - the cube - the camera orbits.</summary>
+		/// <summary>Places the target the camera orbits.</summary>
 		public void SetTarget(Vector3 worldPosition)
 		{
 			targetPosition = worldPosition;
@@ -242,13 +242,13 @@ namespace Assembly.Rendering
 			// The camera's rotation, built from the two angles. Its own +Z points
 			// BEHIND the camera and its -Z is where it looks, so standing one
 			// "distance" along +Z from the target puts the target exactly in the
-			// middle of the frame - the camera looks at the cube because of where
+			// middle of the frame - the camera looks at the player because of where
 			// it was placed, not because a second step aimed it.
 			Quaternion orientation = Orientation;
 			Vector3 behind = NativeMath.QuaternionRotateVector(orientation, new Vector3(0.0f, 0.0f, 1.0f));
 
 			// A body between the target and that place pulls the camera in front of
-			// it; the direction towards the camera is unchanged, so the cube stays
+			// it; the direction towards the camera is unchanged, so the player stays
 			// centred either way.
 			Vector3 desiredPosition = targetPosition + (behind * Distance);
 			CameraPosition = ResolveCameraPosition(desiredPosition);

@@ -11,10 +11,7 @@
       This file is imported by Engine/Source/Runtime/Managed/Directory.Build.props
       (so every project under Managed/ inherits it) and by
       Assembly/Directory.Build.props (the game project, which lives outside the
-      managed tree). A project is still built on its own with
-      "dotnet build <project>.csproj -c Debug|Release"; it is ALSO part of the
-      mixed C++/C# solution VspEngine.slnx at the repository root, which builds the
-      whole run directory (native projects + these assemblies) in one go.
+      managed tree). BuildTool drives both project and solution builds.
 
       NOTHING HERE IS WRITTEN INTO THE SOURCE TREE: obj/ and bin/ stay inside each
       project's own directory, and the assemblies land in Engine/Binaries/<Config>.
@@ -60,4 +57,8 @@
         <!-- A module is consumed as an assembly, never as a compile-time reference assembly of its own. -->
         <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     </PropertyGroup>
+  <Target Name="RequireVspBuildTool" BeforeTargets="PrepareForBuild"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(VspBuildTool)' != 'true'">
+    <Error Text="Use BuildTool build --root . --config $(Configuration) from the repository root. See README.md for bootstrap instructions." />
+  </Target>
 </Project>

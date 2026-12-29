@@ -36,7 +36,7 @@ namespace VspEngine
 				throw new ArgumentNullException(nameof(gameObject));
 			}
 
-			uint nativeHandle = PhysicsImpl.VspRigidbody_Create(gameObject.NativeHandle);
+			uint nativeHandle = PhysicsImpl.VspRigidbody_Create(gameObject.NativeHandle, PhysicsSettings.NewBody);
 			return nativeHandle != 0 ? new Rigidbody(nativeHandle) : null;
 		}
 

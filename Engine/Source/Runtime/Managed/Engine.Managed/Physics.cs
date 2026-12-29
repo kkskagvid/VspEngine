@@ -211,7 +211,7 @@ namespace VspEngine
 				new Vector3(hitScratch[0], hitScratch[1], hitScratch[2]),
 				new Vector3(hitScratch[3], hitScratch[4], hitScratch[5]),
 				hitScratch[6],
-				new Collider(colliderHandle));
+				Collider.FromHandle(colliderHandle));
 		}
 
 		/// <summary>Contacts the last step resolved.</summary>
@@ -222,8 +222,8 @@ namespace VspEngine
 		{
 			PhysicsImpl.VspPhysics_GetContact((uint)contactIndex, contactHandleScratch, contactValueScratch);
 			return new PhysicsContact(
-				contactHandleScratch[0] != 0 ? new Collider(contactHandleScratch[0]) : null,
-				contactHandleScratch[1] != 0 ? new Collider(contactHandleScratch[1]) : null,
+				contactHandleScratch[0] != 0 ? Collider.FromHandle(contactHandleScratch[0]) : null,
+				contactHandleScratch[1] != 0 ? Collider.FromHandle(contactHandleScratch[1]) : null,
 				new Vector3(contactValueScratch[0], contactValueScratch[1], contactValueScratch[2]),
 				new Vector3(contactValueScratch[3], contactValueScratch[4], contactValueScratch[5]),
 				contactValueScratch[6]);

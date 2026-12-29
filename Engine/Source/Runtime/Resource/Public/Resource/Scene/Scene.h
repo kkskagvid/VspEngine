@@ -136,7 +136,7 @@ namespace Vsp
 		// -------- Physics --------
 		// Creates a rigidbody on a game object: the object's transform becomes the
 		// place the simulation moves. Returns the body handle (0 on failure).
-		NativeObjectHandle CreateRigidbody(NativeObjectHandle uGameObjectHandle);
+		NativeObjectHandle CreateRigidbody(NativeObjectHandle uGameObjectHandle, const BodySettings& settings);
 
 		// Releases one rigidbody. Returns false when the handle does not address
 		// a live body.
@@ -148,7 +148,7 @@ namespace Vsp
 		// Creates a collider on a game object, which is the shape the physics
 		// simulation tests against everything else. Returns the collider handle
 		// (0 on failure).
-		NativeObjectHandle CreateCollider(NativeObjectHandle uGameObjectHandle);
+		NativeObjectHandle CreateCollider(NativeObjectHandle uGameObjectHandle, const ColliderSettings& settings);
 
 		// Releases one collider. Returns false when the handle does not address a
 		// live collider.

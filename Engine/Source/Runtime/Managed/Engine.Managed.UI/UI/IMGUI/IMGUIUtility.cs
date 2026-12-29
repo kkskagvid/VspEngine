@@ -165,6 +165,9 @@ namespace VspEngine.UI.IMGUI
 			IsInputBlocked = false;
 			isFrameOpen = true;
 			input = frameInput;
+			previousEdit = currentEdit;
+			currentEdit = default;
+			submitId = InvalidId;
 			drawList = frameDrawList;
 			projection = frameProjection;
 			solidTextureBindlessSlot = frameSolidTextureBindlessSlot;

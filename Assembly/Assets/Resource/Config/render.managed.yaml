@@ -1,0 +1,50 @@
+rendering:
+  defaultClearColor:
+    - 0
+    - 0
+    - 0
+    - 1
+builtinPipeline:
+  sceneShader: "SceneView"
+  forwardLightMode: "Forward"
+  unlitLightMode: "Unlit"
+  defaultMeshColor:
+    - 0.72
+    - 0.74
+    - 0.78
+    - 1
+skybox:
+  shader: "Skybox"
+  sunAngularSizeDegrees: 3.5
+  sunIntensity: 1
+  zenithFalloff: 0.65
+  groundFalloff: 0.5
+  sunGlowFalloff: 32
+postProcess:
+  shader: "PostProcess"
+  prefilterPass: "BloomPrefilter"
+  blurPass: "BloomBlur"
+  compositePass: "BloomComposite"
+  defaultThreshold: 0.85
+  defaultKnee: 0.4
+  defaultIntensity: 1
+  defaultDownsampleFactor: 2
+  clearColor:
+    - 0
+    - 0
+    - 0
+    - 1
+shadows:
+  shader: "ShadowMap"
+  lightMode: "ShadowCaster"
+  defaultResolution: 1024
+  clearColor:
+    - 1
+    - 1
+    - 1
+    - 1
+  backBufferClearColor:
+    - 0
+    - 0
+    - 0
+    - 1

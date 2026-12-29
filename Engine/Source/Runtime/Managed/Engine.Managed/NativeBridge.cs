@@ -34,30 +34,19 @@ namespace VspEngine
 	///     single Engine.Managed.dll copy. Loading them anywhere else would
 	///     resolve a second copy of the engine whose ScriptBehaviour /
 	///     IGameModule types would not match the bridge's.
-	///   - It keeps the list of the assemblies it loaded. ScriptBehaviour types
-	///     are enumerated across that whole list (not only one "game assembly"),
-	///     and IGameModule is discovered the same way.
-	///   - WHEN IGameModule IS DISCOVERED. The host has no "manifest is
-	///     complete" call: it only calls slot 8 per assembly and then asks for
-	///     script types. Discovery therefore happens LAZILY, on the FIRST one of
-	///     GetScriptTypeCount / GetScriptTypeName / CreateInstance - which the
-	///     host only asks after it loaded every manifest assembly - so every
-	///     assembly's IGameModule (the game's Game, the editor's
-	///     EditorGameModule) is seen, wherever in the manifest it sits. A run
-	///     whose assemblies declare no IGameModule is legal: it simply renders
-	///     nothing until a script installs a pipeline.
+	///   - StartGameModule configures physics and discovers the game module after
+	///     the entire manifest has loaded. Scripts are instantiated by attachment.
 	///   - Exceptions never cross the interop boundary: every entry point
 	///     contains its failures and reports them through its return value or
 	///     the engine log.
 	/// </summary>
 	public static class NativeBridge
 	{
-		// The managed modules the host loaded through slot 8, in manifest order.
+		// The managed modules the host loaded through LoadAssembly, in manifest order.
 		// The bootstrap assembly (Engine.Managed.dll itself) is loaded by hostfxr
 		// rather than through the table and is therefore NOT in this list.
 		private static readonly List<Assembly> loadedAssemblies = new List<Assembly>();
 
-		private static List<Type>? cachedScriptTypes;
 		private static IGameModule? gameModule;
 		private static bool hasDiscoveredGameModules;
 
@@ -94,9 +83,8 @@ namespace VspEngine
 		// CORECLR_DELEGATE_CALLTYPE says the same thing from its end.
 		private delegate IntPtr CreateInstanceDelegate(int instanceId, uint gameObjectHandle, uint transformHandle, uint componentHandle, IntPtr typeNamePtr);
 
-		private delegate int GetScriptTypeCountDelegate();
+		private delegate int StartGameModuleDelegate();
 
-		private delegate void GetScriptTypeNameDelegate(int typeIndex, IntPtr buffer, int bufferCapacity);
 
 		private delegate void CallLifecycleDelegate(IntPtr handlePtr);
 
@@ -111,8 +99,7 @@ namespace VspEngine
 		private delegate void NotifyAppExitDelegate(int exitReason);
 
 		private static readonly CreateInstanceDelegate s_CreateInstanceDelegate = CreateInstance;
-		private static readonly GetScriptTypeCountDelegate s_GetScriptTypeCountDelegate = GetScriptTypeCount;
-		private static readonly GetScriptTypeNameDelegate s_GetScriptTypeNameDelegate = GetScriptTypeName;
+		private static readonly StartGameModuleDelegate s_StartGameModuleDelegate = StartGameModule;
 		private static readonly CallLifecycleDelegate s_CallOnInitDelegate = CallOnInit;
 		private static readonly CallLifecycleDelegate s_CallOnStartDelegate = CallOnStart;
 		private static readonly CallLifecycleDelegate s_CallOnUpdateDelegate = CallOnUpdate;
@@ -141,13 +128,13 @@ namespace VspEngine
 		// pointer that does not mean what the host thinks.
 
 		/// <summary>The bridge table protocol version this assembly implements.</summary>
-		public const int BridgeProtocolVersion = 2;
+		public const int BridgeProtocolVersion = 3;
 
 		/// <summary>Header slots in front of the functions: [version][function slot count].</summary>
 		private const int BridgeHeaderSlotCount = 2;
 
 		/// <summary>Function slots this bridge fills.</summary>
-		public const int BridgeFunctionSlotCount = 13;
+		public const int BridgeFunctionSlotCount = 12;
 
 		/// <summary>Total uintptr_t-wide table slots, header included.</summary>
 		public const int BridgeTableSlotCount = BridgeHeaderSlotCount + BridgeFunctionSlotCount;
@@ -190,8 +177,7 @@ namespace VspEngine
 
 			int slotIndex = BridgeHeaderSlotCount;
 			WriteFunctionSlot(tablePtr, slotIndex++, s_CreateInstanceDelegate);
-			WriteFunctionSlot(tablePtr, slotIndex++, s_GetScriptTypeCountDelegate);
-			WriteFunctionSlot(tablePtr, slotIndex++, s_GetScriptTypeNameDelegate);
+			WriteFunctionSlot(tablePtr, slotIndex++, s_StartGameModuleDelegate);
 			WriteFunctionSlot(tablePtr, slotIndex++, s_CallOnInitDelegate);
 			WriteFunctionSlot(tablePtr, slotIndex++, s_CallOnStartDelegate);
 			WriteFunctionSlot(tablePtr, slotIndex++, s_CallOnUpdateDelegate);
@@ -221,8 +207,7 @@ namespace VspEngine
 		///
 		/// Right after a module is loaded, its <see cref="IManagedModule"/>
 		/// bootstraps are called once (Engine.Managed.UI installs the
-		/// frame/interface bridge this way); the script-type cache is invalidated,
-		/// because a newly loaded assembly may declare more ScriptBehaviour types.
+		/// frame/interface bridge this way).
 		/// </summary>
 		public static int LoadAssembly(IntPtr assemblyPathPtr)
 		{
@@ -274,7 +259,6 @@ namespace VspEngine
 
 				Assembly assembly = bridgeContext.LoadFromAssemblyPath(fullPath);
 				loadedAssemblies.Add(assembly);
-				cachedScriptTypes = null;
 
 				LogImpl.VspLog_Info("NativeBridge: loaded the managed module '" + assembly.GetName().Name
 					+ "' from '" + fullPath + "'.");
@@ -402,7 +386,7 @@ namespace VspEngine
 		/// <summary>
 		/// Finds and starts the run's game module: the FIRST concrete IGameModule
 		/// across the assemblies the manifest loaded (the game's Game, the editor's
-		/// EditorGameModule). It runs once, on the first script-type query, which
+		/// EditorGameModule). It runs once, after manifest loading, which
 		/// the host only makes after every manifest assembly is loaded - so a
 		/// module is seen wherever in the manifest its assembly sits, and a run
 		/// whose assemblies declare none is legal (it simply installs no pipeline).
@@ -484,39 +468,19 @@ namespace VspEngine
 			}
 		}
 
-		/// <summary>Number of concrete ScriptBehaviour types declared by the loaded modules.</summary>
-		public static int GetScriptTypeCount()
+		private static int StartGameModule()
 		{
-			return GetScriptTypes().Count;
-		}
-
-		/// <summary>
-		/// Writes the full name of the script type at the given index into the
-		/// buffer as UTF-16 (null terminated). Silently writes an empty string
-		/// when the index or the buffer is invalid.
-		/// </summary>
-		public static void GetScriptTypeName(int typeIndex, IntPtr buffer, int bufferCapacity)
-		{
-			if (buffer == IntPtr.Zero || bufferCapacity <= 0)
-				return;
-
-			List<Type> scriptTypes = GetScriptTypes();
-			string? typeName = (typeIndex >= 0 && typeIndex < scriptTypes.Count)
-				? scriptTypes[typeIndex].FullName
-				: null;
-
-			if (string.IsNullOrEmpty(typeName))
+			try
 			{
-				Marshal.WriteInt16(buffer, 0, 0);
-				return;
+				PhysicsSettings.Initialize();
+				DiscoverGameModule();
+				return 1;
 			}
-
-			int unitCount = Math.Min(typeName.Length, bufferCapacity - 1);
-			for (int unitIndex = 0; unitIndex < unitCount; unitIndex++)
+			catch (Exception error)
 			{
-				Marshal.WriteInt16(buffer, unitIndex * 2, typeName[unitIndex]);
+				LogImpl.VspLog_Error("Startup failed. " + error.Message);
+				return 0;
 			}
-			Marshal.WriteInt16(buffer, unitCount * 2, 0);
 		}
 
 		/// <summary>
@@ -539,11 +503,6 @@ namespace VspEngine
 				string? typeName = Marshal.PtrToStringUni(typeNamePtr);
 				if (string.IsNullOrEmpty(typeName))
 					return IntPtr.Zero;
-
-				// The host only asks for type names it read from
-				// GetScriptTypeName, which already ran the discovery; asking here
-				// too keeps a direct by-name creation working.
-				DiscoverGameModule();
 
 				Type? type = FindScriptType(typeName);
 				if (type == null || !typeof(ScriptBehaviour).IsAssignableFrom(type))
@@ -896,7 +855,6 @@ namespace VspEngine
 
 				UnloadGameModule();
 
-				cachedScriptTypes = null;
 				hasDiscoveredGameModules = false;
 			}
 			catch (Exception exception)
@@ -905,39 +863,33 @@ namespace VspEngine
 			}
 		}
 
-		/// <summary>
-		/// The concrete script types of every module the manifest loaded, in
-		/// manifest order. The list is built once per set of loaded assemblies
-		/// (a later LoadAssembly invalidates it). Discovery of the game module is
-		/// bound to the FIRST query, see <see cref="DiscoverGameModule"/>.
-		/// </summary>
-		private static List<Type> GetScriptTypes()
+		// Editor discovery must not run the game's module or auto-create its scripts.
+		private static readonly Dictionary<string, Type> projectScripts = new(StringComparer.Ordinal);
+
+		public static string[] DiscoverProjectScripts(string assemblyPath)
 		{
-			if (cachedScriptTypes == null)
+			projectScripts.Clear();
+			if (System.IO.File.Exists(assemblyPath))
 			{
-				DiscoverGameModule();
-
-				Type baseType = typeof(ScriptBehaviour);
-				cachedScriptTypes = new List<Type>();
-				foreach (Assembly assembly in loadedAssemblies)
-				{
-					foreach (Type candidateType in GetLoadableTypes(assembly))
-					{
-						if (candidateType.IsClass && !candidateType.IsAbstract &&
-							baseType.IsAssignableFrom(candidateType))
-						{
-							cachedScriptTypes.Add(candidateType);
-						}
-					}
-				}
+				var context = AssemblyLoadContext.GetLoadContext(typeof(NativeBridge).Assembly)!;
+				var assembly = context.LoadFromAssemblyPath(System.IO.Path.GetFullPath(assemblyPath));
+				foreach (var type in GetLoadableTypes(assembly))
+					if (!type.IsAbstract && !type.ContainsGenericParameters && typeof(ScriptBehaviour).IsAssignableFrom(type)
+						&& type.GetConstructor(Type.EmptyTypes) != null && type.FullName != null)
+						projectScripts[type.FullName] = type;
 			}
-
-			return cachedScriptTypes;
+			return projectScripts.Keys.Order(StringComparer.Ordinal).ToArray();
 		}
+
+		public static void ResetScriptInstances() => SceneImpl.VspScene_ResetScriptInstances();
+
+		public static void SetAttachedScriptsRunning(bool running) =>
+			SceneImpl.VspScene_SetAttachedScriptsRunning(running ? 1 : 0);
 
 		/// <summary>Finds a type by full name across the loaded modules; the first match wins.</summary>
 		private static Type? FindScriptType(string typeName)
 		{
+			if (projectScripts.TryGetValue(typeName, out Type? script)) return script;
 			foreach (Assembly assembly in loadedAssemblies)
 			{
 				Type? type = assembly.GetType(typeName, throwOnError: false, ignoreCase: false);

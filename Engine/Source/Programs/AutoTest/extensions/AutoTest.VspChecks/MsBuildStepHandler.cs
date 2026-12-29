@@ -11,10 +11,7 @@ using AutoTest.Core.Steps;
 namespace AutoTest.VspChecks;
 
 /// <summary>
-/// Port of the build half of the removed legacy Engine/Tools/Build/VerifyVisualStudioBuild.ps1: locates
-/// MSBuild.exe, builds the solution with restore and one MSBuild node, captures the full transcript and
-/// turns the exit code and the ': error ' output lines into AutoTest checks. No temporary directory is
-/// created and the runner environment is passed through unchanged (the old cases' TEMP/TMP overrides are gone).
+/// Run the solution or a selected project through BuildTool and capture compiler diagnostics.
 /// </summary>
 public sealed class MsBuildStepHandler : StepHandlerBase
 {
@@ -53,14 +50,13 @@ public sealed class MsBuildStepHandler : StepHandlerBase
         bool restore = options.GetBool("restore", true);
         IReadOnlyList<string> extraArgs = options.GetStringList("extra_args");
 
-        var buildArguments = new List<string> { solution };
-        if (restore) buildArguments.Add("-restore");
-        buildArguments.Add("-m:1");
-        buildArguments.Add("-v:" + verbosity);
-        buildArguments.Add("-p:Configuration=" + configuration);
-        buildArguments.Add("-p:Platform=" + platform);
-        buildArguments.Add("-nologo");
-        buildArguments.AddRange(extraArgs);
+        var buildArguments = new List<string>();
+        string tool = Path.Combine(repositoryRoot, "Engine", "Binaries", configuration, "BuildTool.dll");
+        if (File.Exists(tool)) buildArguments.Add(tool);
+        else buildArguments.AddRange(new[] { "run", "--project", Path.Combine(repositoryRoot, "Engine", "Source", "Programs", "BuildTool", "BuildTool.csproj"), "-c", configuration, "--" });
+        bool fullBuild = string.Equals(solution, Path.Combine(repositoryRoot, DefaultSolution), StringComparison.OrdinalIgnoreCase);
+        buildArguments.AddRange(new[] { fullBuild ? "build" : "compile", "--root", repositoryRoot, "--config", configuration,
+            "--platform", platform, "--target", solution });
 
         var checks = new List<CheckResult>();
         MsBuildCandidate? msbuild = LocateMsBuild();
@@ -101,13 +97,17 @@ public sealed class MsBuildStepHandler : StepHandlerBase
             return FromChecks(diagnostic.TrimEnd(), checks, data, diagnostic.TrimEnd());
         }
 
+        buildArguments.AddRange(new[] { "--msbuild", msbuild.Path, "--", "-v:" + verbosity });
+        if (!restore) buildArguments.Add("-restore:false");
+        buildArguments.AddRange(extraArgs);
+        data["args"] = buildArguments.Cast<object?>().ToList();
         var stopwatch = Stopwatch.StartNew();
         Process? started;
         try
         {
             var startInfo = new ProcessStartInfo
             {
-                FileName = msbuild.Path,
+                FileName = "dotnet",
                 WorkingDirectory = repositoryRoot,
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -121,20 +121,20 @@ public sealed class MsBuildStepHandler : StepHandlerBase
         {
             stopwatch.Stop();
             data["duration_ms"] = stopwatch.ElapsedMilliseconds;
-            string diagnostic = $"MSBuild could not be started from '{msbuild.Path}': {exception.Message}{Environment.NewLine}";
+            string diagnostic = $"BuildTool could not be started from 'dotnet': {exception.Message}{Environment.NewLine}";
             data["transcript"] = WriteArtifact(invocation, $"{invocation.StepId}.msbuild.log", diagnostic);
-            checks.Add(new CheckResult("MSBuild could be started", false, $"Could not start '{msbuild.Path}': {exception.Message}"));
-            return FromChecks($"MSBuild could not be started: {exception.Message}", checks, data, $"MSBuild could not be started: {exception.Message}");
+            checks.Add(new CheckResult("BuildTool could be started", false, $"Could not start 'dotnet': {exception.Message}"));
+            return FromChecks($"BuildTool could not be started: {exception.Message}", checks, data, $"BuildTool could not be started: {exception.Message}");
         }
 
         if (started is null)
         {
             stopwatch.Stop();
             data["duration_ms"] = stopwatch.ElapsedMilliseconds;
-            string diagnostic = $"MSBuild could not be started from '{msbuild.Path}': Process.Start returned no process.{Environment.NewLine}";
+            string diagnostic = $"BuildTool could not be started from 'dotnet': Process.Start returned no process.{Environment.NewLine}";
             data["transcript"] = WriteArtifact(invocation, $"{invocation.StepId}.msbuild.log", diagnostic);
-            checks.Add(new CheckResult("MSBuild could be started", false, "Process.Start returned no process."));
-            return FromChecks("MSBuild could not be started: Process.Start returned no process.", checks, data, "MSBuild could not be started: Process.Start returned no process.");
+            checks.Add(new CheckResult("BuildTool could be started", false, "Process.Start returned no process."));
+            return FromChecks("BuildTool could not be started: Process.Start returned no process.", checks, data, "BuildTool could not be started: Process.Start returned no process.");
         }
 
         using Process process = started;
@@ -188,18 +188,21 @@ public sealed class MsBuildStepHandler : StepHandlerBase
         data["stderr"] = stderr;
         data["error_lines"] = errorLines.Take(20).Cast<object?>().ToList();
 
-        checks.Add(new CheckResult("exit code is 0", exitCode == 0, exitCode == 0 ? null : $"MSBuild exited with code {exitCode}."));
+        bool invoked = combined.Contains("BuildTool compile -> ", StringComparison.Ordinal);
+        checks.Add(new CheckResult("BuildTool invoked MSBuild", invoked,
+            invoked ? null : "No BuildTool compiler invocation was recorded."));
+        checks.Add(new CheckResult("exit code is 0", exitCode == 0, exitCode == 0 ? null : $"BuildTool exited with code {exitCode}."));
         checks.Add(new CheckResult("no ': error ' line in combined output", errorCount == 0, errorCount == 0
             ? null
             : $"{errorCount} ': error ' line(s) in the build output; first: {errorLines[0].Trim()}"));
 
         string? failureSummary = null;
         if (exitCode != 0)
-            failureSummary = $"MSBuild exited with code {exitCode} after {stopwatch.ElapsedMilliseconds} ms ({errorCount} ': error ' line(s)); transcript: {transcriptPath}";
+            failureSummary = $"BuildTool exited with code {exitCode} after {stopwatch.ElapsedMilliseconds} ms ({errorCount} ': error ' line(s)); transcript: {transcriptPath}";
         else if (errorCount != 0)
-            failureSummary = $"MSBuild exited with code 0 but the build output contains {errorCount} ': error ' line(s); transcript: {transcriptPath}";
+            failureSummary = $"BuildTool exited with code 0 but the build output contains {errorCount} ': error ' line(s); transcript: {transcriptPath}";
         return FromChecks(
-            $"MSBuild built {Path.GetFileName(solution)} ({configuration}|{platform}) with exit code 0 in {stopwatch.ElapsedMilliseconds} ms ({warningCount} warning line(s), {errorCount} error line(s)); transcript: {transcriptPath}",
+            $"BuildTool built {Path.GetFileName(solution)} ({configuration}|{platform}) with exit code 0 in {stopwatch.ElapsedMilliseconds} ms ({warningCount} warning line(s), {errorCount} error line(s)); transcript: {transcriptPath}",
             checks, data, failureSummary);
     }
 

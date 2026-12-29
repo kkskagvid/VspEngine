@@ -246,4 +246,8 @@
     <Copy SourceFiles="$(VspTbbMallocDll)" DestinationFolder="$(VspRunDir)" SkipUnchangedFiles="true" />
   </Target>
 
+  <Target Name="RequireVspBuildTool" BeforeTargets="PrepareForBuild"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(VspBuildTool)' != 'true'">
+    <Error Text="Use BuildTool build --root . --config $(Configuration) from the repository root. See README.md for bootstrap instructions." />
+  </Target>
 </Project>

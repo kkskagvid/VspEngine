@@ -96,30 +96,10 @@ namespace Vsp
 		}
 	}
 
-	int32 ScriptBackend::GetScriptTypeCount() const
+	bool ScriptBackend::StartGameModule() const
 	{
-		const BridgeFunctions* pBridge = GetReadyBridge();
-		if (pBridge == nullptr || pBridge->GetScriptTypeCount == nullptr)
-		{
-			return 0;
-		}
-		return pBridge->GetScriptTypeCount();
-	}
-
-	String ScriptBackend::GetScriptTypeName(int32 nTypeIndex) const
-	{
-		const BridgeFunctions* pBridge = GetReadyBridge();
-		if (pBridge == nullptr || pBridge->GetScriptTypeName == nullptr || nTypeIndex < 0)
-		{
-			return String();
-		}
-
-		// The managed side writes a UTF-16 type name into the buffer the caller
-		// owns; the capacity is in CHARACTERS, not bytes, because that is what
-		// the managed bridge contract says.
-		wchar_t sTypeNameBuffer[512] = {};
-		pBridge->GetScriptTypeName(nTypeIndex, sTypeNameBuffer, 512);
-		return String(sTypeNameBuffer);
+		const BridgeFunctions* bridge = GetReadyBridge();
+		return bridge && bridge->StartGameModule && bridge->StartGameModule() != 0;
 	}
 
 	void* ScriptBackend::CreateScriptInstance(

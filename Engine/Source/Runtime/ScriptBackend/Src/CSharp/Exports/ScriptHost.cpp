@@ -5,6 +5,7 @@
 #include "ScriptBackend/ScriptHost.h"
 #include "ScriptBackend/ScriptBackend.h"
 #include "Resource/Scene/Component.h"
+#include "Resource/Scene/GameObject.h"
 #include "Resource/Scene/Scene.h"
 
 namespace Vsp
@@ -40,106 +41,22 @@ namespace Vsp
 		return nullptr;
 	}
 
-	bool ScriptHost::CreateAllScriptInstances(String& outErrorText)
+	void ScriptHost::ResetScriptInstances()
 	{
-		// The script backend - not a hosting type - is this file's whole view of
-		// the managed side: what types exist and how to create one. The hosting
-		// bridge table is behind Src/ScriptBackend.cpp and never reaches Interop.
-		ScriptBackend& scriptBackend = ScriptBackend::Get();
-		if (!scriptBackend.IsInitialized())
+		// Release managed state while the scene and its owners still exist.
+		m_AttachedScriptsRunning = false;
+		ArrayList<void*> handles;
+		for (size_t i = 0; i < m_ScriptInstances.GetSize(); ++i)
 		{
-			outErrorText = "The script backend is not initialized.";
-			return false;
+			auto& entry = m_ScriptInstances[i];
+			if (entry.pManagedHandle) handles.Add(entry.pManagedHandle);
+			entry.pManagedHandle = nullptr;
+			entry.bHasStarted = false;
+			entry.bMissing = false;
 		}
-
-		// NO BEHAVIOURS IS NOT AN ERROR. A game can do all of its work from its
-		// IGameModule, and a standalone editor has no ScriptBehaviour at all.
-		const int32 nScriptTypeCount = scriptBackend.GetScriptTypeCount();
-		if (nScriptTypeCount <= 0)
-		{
-			LOG_INFO(kLogTag, "The loaded assemblies declare no ScriptBehaviour type; the run has no scripts to create.");
-			return true;
-		}
-
-		for (int32 nTypeIndex = 0; nTypeIndex < nScriptTypeCount; ++nTypeIndex)
-		{
-			const String sTypeName = scriptBackend.GetScriptTypeName(nTypeIndex);
-			if (sTypeName.IsEmpty())
-			{
-				LOG_WARNING(kLogTag, "The script backend reported no name for script type {}.", nTypeIndex);
-				continue;
-			}
-
-			const ScriptInstanceId uInstanceId = CreateScriptInstance(sTypeName);
-			if (uInstanceId == 0)
-			{
-				LOG_WARNING(kLogTag, "Failed to create script instance for type '{}'.", sTypeName.GetData());
-			}
-		}
-
-		return GetScriptInstanceCount() > 0;
-	}
-
-	ScriptInstanceId ScriptHost::CreateScriptInstance(const String& sTypeName)
-	{
-		ScriptBackend& scriptBackend = ScriptBackend::Get();
-		if (!scriptBackend.IsInitialized())
-		{
-			return 0;
-		}
-
-		const ScriptInstanceId uInstanceId = m_nNextInstanceId++;
-
-		// The script's native data lives in the scene: every script instance owns
-		// a GameObject (with its Transform) and the script Component attached to
-		// it. The managed ScriptBehaviour stores only the three handles.
-		Scene& scene = Scene::Get();
-		const NativeObjectHandle uGameObjectHandle = scene.CreateGameObject(sTypeName);
-		if (uGameObjectHandle == k_nInvalidObjectHandle)
-		{
-			LOG_ERROR(kLogTag, "Failed to create the game object of script type '{}'.", sTypeName.GetData());
-			return 0;
-		}
-
-		const NativeObjectHandle uComponentHandle = scene.CreateComponent(uGameObjectHandle, ComponentKind::Script);
-		if (uComponentHandle == k_nInvalidObjectHandle)
-		{
-			scene.DestroyGameObject(uGameObjectHandle);
-			return 0;
-		}
-
-		Component* pComponent = scene.FindComponent(uComponentHandle);
-		if (pComponent != nullptr)
-		{
-			pComponent->SetScriptTypeName(sTypeName);
-		}
-
-		const NativeObjectHandle uTransformHandle = scene.FindGameObjectTransformHandle(uGameObjectHandle);
-
-		void* pManagedHandle = scriptBackend.CreateScriptInstance(
-			static_cast<int32>(uInstanceId),
-			uGameObjectHandle,
-			uTransformHandle,
-			uComponentHandle,
-			sTypeName);
-		if (pManagedHandle == nullptr)
-		{
-			scene.DestroyGameObject(uGameObjectHandle);
-			return 0;
-		}
-
-		ScriptInstanceEntry entry;
-		entry.uInstanceId = uInstanceId;
-		entry.pManagedHandle = pManagedHandle;
-		entry.uGameObjectHandle = uGameObjectHandle;
-		entry.uTransformHandle = uTransformHandle;
-		entry.uComponentHandle = uComponentHandle;
-		m_ScriptInstances.Add(entry);
-		++m_nCreatedInstanceCount;
-
-		LOG_INFO(kLogTag, "Created script instance with InstanceID {} (game object handle {}).",
-			uInstanceId, uGameObjectHandle);
-		return uInstanceId;
+		// OnDestroy can change the attachment list.
+		for (size_t i = 0; i < handles.GetSize(); ++i)
+			ScriptBackend::Get().DestroyScriptInstance(handles[i]);
 	}
 
 	void ScriptHost::CallScriptInit(ScriptInstanceId uInstanceId)
@@ -181,44 +98,85 @@ namespace Vsp
 		}
 	}
 
-	void ScriptHost::DestroyScriptInstance(ScriptInstanceId uInstanceId)
+	NativeObjectHandle ScriptHost::AttachScript(NativeObjectHandle owner, const String& typeName)
 	{
-		const ScriptInstanceEntry* pEntry = FindInstanceEntry(uInstanceId);
-		if (pEntry == nullptr)
-		{
-			return;
-		}
+		auto& scene = Scene::Get();
+		if (typeName.IsEmpty()) return 0;
+		auto handle = scene.CreateComponent(owner, ComponentKind::Script);
+		auto* component = scene.FindComponent(handle);
+		if (!component) return 0;
+		component->SetScriptTypeName(typeName);
+		component->GetMutableRenderState().bIsRenderable = false;
+		ScriptInstanceEntry entry;
+		entry.uInstanceId = m_nNextInstanceId++;
+		entry.uGameObjectHandle = owner;
+		entry.uTransformHandle = scene.FindGameObjectTransformHandle(owner);
+		entry.uComponentHandle = handle;
+		m_ScriptInstances.Add(entry);
+		++m_nCreatedInstanceCount;
+		return handle;
+	}
 
-		ScriptBackend::Get().DestroyScriptInstance(pEntry->pManagedHandle);
+	bool ScriptHost::CanRun(const ScriptInstanceEntry& entry) const
+	{
+		if (!m_AttachedScriptsRunning) return false;
+		const auto& scene = Scene::Get();
+		const auto* owner = scene.FindGameObject(entry.uGameObjectHandle);
+		const auto* component = scene.FindComponent(entry.uComponentHandle);
+		return owner && owner->IsActiveSelf() && component && component->IsEnabled();
+	}
 
-		if (pEntry->uGameObjectHandle != k_nInvalidObjectHandle)
+	void ScriptHost::DestroyScriptInstance(ScriptInstanceId id)
+	{
+		for (size_t i = 0; i < m_ScriptInstances.GetSize(); ++i)
 		{
-			Scene::Get().DestroyGameObject(pEntry->uGameObjectHandle);
-		}
-
-		for (size_t nIndex = 0; nIndex < m_ScriptInstances.GetSize(); ++nIndex)
-		{
-			if (m_ScriptInstances[nIndex].uInstanceId == uInstanceId)
+			const auto entry = m_ScriptInstances[i];
+			if (entry.uInstanceId != id) continue;
+			m_ScriptInstances.RemoveAt(i);
+			++m_nDestroyedInstanceCount;
+			if (entry.pManagedHandle) ScriptBackend::Get().DestroyScriptInstance(entry.pManagedHandle);
+			auto& scene = Scene::Get();
+			if (scene.FindComponent(entry.uComponentHandle))
 			{
-				m_ScriptInstances.RemoveAt(nIndex);
-				++m_nDestroyedInstanceCount;
-				break;
+				scene.DestroyComponent(entry.uComponentHandle);
 			}
+			return;
 		}
 	}
 
 	void ScriptHost::UpdateAllScripts()
 	{
-		if (!ScriptBackend::Get().IsInitialized())
+		auto& backend = ScriptBackend::Get();
+		if (!backend.IsInitialized()) return;
+		// A scene can be replaced or extended by a callback. Never retain a reference
+		// to the instance array across managed code or follow a destroyed handle.
+		for (size_t i = 0; i < m_ScriptInstances.GetSize();)
 		{
-			return;
-		}
-
-		for (size_t nIndex = 0; nIndex < m_ScriptInstances.GetSize(); ++nIndex)
-		{
-			const ScriptInstanceId uInstanceId = m_ScriptInstances[nIndex].uInstanceId;
-			CallScriptStart(uInstanceId);
-			CallScriptUpdate(uInstanceId);
+			const auto entry = m_ScriptInstances[i];
+			auto* component = Scene::Get().FindComponent(entry.uComponentHandle);
+			if (!component)
+			{
+				DestroyScriptInstance(entry.uInstanceId);
+				continue;
+			}
+			++i;
+			if (!CanRun(entry) || entry.bMissing) continue;
+			if (!entry.pManagedHandle)
+			{
+				const String name = component->GetScriptTypeName();
+				auto* managed = backend.CreateScriptInstance(static_cast<int32>(entry.uInstanceId),
+					entry.uGameObjectHandle, entry.uTransformHandle, entry.uComponentHandle, name);
+				m_ScriptInstances[i - 1].pManagedHandle = managed;
+				if (!managed)
+				{
+					m_ScriptInstances[i - 1].bMissing = true;
+					LOG_WARNING(kLogTag, "Unresolved scene script '{}'.", name.GetData());
+					continue;
+				}
+				CallScriptInit(entry.uInstanceId);
+			}
+			if (CanRun(entry)) CallScriptStart(entry.uInstanceId);
+			if (CanRun(entry)) CallScriptUpdate(entry.uInstanceId);
 		}
 	}
 
@@ -232,7 +190,7 @@ namespace Vsp
 		for (size_t nIndex = 0; nIndex < m_ScriptInstances.GetSize(); ++nIndex)
 		{
 			const ScriptInstanceEntry& entry = m_ScriptInstances[nIndex];
-			if (entry.pManagedHandle != nullptr)
+			if (entry.bHasStarted && entry.pManagedHandle && CanRun(entry))
 			{
 				ScriptBackend::Get().CallScriptLateUpdate(entry.pManagedHandle);
 			}
@@ -249,7 +207,7 @@ namespace Vsp
 		for (size_t nIndex = 0; nIndex < m_ScriptInstances.GetSize(); ++nIndex)
 		{
 			const ScriptInstanceEntry& entry = m_ScriptInstances[nIndex];
-			if (entry.pManagedHandle != nullptr)
+			if (entry.bHasStarted && entry.pManagedHandle && CanRun(entry))
 			{
 				ScriptBackend::Get().CallScriptPhysicsUpdate(entry.pManagedHandle, fFixedDeltaSeconds);
 			}

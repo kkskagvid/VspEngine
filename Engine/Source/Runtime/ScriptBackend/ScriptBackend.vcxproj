@@ -101,7 +101,6 @@
     <ClInclude Include="Public\ScriptBackend\Input.h" />
     <ClInclude Include="Public\ScriptBackend\Interop.h" />
     <ClInclude Include="Public\ScriptBackend\InteropExport.h" />
-    <ClInclude Include="Public\ScriptBackend\ManagedScript.h" />
     <ClInclude Include="Public\ScriptBackend\ScriptBackend.h" />
     <ClInclude Include="Public\ScriptBackend\ScriptHost.h" />
     <ClInclude Include="Public\ScriptBackend\ScriptTypes.h" />

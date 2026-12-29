@@ -64,17 +64,8 @@ namespace Vsp
 		void ReleaseRenderPipeline();
 
 		// -------- Script lifecycle ------------------------------------------
-		// The managed side declares its concrete ScriptBehaviour types; the
-		// native side enumerates them and creates one instance of each, giving
-		// every instance the native handles of the scene objects it addresses.
-		// No type name, no handle and no id is interpreted here - they are
-		// passed through unchanged.
-
-		int32 GetScriptTypeCount() const;
-
-		// The assembly-qualified name of one declared type; empty when the
-		// index is out of range or the runtime is not up.
-		String GetScriptTypeName(int32 nTypeIndex) const;
+		// Start the game module after loading the entire manifest.
+		bool StartGameModule() const;
 
 		// Creates one script instance and returns its managed handle, or nullptr
 		// when the managed side refused (or the runtime is not up). The native

@@ -25,11 +25,6 @@ namespace VspEngine.UI.IMGUI
 	/// </summary>
 	public sealed partial class IMGUIUtility
 	{
-		// One numeric field is edited at a time, because one widget holds the keyboard
-		// focus at a time: the buffer belongs to the field that has it.
-		private int numericFieldId = InvalidId;
-		private string numericFieldText = string.Empty;
-
 		/// <summary>
 		/// Whole-number input. True on the frame the VALUE changed; the new value is
 		/// clamped to [minimum, maximum] and written back.
@@ -48,23 +43,8 @@ namespace VspEngine.UI.IMGUI
 				(minimum, maximum) = (maximum, minimum);
 			}
 
-			bool wasEditing = numericFieldId == id;
 			string shownValue = value.ToString(CultureInfo.InvariantCulture);
-			string text = wasEditing ? numericFieldText : shownValue;
-			bool wasSubmitted = InputFieldControl(id, bounds, ref text, font, shownValue, isEnabled);
-
-			if (UpdateNumericFieldBuffer(id, text, wasEditing, wasSubmitted))
-			{
-				return false;
-			}
-
-			if (text.Length == 0)
-			{
-				// An empty field committed is "no change": it is what a field looks like
-				// the moment it takes the focus, before anything was typed.
-				numericFieldId = InvalidId;
-				return false;
-			}
+			if (!BufferedField(id, bounds, shownValue, font, isEnabled, out string text)) return false;
 
 			if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedValue))
 			{
@@ -104,21 +84,11 @@ namespace VspEngine.UI.IMGUI
 			}
 			int usedDecimals = Math.Clamp(decimals < 0 ? ConfiguredNumericFieldDecimals : decimals, 0, 6);
 
-			bool wasEditing = numericFieldId == id;
 			string shownValue = FormatFloat(value, usedDecimals);
-			string text = wasEditing ? numericFieldText : shownValue;
-			bool wasSubmitted = InputFieldControl(id, bounds, ref text, font, shownValue, isEnabled);
-
-			if (UpdateNumericFieldBuffer(id, text, wasEditing, wasSubmitted))
-			{
-				return false;
-			}
-
-			if (text.Length == 0)
-			{
-				numericFieldId = InvalidId;
-				return false;
-			}
+			// Keep the sign and integer part visible in narrow vector fields.
+			if (usedDecimals > 0 && MeasureTextWidth(font, shownValue) > bounds.Width - 2 * theme.ControlPaddingX)
+				shownValue = shownValue.TrimEnd('0').TrimEnd('.');
+			if (!BufferedField(id, bounds, shownValue, font, isEnabled, out string text)) return false;
 
 			if (!float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedValue) ||
 				!float.IsFinite(parsedValue))
@@ -136,34 +106,6 @@ namespace VspEngine.UI.IMGUI
 			value = clampedValue;
 			RaiseValueEvent(id, UiValueEventKind.Number, value, false);
 			return true;
-		}
-
-		/// <summary>
-		/// Keeps the editing buffer in step with the focus: a field that is STILL being
-		/// edited keeps what was typed (and reports "not committed"), a field that
-		/// TOOK the focus starts from nothing, which is what makes typing replace the
-		/// value, and a field that was committed or lost the focus stops editing.
-		/// Returns true while the caller should do nothing more this frame.
-		/// </summary>
-		private bool UpdateNumericFieldBuffer(int id, string text, bool wasEditing, bool wasSubmitted)
-		{
-			bool isFocused = focusedId == id;
-			if (isFocused && !wasSubmitted)
-			{
-				numericFieldId = id;
-				numericFieldText = wasEditing ? text : string.Empty;
-				return true;
-			}
-
-			if (!isFocused && !wasEditing)
-			{
-				numericFieldId = InvalidId;
-				return true;
-			}
-
-			// Committed (enter) or the focus is gone: the buffer has done its job.
-			numericFieldId = InvalidId;
-			return false;
 		}
 
 		/// <summary>A number with a fixed number of decimals and a point as the decimal separator, whatever the machine's locale is.</summary>

@@ -412,7 +412,7 @@ cube 灰色、顶面比侧面亮、界面面板。`expect_sky_material_replaceme
 ### `vsp_game_behaviour_assert`
 
 读取游戏日志，重算引擎时钟（捕获行的 `elapsed` 对 `(frame + 1) × fixed_step_ms`，容差 2ms）、生命周期钩子率
-（OnLateUpdate ≈ 每帧一次、OnPhysicsUpdate ≈ 每步一次、物理步长 1/60s）、CubeController 数值状态（下落/落地/再掉落、
+（OnLateUpdate ≈ 每帧一次、OnPhysicsUpdate ≈ 每步一次、物理步长 1/60s）、PlayerController 数值状态（下落/落地/再掉落、
 WASD 位移、T 旋转切换、相机几何 yaw/pitch/distance、鼠标水平/垂直移动只改一个轴、地面拉近相机等），共 26 项检查。
 
 | 选项 | 类型 | 默认 | 说明 |

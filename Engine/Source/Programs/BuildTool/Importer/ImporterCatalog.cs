@@ -1,17 +1,5 @@
 namespace BuildTool;
 
-/// <summary>
-/// THE IMPORTER CATALOG: which importer owns which extension, and the settings
-/// a file of that kind starts with.
-///
-/// The settings are DEFAULTS a person then edits in the .meta file; they are
-/// not a description of what the runtime does with the asset. Keeping them in
-/// one table means a new asset kind is a row here and nothing else, and the
-/// names match the ones the managed engine's asset browser reports
-/// ("Texture", "Model", "Audio", "Script", "Shader", "Scene", "Json",
-/// "Material"), so the editor and the build tool call the same thing the same
-/// name.
-/// </summary>
 internal static class ImporterCatalog
 {
 	public static ImporterProfile ForFile(string filePath)
@@ -37,7 +25,7 @@ internal static class ImporterCatalog
 						Pair("filterMode", "Bilinear"),
 						Pair("wrapMode", "Repeat"),
 						Pair("sRGB", "true"),
-						Pair("generateMipmaps", "true"),
+						Pair("generateMipmaps", "false"),
 					},
 				};
 
@@ -49,8 +37,8 @@ internal static class ImporterCatalog
 			case ".blend":
 				return new ImporterProfile
 				{
-					AssetType = "Model",
-					ImporterType = "ModelImporter",
+					AssetType = "Mesh",
+					ImporterType = "MeshImporter",
 					Settings = new[]
 					{
 						Pair("scale", "1.0"),
@@ -70,8 +58,7 @@ internal static class ImporterCatalog
 					Settings = new[]
 					{
 						Pair("loop", "false"),
-						Pair("compression", "Vorbis"),
-						Pair("loadType", "DecompressOnLoad"),
+						Pair("sampleFormat", "s16le"),
 					},
 				};
 

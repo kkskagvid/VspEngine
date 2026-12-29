@@ -5,9 +5,6 @@ internal sealed class MetaDocument
 	/// <summary>The sidecar extension every asset carries (the engine's canonical one).</summary>
 	public const string FileExtension = ".uassets";
 
-	/// <summary>The sidecar extension an older build wrote; still read, never written.</summary>
-	public const string LegacyFileExtension = ".vmeta";
-
 	/// <summary>Document shape this build writes; mirrors the engine's AssetMetaData.CurrentFileFormatVersion.</summary>
 	public const int CurrentFileFormatVersion = 2;
 
@@ -20,7 +17,7 @@ internal sealed class MetaDocument
 	/// <summary>Stable identity of the asset (guid).</summary>
 	public string AssetGuid { get; set; } = string.Empty;
 
-	/// <summary>The asset's own type ("Texture", "Model", ...).</summary>
+	/// <summary>The asset's own type ("Texture", "Mesh", ...).</summary>
 	public string AssetType { get; set; } = "Unknown";
 
 	/// <summary>The importer's type (the Importer.type member).</summary>
@@ -56,37 +53,5 @@ internal sealed class MetaDocument
 			document.ImportSettings.Add(setting);
 		}
 		return document;
-	}
-	/// <summary>Fills in what a document must state before it is written.</summary>
-	public void EnsureComplete(string filePath)
-	{
-		ImporterProfile profile = ImporterCatalog.ForFile(filePath);
-		if (!Guid.TryParse(AssetGuid, out _))
-		{
-			AssetGuid = Guid.NewGuid().ToString("D");
-		}
-		if (FileFormatVersion <= 0)
-		{
-			FileFormatVersion = CurrentFileFormatVersion;
-		}
-		if (string.IsNullOrEmpty(AssetType))
-		{
-			AssetType = profile.AssetType;
-		}
-		if (string.IsNullOrEmpty(ImporterType))
-		{
-			ImporterType = profile.ImporterType;
-		}
-		if (ImporterSerializedVersion <= 0)
-		{
-			ImporterSerializedVersion = CurrentImporterSerializedVersion;
-		}
-		if (ImportSettings.Count == 0 && profile.Settings.Count > 0)
-		{
-			foreach (KeyValuePair<string, string> setting in profile.Settings)
-			{
-				ImportSettings.Add(setting);
-			}
-		}
 	}
 }

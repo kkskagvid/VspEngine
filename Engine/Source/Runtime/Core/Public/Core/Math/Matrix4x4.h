@@ -164,6 +164,9 @@ namespace Vsp
 		// its own -Z.
 		static Matrix4x4 LookAt(const Vector3& Eye, const Vector3& Target, const Vector3& Up);
 
+		// Same convention with an explicit direction, independent of the eye position.
+		static Matrix4x4 LookTo(const Vector3& Eye, const Vector3& Direction, const Vector3& Up);
+
 		// Perspective projection into VULKAN clip space (X right, Y down,
 		// depth 0..1) for a camera looking down -Z. Same shape Camera produces.
 		static Matrix4x4 Perspective(float fFieldOfViewRadians, float fAspect, float fNear, float fFar);

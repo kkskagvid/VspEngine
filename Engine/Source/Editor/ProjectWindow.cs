@@ -27,20 +27,17 @@ namespace VspEditor
 	public sealed class ProjectWindow : EditorDockWindow
 	{
 		private const int SearchFieldId = 3900;
-		private const int FolderRowIdBase = 3600;
-		private const int AssetRowIdBase = 3100;
 		private const int ActionButtonIdBase = 3000;
 		private const int ScrollbarId = 3950;
 
 		private static readonly float ScrollbarWidth = 10f;
-		private static readonly float FolderColumnWidth = 150f;
+		private static readonly float FolderColumnWidth = 270f;
 
-		private static readonly string[] AssetTypes = new[] { "Scene", "Material", "Texture", "Audio", "Unknown" };
+		private static readonly string[] AssetTypes = new[] { "Scene", "Material", "Text" };
 
 		private readonly List<AssetEntry> assets = new List<AssetEntry>();
-		private readonly List<string> folders = new List<string>();
 		private readonly List<int> visibleAssets = new List<int>();
-		private readonly List<string> visibleFolders = new List<string>();
+		private readonly List<ProjectTreeEntry> visibleChildFolders = new();
 		private sealed class ProjectTreeEntry
 		{
 			public string Name = string.Empty;
@@ -57,13 +54,13 @@ namespace VspEditor
 		private readonly HashSet<string> collapsedTreePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		private string? appliedTreeSearch;
 		private string? m_sAppliedSearch;
-		private int m_iAppliedFolder = -2;
+		private string? appliedFolder;
 
 		private string searchText = string.Empty;
 		private string errorText = string.Empty;
 		private bool needsRefresh = true;
 		private int selectedAssetIndex = -1;
-		private int selectedFolderIndex = -1;
+		private string selectedFolder = ".";
 		private int createTypeIndex;
 		private float folderScroll;
 		private float assetScroll;
@@ -102,7 +99,9 @@ namespace VspEditor
 		/// <summary>Creates an asset of the type the browser has chosen.</summary>
 		public bool CreateSelectedType()
 		{
-			bool bCreated = ProjectAssets.Create(AssetTypes[Math.Clamp(createTypeIndex, 0, AssetTypes.Length - 1)], string.Empty, out errorText);
+			string type = AssetTypes[Math.Clamp(createTypeIndex, 0, AssetTypes.Length - 1)];
+			string file = type + (type == "Text" ? ".txt" : AssetDocumentFile.FileExtension);
+			bool bCreated = ProjectAssets.Create(type, Path.Combine(selectedFolder, file), out errorText);
 			if (bCreated) RequestRefresh();
 			return bCreated;
 		}
@@ -149,11 +148,8 @@ namespace VspEditor
 
 			UiRect searchRow = new UiRect(content.Left, actionRow.Bottom + 2.0f, content.Width, EditorColors.RowHeight);
 			Ui.InputFieldControl(SearchFieldId, searchRow, ref searchText, Font, "Search assets");
-			FilterRows();
 
 			UiRect pBreadcrumb = new UiRect(content.Left, searchRow.Bottom + 3, content.Width, 24);
-			string sFolder = selectedFolderIndex > 0 && selectedFolderIndex < visibleFolders.Count ? visibleFolders[selectedFolderIndex] : "All assets";
-			Ui.Label(Font, "Assets / " + sFolder + "   (" + visibleAssets.Count + ")", pBreadcrumb.Min + new Vector2(6, 4), EditorColors.TextDim);
 			UiRect listArea = new UiRect(content.Left, pBreadcrumb.Bottom + 2, content.Width, MathF.Max(0, content.Bottom - pBreadcrumb.Bottom - 2));
 			if (listArea.Height <= 1.0f)
 			{
@@ -169,6 +165,8 @@ namespace VspEditor
 
 			DrawFolderList(folderArea);
 			FilterRows();
+			string path = selectedFolder == "." ? "Assets" : "Assets / " + selectedFolder;
+			Ui.Label(Font, path + "   (" + (visibleChildFolders.Count + visibleAssets.Count) + ")", pBreadcrumb.Min + new Vector2(6, 4), EditorColors.TextDim);
 			DrawAssetList(assetArea);
 		}
 
@@ -205,6 +203,7 @@ namespace VspEditor
 					else m_bConfirmDelete = SelectedAsset != null;
 					break;
 				default:
+					if (!AssetCompiler.Import(ProjectAssets.AssetDirectoryPath, out errorText)) break;
 					RequestRefresh();
 					break;
 			}
@@ -235,7 +234,7 @@ namespace VspEditor
 				}
 
 				UiRect rowBounds = new UiRect(area.Left, MathF.Max(rowTop, area.Top), area.Width, MathF.Min(rowTop + EditorColors.RowHeight, area.Bottom) - MathF.Max(rowTop, area.Top));
-				bool isSelected = entry.IsDirectory && entry.RelativePath == (selectedFolderIndex >= 0 && selectedFolderIndex < visibleFolders.Count ? visibleFolders[selectedFolderIndex] : ".");
+				bool isSelected = !entry.IsDirectory ? SelectedAsset?.RelativePath == entry.RelativePath : entry.RelativePath == selectedFolder;
 				if (isSelected)
 				{
 					Ui.Rectangle(rowBounds, EditorColors.Selection);
@@ -245,29 +244,30 @@ namespace VspEditor
 					Ui.Rectangle(rowBounds, EditorColors.Hover);
 				}
 
-				float fIndent = 6.0f + entry.Depth * 14.0f;
+				float fIndent = 6.0f + entry.Depth * 16.0f;
+				float iconLeft = rowBounds.Left + fIndent + 14;
+				var icon = entry.IsDirectory ? EditorColors.ForIcon(EditorIcon.Project) : EditorColors.TextDim;
+				Ui.Rectangle(new UiRect(iconLeft, rowTop + 8, entry.IsDirectory ? 13 : 9, 10), icon);
+				if (entry.IsDirectory) Ui.Rectangle(new UiRect(iconLeft, rowTop + 6, 6, 2), icon);
 				if (entry.HasChildren)
 				{
-					Ui.Label(Font, collapsedTreePaths.Contains(entry.RelativePath) ? ">" : "v", new Vector2(rowBounds.Left + fIndent, rowTop + 3.0f), EditorColors.TextDim);
+					Ui.Label(Font, searchText.Length == 0 && collapsedTreePaths.Contains(entry.RelativePath) ? ">" : "v", new Vector2(rowBounds.Left + fIndent, rowTop + 3.0f), EditorColors.TextDim);
 				}
-				Ui.Label(Font, entry.Name, new Vector2(rowBounds.Left + fIndent + 14.0f, rowTop + 3.0f),
+				Ui.Label(Font, entry.Name, new Vector2(iconLeft + 19, rowTop + 3.0f),
 					isSelected ? EditorColors.TextBright : EditorColors.Text);
 				ItemCount++;
 
 				if (Ui.FrameInput.WasMouseButtonPressed && rowBounds.Contains(Ui.FrameInput.MousePosition) && Ui.FrameInput.MousePosition.X < area.Right - ScrollbarWidth)
 				{
-					if (entry.HasChildren && Ui.FrameInput.MousePosition.X < rowBounds.Left + fIndent + 14.0f)
+					if (searchText.Length == 0 && entry.HasChildren && Ui.FrameInput.MousePosition.X >= rowBounds.Left + fIndent && Ui.FrameInput.MousePosition.X < iconLeft)
 					{
 						if (!collapsedTreePaths.Remove(entry.RelativePath)) collapsedTreePaths.Add(entry.RelativePath);
 						appliedTreeSearch = null;
 						continue;
 					}
-					string sFolder = entry.IsDirectory ? entry.RelativePath : ParentPath(entry.RelativePath);
-					selectedFolderIndex = Math.Max(0, folders.IndexOf(sFolder));
+					OpenFolder(entry.IsDirectory ? entry.RelativePath : ParentPath(entry.RelativePath));
 					if (!entry.IsDirectory)
-						selectedAssetIndex = assets.FindIndex(pEntry => string.Equals(pEntry.RelativePath, entry.RelativePath, StringComparison.OrdinalIgnoreCase));
-					assetScroll = 0;
-					m_bConfirmDelete = false;
+						selectedAssetIndex = assets.FindIndex(asset => asset.RelativePath == entry.RelativePath);
 				}
 			}
 			Ui.DrawList?.PopClip();
@@ -283,10 +283,26 @@ namespace VspEditor
 			}
 		}
 
-		/// <summary>The assets of the selected folder, as a list a person clicks.</summary>
+		private void OpenFolder(string path)
+		{
+			selectedFolder = path;
+			selectedAssetIndex = -1;
+			m_bConfirmDelete = false;
+			assetScroll = 0;
+			searchText = string.Empty;
+			while (path != ".")
+			{
+				path = ParentPath(path);
+				if (collapsedTreePaths.Remove(path)) appliedTreeSearch = null;
+			}
+		}
+
+		/// <summary>Show the folder's direct children first, then its files.</summary>
 		private void DrawAssetList(UiRect area)
 		{
-			float contentHeight = visibleAssets.Count * EditorColors.RowHeight;
+			int childFolderCount = visibleChildFolders.Count;
+			int totalRows = childFolderCount + visibleAssets.Count;
+			float contentHeight = totalRows * EditorColors.RowHeight;
 			float maximumScroll = MathF.Max(0.0f, contentHeight - area.Height);
 			if (area.Contains(Ui.FrameInput.MousePosition))
 			{
@@ -296,11 +312,12 @@ namespace VspEditor
 
 			Ui.DrawList?.PushClip(area);
 			int iFirst = Math.Max(0, (int)(assetScroll / EditorColors.RowHeight));
-			int iLast = Math.Min(visibleAssets.Count, (int)((assetScroll + area.Height) / EditorColors.RowHeight) + 1);
+			int iLast = Math.Min(totalRows, (int)((assetScroll + area.Height) / EditorColors.RowHeight) + 1);
 			for (int assetRowIndex = iFirst; assetRowIndex < iLast; ++assetRowIndex)
 			{
-				int assetIndex = visibleAssets[assetRowIndex];
-				AssetEntry entry = assets[assetIndex];
+				bool isFolder = assetRowIndex < childFolderCount;
+				int assetIndex = isFolder ? -1 : visibleAssets[assetRowIndex - childFolderCount];
+				AssetEntry? entry = isFolder ? null : assets[assetIndex];
 				float rowTop = area.Top - assetScroll + (assetRowIndex * EditorColors.RowHeight);
 				if (rowTop + EditorColors.RowHeight <= area.Top || rowTop >= area.Bottom)
 				{
@@ -311,7 +328,7 @@ namespace VspEditor
 				float visibleBottom = MathF.Min(rowTop + EditorColors.RowHeight, area.Bottom);
 				UiRect rowBounds = new UiRect(area.Left, visibleTop, area.Width, MathF.Max(0.0f, visibleBottom - visibleTop));
 
-				bool isSelected = assetIndex == selectedAssetIndex;
+				bool isSelected = !isFolder && assetIndex == selectedAssetIndex;
 				if (isSelected)
 				{
 					Ui.Rectangle(rowBounds, EditorColors.Selection);
@@ -321,20 +338,34 @@ namespace VspEditor
 					Ui.Rectangle(rowBounds, EditorColors.Hover);
 				}
 
-				Ui.Label(Font, entry.FileName, new Vector2(rowBounds.Left + 6.0f, rowTop + 3.0f),
-					isSelected ? EditorColors.TextBright : EditorColors.Text);
-				Ui.Label(Font, entry.AssetType, new Vector2(rowBounds.Left + MathF.Max(90.0f, rowBounds.Width * 0.55f), rowTop + 3.0f), EditorColors.TextDim);
+				float left = rowBounds.Left + 6;
+				if (isFolder)
+				{
+					var icon = EditorColors.ForIcon(EditorIcon.Project);
+					Ui.Rectangle(new UiRect(left, rowTop + 8, 13, 10), icon);
+					Ui.Rectangle(new UiRect(left, rowTop + 6, 6, 2), icon);
+				}
+				string name = isFolder ? visibleChildFolders[assetRowIndex].Name : entry!.FileName;
+				float typeLeft = rowBounds.Left + MathF.Max(90, rowBounds.Width * 0.55f);
+				Ui.LabelControl(IMGUIUtility.InvalidId, new UiRect(left + 19, rowTop, MathF.Max(0, typeLeft - left - 23), EditorColors.RowHeight),
+					name, Font, isSelected ? EditorColors.TextBright : EditorColors.Text);
+				Ui.Label(Font, isFolder ? "Folder" : entry!.AssetType, new Vector2(typeLeft, rowTop + 3), EditorColors.TextDim);
 				ItemCount++;
 
 				if (Ui.FrameInput.WasMouseButtonPressed && rowBounds.Contains(Ui.FrameInput.MousePosition) && Ui.FrameInput.MousePosition.X < area.Right - ScrollbarWidth)
 				{
+					if (isFolder)
+					{
+						OpenFolder(visibleChildFolders[assetRowIndex].RelativePath);
+						break;
+					}
 					selectedAssetIndex = assetIndex;
 					m_bConfirmDelete = false;
 				}
 			}
 			Ui.DrawList?.PopClip();
 
-			if (visibleAssets.Count == 0)
+			if (totalRows == 0)
 			{
 				Ui.Label(Font, errorText.Length > 0 ? errorText : "No assets", new Vector2(area.Left + 6.0f, area.Top + 3.0f), EditorColors.TextFaint);
 			}
@@ -354,11 +385,10 @@ namespace VspEditor
 		private void Refresh()
 		{
 			needsRefresh = false;
+			EditorApplication.RefreshInspectorResources();
 			m_sAppliedSearch = null;
 			string? sSelectedPath = SelectedAsset?.RelativePath;
-			string? sSelectedFolder = selectedFolderIndex >= 0 && selectedFolderIndex < visibleFolders.Count ? visibleFolders[selectedFolderIndex] : null;
 			assets.Clear();
-			folders.Clear();
 
 			List<AssetEntry> found = ProjectAssets.List(out errorText);
 			assets.AddRange(found);
@@ -367,37 +397,9 @@ namespace VspEditor
 				Debug.LogError("Editor: the project's assets could not be listed: " + errorText + ".");
 			}
 
-			folders.Add(".");
-			string sAssetDirectory = Project.Current.GetAssetDirectoryPath();
-			if (Directory.Exists(sAssetDirectory))
-			{
-				try
-				{
-					foreach (string sDirectory in Directory.EnumerateDirectories(sAssetDirectory, "*", SearchOption.AllDirectories))
-					{
-						string sRelative = Path.GetRelativePath(sAssetDirectory, sDirectory).Replace('\\', '/');
-						if (!string.IsNullOrEmpty(sRelative) && !sRelative.StartsWith(".", StringComparison.Ordinal) && !folders.Contains(sRelative))
-						{
-							folders.Add(sRelative);
-						}
-					}
-				}
-				catch (Exception pError) when (pError is IOException or UnauthorizedAccessException)
-				{
-					errorText = pError.Message;
-				}
-			}
-			for (int assetIndex = 0; assetIndex < assets.Count; ++assetIndex)
-			{
-				string folder = assets[assetIndex].Folder;
-				if (!folders.Contains(folder))
-				{
-					folders.Add(folder);
-				}
-			}
-			BuildFileTree(sAssetDirectory);
-
-			selectedFolderIndex = Math.Max(0, folders.IndexOf(sSelectedFolder ?? "."));
+			BuildFileTree(ProjectAssets.AssetDirectoryPath);
+			if (!treeEntries.Exists(entry => entry.IsDirectory && entry.RelativePath == selectedFolder))
+				OpenFolder(".");
 			selectedAssetIndex = sSelectedPath == null ? -1 : assets.FindIndex(pEntry =>
 				string.Equals(pEntry.RelativePath, sSelectedPath, StringComparison.OrdinalIgnoreCase) ||
 				string.Equals(pEntry.FilePath, sSelectedPath, StringComparison.OrdinalIgnoreCase));
@@ -434,7 +436,6 @@ namespace VspEditor
 					{
 						string extension = Path.GetExtension(files[iFile]);
 						if (string.Equals(extension, AssetMetaDataFile.FileExtension, StringComparison.OrdinalIgnoreCase) ||
-							string.Equals(extension, AssetMetaDataFile.LegacyFileExtension, StringComparison.OrdinalIgnoreCase) ||
 							string.Equals(extension, ".meta", StringComparison.OrdinalIgnoreCase)) continue;
 						pending.Push(CreateTreeChild(files[iFile], entry, iParent, false));
 						entry.HasChildren = true;
@@ -503,18 +504,25 @@ namespace VspEditor
 		/// <summary>Applies the folder and the search to the two lists the window draws.</summary>
 		private void FilterRows()
 		{
-			if (m_sAppliedSearch == searchText && m_iAppliedFolder == selectedFolderIndex) return;
+			if (m_sAppliedSearch == searchText && appliedFolder == selectedFolder) return;
 			m_sAppliedSearch = searchText;
-			m_iAppliedFolder = selectedFolderIndex;
-			visibleFolders.Clear();
-			visibleFolders.AddRange(folders);
+			appliedFolder = selectedFolder;
+			assetScroll = 0;
+			visibleChildFolders.Clear();
+			foreach (ProjectTreeEntry folder in treeEntries)
+			{
+				if (folder.IsDirectory && folder.ParentIndex >= 0 && treeEntries[folder.ParentIndex].RelativePath == selectedFolder
+					&& Contains(folder.Name, searchText)) visibleChildFolders.Add(folder);
+			}
 
 			visibleAssets.Clear();
+			string prefix = selectedFolder + "/";
 			for (int assetIndex = 0; assetIndex < assets.Count; ++assetIndex)
 			{
 				AssetEntry entry = assets[assetIndex];
-				bool matchesFolder = selectedFolderIndex <= 0 ||
-					(selectedFolderIndex < visibleFolders.Count && entry.Folder == visibleFolders[selectedFolderIndex]);
+				if (entry.FileName.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
+				bool matchesFolder = entry.Folder == selectedFolder || (searchText.Length > 0 &&
+					(selectedFolder == "." || entry.Folder.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
 				bool matchesSearch = searchText.Length == 0 ||
 					Contains(entry.FileName, searchText) || Contains(entry.AssetType, searchText) || Contains(entry.Folder, searchText);
 

@@ -11,7 +11,7 @@ using AutoTest.Core.Steps;
 namespace AutoTest.VspChecks;
 
 /// <summary>
-/// Ported from the removed legacy AnalyzeShots.ps1: reads the BMP captures and checks the sky band, the grey cube,
+/// Ported from the removed legacy AnalyzeShots.ps1: reads the BMP captures and checks the sky band, the blue player mesh,
 /// the top-lit shading and the interface panel, plus the sky-material colour swap across shots.
 /// The image is downscaled to 320x180 by averaging the source block of each scan pixel (the same
 /// measurement the System.Drawing DrawImage pass produced).
@@ -67,11 +67,11 @@ public sealed class ShotAssertStepHandler : StepHandlerBase
         {
             checks.Add(new CheckResult($"{row.Name}: the engine's sky is drawn (bright, coloured top band)",
                 row.SkyBandPixels > 0 && row.MeanSkyLuminance > 60.0 && row.MeanSkySaturation > 0.20));
-            checks.Add(new CheckResult($"{row.Name}: the cube is on screen", row.CubePixels > 300));
+            checks.Add(new CheckResult($"{row.Name}: the player is on screen", row.PlayerPixels > 300));
             checks.Add(new CheckResult(
-                $"{row.Name}: the cube is grey (saturation {Num(row.MeanCubeSaturation)}, channel spread {Num(row.MeanCubeChannelSpread)})",
-                row.MeanCubeSaturation < 0.15 && row.MeanCubeChannelSpread < 20.0));
-            checks.Add(new CheckResult($"{row.Name}: the top of the cube is brighter than the sides",
+                $"{row.Name}: the player material is blue (saturation {Num(row.MeanPlayerSaturation)}, channel spread {Num(row.MeanPlayerChannelSpread)})",
+                row.MeanPlayerSaturation > 0.65 && row.MeanPlayerChannelSpread > 55.0));
+            checks.Add(new CheckResult($"{row.Name}: the top of the player is brighter than the sides",
                 row.MeanTopLuminance > row.MeanBottomLuminance * 1.3 && row.MeanTopLuminance > 60));
             checks.Add(new CheckResult($"{row.Name}: the interface panel is drawn", row.InterfacePixels > 400));
         }
@@ -101,12 +101,12 @@ public sealed class ShotAssertStepHandler : StepHandlerBase
     {
         BmpImage image = BmpImage.Load(path);
         const int scanWidth = 320, scanHeight = 180;
-        int cubePixelCount = 0, interfacePixelCount = 0, skyPixelCount = 0, skyBandPixelCount = 0;
-        double cubeSaturationSum = 0.0, cubeChannelSpreadSum = 0.0, skySaturationSum = 0.0, skyLuminanceSum = 0.0;
+        int playerPixelCount = 0, interfacePixelCount = 0, skyPixelCount = 0, skyBandPixelCount = 0;
+        double playerSaturationSum = 0.0, playerChannelSpreadSum = 0.0, skySaturationSum = 0.0, skyLuminanceSum = 0.0;
         double skyRedSum = 0.0, skyGreenSum = 0.0, skyBlueSum = 0.0;
-        int cubeMinY = scanHeight, cubeMaxY = -1;
-        var cubeLuminance = new List<double>();
-        var cubeY = new List<int>();
+        int playerMinY = scanHeight, playerMaxY = -1;
+        var playerLuminance = new List<double>();
+        var playerY = new List<int>();
         for (int y = 0; y < scanHeight; y++)
         {
             for (int x = 0; x < scanWidth; x++)
@@ -132,28 +132,28 @@ public sealed class ShotAssertStepHandler : StepHandlerBase
                     if (b > 100 && b - r > 25 && b >= g) skyPixelCount++;
                 }
                 if (!isInterfaceRegion && x >= 110 && x < 214 && y >= 40 && y < 140
-                    && maxChannel > 25 && saturation < 0.18)
+                    && b - r > 35 && b > g && g > r && b > 1.7 * r)
                 {
-                    cubePixelCount++;
-                    cubeSaturationSum += saturation;
-                    cubeChannelSpreadSum += maxChannel - minChannel;
-                    if (y < cubeMinY) cubeMinY = y;
-                    if (y > cubeMaxY) cubeMaxY = y;
-                    cubeLuminance.Add(0.2126 * r + 0.7152 * g + 0.0722 * b);
-                    cubeY.Add(y);
+                    playerPixelCount++;
+                    playerSaturationSum += saturation;
+                    playerChannelSpreadSum += maxChannel - minChannel;
+                    if (y < playerMinY) playerMinY = y;
+                    if (y > playerMaxY) playerMaxY = y;
+                    playerLuminance.Add(0.2126 * r + 0.7152 * g + 0.0722 * b);
+                    playerY.Add(y);
                 }
             }
         }
 
         double meanTop = 0, meanBottom = 0;
-        if (cubePixelCount > 0)
+        if (playerPixelCount > 0)
         {
-            int midY = (int)Math.Floor((cubeMinY + cubeMaxY) / 2.0);
+            int midY = (int)Math.Floor((playerMinY + playerMaxY) / 2.0);
             double topSum = 0, bottomSum = 0; int topCount = 0, bottomCount = 0;
-            for (int i = 0; i < cubeLuminance.Count; i++)
+            for (int i = 0; i < playerLuminance.Count; i++)
             {
-                if (cubeY[i] < midY) { topSum += cubeLuminance[i]; topCount++; }
-                else { bottomSum += cubeLuminance[i]; bottomCount++; }
+                if (playerY[i] < midY) { topSum += playerLuminance[i]; topCount++; }
+                else { bottomSum += playerLuminance[i]; bottomCount++; }
             }
             if (topCount > 0) meanTop = topSum / topCount;
             if (bottomCount > 0) meanBottom = bottomSum / bottomCount;
@@ -163,9 +163,9 @@ public sealed class ShotAssertStepHandler : StepHandlerBase
         return new ShotRow
         {
             Name = Path.GetFileName(path),
-            CubePixels = cubePixelCount,
-            MeanCubeSaturation = cubePixelCount > 0 ? Math.Round(cubeSaturationSum / cubePixelCount, 3) : 0,
-            MeanCubeChannelSpread = cubePixelCount > 0 ? Math.Round(cubeChannelSpreadSum / cubePixelCount, 1) : 0,
+            PlayerPixels = playerPixelCount,
+            MeanPlayerSaturation = playerPixelCount > 0 ? Math.Round(playerSaturationSum / playerPixelCount, 3) : 0,
+            MeanPlayerChannelSpread = playerPixelCount > 0 ? Math.Round(playerChannelSpreadSum / playerPixelCount, 1) : 0,
             MeanTopLuminance = Math.Round(meanTop, 1),
             MeanBottomLuminance = Math.Round(meanBottom, 1),
             InterfacePixels = interfacePixelCount,
@@ -180,9 +180,9 @@ public sealed class ShotAssertStepHandler : StepHandlerBase
     private sealed class ShotRow
     {
         public string Name { get; set; } = "";
-        public int CubePixels { get; set; }
-        public double MeanCubeSaturation { get; set; }
-        public double MeanCubeChannelSpread { get; set; }
+        public int PlayerPixels { get; set; }
+        public double MeanPlayerSaturation { get; set; }
+        public double MeanPlayerChannelSpread { get; set; }
         public double MeanTopLuminance { get; set; }
         public double MeanBottomLuminance { get; set; }
         public int InterfacePixels { get; set; }

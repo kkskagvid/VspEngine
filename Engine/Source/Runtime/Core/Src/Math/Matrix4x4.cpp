@@ -74,16 +74,19 @@ namespace Vsp
 
 	Matrix4x4 Matrix4x4::LookAt(const Vector3& Eye, const Vector3& Target, const Vector3& Up)
 	{
-		const Vector3 forward = (Target - Eye).GetNormalized();
+		return LookTo(Eye, Target - Eye, Up);
+	}
+
+	Matrix4x4 Matrix4x4::LookTo(const Vector3& Eye, const Vector3& Direction, const Vector3& Up)
+	{
+		const Vector3 forward = Direction.GetNormalized();
 		if (forward.GetLengthSquared() <= 0.0f)
 		{
-			VSP_LOG_ERROR(kLogTag, "Matrix4x4::LookAt got an eye and a target at the same place; the identity is returned.");
+			VSP_LOG_ERROR(kLogTag, "Matrix4x4::LookTo received a zero direction. Returning identity.");
 			return Identity();
 		}
 
-		// A view direction parallel to Up cannot define a roll, so the world's
-		// +Y is the fallback axis (what a camera rig does when it looks
-		// straight down).
+		// Choose a nonparallel fallback axis if the supplied up cannot define roll.
 		Vector3 safeUp = Up.GetNormalized();
 		Vector3 right = Vector3::Cross(forward, safeUp);
 		if (right.GetLengthSquared() <= 1e-8f)

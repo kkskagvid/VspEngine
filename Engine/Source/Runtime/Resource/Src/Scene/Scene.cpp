@@ -199,12 +199,12 @@ namespace Vsp
 		// rigidbody driving a transform that no longer exists.
 		DestroyOwnedPhysicsObjects(uGameObjectHandle);
 
-		// A camera belongs to the game object it was created for, so a camera of
-		// THIS object stops being the scene's main camera with it.
-		const Camera* pMainCamera = FindCamera(m_uMainCameraHandle);
-		if (pMainCamera != nullptr && pMainCamera->GetOwnerGameObjectHandle() == uGameObjectHandle)
+		// Cameras have their own slots outside the owner's component list.
+		for (size_t i = 0; i < m_Cameras.GetSize(); ++i)
 		{
-			m_uMainCameraHandle = k_nInvalidObjectHandle;
+			const Camera& camera = m_Cameras[i];
+			if (camera.IsValid() && camera.GetOwnerGameObjectHandle() == uGameObjectHandle)
+				DestroyCamera(camera.GetHandle());
 		}
 
 		const NativeObjectHandle uTransformHandle = pGameObject->GetTransformHandle();
@@ -213,6 +213,12 @@ namespace Vsp
 		Transform* pTransform = FindTransform(uTransformHandle);
 		if (pTransform != nullptr)
 		{
+			// Surviving children become roots and must recompute their world transforms.
+			for (uint32 i = pTransform->GetChildTransformCount(); i > 0; --i)
+			{
+				if (auto* child = FindTransform(pTransform->GetChildTransformHandle(i - 1)))
+					child->DetachFromParent();
+			}
 			// The transform leaves the scene graph before it goes: a parent
 			// that kept the handle would otherwise walk into a dead slot.
 			pTransform->DetachFromParent();
@@ -580,7 +586,7 @@ namespace Vsp
 	// Physics
 	// -------------------------------------------------------------------------
 
-	NativeObjectHandle Scene::CreateRigidbody(NativeObjectHandle uGameObjectHandle)
+	NativeObjectHandle Scene::CreateRigidbody(NativeObjectHandle uGameObjectHandle, const BodySettings& settings)
 	{
 		GameObject* pGameObject = FindGameObject(uGameObjectHandle);
 		if (pGameObject == nullptr)
@@ -598,6 +604,12 @@ namespace Vsp
 		}
 
 		pRigidbody->SetOwnerGameObjectHandle(uGameObjectHandle);
+		pRigidbody->SetMinimumMass(settings.minimumMass);
+		pRigidbody->SetMass(settings.mass);
+		pRigidbody->SetUseGravity(settings.useGravity != 0);
+		pRigidbody->SetGravityScale(settings.gravityScale);
+		pRigidbody->SetLinearDrag(settings.linearDrag);
+		pRigidbody->SetAngularDrag(settings.angularDrag);
 		return pRigidbody->GetHandle();
 	}
 
@@ -624,7 +636,7 @@ namespace Vsp
 		return ResolveHandle(m_Rigidbodies, uRigidbodyHandle, NativeObjectKind::Rigidbody);
 	}
 
-	NativeObjectHandle Scene::CreateCollider(NativeObjectHandle uGameObjectHandle)
+	NativeObjectHandle Scene::CreateCollider(NativeObjectHandle uGameObjectHandle, const ColliderSettings& settings)
 	{
 		GameObject* pGameObject = FindGameObject(uGameObjectHandle);
 		if (pGameObject == nullptr)
@@ -642,6 +654,10 @@ namespace Vsp
 		}
 
 		pCollider->SetOwnerGameObjectHandle(uGameObjectHandle);
+		pCollider->SetBoxHalfExtents(Vector3(settings.halfX, settings.halfY, settings.halfZ));
+		pCollider->SetSphereRadius(settings.radius);
+		pCollider->SetRestitution(settings.restitution);
+		pCollider->SetFriction(settings.friction);
 		return pCollider->GetHandle();
 	}
 
@@ -929,6 +945,7 @@ namespace Vsp
 		case NativeObjectKind::Rigidbody:  return FindRigidbody(uHandle) != nullptr;
 		case NativeObjectKind::Collider:   return FindCollider(uHandle) != nullptr;
 		case NativeObjectKind::Mesh:       return FindMesh(uHandle) != nullptr;
+		case NativeObjectKind::Camera:     return FindCamera(uHandle) != nullptr;
 		default:                           return false;
 		}
 	}

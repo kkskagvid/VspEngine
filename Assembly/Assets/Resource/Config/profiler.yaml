@@ -1,0 +1,24 @@
+panel:
+  title: "Profiler"
+  width: 260
+  height: 120
+metrics:
+  rowHeight: 15
+  rowInset: 8
+  smoothingFactor: 0.1
+  budgetMilliseconds: 16.6667
+  barHeight: 4
+  resetButtonWidth: 60
+  resetButtonHeight: 16
+  resetButtonBottomInset: 20
+  barRowGap: 2
+labels:
+  frame: "Frame"
+  peak: "Peak"
+  fps: "FPS"
+  frames: "Frames"
+  fixedStep: "Fixed step"
+  reset: "Reset"
+  placeholder: "--"
+  fixedStepOff: "off"
+  millisecondsSuffix: " ms"

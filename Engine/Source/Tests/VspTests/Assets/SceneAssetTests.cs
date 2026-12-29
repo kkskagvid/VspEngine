@@ -15,7 +15,7 @@ namespace VspTests
 	///
 	/// It builds a synthetic scene record with a distinctive value in every member,
 	/// writes it through the codec the ENGINE uses, reads it back through
-	/// <c>SceneSerializer.TryLoadSceneAssets</c> - so the registered seam is what is
+	/// <c>SceneSerializer.TryLoadScene</c> - so the registered seam is what is
 	/// being tested, not a private path - and compares every field. The last checks
 	/// are the ones that must be REFUSED: a document from a newer version, and a
 	/// document that is not YAML at all.
@@ -127,7 +127,7 @@ namespace VspTests
 				string scenePath = Path.Combine(scratchDirectory, "RoundTrip.assets");
 				File.WriteAllText(scenePath, documentText);
 
-				bool didLoad = SceneSerializer.TryLoadSceneAssets(scenePath, out SceneRecord reloaded, out string _);
+				bool didLoad = SceneSerializer.TryLoadScene(scenePath, out SceneRecord reloaded, out string _);
 				Check(didLoad && reloaded.Objects.Count == 2,
 					"the written .assets scene is read back through the engine's seam with its object count");
 
@@ -199,7 +199,7 @@ namespace VspTests
 				// an older one.
 				string futurePath = Path.Combine(scratchDirectory, "Future.assets");
 				File.WriteAllText(futurePath, "assets:\n  version: 99\n  kind: Scene\nrecords: []\nsections: []\n");
-				Check(!SceneSerializer.TryLoadSceneAssets(futurePath, out SceneRecord _, out string futureError) &&
+				Check(!SceneSerializer.TryLoadScene(futurePath, out SceneRecord _, out string futureError) &&
 					futureError.Length > 0,
 					"an .assets document from a newer version is refused");
 
@@ -210,8 +210,8 @@ namespace VspTests
 
 				// The engine's own capture/write path goes through the registered codec.
 				string livePath = Path.Combine(scratchDirectory, "Live.assets");
-				Check(SceneSerializer.SaveSceneAssets(livePath, out string _) && File.Exists(livePath),
-					"the engine's SaveSceneAssets writes the live scene through the registered codec");
+				Check(SceneSerializer.SaveScene(livePath, out string _) && File.Exists(livePath),
+					"the engine's SaveScene writes the live scene through the registered codec");
 			}
 			finally
 			{

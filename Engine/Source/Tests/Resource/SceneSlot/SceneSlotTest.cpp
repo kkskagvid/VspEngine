@@ -117,8 +117,8 @@ namespace Vsp
 		Transform* pTransformA = scene.FindTransform(uTransformA);
 		const NativeObjectHandle uComponentA = scene.CreateComponent(uObjectA, ComponentKind::MeshFilter);
 		const NativeObjectHandle uCameraA = scene.CreateCamera(uObjectA);
-		const NativeObjectHandle uBodyA = scene.CreateRigidbody(uObjectA);
-		const NativeObjectHandle uColliderA = scene.CreateCollider(uObjectA);
+		const NativeObjectHandle uBodyA = scene.CreateRigidbody(uObjectA, {});
+		const NativeObjectHandle uColliderA = scene.CreateCollider(uObjectA, {});
 		const NativeObjectHandle uMeshA = scene.CreateMesh("SlotSelfTestMesh_A");
 		const NativeObjectHandle uShaderA = scene.CreateShader("SlotSelfTestShader_A");
 
@@ -257,8 +257,8 @@ namespace Vsp
 		Transform* pTransformB = scene.FindTransform(uTransformB);
 		const NativeObjectHandle uComponentB = scene.CreateComponent(uObjectB, ComponentKind::MeshFilter);
 		const NativeObjectHandle uCameraB = scene.CreateCamera(uObjectB);
-		const NativeObjectHandle uBodyB = scene.CreateRigidbody(uObjectB);
-		const NativeObjectHandle uColliderB = scene.CreateCollider(uObjectB);
+		const NativeObjectHandle uBodyB = scene.CreateRigidbody(uObjectB, {});
+		const NativeObjectHandle uColliderB = scene.CreateCollider(uObjectB, {});
 		const NativeObjectHandle uMeshB = scene.CreateMesh("SlotSelfTestMesh_B");
 		const NativeObjectHandle uShaderB = scene.CreateShader("SlotSelfTestShader_B");
 		const NativeObjectHandle uMaterialB = scene.CreateMaterial(uShaderB);
@@ -459,8 +459,8 @@ namespace Vsp
 		{
 			const NativeObjectHandle uLoopObject = scene.CreateGameObject("SlotSelfTest_Loop");
 			const NativeObjectHandle uLoopCamera = scene.CreateCamera(uLoopObject);
-			const NativeObjectHandle uLoopBody = scene.CreateRigidbody(uLoopObject);
-			const NativeObjectHandle uLoopCollider = scene.CreateCollider(uLoopObject);
+			const NativeObjectHandle uLoopBody = scene.CreateRigidbody(uLoopObject, {});
+			const NativeObjectHandle uLoopCollider = scene.CreateCollider(uLoopObject, {});
 			const NativeObjectHandle uLoopMesh = scene.CreateMesh("SlotSelfTest_LoopMesh");
 			const NativeObjectHandle uLoopShader = scene.CreateShader("SlotSelfTest_LoopShader");
 

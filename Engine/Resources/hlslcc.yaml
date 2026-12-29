@@ -1,0 +1,7 @@
+dxcIncludeRoots:
+  - ../../Source/Thirdparty/dxc/inc
+compilerBinaryRelativePaths:
+  - ../dxc/dxcompiler.dll
+builtinLibraryRelativePaths:
+  - Builtin
+builtinLibraryDirectoryName: Builtin
