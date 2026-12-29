@@ -7,8 +7,10 @@ The Editor now opens as a docked workspace with a menu bar, tool strip, Scene an
 - `F5` starts or pauses Play mode.
 - `F6` stops Play mode, tears down the running scripts and restores the pre-play scene.
 - `F2` and `Ctrl+S` save the current scene.
-- In Scene view, click a mesh to select it. Press `F` or click Frame to center the selected object. Alt + left drag orbits, middle drag pans, and the wheel or Alt + right drag zooms.
-- Click Perspective or Orthographic in the Scene header. The highlighted button shows the active projection. Switching keeps the camera position, target and orientation fixed. Orthographic zoom is remembered until you dolly in perspective or frame a selection. In perspective, hold the right button to look around and use WASD to fly, Q/E for height and Shift for speed. In orthographic, right drag pans.
+- In Scene view, click a mesh to select it. Press `F` or click Frame to center the selected object.
+- Hold the right mouse button and drag to orbit. The camera keeps the point you pressed centered throughout the drag. On a mesh, it uses the nearest surface under the cursor. In empty space, it uses a point along the cursor ray at the current orbit distance. Alt + left drag also orbits.
+- Middle drag pans, and the wheel or Alt + right drag zooms. In perspective, hold the right button and use WASD to move the camera and target together, Q/E for height and Shift for speed.
+- Click Perspective or Orthographic in the Scene header. The highlighted button shows the active projection. Switching keeps the camera position, target and orientation fixed. Orthographic zoom is remembered until you dolly in perspective or frame a selection.
 - Edit Inspector fields directly. Enter or clicking elsewhere commits a number or color. Save also commits the focused field. File > Reload Scene restores the saved values, including a Camera component's projection and orthographic size.
 - Right-click a Hierarchy row to open the create/delete menu. Right-click empty Hierarchy space to create an object. Escape or clicking outside dismisses it.
 - Game view shows the active game camera and forwards input to game UI only inside the image while Play mode is running.

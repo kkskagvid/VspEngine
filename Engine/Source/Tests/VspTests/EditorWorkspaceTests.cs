@@ -15,11 +15,20 @@ public static class EditorWorkspaceTests
 	{
 		var camera = new EditorSceneCamera();
 		camera.Configure();
-		camera.Rotate(new Vector2(170, -350), false);
-		var up = camera.Up;
-		var forward = camera.Forward;
+		camera.Rotate(new Vector2(170, -350));
+		var scene = SceneSerializer.CaptureHierarchy();
+		scene.Objects.RemoveAll(item => item.GameObjectHandle != selection.NativeHandle);
+		var image = new UiRect(20, 40, 800, 500);
+		void PressRight(Vector2 pixel)
+		{
+			var input = new UiInputState(pixel, false, false, false, "", false, false, wasRightMouseButtonPressed: true);
+			if (camera.Update(image, input, scene)) throw new Exception("Right-button orbit requested object selection.");
+		}
+
 		foreach (bool ortho in new[] { false, true })
 		{
+			var up = camera.Up;
+			var forward = camera.Forward;
 			camera.SetOrthographic(ortho);
 			camera.Pan(new Vector2(40, 20), 500);
 			camera.Dolly(new Vector2(100, 0));
@@ -27,6 +36,42 @@ public static class EditorWorkspaceTests
 			if (camera.Up != up || camera.Forward != forward || camera.Right.Y != 0 || camera.IsOrthographic != ortho ||
 				Vector3.Distance(camera.Target, selection.Transform.Position) > 0.0001f)
 				throw new Exception("Framing a centered mesh changed the camera axes, projection or focus point.");
+
+			// The fixture is a translated unit cube. Its first box face is the exact surface.
+			Vector3 center = selection.Transform.Position;
+			foreach (float x in new[] { 22f, -38f })
+			{
+				Vector2 pixel = image.Center + new Vector2(x, 7);
+				var ray = camera.ViewRay(image, pixel);
+				float radius = EditorSceneCamera.IntersectBounds(ray.Origin - center, ray.Direction, new(-0.5f), new(0.5f));
+				Vector3 expected = ray.Origin + ray.Direction * radius;
+				float lens = camera.OrthographicSize;
+				PressRight(pixel);
+				if (!float.IsFinite(radius) || Vector3.Distance(camera.Eye, ray.Origin) > 0.0001f ||
+					Vector3.Distance(camera.Target, expected) > 0.0001f || camera.OrthographicSize != lens)
+					throw new Exception("Orbit missed the clicked cube surface or changed the lens.");
+				camera.Rotate(new Vector2(12, 8));
+				camera.Rotate(new Vector2(-7, -12));
+				camera.CancelDrag();
+				if (camera.Eye == ray.Origin || Vector3.Distance(camera.Target, expected) > 0.0001f ||
+					Vector3.Distance(camera.Eye + camera.Forward * radius, expected) > 0.0001f ||
+					camera.Right.Y != 0 || camera.Up.Y <= 0)
+					throw new Exception("Orbit lost its surface target, radius or level horizon.");
+			}
+
+			Vector2 blank = image.Min + Vector2.One;
+			var blankRay = camera.ViewRay(image, blank);
+			float previousRadius = Vector3.Distance(camera.Eye, camera.Target);
+			Vector3 blankTarget = blankRay.Origin + blankRay.Direction * previousRadius;
+			PressRight(blank);
+			if (Vector3.Distance(camera.Target, blankTarget) > 0.0001f ||
+				Vector3.Distance(camera.Eye, blankRay.Origin) > 0.0001f)
+				throw new Exception("Empty-space orbit missed the cursor ray at the previous surface distance.");
+			camera.Rotate(new Vector2(30, 10));
+			if (Vector3.Distance(camera.Eye + camera.Forward * previousRadius, blankTarget) > 0.0001f ||
+				camera.Eye == blankRay.Origin || camera.Right.Y != 0 || camera.Up.Y <= 0)
+				throw new Exception("Empty-space orbit lost its cursor target or tilted the camera.");
+			camera.CancelDrag();
 		}
 	}
 
@@ -49,14 +94,44 @@ public static class EditorWorkspaceTests
 		Check(float.IsFinite(EditorSceneCamera.IntersectBounds(pCamera.Eye, vDirection, -Vector3.One, Vector3.One)), "Scene picking reaches centered geometry");
 		Check(float.IsPositiveInfinity(EditorSceneCamera.IntersectBounds(pCamera.Eye, -vDirection, -Vector3.One, Vector3.One)), "Scene picking ignores objects behind the camera");
 		Check(float.IsPositiveInfinity(EditorSceneCamera.IntersectBounds(new Vector3(2, 0, 0), Vector3.UnitZ, -Vector3.One, Vector3.One)), "Parallel rays outside the box miss");
+		Vector3[] vertices = [Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, new(1, 0, 1), new(0, 1, 1)];
+		float Surface(float coordinate) => EditorSceneCamera.IntersectTriangles(new(coordinate, coordinate, 3),
+			-Vector3.UnitZ * 0.5f, vertices, [0, 1, 2, 5, 4, 3], 0.01f, float.PositiveInfinity);
+		Check(Surface(0.25f) == 4, "Orbit finds the nearest triangle with reversed winding and a scaled local ray");
+		Check(Surface(0.5f) == 4, "Orbit accepts a hit on a triangle edge");
+		Check(float.IsPositiveInfinity(Surface(0.75f)), "Orbit ignores empty space inside mesh bounds");
 		pCamera.Configure();
 		Vector3 eye = pCamera.Eye;
-		pCamera.Rotate(new Vector2(50, 30), false);
+		pCamera.Rotate(new Vector2(50, 30));
 		Check(pCamera.Target == Vector3.Zero && pCamera.Eye != eye && Math.Abs(pCamera.Eye.Length() - eye.Length()) < 0.001f,
 			"Orbit keeps the target and radius");
 		eye = pCamera.Eye;
-		pCamera.Rotate(new Vector2(80, -30), true);
-		Check(Vector3.Distance(eye, pCamera.Eye) < 0.001f && pCamera.Target != Vector3.Zero, "Free look keeps the eye fixed");
+		var rightPress = new UiInputState(pImage.Center, false, false, false, "", false, false, wasRightMouseButtonPressed: true);
+		pCamera.Update(pImage, rightPress, new SceneRecord());
+		pCamera.Rotate(new Vector2(80, -30));
+		Check(pCamera.Eye != eye && pCamera.Target == Vector3.Zero, "Right drag at the center of an empty view keeps the target");
+		foreach (bool orthographic in new[] { false, true })
+		{
+			var camera = new EditorSceneCamera();
+			camera.Configure();
+			camera.SetOrthographic(orthographic);
+			var empty = new SceneRecord();
+			float radius = Vector3.Distance(camera.Eye, camera.Target);
+			bool stable = true;
+			for (int i = 0; i < 64; ++i)
+			{
+				Vector2 click = pImage.Center + new Vector2(i % 2 == 0 ? 320 : -320, 80);
+				var ray = camera.ViewRay(pImage, click);
+				Vector3 expected = ray.Origin + ray.Direction * radius;
+				camera.Update(pImage, new UiInputState(click, false, false, false, "", false, false, wasRightMouseButtonPressed: true), empty);
+				camera.Rotate(new Vector2(20, -10));
+				stable &= Vector3.Distance(camera.Target, expected) < 0.0001f &&
+					Vector3.Distance(camera.Eye + camera.Forward * radius, expected) < 0.0001f &&
+					camera.Right.Y == 0 && camera.Up.Y > 0;
+			}
+			Check(stable, $"Repeated empty-space orbits follow the cursor and preserve radius and horizon (orthographic={orthographic})");
+		}
+		eye = pCamera.Eye;
 		Vector3 target = pCamera.Target;
 		pCamera.Pan(new Vector2(20, 10), pImage.Height);
 		Check(target != pCamera.Target && Vector3.Distance(pCamera.Target - target, pCamera.Eye - eye) < 0.001f, "Pan translates the eye and target together");
@@ -80,7 +155,7 @@ public static class EditorWorkspaceTests
 		Check(Vector3.Distance(pCamera.ViewRay(pImage, pixel).Origin, eye) < 0.0001f, "Orthographic pan tracks the cursor in world units");
 		eye = pCamera.Eye;
 		target = pCamera.Target;
-		pCamera.Update(pImage, new UiInputState(pixel, false, false, false, "", false, false, Vector2.UnitY));
+		pCamera.Update(pImage, new UiInputState(pixel, false, false, false, "", false, false, Vector2.UnitY), new SceneRecord());
 		Check(pCamera.OrthographicSize < halfHeight && pCamera.Eye == eye && pCamera.Target == target, "Orthographic wheel zoom changes only the lens");
 		halfHeight = pCamera.HalfHeight;
 		pCamera.Frame(null);
@@ -96,7 +171,7 @@ public static class EditorWorkspaceTests
 		for (int i = 0; i < 4096; ++i)
 		{
 			// Turn through multiple revolutions and hit both pitch stops in each mode.
-			pCamera.Rotate(new Vector2(37, i % 48 < 24 ? 32 : -32), i % 4 == 1);
+			pCamera.Rotate(new Vector2(37, i % 48 < 24 ? 32 : -32));
 			var (forward, right, up) = (pCamera.Forward, pCamera.Right, pCamera.Up);
 			pCamera.Pan(new Vector2(3, -2), pImage.Height);
 			pCamera.Dolly(new Vector2(i % 4 < 2 ? 2 : -2, 0));

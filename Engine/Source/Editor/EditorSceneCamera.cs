@@ -16,7 +16,7 @@ internal sealed class EditorSceneCamera
 	private static readonly float HalfAngleTangent = MathF.Tan(RenderPipelineManager.PreviewFieldOfViewRadians / 2);
 	private float m_fOrthographicSize;
 	private int m_iDragButton = -1;
-	private enum Gesture { Orbit, Look, Pan, Dolly }
+	private enum Gesture { Orbit, Pan, Dolly }
 	private Gesture drag;
 	private float sensitivity, zoom, dolly, flySpeed, fastMultiplier;
 
@@ -103,28 +103,88 @@ internal sealed class EditorSceneCamera
 	}
 
 	/// <summary>Tests mesh bounds in local space and returns the nearest object along the view ray.</summary>
-	public uint Pick(SceneRecord pScene, UiRect pBounds, Vector2 vPixel)
+	public uint Pick(SceneRecord scene, UiRect bounds, Vector2 pixel)
 	{
-		var (origin, vDirection) = ViewRay(pBounds, vPixel);
-		float fClosest = float.PositiveInfinity;
+		var (origin, direction) = ViewRay(bounds, pixel);
+		return Raycast(scene, origin, direction, surface: false).Handle;
+	}
+
+	private void BeginOrbit(int button, SceneRecord scene, UiRect bounds, Vector2 pixel)
+	{
+		Begin(button, Gesture.Orbit);
+		var (origin, direction) = ViewRay(bounds, pixel);
+		var hit = Raycast(scene, origin, direction, surface: true);
+		// In empty space, use the current radius along the cursor ray. A fixed
+		// depth plane would increase the radius on every off-center press.
+		if (hit.Handle == 0 && pixel == bounds.Center) return;
+		if (hit.Handle != 0) m_fDistance = hit.Distance;
+
+		// The clicked ray becomes the center ray. Keep the perspective eye or
+		// the parallel ray's origin, and leave the orthographic lens untouched.
+		Target = origin + direction * m_fDistance;
+		if (IsOrthographic) return;
+
+		float horizontal = MathF.Sqrt(direction.X * direction.X + direction.Z * direction.Z);
+		if (horizontal > 0.0001f) m_fYaw = MathF.Atan2(-direction.X, -direction.Z);
+		m_fPitch = Math.Clamp(MathF.Atan2(-direction.Y, horizontal), -PitchLimit, PitchLimit);
+		UpdateAxes();
+	}
+
+	private (uint Handle, float Distance) Raycast(SceneRecord pScene, Vector3 origin, Vector3 vDirection, bool surface)
+	{
+		// Match VspRhi_SetFrameViewDirection's clip planes along the cursor ray.
+		float depth = Vector3.Dot(vDirection, Forward);
+		float minimum = surface ? 0.01f / depth : 0;
+		float fClosest = surface ? 10000f / depth : float.PositiveInfinity;
 		uint uSelection = 0;
 		foreach (SceneObjectRecord pRecord in pScene.Objects)
 		{
 			if (!pRecord.ActiveSelf || !pRecord.Components.Exists(pComponent => pComponent.ComponentType == SceneComponentRecord.MeshRendererType && pComponent.Enabled && pComponent.RendererIsRenderable)) continue;
 			GameObject? pObject = GameObject.FromHandle(pRecord.GameObjectHandle);
 			if (pObject == null) continue;
-			Mesh? pMesh = MeshRenderer.FindMeshFilter(pObject)?.Mesh;
+			Mesh? pMesh = surface ? pObject.Renderer?.Mesh : MeshRenderer.FindMeshFilter(pObject)?.Mesh;
 			if (pMesh == null || !pMesh.IsValid) continue;
 			pMesh.GetBounds(out Vector3 vMin, out Vector3 vMax);
 			if (!Matrix4x4.Invert(Matrix4x4.Transpose(pRecord.Transform.LocalToWorld), out Matrix4x4 mInverse)) continue;
 			Vector3 vLocalEye = Vector3.Transform(origin, mInverse);
+			// Keep the ray parameter in world units, including under nonuniform scale.
 			Vector3 vLocalRay = Vector3.TransformNormal(vDirection, mInverse);
 			float fDistance = IntersectBounds(vLocalEye, vLocalRay, vMin, vMax);
 			if (fDistance >= fClosest) continue;
+			if (surface)
+			{
+				fDistance = IntersectTriangles(vLocalEye, vLocalRay, pMesh.Vertices, pMesh.Triangles, minimum, fClosest);
+				if (fDistance >= fClosest) continue;
+			}
 			fClosest = fDistance;
 			uSelection = pRecord.GameObjectHandle;
 		}
-		return uSelection;
+		return (uSelection, fClosest);
+	}
+
+	// Two-sided Moller-Trumbore intersection. Allow roundoff on shared edges.
+	internal static float IntersectTriangles(Vector3 origin, Vector3 direction, Vector3[] vertices, uint[] indices,
+		float minimum, float closest)
+	{
+		const float edgeTolerance = 1e-6f;
+		for (int i = 0; i < indices.Length; i += 3)
+		{
+			Vector3 a = vertices[indices[i]];
+			Vector3 ab = vertices[indices[i + 1]] - a;
+			Vector3 ac = vertices[indices[i + 2]] - a;
+			Vector3 p = Vector3.Cross(direction, ac);
+			float determinant = Vector3.Dot(ab, p);
+			if (determinant == 0) continue;
+			Vector3 offset = origin - a;
+			float u = Vector3.Dot(offset, p) / determinant;
+			if (u < -edgeTolerance || u > 1 + edgeTolerance) continue;
+			Vector3 q = Vector3.Cross(offset, ab);
+			float v = Vector3.Dot(direction, q) / determinant;
+			if (v < -edgeTolerance || u + v > 1 + edgeTolerance) continue;
+			float distance = Vector3.Dot(ac, q) / determinant;
+			if (distance >= minimum && distance < closest) closest = distance;
+		}
+		return closest;
 	}
 
 	internal static float IntersectBounds(Vector3 vOrigin, Vector3 vDirection, Vector3 vMinimum, Vector3 vMaximum)
@@ -147,15 +207,16 @@ internal sealed class EditorSceneCamera
 		return fNear;
 	}
 
-	public bool Update(UiRect bounds, UiInputState input)
+	public bool Update(UiRect bounds, UiInputState input, SceneRecord scene)
 	{
 		bool over = bounds.Contains(input.MousePosition);
 		bool alt = Input.GetModifier(InputModifier.Alt);
 		bool startingDrag = m_iDragButton < 0;
 		if (over)
 		{
-			if (alt && input.WasMouseButtonPressed) Begin(0, Gesture.Orbit);
-			else if (input.WasRightMouseButtonPressed) Begin(1, alt ? Gesture.Dolly : IsOrthographic ? Gesture.Pan : Gesture.Look);
+			if (alt && input.WasMouseButtonPressed) BeginOrbit(0, scene, bounds, input.MousePosition);
+			else if (alt && input.WasRightMouseButtonPressed) Begin(1, Gesture.Dolly);
+			else if (input.WasRightMouseButtonPressed) BeginOrbit(1, scene, bounds, input.MousePosition);
 			else if (Input.GetMouseButtonDown(2)) Begin(2, Gesture.Pan);
 			if (input.ScrollDelta.Y != 0) Zoom(MathF.Pow(zoom, input.ScrollDelta.Y));
 		}
@@ -165,9 +226,9 @@ internal sealed class EditorSceneCamera
 		// Movement accumulated before the press belongs to the pointer, not the camera.
 		Vector2 delta = startingDrag ? Vector2.Zero : Input.MouseDelta;
 		if (drag == Gesture.Dolly) Dolly(delta);
-		if (drag is Gesture.Orbit or Gesture.Look) Rotate(delta, drag == Gesture.Look);
+		if (drag == Gesture.Orbit) Rotate(delta);
 		if (drag == Gesture.Pan) Pan(delta, bounds.Height);
-		if (drag == Gesture.Look)
+		if (drag == Gesture.Orbit && m_iDragButton == 1 && !IsOrthographic)
 		{
 			static float Key(KeyCode code) => Input.GetKey(code) ? 1 : 0;
 			Vector3 movement = Forward * (Key(KeyCode.W) - Key(KeyCode.S))
@@ -178,14 +239,12 @@ internal sealed class EditorSceneCamera
 		return false;
 	}
 
-	internal void Rotate(Vector2 delta, bool keepEye)
+	internal void Rotate(Vector2 delta)
 	{
 		if (delta == Vector2.Zero) return;
-		Vector3 eye = Eye;
 		m_fYaw = MathF.IEEERemainder(m_fYaw - delta.X * sensitivity, MathF.Tau);
 		m_fPitch = Math.Clamp(m_fPitch + delta.Y * sensitivity, -PitchLimit, PitchLimit);
 		UpdateAxes();
-		if (keepEye) Target = eye + Forward * m_fDistance;
 	}
 
 	internal void Pan(Vector2 delta, float viewportHeight)

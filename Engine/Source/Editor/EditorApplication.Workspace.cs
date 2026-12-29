@@ -241,7 +241,7 @@ public static partial class EditorApplication
 			if (!pUi.IsInputBlocked && !pUi.IsPopupOpen)
 			{
 				if (frame || (!pUi.HasFocus && Input.GetKeyDown(KeyCode.F))) s_pSceneCamera.Frame(GameObject.FromHandle(selectedGameObjectHandle), aspect);
-				if (s_pSceneCamera.Update(pImage, pUi.FrameInput))
+				if (s_pSceneCamera.Update(pImage, pUi.FrameInput, currentScene))
 					selectedGameObjectHandle = s_pSceneCamera.Pick(currentScene, pImage, pUi.FrameInput.MousePosition);
 			}
 			else s_pSceneCamera.CancelDrag();
@@ -263,9 +263,7 @@ public static partial class EditorApplication
 		pUi.Rectangle(new UiRect(pBounds.Left, pBounds.Bottom - 24, pBounds.Width, 24), EditorColors.TitleBackground);
 		string hint = s_bSceneView ? "Scene" : PlayMode.Describe();
 		if (s_bSceneView && pImage.Width > 600)
-			hint = s_pSceneCamera.IsOrthographic
-				? "Alt+LMB  Orbit    RMB / MMB  Pan    Wheel  Zoom    F  Focus"
-				: "Alt+LMB  Orbit    RMB  Fly    MMB  Pan    Wheel  Zoom    F  Focus";
+			hint = "RMB / Alt+LMB  Orbit    MMB  Pan    Wheel  Zoom    F  Focus";
 		pUi.Label(editorFont, $"{(int)pImage.Width} x {(int)pImage.Height}   |   {hint}",
 			new Vector2(pBounds.Left + 10, pBounds.Bottom - 19), EditorColors.TextDim);
 		pUi.Border(pBounds, EditorColors.Border, 1);
