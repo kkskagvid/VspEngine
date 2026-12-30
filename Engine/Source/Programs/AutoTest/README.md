@@ -9,8 +9,8 @@
 旧脚本（`Engine/Tools/Acceptance/*.ps1`、`Engine/Tools/Build/VerifyVisualStudioBuild.ps1`、
 `Engine/Tools/Build/VerifyInteropSurface.ps1`）已经**删除**：AutoTest 是当前唯一的构建/暂存与验收验证入口，
 不再保留旧脚本，也不要再新增独立的 PowerShell 验证脚本。随附的 [`autotest.toml`](autotest.toml) 现在声明
-**10 个环节、25 个用例、139 个步骤**：默认只启用 `native`、`smoke`、`vspcore`、`vspengine`、`assembly`
-5 个环节（8 个用例）；`--all` 选中全部 10 个环节（25 个用例，包括默认禁用的 `editor`、`hlslcc`、`buildtool`、
+**10 个环节、27 个用例、167 个步骤**：默认只启用 `native`、`smoke`、`vspcore`、`vspengine`、`assembly`
+5 个环节（8 个用例）；`--all` 选中全部 10 个环节（27 个用例，包括默认禁用的 `editor`、`hlslcc`、`buildtool`、
 `render-pipeline`、`build`）。VspEngine 专用的黑盒步骤放在独立扩展 `extensions/AutoTest.VspChecks`，
 通过 `settings.plugins` 加载；Core 本身不含任何 VspEngine 类型。
 
@@ -35,11 +35,11 @@
 - **面向扩展**：`ITestStepHandler`、`IReportWriter`、`ITestEventListener`、`ITestCase` 等接口；
   `IAutoTestExtension` + `settings.plugins` 可在配置中动态加载扩展程序集。仓库内已有两个扩展：
   `AutoTest.SampleExtension`（演示用）与 `AutoTest.VspChecks`（VspEngine 验收专用）。
-- **VspEngine 验收计划**：10 个环节 / 25 个用例 / 139 个步骤覆盖原生自测、游戏冒烟、运行期日志、渲染与像素、
+- **VspEngine 验收计划**：10 个环节 / 27 个用例 / 167 个步骤覆盖原生自测、游戏冒烟、运行期日志、渲染与像素、
   输入调度、编辑器、着色器验证、BuildTool、热切换管线、托管构建，以及完整构建/暂存/互操作面/冒烟验证（`build`）；
   `--all` 一次全跑。
-- **自身的自动化测试**：102 项自测覆盖 TOML、加载校验、筛选、模板、内置与新增步骤、`--all`、重试/超时/取消、
-  报告、插件和 VspChecks 的处理逻辑（含新增的 `vsp_msbuild`、`vsp_staged_run_dir_assert`、`vsp_interop_surface_assert`）。
+- **自身的自动化测试**：103 项自测覆盖 TOML、加载校验、筛选、模板、内置与新增步骤、`--all`、重试/超时/取消、
+  报告、插件和 VspChecks 的处理逻辑（含新增的 `vsp_build`、`vsp_staged_run_dir_assert`、`vsp_interop_surface_assert`）。
 
 ## 快速开始
 
@@ -51,7 +51,7 @@ dotnet run --project ../BuildTool/BuildTool.csproj -c Release -- compile --root 
 .\autotest.cmd validate -c autotest.toml
 .\autotest.cmd run -c autotest.toml          # 默认 5 环节 / 8 用例的快速门禁（不构建）
 .\autotest.cmd run -c autotest.toml --stage build    # 构建/暂存/互操作面/冒烟门禁（10 用例）
-.\autotest.cmd run -c autotest.toml --all    # 全部 10 环节 / 25 用例（含编辑器、HLSLCC、BuildTool、渲染管线、构建）
+.\autotest.cmd run -c autotest.toml --all    # 全部 10 环节 / 27 用例（含编辑器、HLSLCC、BuildTool、渲染管线、构建）
 ```
 
 `dotnet run --project ../BuildTool/BuildTool.csproj -c Release -- compile --root ../../../.. --config Release --target AutoTest.slnx` 会同时构建 Core、CLI、两个扩展和自测；`autotest.toml` 通过
@@ -67,7 +67,7 @@ Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoT
 
 `autotest.toml` 的 `repo_root` 为 `{{ configDir }}/../../../..`，从计划文件自身的位置解析仓库根目录（旧版把
 `Engine` 当仓库根的问题已修复），因此从仓库根目录运行时**不需要** `-D repo_root=...`，也不存在旧的
-`Source\Program\AutoTest` 路径。`-D configuration=Release` 可切换所选配置（默认 `Debug`）；`-D memory_backend=Portable`（默认 `TbbMalloc`）会把 `-p:VspMemoryBackend=Portable` 传给所有 `vsp_msbuild` 用例，并让 `build.stage-artifacts` 不再要求 tbbmalloc DLL（默认仍为 tbbmalloc 后端，见项目根 README 的 Allocator memory backend 小节）。
+`Source\Program\AutoTest` 路径。`-D configuration=Release` 可切换所选配置（默认 `Debug`）；`-D memory_backend=Portable`（默认 `TbbMalloc`）会把 `--memory-backend Portable` 传给所有 `vsp_build` 用例，并让 `build.stage-artifacts` 不再要求 tbbmalloc DLL（默认仍为 tbbmalloc 后端，见项目根 README 的 Allocator memory backend 小节）。
 
 先看会选中什么而不执行（不建工件目录）：
 
@@ -76,10 +76,9 @@ Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoT
 .\autotest.cmd list -c autotest.toml --all
 ```
 
-`--all` 会运行 `build` 环节；它通过 `vsp_msbuild` 直接调用 MSBuild（构建 `VspEngine.slnx` 与六个托管项目），
-不再调用 `dotnet` CLI。这需要正常的 MSBuild 环境；在拦掉 MSBuild 子进程（例如禁止子进程使用命名管道）的受限
-沙箱里 `build` 仍会失败，这是沙箱限制而不是 AutoTest 的问题，详见 [`docs/migration.md`](docs/migration.md) 的
-构建说明。本次迁移在受限沙箱里用 `vsp_msbuild` 跑通了完整的 `--stage build`（10/10，约 35s）。
+运行 `--all` 时，`build` 环节通过 `vsp_build` 调用 BuildTool。BuildTool 直接启动 `cl.exe` 或
+`clang-cl.exe` 编译原生代码，逐个调用 `dotnet build` 编译托管项目。可用 `-D compiler=clang-cl` 选择 LLVM。
+每条 `BuildTool compile ->` 日志记录工具名、进程 ID 和参数。
 
 不带筛选参数运行一个入门计划（只用工件目录和 dotnet CLI）：
 
@@ -103,10 +102,10 @@ Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoT
 | [`src/AutoTest.Core`](src/AutoTest.Core) | 解析、模型、选择、执行、步骤、报告、插件 API（不引用 VspEngine） |
 | [`src/AutoTest.Cli`](src/AutoTest.Cli) | `autotest` 命令行入口（含 `--all`） |
 | [`extensions/AutoTest.SampleExtension`](extensions/AutoTest.SampleExtension) | 示例插件：`json_assert`、`sha256`、`html` 报告 |
-| [`extensions/AutoTest.VspChecks`](extensions/AutoTest.VspChecks) | VspEngine 专用黑盒步骤：`vsp_shot_assert`、`vsp_game_behaviour_assert`、`vsp_shader_verify`、`vsp_container_patch`、`vsp_enable_vulkan_validation`、`vsp_msbuild`、`vsp_staged_run_dir_assert`、`vsp_interop_surface_assert` |
+| [`extensions/AutoTest.VspChecks`](extensions/AutoTest.VspChecks) | VspEngine 专用黑盒步骤：`vsp_shot_assert`、`vsp_game_behaviour_assert`、`vsp_shader_verify`、`vsp_container_patch`、`vsp_enable_vulkan_validation`、`vsp_build`、`vsp_staged_run_dir_assert`、`vsp_interop_surface_assert` |
 | [`assets/vsp-shader-tests`](assets/vsp-shader-tests) | `vsp_shader_verify` 使用的着色器夹具（`.vsf` / `.hlsl`：include、显式绑定、多 pass、循环、用户块等） |
-| [`tests/AutoTest.Tests`](tests/AutoTest.Tests) | 不依赖测试框架的可执行自测，102 项 |
-| [`autotest.toml`](autotest.toml) | VspEngine 外部验收计划：10 环节 / 25 用例 / 139 步骤 |
+| [`tests/AutoTest.Tests`](tests/AutoTest.Tests) | 不依赖测试框架的可执行自测，103 项 |
+| [`autotest.toml`](autotest.toml) | VspEngine 外部验收计划：10 环节 / 27 用例 / 167 步骤 |
 | [`samples/basic/autotest.toml`](samples/basic/autotest.toml) | 自包含示例：文件、模板、进程、可选环节 |
 | [`samples/plugin/autotest.toml`](samples/plugin/autotest.toml) | 插件示例计划及 JSON / 二进制夹具 |
 | [`docs/configuration.md`](docs/configuration.md) | TOML 配置与全部内置步骤参考 |
@@ -207,7 +206,7 @@ autotest help | version
 规则：
 
 1. 不传选择器时，只执行“环节启用且用例启用”的用例。
-2. `--all` 把每个已声明环节都当作显式 `--stage`：所以禁用的环节也会跑，当前 `autotest.toml` 即 10 环节 / 25 用例。
+2. `--all` 把每个已声明环节都当作显式 `--stage`：所以禁用的环节也会跑，当前 `autotest.toml` 即 10 环节 / 27 用例。
    它只启用**环节**；用例级 `enabled = false` 仍要 `--case` 点名。`--all` 可与 `--skip-stage`、`--case`、
    `--exclude`、`--tag`、`--skip-tag` 组合（仍是 AND 关系）；`--all` 仅对 `run` / `list` 有效，
    `validate` 不接受选择参数（`validate --all` 退出码 2）。
@@ -268,12 +267,12 @@ autotest help | version
 
 ```text
 stages     10 (5 enabled by default)
-cases      25 (8 enabled by default)
-steps      139
+cases      27 (8 enabled by default)
+steps      167
 handlers   assert, assert_file, assert_number, copy_file, delete_path, find_file, hash_file, http,
            log_block_assert, make_directory, process, read_file, sleep, start_process, stop_process,
            vsp_container_patch, vsp_enable_vulkan_validation, vsp_game_behaviour_assert,
-           vsp_interop_surface_assert, vsp_msbuild, vsp_shader_verify, vsp_shot_assert,
+           vsp_interop_surface_assert, vsp_build, vsp_shader_verify, vsp_shot_assert,
            vsp_staged_run_dir_assert, wait_for_file, wait_process, write_file
 reporters  json, junit, markdown
 ```
@@ -287,9 +286,9 @@ reporters  json, junit, markdown
 | `assembly` | 启用 | 4 | `assembly.full-run`（640 帧：按键/鼠标/resize 调度、10 张捕获；10 张都做存在/非空断言，7 张 `shot*.bmp` 的 37 项像素检查含天空材质替换；`vsp_game_behaviour_assert` 26 项数值/状态重算）；两个 `assembly.tamper-*`（改坏容器后应被拒绝，再恢复并核对 SHA-256）；`assembly.cursor-lock`（不传 `--no-cursor-lock`，验证锁定与释放） |
 | `editor` | 禁用 | 2 | `editor.main`（180 帧、F5/F6 播放控制、窗口/chrome/层级（含 inspector / project 计数）/资产类型/重建 shader）；`editor.scene-roundtrip`（F2 保存场景后再次启动读回）。**不**再断言编辑器里的 VspTests 套件（产品已不再加载） |
 | `hlslcc` | 禁用 | 1 | `hlslcc.verify`：`vsp_shader_verify` 用已 staged 的 `HLSLCC.exe` 验证 9 个游戏/引擎 shader 的编译、反射、manifest、容器、变体、`assets/vsp-shader-tests` 夹具、SPIR-V 校验与 multiview probe，并把新容器安装进运行树 |
-| `buildtool` | 禁用 | 3 | `buildtool.shader-build`（shader-only 编译与缺源拒绝）、`buildtool.pipeline-shaders`（失败批次隔离、容器不变、不残留 scratch、重名拒绝）、`buildtool.pipeline-project`（`all --dry-run`、失败构建、幂等 import、pack 失败回滚） |
+| `buildtool` | 禁用 | 5 | `buildtool.manifest`（从子目录发现 `Project.yaml`，编译并运行 x86 原生程序和 C# 程序，检查目录扫描、排除规则、编译参数与工程生成）、 `buildtool.generate`（生成 VS 工程、读取解决方案并编译原生项目）、 `buildtool.shader-build`（shader-only 编译与缺源拒绝）、`buildtool.pipeline-shaders`（失败批次隔离、容器不变、不残留 scratch、重名拒绝）、`buildtool.pipeline-project`（`all --dry-run`、失败构建、幂等 import、pack 失败回滚） |
 | `render-pipeline` | 禁用 | 1 | `render-pipeline.live-switch`：`start_process` 启动 2400 帧游戏，`wait_for_file` 等首帧，`sleep` 等切换，写 `Active.txt` / 无效 `Probe-AutoTest.yaml`，`wait_process` 收尾，最后恢复 `Active.txt` 并清理探针与捕获 |
-| `build` | 禁用 | 10 | 构建/暂存/互操作面/冒烟验证（替代已删除的 `VerifyVisualStudioBuild.ps1` 全流程）：`build.solution` 用 `vsp_msbuild` 以 `-restore -m:1` 构建 `VspEngine.slnx`（所选配置，默认 Debug）；`build.game`、`build.editor`、`build.tests`、`build.engine`、`build.engine-ui`、`build.engine-profiler` 也用 `vsp_msbuild` 构建六个托管项目（不再调用 `dotnet` CLI）；`build.stage-artifacts`（`vsp_staged_run_dir_assert`）断言所需 staged 产物齐全且无残留 `lib/`；`build.interop-surface`（`vsp_interop_surface_assert`）双向按名称+参数个数核对 native `CSHARP_EXPORT` 与托管 P/Invoke；`build.verify-smoke` 启动 120 帧 `Launch_Game.exe` 并断言日志无 ERROR/WARNING/FATAL。**需要正常的 MSBuild 环境** |
+| `build` | 禁用 | 10 | `build.solution` 用 `vsp_build` 构建引擎并检查实际启动的工具，另有六个托管项目构建用例。`build.stage-artifacts` 检查运行目录，`build.interop-surface` 核对原生导出与托管声明，`build.verify-smoke` 启动游戏并验证 120 帧日志。 |
 
 `build.verify-smoke` 带 `debug-only` 标签：`--silent`、`--frames`、`--fixed-delta-time`、`--no-cursor-lock` 这类 Launch 自动化开关只在 Debug
 构建解析（`Application.cpp` 的 `#if VSP_ENGINE_DEBUG`）。默认 Debug 的 `--stage build` 是完整门禁；Release 要用
@@ -310,10 +309,10 @@ Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoT
 # 构建/暂存/互操作面/冒烟门禁：build 环节 10 个用例（build.solution 起）
 Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoTest\autotest.toml --stage build
 
-# 全量：10 环节 / 25 用例，包含所有默认禁用的环节（按声明顺序跑）
+# 全量：10 环节 / 27 用例，包含所有默认禁用的环节（按声明顺序跑）
 Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoTest\autotest.toml --all
 
-# 没有 MSBuild 构建环境时跳过 build；其余 9 个禁用/启用环节照跑
+# 未安装编译工具时跳过 build；其余 9 个禁用/启用环节照跑
 Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoTest\autotest.toml --all --skip-stage build
 
 # 单独启用某个可选环节或用例
@@ -332,8 +331,8 @@ Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoT
 每次运行写到 `artifacts/runs/<UTC 时间>-<短 id>/`：`report.json`、`junit.xml`、`report.md`；
 `cases/<caseId>/<stepId>.stdout.log` / `.stderr.log` 保存进程（含 `wait_process`）步骤的输出。
 `vsp_shot_assert` 还会在 `cases/<caseId>/shot-metrics.json` 写出像素指标；`hlslcc.verify` 的变体在运行根目录的
-`shader-variants/`；`vsp_msbuild`、`vsp_staged_run_dir_assert`、`vsp_interop_surface_assert` 在 `cases/<caseId>/` 下写出
-`<stepId>.msbuild.log` / `<stepId>.staged-run-dir.txt` / `<stepId>.interop-surface.txt`（`build` 不再创建 `tmp/` 目录）。
+`shader-variants/`；`vsp_build`、`vsp_staged_run_dir_assert`、`vsp_interop_surface_assert` 在 `cases/<caseId>/` 下写出
+`<stepId>.build.log` / `<stepId>.staged-run-dir.txt` / `<stepId>.interop-surface.txt`（`build` 不再创建 `tmp/` 目录）。
 游戏/编辑器日志由程序自己写在 `Engine/Binaries/<Configuration>/`，计划用 `find_file` 找到最新一个再 `read_file` 匹配。
 
 注意可选环节并非全部只读：`hlslcc` 会把刷新后的 `.vsfo` 装进运行树；`editor.scene-roundtrip` 会让编辑器保存
@@ -355,7 +354,7 @@ bindless-capacity 的运行期 PASS 行。**托管自测不在 `VspEngine.Tests.
 `hlslcc.yaml` 校验不再存在。新计划改为断言当前产品真实可观察的行为。完整对照、未覆盖清单（含托管套件这一最大
 缺口）见 [`docs/migration.md`](docs/migration.md)。
 
-旧 `VerifyVisualStudioBuild.ps1` / `VerifyInteropSurface.ps1` 的构建、staged 产物、互操作面与 120 帧冒烟断言没有丢：它们由已删除脚本移植为 `build` 环节的 `build.solution`、`build.stage-artifacts`、`build.interop-surface`、`build.verify-smoke`（`vsp_msbuild` / `vsp_staged_run_dir_assert` / `vsp_interop_surface_assert`）；旧脚本本身已从仓库删除。
+旧 `VerifyVisualStudioBuild.ps1` / `VerifyInteropSurface.ps1` 的构建、staged 产物、互操作面与 120 帧冒烟断言没有丢：它们由已删除脚本移植为 `build` 环节的 `build.solution`、`build.stage-artifacts`、`build.interop-surface`、`build.verify-smoke`（`vsp_build` / `vsp_staged_run_dir_assert` / `vsp_interop_surface_assert`）；旧脚本本身已从仓库删除。
 
 ## 架构一页纸
 
@@ -390,15 +389,11 @@ dotnet run --project ../BuildTool/BuildTool.csproj -c Release -- compile --root 
 .\tests\AutoTest.Tests\bin\Release\net10.0\AutoTest.Tests.exe
 ```
 
-如果用不了 `dotnet` CLI，可以用 Visual Studio 的 MSBuild 构建同一解决方案：
-`MSBuild Engine\Source\Programs\AutoTest\AutoTest.slnx -restore -m:1 -p:Configuration=Release`，再运行上面的 `AutoTest.Tests.exe`。
-
 自测是独立的控制台可执行文件（不依赖 xUnit/NuGet）。可选过滤器：`AutoTest.Tests.exe toml` 只跑名字含 `toml` 的项。
-当前 102 项全部通过；新增自测覆盖 `hash_file`、`wait_for_file`、`sleep`、`assert_number`、`assert_file`、
+当前 103 项全部通过；新增自测覆盖 `hash_file`、`wait_for_file`、`sleep`、`assert_number`、`assert_file`、
 `log_block_assert`、`start_process` / `wait_process` / `stop_process`、`find_file` 的目录匹配、CLI `--all`，以及
-VspChecks 的像素、行为数值、容器补丁、Vulkan 验证层前置逻辑与三个新步骤（`vsp_msbuild`、`vsp_staged_run_dir_assert`、
-`vsp_interop_surface_assert`）。受限的 CI 沙箱如果拦截 .NET 编译器共享内存/命名管道，可加 `-p:UseSharedCompilation=false`；
-这不是运行时要求。若 MSBuild 本身无法启动子进程，构建必须在正常的 .NET 环境里执行。
+VspChecks 的像素、行为数值、容器补丁、Vulkan 验证层前置逻辑与三个新步骤（`vsp_build`、`vsp_staged_run_dir_assert`、
+`vsp_interop_surface_assert`）。构建需要 .NET SDK 和正常的子进程启动权限。
 
 ## 约束与边界
 
@@ -406,7 +401,7 @@ VspChecks 的像素、行为数值、容器补丁、Vulkan 验证层前置逻辑
   VspEngine 专用步骤也只读取日志、BMP 与 `.vsfo` 容器字节，不加载引擎程序集，不知道 `ScriptBehaviour`、
   `Engine_API` 或任何 VspEngine 类型；给其它项目用只需换一份 TOML。
 - **工件隔离**：每次运行有独立临时目录；示例文件步骤都写到 `{{ artifactDir }}`，`delete_path` 也只被配置用于
-  这些目录。计划里的 `shader` 输出、`shader-variants` 与 build 的 MSBuild transcript 同样落在运行工件下；`build` 不再创建临时目录。
+  这些目录。计划里的 `shader` 输出、`shader-variants` 与 build 的 BuildTool transcript 同样落在运行工件下；`build` 不再创建临时目录。
   但 `autotest.toml` 的若干验收环节会有意临时改写 `Engine/Binaries/<Configuration>` 下的运行树文件（见上）。
 - **无 shell**：`process` / `start_process` 用 `ProcessStartInfo.ArgumentList` 逐个传参，不经过 `cmd /c`，
   没有引号/转义注入。

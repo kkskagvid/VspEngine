@@ -29,12 +29,12 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="Resource\Launch.rc">
+    <ResourceCompile Include="Resource\LaunchEditor.rc">
       <Filter>Resource</Filter>
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <Image Include="Resource\LaunchIcon.ico">
+    <Image Include="Resource\LaunchEditor.ico">
       <Filter>Resource</Filter>
     </Image>
   </ItemGroup>

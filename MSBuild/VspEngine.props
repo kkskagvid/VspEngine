@@ -1,253 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  VspEngine.props - THE VISUAL STUDIO BUILD CONTRACT.
-
-  Every native project of the repository (the .vcxproj files under
-  Engine/Source) imports this one property sheet: the solution plus this file
-  IS the build description. Keeping the contract in ONE file is what makes "a
-  module is one .vcxproj with its sources and its dependencies" true: a project
-  file names what is UNIQUE to it, and everything that all native projects share
-  is decided here.
-
-  The three things decided here:
-
-   1. WHERE things are. The repository root (VspRoot), the run directory
-      (Engine/Binaries/<Configuration>) and the intermediate directory
-      (Engine/Intermediate/Object/<Configuration>_<Platform>) are the one
-      layout this file defines, so every native project compiles and lands in
-      the same directories and one build replaces a binary another produced.
-
-   2. WHAT the compiler is told. C++20, C11, /utf-8 (the sources contain
-      non-ASCII text and string literals), /permissive- and /W3.
-
-      THE EXCEPTION POLICY: exceptions are ON. Every native module compiles
-      with /EHsc, and the runtime is built and tested with exception support
-      enabled, so a C++ throw unwinds to the nearest catch. That support comes
-      with three boundary rules (Core/Public/Core/Diagnostics/ErrorHandling.h
-      states the same policy from the code side):
-
-        * C++ code MAY throw; a throw is a bug path, not the error channel. A
-          failure that can be handled normally still travels as a return value
-          (VSP_RETURN_EMPTY / VSP_RETURN_VOID).
-        * NOTHING THROWS ACROSS THE C ABI. A CSHARP_EXPORT function must catch
-          and convert, or be built only from non-throwing code: a C++ exception
-          must never unwind into managed code or a foreign frame. The exports
-          report failure through their return value.
-        * MANAGED EXCEPTIONS ARE CONTAINED AT THE BRIDGE. The native/managed
-          boundary catches a managed throw, logs it and applies the error
-          budget, so a script exception cannot reach native code.
-
-      HLSLCC is the ONE tool that turns STL exceptions off (_HAS_EXCEPTIONS=0)
-      in its own project files; it is a standalone console compiler with a
-      no-throw result contract and is not part of the runtime image.
-
-   3. WHERE the third-party libraries are. They are PREBUILT static libraries
-      and headers under Engine/Source/Thirdparty and Engine/Binaries (see
-      README "Building"); nothing here builds them. FreeType and ICU ship a
-      release and a debug flavour because the linker refuses to mix a release
-      CRT static library into an /MDd image (LNK2038), so the configuration
-      picks the matching pair.
-
-  The toolset is named in the project files (v145, Visual Studio 2026) and not
-  here: a project opened on its own must still say which toolset it wants.
--->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- The solution enables only Launch_Editor. BuildTool scans Project.yaml and
+       builds the complete graph once, including managed projects and shaders. -->
+  <PropertyGroup>
+    <VspRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))</VspRoot>
+    <VspSourceRoot>$(VspRoot)\Engine\Source\</VspSourceRoot>
+    <VspRunDir>$(VspRoot)\Engine\Binaries\$(Configuration)</VspRunDir>
+    <VspToolProject>$(VspSourceRoot)Programs\BuildTool\BuildTool.csproj</VspToolProject>
+    <VspCommand>compile --target "$(MSBuildProjectName)"</VspCommand>
+    <VspCommand Condition="'$(MSBuildProjectName)' == 'Launch_Editor'">build</VspCommand>
+    <VspToolDir>$(VspRoot)\Engine\Intermediate\BuildTool\Bootstrap\$(Configuration)</VspToolDir>
+    <VspBootstrap>dotnet build "$(VspToolProject)" --configuration $(Configuration) --disable-build-servers --nologo -p:NuGetAudit=false -p:BuildToolOutput="$(VspToolDir)"</VspBootstrap>
+    <NMakeBuildCommandLine>$(VspBootstrap) &amp;&amp; dotnet "$(VspToolDir)\BuildTool.dll" $(VspCommand) --root "$(VspRoot)" --config $(Configuration)</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>$(NMakeBuildCommandLine) --clean</NMakeReBuildCommandLine>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
 
-  <!-- ======================================================================
-       The repository layout.
-
-       This file lives in <repository>/MSBuild, so one level up is the root.
-       Every path below is derived from VspRoot and therefore works for a
-       project at any depth, for a build started from the solution and for a
-       project built on its own (Visual Studio builds a single project with
-       "$(SolutionDir)" undefined, which is why the solution directory is never
-       used here).
-       ====================================================================== -->
-  <PropertyGroup Label="VspEngineLayout">
-    <VspRoot>$(MSBuildThisFileDirectory)..\</VspRoot>
-    <VspEngineRoot>$(VspRoot)Engine\</VspEngineRoot>
-    <VspSourceRoot>$(VspEngineRoot)Source\</VspSourceRoot>
-    <VspRuntimeRoot>$(VspSourceRoot)Runtime\</VspRuntimeRoot>
-    <!-- The managed tests live beside the runtime; the launcher, the editor and the build tool
-         are programs of the Source root: they live beside Runtime, not inside it. -->
-    <VspProgramsRoot>$(VspSourceRoot)Programs\</VspProgramsRoot>
-    <VspTestsRoot>$(VspSourceRoot)Tests\</VspTestsRoot>
-    <VspThirdPartyRoot>$(VspSourceRoot)Thirdparty\</VspThirdPartyRoot>
-    <VspBinariesRoot>$(VspEngineRoot)Binaries\</VspBinariesRoot>
-    <VspIntermediateRoot>$(VspEngineRoot)Intermediate\</VspIntermediateRoot>
-
-    <!-- The run directory: everything a run reads sits flat next to the
-         executables, which is the layout Launch and the managed host expect. -->
-    <VspRunDir>$(VspBinariesRoot)$(Configuration)\</VspRunDir>
-
-    <!--
-      Paths WITHOUT a trailing separator, for COMMAND LINES ONLY.
-
-      Windows parses "C:\path\to\dir\" as an escaped quote, so a path that
-      ends in a separator cannot be passed to a program as "...\dir\" - the
-      argument is swallowed and the program sees a truncated command line. The
-      properties above keep their separator because they are concatenated into
-      other paths; these two are the same directories in a form that is safe to
-      quote as an argument (they also have no trailing separator, which is what
-      xcopy wants when the destination is an existing directory).
-    -->
-    <VspRootPath>$(MSBuildThisFileDirectory)..</VspRootPath>
-    <VspRunPath>$(VspBinariesRoot)$(Configuration)</VspRunPath>
-
-    <!-- Object files, build logs and the static libraries themselves. -->
-    <VspIntermediateDir>$(VspIntermediateRoot)Object\$(Configuration)_$(Platform)\</VspIntermediateDir>
-    <VspLibDir>$(VspIntermediateDir)lib\</VspLibDir>
-  </PropertyGroup>
-
-  <!-- ======================================================================
-       Allocator memory backend (the portability seam).
-
-       TbbMalloc (the default) compiles Core/Src/Memory/TbbMallocMemoryBackend.cpp
-       and links/stages tbbmalloc. Portable compiles PortableMemoryBackend.cpp
-       (std::malloc/free, no tbbmalloc dependency) and requires no change to the
-       allocator front-end. Override from the command line:
-         MSBuild ... -p:VspMemoryBackend=Portable
-       ====================================================================== -->
-  <PropertyGroup Label="VspEngineMemoryBackend">
-    <VspMemoryBackend Condition="'$(VspMemoryBackend)' == ''">TbbMalloc</VspMemoryBackend>
-  </PropertyGroup>
-
-  <!-- ======================================================================
-       The third-party libraries, per configuration.
-
-       These are the same imported targets, the same libraries.
-       The "Release" branch is the default so an
-       unknown configuration still links something consistent instead of
-       nothing.
-       ====================================================================== -->
-  <PropertyGroup Condition="'$(Configuration)' == 'Debug'" Label="VspEngineThirdPartyDebug">
-    <VspFreeTypeLib>$(VspBinariesRoot)freetype\freetyped.lib</VspFreeTypeLib>
-    <VspICULib>$(VspBinariesRoot)ICU\icud.lib</VspICULib>
-    <VspTbbMallocLib Condition="'$(VspMemoryBackend)' == 'TbbMalloc'">$(VspBinariesRoot)oneTBB\tbbmalloc_debug.lib</VspTbbMallocLib>
-    <VspTbbMallocDll Condition="'$(VspMemoryBackend)' == 'TbbMalloc'">$(VspBinariesRoot)oneTBB\tbbmalloc_debug.dll</VspTbbMallocDll>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)' != 'Debug'" Label="VspEngineThirdPartyRelease">
-    <VspFreeTypeLib>$(VspBinariesRoot)freetype\freetype.lib</VspFreeTypeLib>
-    <VspICULib>$(VspBinariesRoot)ICU\icu.lib</VspICULib>
-    <VspTbbMallocLib Condition="'$(VspMemoryBackend)' == 'TbbMalloc'">$(VspBinariesRoot)oneTBB\tbbmalloc.lib</VspTbbMallocLib>
-    <VspTbbMallocDll Condition="'$(VspMemoryBackend)' == 'TbbMalloc'">$(VspBinariesRoot)oneTBB\tbbmalloc.dll</VspTbbMallocDll>
-  </PropertyGroup>
-  <PropertyGroup Label="VspEngineThirdParty">
-    <VspVulkanLib>$(VspBinariesRoot)Vulkun\vulkan-1.lib</VspVulkanLib>
-  </PropertyGroup>
-
-  <!-- ======================================================================
-       Output directories.
-
-       A library is an intermediate artifact and lands in the intermediate tree;
-       everything a run needs (the Engine.Native.dll, the Launch executables and the
-       tools) lands in the run directory next to the managed assemblies and the
-       staged content. That split is what keeps the run directory to what a run
-       actually reads.
-       ====================================================================== -->
-  <PropertyGroup Label="VspEngineOutput">
-    <OutDir Condition="'$(ConfigurationType)' == 'StaticLibrary'">$(VspLibDir)</OutDir>
-    <OutDir Condition="'$(ConfigurationType)' != 'StaticLibrary'">$(VspRunDir)</OutDir>
-    <IntDir>$(VspIntermediateDir)$(ProjectName)\</IntDir>
-  </PropertyGroup>
-
-  <!-- An executable is started from the run directory: the engine resolves its
-       paths against the executable's own directory, so the debugger must start
-       the process there too. -->
-  <PropertyGroup Condition="'$(ConfigurationType)' == 'Application'" Label="VspEngineDebugger">
+    <IntDir>$(VspRoot)\Engine\Intermediate\VisualStudio\$(Configuration)\$(MSBuildProjectName)\</IntDir>
+    <OutDir>$(VspRunDir)\</OutDir>
+    <!-- Libraries are internal to BuildTool's compiler and allocator specific object directory. -->
+    <NMakeOutput Condition="'$(VspOutputExtension)' != '.lib'">$(OutDir)$(MSBuildProjectName)$(VspOutputExtension)</NMakeOutput>
     <LocalDebuggerWorkingDirectory>$(VspRunDir)</LocalDebuggerWorkingDirectory>
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+
+    <!-- IntelliSense only. BuildTool reads the compiler settings from YAML. -->
+    <AdditionalOptions>/std:c++20 /utf-8 /permissive-</AdditionalOptions>
+    <NMakePreprocessorDefinitions Condition="'$(Configuration)' == 'Debug'">_DEBUG</NMakePreprocessorDefinitions>
+    <NMakePreprocessorDefinitions Condition="'$(Configuration)' == 'Release'">NDEBUG</NMakePreprocessorDefinitions>
   </PropertyGroup>
-
-  <!-- ======================================================================
-       The compiler contract - identical for every native project and every
-       configuration. A project overrides only what makes it different.
-       ====================================================================== -->
-  <ItemDefinitionGroup Label="VspEngineCompiler">
-    <ClCompile>
-      <AdditionalIncludeDirectories>$(VspSourceRoot)Shared\CPP;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <WarningLevel>Level3</WarningLevel>
-      <SDLCheck>false</SDLCheck>
-      <ConformanceMode>true</ConformanceMode>
-      <LanguageStandard>stdcpp20</LanguageStandard>
-      <LanguageStandard_C>stdc11</LanguageStandard_C>
-      <ExceptionHandling>Sync</ExceptionHandling>
-      <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <PreprocessorDefinitions>UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <TreatWarningAsError>false</TreatWarningAsError>
-      <ExternalWarningLevel>Level3</ExternalWarningLevel>
-      <SuppressStartupBanner>true</SuppressStartupBanner>
-    </ClCompile>
-    <Link>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(VspLibDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <!-- With the default TbbMalloc memory backend every module that links
-           Core gets the tbbmalloc import library; the matching DLL is staged
-           by the target below. The Portable backend leaves this empty. -->
-      <AdditionalDependencies>$(VspTbbMallocLib);%(AdditionalDependencies)</AdditionalDependencies>
-      <SubSystem>NotSet</SubSystem>
-      <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
-      <SuppressStartupBanner>true</SuppressStartupBanner>
-    </Link>
-    <Lib>
-      <SuppressStartupBanner>true</SuppressStartupBanner>
-    </Lib>
-    <ResourceCompile>
-      <PreprocessorDefinitions>UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-    </ResourceCompile>
-  </ItemDefinitionGroup>
-
-  <!-- ======================================================================
-       Debug: no optimization, the debug CRT (/MDd, which also defines _DEBUG
-       for Platform.h) and a PDB next to the binary.
-       ====================================================================== -->
-  <ItemDefinitionGroup Condition="'$(Configuration)' == 'Debug'" Label="VspEngineDebug">
-    <ClCompile>
-      <Optimization>Disabled</Optimization>
-      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
-      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
-      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-    </ClCompile>
-    <Link>
-      <LinkIncremental>true</LinkIncremental>
-    </Link>
-  </ItemDefinitionGroup>
-
-  <!-- ======================================================================
-       Release: optimize, but do NOT turn on whole-program optimization: this
-       build never enables LTCG, and a static library built with /GL cannot be
-       linked into an image that was not.
-       ====================================================================== -->
-  <ItemDefinitionGroup Condition="'$(Configuration)' != 'Debug'" Label="VspEngineRelease">
-    <ClCompile>
-      <Optimization>MaxSpeed</Optimization>
-      <FunctionLevelLinking>true</FunctionLevelLinking>
-      <IntrinsicFunctions>true</IntrinsicFunctions>
-      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
-      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
-      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-    </ClCompile>
-    <Link>
-      <LinkIncremental>false</LinkIncremental>
-    </Link>
-  </ItemDefinitionGroup>
-
-  <!-- ======================================================================
-       tbbmalloc is a PRIVATE runtime dependency of the default TbbMalloc
-       memory backend: it is named only by TbbMallocMemoryBackend.cpp, never
-       by a public header or the allocator front-end, and the backend is
-       selectable with VspMemoryBackend. Copy the configuration-matched DLL
-       beside each image that links Core.
-       ====================================================================== -->
-  <Target Name="VspStageTbbMalloc" AfterTargets="Build" Condition="'$(ConfigurationType)' != 'StaticLibrary' and '$(VspTbbMallocDll)' != ''">
-    <MakeDir Directories="$(VspRunDir)" />
-    <Copy SourceFiles="$(VspTbbMallocDll)" DestinationFolder="$(VspRunDir)" SkipUnchangedFiles="true" />
-  </Target>
-
-  <Target Name="RequireVspBuildTool" BeforeTargets="PrepareForBuild"
-          Condition="'$(DesignTimeBuild)' != 'true' and '$(VspBuildTool)' != 'true'">
-    <Error Text="Use BuildTool build --root . --config $(Configuration) from the repository root. See README.md for bootstrap instructions." />
-  </Target>
 </Project>

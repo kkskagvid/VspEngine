@@ -1,71 +1,86 @@
-
 <Solution>
-  <!--
-    THE ONE MIXED SOLUTION: the seven native static libraries of Engine/Source/Runtime and the
-    Engine.Native image that composes them, the three managed runtime assemblies, and the
-    product projects that turn them into a deployable game and editor.
-  -->
   <Configurations>
     <Platform Name="x64" />
   </Configurations>
-  <Folder Name="/Runtime/">
-    <Project Path="Engine/Source/Runtime/Core/Core.vcxproj" Id="39eb890a-96a4-1fca-4255-bc8c17235e90" />
-    <Project Path="Engine/Source/Runtime/Engine.Native/Engine.Native.vcxproj" Id="3d65e2d1-e30d-73ad-6cd9-fd2037d5fafd" />
-    <Project Path="Engine/Source/Runtime/Physics/Physics.vcxproj" Id="fb167178-3186-1e60-b634-21984133154e" />
-    <Project Path="Engine/Source/Runtime/Platforms/Platforms.vcxproj" Id="df8bcd0f-9d70-d698-721a-f95e4bc66ab8" />
-    <Project Path="Engine/Source/Runtime/Renderer/Renderer.vcxproj" Id="8116d6e7-231b-d2d9-b159-b813da94b180" />
-    <Project Path="Engine/Source/Runtime/Resource/Resource.vcxproj" Id="43abc41d-0c21-d8b5-c378-9b991a82282a" />
-    <Project Path="Engine/Source/Runtime/RHI/RHI.vcxproj" Id="c510f48c-d8ac-89a8-e6aa-45b096df9021" />
-    <Project Path="Engine/Source/Runtime/ScriptBackend/ScriptBackend.vcxproj" Id="7bfe36de-be24-d980-4034-77a795e27c62" />
-  </Folder>
   <Folder Name="/Launch/">
-    <Project Path="Engine/Source/Launch/Launch_Editor.vcxproj" Id="e80d9b13-97ae-34be-1b77-b15aabe2e63a">
-      <BuildDependency Project="Assembly/Assembly.csproj" />
-      <BuildDependency Project="Engine/Source/Editor/Editor.csproj" />
-      <BuildDependency Project="Engine/Source/Programs/BuildTool/BuildTool.csproj" />
-      <BuildDependency Project="Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj" />
-    </Project>
+    <Project Path="Engine/Source/Launch/Launch_Editor.vcxproj" Id="e80d9b13-97ae-34be-1b77-b15aabe2e63a" />
     <Project Path="Engine/Source/Launch/Launch_Game.vcxproj" Id="7bf9d653-b7cb-b772-d178-bcad68044172">
-      <BuildDependency Project="Assembly/Assembly.csproj" />
-      <BuildDependency Project="Engine/Source/Editor/Editor.csproj" />
-      <BuildDependency Project="Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj" />
+      <Build Project="false" />
+    </Project>
+  </Folder>
+  <Folder Name="/Runtime/">
+    <Project Path="Engine/Source/Runtime/Core/Core.vcxproj" Id="39eb890a-96a4-1fca-4255-bc8c17235e90">
+      <Build Project="false" />
+    </Project>
+    <Project Path="Engine/Source/Runtime/Engine.Native/Engine.Native.vcxproj" Id="3d65e2d1-e30d-73ad-6cd9-fd2037d5fafd">
+      <Build Project="false" />
+    </Project>
+    <Project Path="Engine/Source/Runtime/Physics/Physics.vcxproj" Id="fb167178-3186-1e60-b634-21984133154e">
+      <Build Project="false" />
+    </Project>
+    <Project Path="Engine/Source/Runtime/Platforms/Platforms.vcxproj" Id="df8bcd0f-9d70-d698-721a-f95e4bc66ab8">
+      <Build Project="false" />
+    </Project>
+    <Project Path="Engine/Source/Runtime/Renderer/Renderer.vcxproj" Id="8116d6e7-231b-d2d9-b159-b813da94b180">
+      <Build Project="false" />
+    </Project>
+    <Project Path="Engine/Source/Runtime/Resource/Resource.vcxproj" Id="43abc41d-0c21-d8b5-c378-9b991a82282a">
+      <Build Project="false" />
+    </Project>
+    <Project Path="Engine/Source/Runtime/RHI/RHI.vcxproj" Id="c510f48c-d8ac-89a8-e6aa-45b096df9021">
+      <Build Project="false" />
+    </Project>
+    <Project Path="Engine/Source/Runtime/ScriptBackend/ScriptBackend.vcxproj" Id="7bfe36de-be24-d980-4034-77a795e27c62">
+      <Build Project="false" />
     </Project>
   </Folder>
   <Folder Name="/Programs/">
     <Project Path="Engine/Source/Editor/Editor.csproj">
       <Platform Project="x64" />
+      <Build Project="false" />
     </Project>
-    <Project Path="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" Id="16b1695b-eeec-046e-da33-2de36d47917b" />
-    <Project Path="Engine/Source/Programs/HLSLCC/HLSLCCLib.vcxproj" Id="c6120f30-7a8c-33cb-92d1-1f17134e1814" />
+    <Project Path="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" Id="16b1695b-eeec-046e-da33-2de36d47917b">
+      <Build Project="false" />
+    </Project>
+    <Project Path="Engine/Source/Programs/HLSLCC/HLSLCCLib.vcxproj" Id="c6120f30-7a8c-33cb-92d1-1f17134e1814">
+      <Build Project="false" />
+    </Project>
     <Project Path="Engine/Source/Programs/BuildTool/BuildTool.csproj">
       <Platform Project="x64" />
+      <Build Project="false" />
     </Project>
   </Folder>
   <Folder Name="/Runtime/Managed/">
     <Project Path="Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj">
       <Platform Project="x64" />
+      <Build Project="false" />
     </Project>
     <Project Path="Engine/Source/Runtime/Managed/Engine.Managed.UI/Engine.Managed.UI.csproj">
       <Platform Project="x64" />
+      <Build Project="false" />
     </Project>
     <Project Path="Engine/Source/Runtime/Managed/Engine.Managed/Engine.Managed.csproj">
-      <BuildDependency Project="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" />
       <Platform Project="x64" />
+      <Build Project="false" />
     </Project>
   </Folder>
   <Folder Name="/Tests/">
-    <Project Path="Engine/Source/Tests/VspEngine.Tests/VspEngine.Tests.vcxproj" Id="8b1f4a2c-6d3e-4f71-9a55-2c7d8e1b4a90" />
+    <Project Path="Engine/Source/Tests/VspEngine.Tests/VspEngine.Tests.vcxproj" Id="8b1f4a2c-6d3e-4f71-9a55-2c7d8e1b4a90">
+      <Build Project="false" />
+    </Project>
     <Project Path="Engine/Source/Tests/EditorRegression/EditorRegression.csproj">
       <Platform Project="x64" />
+      <Build Project="false" />
     </Project>
     <Project Path="Engine/Source/Tests/VspTests/VspTests.csproj">
       <Platform Project="x64" />
+      <Build Project="false" />
     </Project>
   </Folder>
   <Folder Name="/Game/">
     <Project Path="Assembly/Assembly.csproj">
-      <BuildDependency Project="Engine/Source/Programs/HLSLCC/HLSLCC.vcxproj" />
       <Platform Project="x64" />
+      <Build Project="false" />
     </Project>
   </Folder>
 </Solution>

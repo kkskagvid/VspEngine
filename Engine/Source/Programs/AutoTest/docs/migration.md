@@ -7,7 +7,7 @@
 `Engine/Tools/Build/StageRuntime.ps1` 与 `Engine/Tools/Build/CompileShaders.ps1` 只负责 run-directory staging
 与 HLSLCC 编译，不是验证。
 
-对当前 v2.1.1 产品状态，迁移已经完成：[`autotest.toml`](../autotest.toml) 用 10 个环节、25 个用例、139 个步骤
+对当前 v2.1.1 产品状态，迁移已经完成：[`autotest.toml`](../autotest.toml) 用 10 个环节、27 个用例、167 个步骤
 覆盖了旧脚本的验收主干，以及原 `VerifyVisualStudioBuild.ps1` 的构建/staging/互操作面/冒烟门禁；旧脚本里依赖
 已被产品删除的日志/配置的断言没有逐条照搬，而是改为断言当前真实可观察的行为。本页给出逐项对照、无法移植的
 旧断言、已知缺口和构建说明。
@@ -17,20 +17,20 @@
 | 项 | 值 |
 |---|---|
 | 环节（stage） | 10 个：`native`、`smoke`、`vspcore`、`vspengine`、`assembly`、`editor`、`hlslcc`、`buildtool`、`render-pipeline`、`build` |
-| 用例（case） | 25 个（`native` 1、`smoke` 1、`vspcore` 1、`vspengine` 1、`assembly` 4、`editor` 2、`hlslcc` 1、`buildtool` 3、`render-pipeline` 1、`build` 10） |
-| 步骤（step） | 139 个 |
+| 用例（case） | 27 个（`native` 1、`smoke` 1、`vspcore` 1、`vspengine` 1、`assembly` 4、`editor` 2、`hlslcc` 1、`buildtool` 5、`render-pipeline` 1、`build` 10） |
+| 步骤（step） | 167 个 |
 | 默认启用 | `native`、`smoke`、`vspcore`、`vspengine`、`assembly` 共 5 个环节、8 个用例 |
-| `--all` | 全部 10 个环节、25 个用例，包括默认禁用的 `editor`、`hlslcc`、`buildtool`、`render-pipeline`、`build` |
+| `--all` | 全部 10 个环节、27 个用例，包括默认禁用的 `editor`、`hlslcc`、`buildtool`、`render-pipeline`、`build` |
 | 注册的处理器 | 26 个：18 个内置步骤 + `AutoTest.VspChecks` 的 8 个步骤；`autotest.toml` 用到了 23 种（15 个内置 + 8 个 VspChecks），未用 `http`、`log_block_assert`、`stop_process` |
 
-`validate` 会打印 `stages 10 (5 enabled by default)`、`cases 25 (8 enabled by default)`、`steps 139`；
-`--dry-run --all` 列出的是 25 个用例 / 10 个环节。
+`validate` 会打印 `stages 10 (5 enabled by default)`、`cases 27 (8 enabled by default)`、`steps 167`；
+`--dry-run --all` 列出的是 27 个用例 / 10 个环节。
 
 ## 旧脚本 → 新环节 / 用例对照
 
 | 旧脚本 / 责任 | 新环节 | 新用例 | 默认 | 说明 |
 |---|---|---|---|---|
-| `RunAcceptance.ps1`（全量编排：构建 + HLSLCC + BuildTool + 游戏/行为 + 编辑器 + 容器拒绝 + 强制 bindless 容量 + 光标） | 全部环节；`--all` | 25 个 | — | 全量入口现在是一条 `--all`；其中构建/暂存/互操作面/冒烟段 → `build`（`build.solution` 起，见下），其他段对应下表。**注意**：`build` 在声明顺序中排最后，`--all` 不会先重建再跑前面的用例 |
+| `RunAcceptance.ps1`（全量编排：构建 + HLSLCC + BuildTool + 游戏/行为 + 编辑器 + 容器拒绝 + 强制 bindless 容量 + 光标） | 全部环节；`--all` | 27 个 | — | 全量入口现在是一条 `--all`；其中构建/暂存/互操作面/冒烟段 → `build`（`build.solution` 起，见下），其他段对应下表。**注意**：`build` 在声明顺序中排最后，`--all` 不会先重建再跑前面的用例 |
 | `RunAcceptance.VspCore.ps1` | `vspcore` + `native` | `vspcore.boot`；`native.selftests` | 启用 | 90 帧运行期 bring-up 日志保留在 `vspcore`；旧启动日志里的原生自测移到 `VspEngine.Tests.exe`，由 `native` 断言 |
 | `RunAcceptance.VspEngine.ps1` + `AnalyzeShots.ps1`（引擎段） | `vspengine` | `vspengine.render` | 启用 | 120 帧、两张 1280x720 捕获；引擎日志 + 每张 5 项像素检查（共 10 项；不检查天空材质替换） |
 | `RunAcceptance.Assembly.ps1` + `RunAcceptance.ps1` 游戏段 + `AnalyzeShots.ps1` | `assembly` | `assembly.full-run`、`assembly.tamper-camera-binding`、`assembly.tamper-stale-binding`、`assembly.cursor-lock` | 启用 | 640 帧输入/捕获/resize 调度 + 37 项像素检查 + 26 项数值行为重算；两个容器拒绝用例来自旧 `RunAcceptance.ps1`；光标锁定/释放来自旧 `RunAcceptance.ps1` |
@@ -38,8 +38,8 @@
 | `RunAcceptance.HLSLCC.ps1` + `VerifyShaderCompilation.ps1` | `hlslcc` | `hlslcc.verify` | 禁用 | `vsp_shader_verify` 用 staged `HLSLCC.exe` 验证 9 个游戏/引擎 shader 的反射、manifest、容器、变体、夹具、SPIR-V 与 multiview probe，并安装新容器 |
 | `RunAcceptance.BuildTool.ps1` + `Test-BuildToolPipeline.ps1` | `buildtool` | `buildtool.shader-build`、`buildtool.pipeline-shaders`、`buildtool.pipeline-project` | 禁用 | shader-only 编译与缺源拒绝、失败批次隔离与重名拒绝、`all --dry-run` / 失败构建 / 幂等 import / pack 回滚 |
 | `Test-RenderPipeline.ps1` | `render-pipeline` | `render-pipeline.live-switch` | 禁用 | 用 `start_process` / `wait_for_file` / `sleep` / `wait_process` 实时切换管线、喂入无效探针、恢复；使用独立探针文件名 `Probe-AutoTest.yaml` 并在结束时清理 |
-| `RunAcceptance.ps1` 的构建段（六个托管项目） | `build` | `build.game`、`build.editor`、`build.tests`、`build.engine`、`build.engine-ui`、`build.engine-profiler` | 禁用 | 六个项目改为用 VspChecks 的 `vsp_msbuild` 通过 MSBuild 构建（不再调用 `dotnet` CLI）：默认带 `-restore -m:1 -v:minimal -p:Configuration=<configuration> -p:Platform=x64`，`extra_args` 保留 `-p:UseSharedCompilation=false -p:EngineBinariesRoot=<run_dir>/` |
-| `VerifyVisualStudioBuild.ps1` 的完整门禁（构建 → staged 产物 → interop → 冒烟） | `build` | `build.solution`、`build.stage-artifacts`、`build.interop-surface`、`build.verify-smoke` | 禁用 | 旧构建入口脚本已删除；门禁整体移植为 build 环节的 `build.solution`、`build.stage-artifacts`、`build.interop-surface`、`build.verify-smoke` 四个用例（加上六个托管项目共 10 个）。`build.solution` 用 `vsp_msbuild` 以 MSBuild `-restore -m:1` 构建 `VspEngine.slnx`（所选配置，默认 Debug） |
+| `RunAcceptance.ps1` 的构建段（六个托管项目） | `build` | `build.game`、`build.editor`、`build.tests`、`build.engine`、`build.engine-ui`、`build.engine-profiler` | 禁用 | `vsp_build` 运行 BuildTool，由它直接调用 `dotnet build`。 |
+| `VerifyVisualStudioBuild.ps1` 的完整门禁 | `build` | `build.solution`、`build.stage-artifacts`、`build.interop-surface`、`build.verify-smoke` | 禁用 | `build.solution` 通过 BuildTool 构建引擎，验证直接启动的编译器及托管构建进程。 |
 | `VerifyVisualStudioBuild.ps1` 的 staged 产物检查（required files + 目录 + 无 stale `lib/`） | `build` | `build.stage-artifacts` | 禁用 | 移植为 VspChecks 的 `vsp_staged_run_dir_assert`（选项 `run_dir`、`configuration`、`memory_backend`）：断言运行目录所需文件/目录齐全（TbbMalloc 时含与配置匹配的 tbbmalloc DLL；Portable 时不要求，共 25 项检查）且没有残留的 `lib/` |
 | `VerifyInteropSurface.ps1`（native `CSHARP_EXPORT` 与托管 `[DllImport]` 的名称 + 参数个数，双向） | `build` | `build.interop-surface` | 禁用 | 移植为 VspChecks 的 `vsp_interop_surface_assert`（选项 `repository_root`）；不再由 `Engine.Native.vcxproj` 的 `VerifyInteropSurface` MSBuild 目标调用 |
 | `VerifyVisualStudioBuild.ps1` 的 120 帧 `Launch_Game.exe` 冒烟与干净日志 | `build` | `build.verify-smoke` | 禁用 | 同样用 `--silent --frames=120 --fixed-delta-time=16.6667 --no-cursor-lock`，前置 `vsp_enable_vulkan_validation`（旧脚本也启用验证层），断言第 120 帧退出、关键启动行与无 ERROR/WARNING/FATAL |
@@ -202,14 +202,14 @@ Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoT
 # 新：构建/暂存/互操作面/冒烟门禁（替代已删除的 VerifyVisualStudioBuild.ps1，10 个 build 用例）
 Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoTest\autotest.toml --stage build
 
-# 新：等价的全量入口（10 环节 / 25 用例，含默认禁用环节；build 在最后，先验证编译而非先重建）
+# 新：等价的全量入口（10 环节 / 27 用例，含默认禁用环节；build 在最后，先验证编译而非先重建）
 Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoTest\autotest.toml --all
 
 # 想和旧全量脚本一样“先构建、再验收”：先单独跑 build 环节，再跑默认门禁或 --all
 Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoTest\autotest.toml --stage build
 Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoTest\autotest.toml
 
-# 跳过 build 的全量（没有 MSBuild 构建环境时）
+# 跳过 build 的全量（未安装编译工具时）
 Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoTest\autotest.toml --all --skip-stage build
 
 # 旧：只验某个项目/某个项 -> 显式选环节或用例
@@ -230,7 +230,7 @@ Engine\Source\Programs\AutoTest\autotest.cmd run -c Engine\Source\Programs\AutoT
 
 `--all` 仍可与 `--skip-stage`、`--case`、`--exclude`、`--tag`、`--skip-tag` 组合（AND 关系）；它只启用环节，
 用例级 `enabled = false` 仍需 `--case` 点名。`validate` 不接受任何选择参数（`validate --all` 退出码 2）。
-`-D configuration=Release` 可切换配置（默认 `Debug`）。`-D memory_backend=Portable`（默认 `TbbMalloc`）把 `-p:VspMemoryBackend=Portable` 传给 7 个 `vsp_msbuild` 用例，并让 `build.stage-artifacts` 不再要求 tbbmalloc DLL（用于验证可替换的 Portable 分配器后端，见根 README 的 Allocator memory backend 小节）。`--dry-run --all` / `list --all` 可预览选择结果。
+`-D configuration=Release` 可切换配置（默认 `Debug`）。`-D memory_backend=Portable`（默认 `TbbMalloc`）把 `--memory-backend Portable` 传给 7 个 `vsp_build` 用例，并让 `build.stage-artifacts` 不再要求 tbbmalloc DLL（用于验证可替换的 Portable 分配器后端，见根 README 的 Allocator memory backend 小节）。`--dry-run --all` / `list --all` 可预览选择结果。
 
 
 ## 把旧断言改写成 TOML
@@ -271,7 +271,7 @@ not_matches = ['\[ERROR\]', '\[WARNING\]', '\[FATAL\]']
 | PlayerController 状态、时钟、生命周期钩子率 | `vsp_game_behaviour_assert`（VspChecks） |
 | 全部 shader 的容器 / 反射 / manifest / 变体 | `vsp_shader_verify`（VspChecks） |
 | 改坏容器字段以测试加载器拒绝 | `vsp_container_patch`（VspChecks） |
-| 构建解决方案 + 检查 staged 产物 + interop 面 + 冒烟（旧 `VerifyVisualStudioBuild.ps1`） | `build` 环节：`vsp_msbuild`（`build.solution` 等）、`vsp_staged_run_dir_assert`、`vsp_interop_surface_assert`、`process` + `read_file`（`build.verify-smoke`） |
+| 构建解决方案 + 检查 staged 产物 + interop 面 + 冒烟（旧 `VerifyVisualStudioBuild.ps1`） | `build` 环节：`vsp_build`（`build.solution` 等）、`vsp_staged_run_dir_assert`、`vsp_interop_surface_assert`、`process` + `read_file`（`build.verify-smoke`） |
 
 需要新“动词”时按 [`extending.md`](extending.md) 写 `ITestStepHandler` 插件；vsp_shot_assert 这类像素/BMP 与
 容器字节检查已作为 VspChecks 的 `ITestStepHandler` 实现（Core 不含 VspEngine 逻辑）。
@@ -292,37 +292,31 @@ not_matches = ['\[ERROR\]', '\[WARNING\]', '\[FATAL\]']
 | `vsp_game_behaviour_assert` | `assembly.full-run`：26 项时钟 / 生命周期 / PlayerController 数值状态重算 |
 | `vsp_shader_verify` | `hlslcc.verify`：9 个 shader 的编译、反射、manifest、容器、变体、夹具、SPIR-V、multiview；上一次验证 857 项检查全过 |
 | `vsp_container_patch` | `assembly.tamper-*`：把 `VspPerCamera` 的 binding 改成 5 / 把采样图从 set 1 binding 0 改成 set 0 binding 2 |
-| `vsp_msbuild` | `build.solution`（MSBuild `-restore -m:1` 构建 `VspEngine.slnx`）与六个托管项目 `build.game` / `build.editor` / `build.tests` / `build.engine` / `build.engine-ui` / `build.engine-profiler`，共 7 次；经 MSBuild 构建，不调用 `dotnet` CLI。MSBuild 查找顺序：`MSBUILD` 环境变量 → `vswhere` → Visual Studio 安装探测 → `PATH`（不再读已删除的 `VspPaths.yaml` 的 MSBuild 路径）；选项 `repository_root`（必填）+ `solution` / `configuration` / `platform` / `verbosity` / `extra_args` / `restore`（默认 true） |
+| `vsp_build` | 构建引擎或指定项目。必填 `repository_root`，可选 `solution`、`configuration`、`platform`、`compiler` 和 `memory_backend`。 |
 | `vsp_staged_run_dir_assert` | `build.stage-artifacts`：staged 运行目录必需文件/目录齐全（按 configuration 选择 tbbmalloc DLL）且无 stale `lib/`；逐项 CheckResult 共 26 项（19 个文件 = 18 个共享 + 按配置匹配的 tbbmalloc DLL、6 个目录、1 项 stale `lib/`），报告 `<stepId>.staged-run-dir.txt` |
 | `vsp_interop_surface_assert` | `build.interop-surface`：native `CSHARP_EXPORT` 与托管 `[DllImport]` 双向按名称 + 参数个数比对；成功时 1 项检查（有错误时再逐条失败检查），报告 `<stepId>.interop-surface.txt`；本次验证 437 native / 437 managed、0 error |
 | `vsp_enable_vulkan_validation` | 10 个 case（`smoke`、`vspcore`、`vspengine`、4 个 `assembly`、2 个 `editor`、`build.verify-smoke`）启动前设置 `VK_LAYER_PATH`（共 10 次；`render-pipeline` 不用） |
 
-注意：`vsp_interop_surface_assert` 是纯文本扫描，覆盖 `Engine/Source/Programs`（含测试）以及 `Runtime/Managed`、`Editor`、`Tests`、`Assembly` 下的所有 `.cs`，所以测试夹具不要在源码里留下裸的 `[DllImport(` 字面量——`VspChecksTests` 用拆分标记的方式构造夹具声明，保证真实仓库扫描干净。`vsp_msbuild` 不创建临时目录、不覆盖 `TEMP`/`TMP`，环境变量原样传递；完整 MSBuild 输出写在 `<stepId>.msbuild.log`。
+注意：`vsp_interop_surface_assert` 是纯文本扫描，覆盖 `Engine/Source/Programs`（含测试）以及 `Runtime/Managed`、`Editor`、`Tests`、`Assembly` 下的所有 `.cs`，所以测试夹具不要在源码里留下裸的 `[DllImport(` 字面量——`VspChecksTests` 用拆分标记的方式构造夹具声明，保证真实仓库扫描干净。`vsp_build` 不创建临时目录、不覆盖 `TEMP`/`TMP`，环境变量原样传递；完整 BuildTool 输出写在 `<stepId>.build.log`。
 
 着色器夹具在 [`../assets/vsp-shader-tests`](../assets/vsp-shader-tests)：`ExplicitBindingTest`（显式绑定）、
 `IncludeCycle*`（include 循环）、`MultiPassTest`、`UserBlock*`、`EntryPointInInclude*`、`BuiltinLibraryTest` 等 `.vsf`/`.hlsl`。
 `vsp_shader_verify` 通过 `assets_dir` 读取它们，只写入运行根目录下的 `shader-variants/` 与运行树的 `Shaders/`。
 
-## 构建阶段与沙箱说明
+## 构建阶段
 
-`build` 环节共 10 个用例：7 个 MSBuild 构建用例 + `build.stage-artifacts`、`build.interop-surface`、
+`build` 环节共 10 个用例：7 个 BuildTool 构建用例 + `build.stage-artifacts`、`build.interop-surface`、
 `build.verify-smoke` 3 个验证用例。
 
-- **7 个构建用例**：`build.solution` 用 VspChecks 的 `vsp_msbuild` 通过 MSBuild 构建整个 `VspEngine.slnx`
-  （`-restore -m:1 -v:minimal -p:Configuration=<configuration> -p:Platform=x64 -nologo`）；`build.game`、
-  `build.editor`、`build.tests`、`build.engine`、`build.engine-ui`、`build.engine-profiler` 同样用 `vsp_msbuild`
-  构建六个托管项目（另带 `-p:UseSharedCompilation=false -p:EngineBinariesRoot=<run_dir>/`）。**不再调用 `dotnet`
-  CLI**，也不再需要旧的 `tmp-dir` 步骤或 `TEMP`/`TMP`/`TMPDIR` 覆盖。
+- **7 个构建用例**。由 BuildTool 逐个调用 `dotnet build` 编译托管项目。`build.solution` 还要求
+  日志记录 `cl.exe` 或 `clang-cl.exe` 的进程 ID。可用 `-D compiler=clang-cl` 选择 LLVM。
 - **3 个验证用例**：`build.stage-artifacts`（`vsp_staged_run_dir_assert`：staged 文件/目录齐全、TbbMalloc 时按配置选择
   `tbbmalloc_debug.dll` / `tbbmalloc.dll`（`memory_backend=Portable` 时不要求 tbbmalloc）、拒绝 stale `lib/`）、`build.interop-surface`
   （`vsp_interop_surface_assert`：native `CSHARP_EXPORT` 与托管 `[DllImport]` 双向名称 + 参数个数比对）、
   `build.verify-smoke`（120 帧 `Launch_Game.exe` + 干净日志）。
 
-`vsp_msbuild` 按 `MSBUILD` 环境变量 → `vswhere` → Visual Studio 安装探测（`Program Files\Microsoft Visual Studio`）
-→ `PATH` 的顺序查找 `MSBuild.exe`，工作目录是仓库根目录；它要求退出码 0、合并输出里没有 `: error ` 行，并把完整
-输出写入用例工件目录的 `<stepId>.msbuild.log`（默认 `-v:minimal`）。`vsp_staged_run_dir_assert` 与
-`vsp_interop_surface_assert` 也把逐项结果写到用例工件目录（`<stepId>.staged-run-dir.txt` /
-`<stepId>.interop-surface.txt`）。这需要**正常的 MSBuild 环境**（Visual Studio 的 MSBuild 组件），不再依赖 `dotnet` CLI。
+`vsp_build` 检查进程记录、退出码和编译错误，将完整输出写入用例工件目录的 `<stepId>.build.log`。
+暂存和互操作检查结果分别保存在 `<stepId>.staged-run-dir.txt` 和 `<stepId>.interop-surface.txt`。
 
 `build.verify-smoke` 带 `debug-only` 标签：`--silent`、`--frames`、`--fixed-delta-time`、`--no-cursor-lock` 只在
 Debug 构建解析（`Application.cpp` 的 `#if VSP_ENGINE_DEBUG`）。`--stage build` 的默认 Debug 配置是完整门禁；
@@ -331,15 +325,6 @@ Release 要用 `--stage build --exclude build.verify-smoke`（或 `--skip-tag de
 
 `build` 在 `--all` 中按计划声明顺序**最后**执行：它是“能编译、能暂存、能冒烟”的验证，不会替前面的用例先重建运行树。
 要复现旧 `RunAcceptance.ps1` 的“先构建再验收”，请先单独跑 `--stage build`，再跑默认门禁或 `--all`。
-
-### 受限沙箱里的 MSBuild
-
-`vsp_msbuild` 直接启动 `MSBuild.exe`，不经过 `dotnet` CLI。此前的迁移里，旧 build 用例通过 `dotnet build` 调用
-MSBuild 任务可执行文件时被沙箱拦截命名管道而失败（`error MSB6003 ... Access to the path '\\.\pipe\LOCAL\dotnet_...' is denied`），
-那是沙箱限制而不是构建目标的缺陷。改用 `vsp_msbuild` 后，本次迁移的受限沙箱里 `--stage build` 实际 **10/10 通过**
-（`build.solution` 约 14.6s，六个托管项目各约 2.7-4.1s，`build.stage-artifacts` / `build.interop-surface` 毫秒级，
-`build.verify-smoke` 1.6s，总计约 35s）；另一次 Release 构建的 MSBuild 输出也扫描过，0 warning / 0 error。
-如果环境仍拦截 MSBuild 子进程/命名管道，`build` 会失败；没有 MSBuild 环境时用 `--all --skip-stage build`，或只选需要的环节。
 
 ## 安全与副作用的对照
 
@@ -355,10 +340,10 @@ SHA-256 与篡改前一致；`render-pipeline.live-switch` 保存并恢复 `Asse
 
 ## 自测与回归保护
 
-`tests/AutoTest.Tests` 是独立控制台自测（无 xUnit 依赖），当前 **102** 项全部通过。新增覆盖包括：
+`tests/AutoTest.Tests` 是独立控制台自测（无 xUnit 依赖），当前 **103** 项全部通过。新增覆盖包括：
 `hash_file`、`wait_for_file`、`sleep`、`assert_number`、`assert_file`、`log_block_assert`、
 `start_process` / `wait_process` / `stop_process`、`find_file` 的 `include_directories` 目录数据、CLI `--all`，以及
 `AutoTest.VspChecks` 的 BMP 像素断言、`vsp_game_behaviour_assert` 数值检查、`vsp_container_patch`、
-`vsp_enable_vulkan_validation` 的 `VK_LAYER_PATH` 前置检查，以及新增的 `vsp_msbuild`、`vsp_staged_run_dir_assert`、
+`vsp_enable_vulkan_validation` 的 `VK_LAYER_PATH` 前置检查，以及新增的 `vsp_build`、`vsp_staged_run_dir_assert`、
 `vsp_interop_surface_assert` 三个步骤的处理逻辑（6 项新自测：staged-run-dir 的 Debug/Release 通过 + 缺失/stale lib；
-interop 通过 + unbound/dead/arity 失败；msbuild 缺 solution 与启动失败）。扩展接口与结果语义仍有回归保护。
+interop 通过 + unbound/dead/arity 失败；BuildTool 缺 solution 与启动失败）。扩展接口与结果语义仍有回归保护。

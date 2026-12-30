@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using AutoTest.Core.Abstractions;
 using AutoTest.Core.Model;
 using AutoTest.Core.Runtime;
@@ -13,29 +14,22 @@ namespace AutoTest.VspChecks;
 /// <summary>
 /// Run the solution or a selected project through BuildTool and capture compiler diagnostics.
 /// </summary>
-public sealed class MsBuildStepHandler : StepHandlerBase
+public sealed class BuildToolStepHandler : StepHandlerBase
 {
-    private const string DefaultSolution = "VspEngine.slnx";
+    private const string DefaultSolution = "Project.yaml";
     private const string DefaultConfiguration = "Debug";
     private const string DefaultPlatform = "x64";
-    private const string DefaultVerbosity = "minimal";
-
     private static readonly TimeSpan PipeDrainGrace = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan VsWhereTimeout = TimeSpan.FromSeconds(60);
 
-    static MsBuildStepHandler()
-    {
-        // Legacy Visual Studio tools often write in the console code page (for example GBK/936), not UTF-8.
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-    }
+    static BuildToolStepHandler() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
-    public override string Kind => "vsp_msbuild";
+    public override string Kind => "vsp_build";
 
     public override async Task<StepOutcome> ExecuteAsync(StepInvocation invocation, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         StepOptions options = invocation.Options;
-        options.RejectUnknown("repository_root", "solution", "configuration", "platform", "verbosity", "extra_args", "restore");
+        options.RejectUnknown("repository_root", "solution", "configuration", "platform", "memory_backend", "compiler");
 
         string repositoryRoot = options.ResolvePath(options.GetString("repository_root"));
         string solutionOption = options.GetStringOrNull("solution") is { } configuredSolution && !string.IsNullOrWhiteSpace(configuredSolution)
@@ -46,24 +40,20 @@ public sealed class MsBuildStepHandler : StepHandlerBase
             : Path.Combine(repositoryRoot, solutionOption));
         string configuration = ValueOrDefault(options.GetStringOrNull("configuration"), DefaultConfiguration);
         string platform = ValueOrDefault(options.GetStringOrNull("platform"), DefaultPlatform);
-        string verbosity = ValueOrDefault(options.GetStringOrNull("verbosity"), DefaultVerbosity);
-        bool restore = options.GetBool("restore", true);
-        IReadOnlyList<string> extraArgs = options.GetStringList("extra_args");
-
+        string backend = ValueOrDefault(options.GetStringOrNull("memory_backend"), "TbbMalloc");
+        string compiler = ValueOrDefault(options.GetStringOrNull("compiler"), "cl");
         var buildArguments = new List<string>();
         string tool = Path.Combine(repositoryRoot, "Engine", "Binaries", configuration, "BuildTool.dll");
-        if (File.Exists(tool)) buildArguments.Add(tool);
-        else buildArguments.AddRange(new[] { "run", "--project", Path.Combine(repositoryRoot, "Engine", "Source", "Programs", "BuildTool", "BuildTool.csproj"), "-c", configuration, "--" });
         bool fullBuild = string.Equals(solution, Path.Combine(repositoryRoot, DefaultSolution), StringComparison.OrdinalIgnoreCase);
-        buildArguments.AddRange(new[] { fullBuild ? "build" : "compile", "--root", repositoryRoot, "--config", configuration,
-            "--platform", platform, "--target", solution });
+        if (!fullBuild && File.Exists(tool)) buildArguments.Add(tool);
+        else buildArguments.AddRange(["run", "--project", Path.Combine(repositoryRoot, "Engine", "Source", "Programs", "BuildTool", "BuildTool.csproj"),
+            "-c", configuration, "-p:NuGetAudit=false", "--"]);
+        buildArguments.AddRange([fullBuild ? "build" : "compile", "--root", repositoryRoot, "--config", configuration,
+            "--platform", platform, "--compiler", compiler, "--memory-backend", backend, "--verbose"]);
+        if (!fullBuild) buildArguments.AddRange(["--target", solution]);
 
         var checks = new List<CheckResult>();
-        MsBuildCandidate? msbuild = LocateMsBuild();
         bool solutionExists = File.Exists(solution);
-        checks.Add(new CheckResult("MSBuild found", msbuild is not null, msbuild is null
-            ? "MSBuild.exe was not found through MSBUILD, vswhere, the Visual Studio install probe or PATH. Install Visual Studio with the MSBuild component, or set MSBUILD to a full MSBuild.exe path."
-            : null));
         checks.Add(new CheckResult("solution exists", solutionExists, solutionExists
             ? null
             : $"The solution file {solution} does not exist."));
@@ -75,32 +65,23 @@ public sealed class MsBuildStepHandler : StepHandlerBase
             ["transcript"] = string.Empty,
             ["warning_count"] = 0,
             ["error_count"] = 0,
-            ["msbuild"] = msbuild?.Path ?? string.Empty,
-            ["msbuild_source"] = msbuild?.Source ?? string.Empty,
+            ["compiler"] = compiler,
+            ["memory_backend"] = backend,
             ["stdout"] = string.Empty,
             ["stderr"] = string.Empty,
             ["solution"] = solution,
             ["configuration"] = configuration,
             ["platform"] = platform,
-            ["verbosity"] = verbosity,
-            ["restore"] = restore,
             ["args"] = buildArguments.Cast<object?>().ToList(),
         };
 
-        if (msbuild is null || !solutionExists)
+        if (!solutionExists)
         {
-            var reasons = new List<string>();
-            if (msbuild is null) reasons.Add("MSBuild.exe was not found");
-            if (!solutionExists) reasons.Add($"the solution file {solution} does not exist");
-            string diagnostic = "MSBuild was not run: " + string.Join("; ", reasons) + "." + Environment.NewLine;
-            data["transcript"] = WriteArtifact(invocation, $"{invocation.StepId}.msbuild.log", diagnostic);
-            return FromChecks(diagnostic.TrimEnd(), checks, data, diagnostic.TrimEnd());
+            string diagnostic = $"BuildTool was not run. The solution file {solution} does not exist.";
+            data["transcript"] = WriteArtifact(invocation, $"{invocation.StepId}.build.log", diagnostic);
+            return FromChecks(diagnostic, checks, data, diagnostic);
         }
 
-        buildArguments.AddRange(new[] { "--msbuild", msbuild.Path, "--", "-v:" + verbosity });
-        if (!restore) buildArguments.Add("-restore:false");
-        buildArguments.AddRange(extraArgs);
-        data["args"] = buildArguments.Cast<object?>().ToList();
         var stopwatch = Stopwatch.StartNew();
         Process? started;
         try
@@ -122,7 +103,7 @@ public sealed class MsBuildStepHandler : StepHandlerBase
             stopwatch.Stop();
             data["duration_ms"] = stopwatch.ElapsedMilliseconds;
             string diagnostic = $"BuildTool could not be started from 'dotnet': {exception.Message}{Environment.NewLine}";
-            data["transcript"] = WriteArtifact(invocation, $"{invocation.StepId}.msbuild.log", diagnostic);
+            data["transcript"] = WriteArtifact(invocation, $"{invocation.StepId}.build.log", diagnostic);
             checks.Add(new CheckResult("BuildTool could be started", false, $"Could not start 'dotnet': {exception.Message}"));
             return FromChecks($"BuildTool could not be started: {exception.Message}", checks, data, $"BuildTool could not be started: {exception.Message}");
         }
@@ -132,14 +113,14 @@ public sealed class MsBuildStepHandler : StepHandlerBase
             stopwatch.Stop();
             data["duration_ms"] = stopwatch.ElapsedMilliseconds;
             string diagnostic = $"BuildTool could not be started from 'dotnet': Process.Start returned no process.{Environment.NewLine}";
-            data["transcript"] = WriteArtifact(invocation, $"{invocation.StepId}.msbuild.log", diagnostic);
+            data["transcript"] = WriteArtifact(invocation, $"{invocation.StepId}.build.log", diagnostic);
             checks.Add(new CheckResult("BuildTool could be started", false, "Process.Start returned no process."));
             return FromChecks("BuildTool could not be started: Process.Start returned no process.", checks, data, "BuildTool could not be started: Process.Start returned no process.");
         }
 
         using Process process = started;
         // Bind the child and all of its descendants to a Windows Job Object so cancellation also reaches
-        // MSBuild worker nodes and compiler servers that outlive the direct child.
+        // compiler processes that outlive the direct child.
         using ProcessTreeJob? job = ProcessTreeJob.TryAssign(process);
         var stdoutPump = new StreamPump();
         var stderrPump = new StreamPump();
@@ -154,7 +135,7 @@ public sealed class MsBuildStepHandler : StepHandlerBase
             }
             catch (TimeoutException)
             {
-                // A compiler server or another descendant inherited the pipes and outlived MSBuild. Everything
+                // A compiler server or another descendant inherited the pipes and outlived BuildTool. Everything
                 // the build wrote has already been drained; do not wait for an EOF that will never arrive.
             }
         }
@@ -177,7 +158,7 @@ public sealed class MsBuildStepHandler : StepHandlerBase
         var errorLines = lines.Where(line => line.Contains(": error ", StringComparison.OrdinalIgnoreCase)).ToList();
         int warningCount = lines.Count(line => line.Contains(": warning ", StringComparison.OrdinalIgnoreCase));
         int errorCount = errorLines.Count;
-        string transcriptPath = WriteArtifact(invocation, $"{invocation.StepId}.msbuild.log", combined);
+        string transcriptPath = WriteArtifact(invocation, $"{invocation.StepId}.build.log", combined);
 
         data["exit_code"] = exitCode;
         data["duration_ms"] = stopwatch.ElapsedMilliseconds;
@@ -188,9 +169,18 @@ public sealed class MsBuildStepHandler : StepHandlerBase
         data["stderr"] = stderr;
         data["error_lines"] = errorLines.Take(20).Cast<object?>().ToList();
 
-        bool invoked = combined.Contains("BuildTool compile -> ", StringComparison.Ordinal);
-        checks.Add(new CheckResult("BuildTool invoked MSBuild", invoked,
-            invoked ? null : "No BuildTool compiler invocation was recorded."));
+        const string prefix = "BuildTool compile -> ";
+        string[] launches = lines.Where(line => line.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(line => line[prefix.Length..]).ToArray();
+        var launchPattern = new Regex(@"^(?:(?:cl|clang-cl|lib|link|rc)\.exe \[\d+\] .+|dotnet \[\d+\] build .+\.csproj""?)$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        bool direct = launches.Length != 0 && launches.All(line => launchPattern.IsMatch(line));
+        if (fullBuild || solution.EndsWith(".vcxproj", StringComparison.OrdinalIgnoreCase))
+            direct &= launches.Any(line => line.StartsWith(compiler + ".exe ", StringComparison.OrdinalIgnoreCase));
+        if (fullBuild || solution.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            direct &= launches.Any(line => line.StartsWith("dotnet ", StringComparison.Ordinal));
+        checks.Add(new CheckResult("BuildTool launched the expected tools directly", direct,
+            direct ? null : $"Missing or unexpected BuildTool invocations. See {transcriptPath}."));
         checks.Add(new CheckResult("exit code is 0", exitCode == 0, exitCode == 0 ? null : $"BuildTool exited with code {exitCode}."));
         checks.Add(new CheckResult("no ': error ' line in combined output", errorCount == 0, errorCount == 0
             ? null
@@ -201,6 +191,8 @@ public sealed class MsBuildStepHandler : StepHandlerBase
             failureSummary = $"BuildTool exited with code {exitCode} after {stopwatch.ElapsedMilliseconds} ms ({errorCount} ': error ' line(s)); transcript: {transcriptPath}";
         else if (errorCount != 0)
             failureSummary = $"BuildTool exited with code 0 but the build output contains {errorCount} ': error ' line(s); transcript: {transcriptPath}";
+        else if (!direct)
+            failureSummary = $"Missing or unexpected BuildTool invocations. See {transcriptPath}.";
         return FromChecks(
             $"BuildTool built {Path.GetFileName(solution)} ({configuration}|{platform}) with exit code 0 in {stopwatch.ElapsedMilliseconds} ms ({warningCount} warning line(s), {errorCount} error line(s)); transcript: {transcriptPath}",
             checks, data, failureSummary);
@@ -274,155 +266,6 @@ public sealed class MsBuildStepHandler : StepHandlerBase
     [DllImport("kernel32.dll")]
     private static extern uint GetOEMCP();
 
-    // ---- MSBuild discovery: MSBUILD override -> vswhere -> Program Files probe -> PATH ----
-
-    private sealed record MsBuildCandidate(string Path, string Source);
-
-    private static MsBuildCandidate? LocateMsBuild()
-    {
-        string? overrideValue = Environment.GetEnvironmentVariable("MSBUILD");
-        if (!string.IsNullOrWhiteSpace(overrideValue))
-        {
-            try
-            {
-                string candidate = overrideValue.Trim().Trim('"');
-                if (Directory.Exists(candidate)) candidate = Path.Combine(candidate, "MSBuild.exe");
-                if (candidate.Length > 0 && File.Exists(candidate))
-                    return new MsBuildCandidate(Path.GetFullPath(candidate), "MSBUILD environment variable");
-            }
-            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
-            {
-                // An unusable override falls through to the discovery steps below.
-            }
-        }
-
-        foreach (string vswhere in VsWhereCandidates())
-        {
-            string? found = FindWithVsWhere(vswhere);
-            if (found is not null) return new MsBuildCandidate(found, "vswhere");
-        }
-
-        foreach (string root in ProgramFilesRoots())
-        {
-            string? found = FindInVisualStudioLayout(root);
-            if (found is not null) return new MsBuildCandidate(found, "Visual Studio install probe");
-        }
-
-        string? pathCandidate = FindOnPath("MSBuild.exe");
-        return pathCandidate is null ? null : new MsBuildCandidate(pathCandidate, "PATH");
-    }
-
-    private static List<string> ProgramFilesRoots()
-    {
-        var roots = new List<string>();
-        void Add(string? root)
-        {
-            if (string.IsNullOrWhiteSpace(root)) return;
-            string trimmed = root.Trim();
-            if (!roots.Contains(trimmed, StringComparer.OrdinalIgnoreCase)) roots.Add(trimmed);
-        }
-        Add(Environment.GetEnvironmentVariable("ProgramFiles"));
-        Add(Environment.GetEnvironmentVariable("ProgramFiles(x86)"));
-        Add(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
-        Add(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86));
-        return roots;
-    }
-
-    private static IEnumerable<string> VsWhereCandidates()
-    {
-        foreach (string root in ProgramFilesRoots())
-        {
-            string candidate = Path.Combine(root, "Microsoft Visual Studio", "Installer", "vswhere.exe");
-            if (File.Exists(candidate)) yield return candidate;
-        }
-    }
-
-    private static string? FindWithVsWhere(string vswherePath)
-    {
-        try
-        {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = vswherePath,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-            };
-            foreach (string argument in new[] { "-latest", "-products", "*", "-requires", "Microsoft.Component.MSBuild", "-find", @"MSBuild\**\Bin\MSBuild.exe" })
-                startInfo.ArgumentList.Add(argument);
-            using Process? process = Process.Start(startInfo);
-            if (process is null) return null;
-            Task<string> stderrTask = process.StandardError.ReadToEndAsync();
-            string output = process.StandardOutput.ReadToEnd();
-            if (!process.WaitForExit((int)VsWhereTimeout.TotalMilliseconds))
-            {
-                TryKillProcessTree(process);
-                return null;
-            }
-            _ = stderrTask;
-            foreach (string line in output.Split('\n'))
-            {
-                string trimmed = line.Trim();
-                if (trimmed.Length > 0 && File.Exists(trimmed)) return Path.GetFullPath(trimmed);
-            }
-        }
-        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
-        {
-            // vswhere is optional discovery; the Program Files probe and PATH come next.
-        }
-        return null;
-    }
-
-    private static string? FindInVisualStudioLayout(string root)
-    {
-        try
-        {
-            string visualStudio = Path.Combine(root, "Microsoft Visual Studio");
-            if (!Directory.Exists(visualStudio)) return null;
-            string[] years = Directory.GetDirectories(visualStudio);
-            Array.Sort(years, StringComparer.OrdinalIgnoreCase);
-            Array.Reverse(years);
-            foreach (string year in years)
-            {
-                string[] editions = Directory.GetDirectories(year);
-                Array.Sort(editions, StringComparer.OrdinalIgnoreCase);
-                Array.Reverse(editions);
-                foreach (string edition in editions)
-                {
-                    string candidate = Path.Combine(edition, "MSBuild", "Current", "Bin", "MSBuild.exe");
-                    if (File.Exists(candidate)) return Path.GetFullPath(candidate);
-                }
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            // An unreadable install root cannot hold a usable candidate; keep probing.
-        }
-        return null;
-    }
-
-    private static string? FindOnPath(string fileName)
-    {
-        string path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        foreach (string entry in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            string directory = entry.Trim().Trim('"');
-            if (directory.Length == 0) continue;
-            try
-            {
-                string candidate = Path.Combine(directory, fileName);
-                if (File.Exists(candidate)) return Path.GetFullPath(candidate);
-            }
-            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
-            {
-                // Skip malformed PATH entries.
-            }
-        }
-        return null;
-    }
-
     /// <summary>Collects raw bytes from one redirected stream while the process is running.</summary>
     private sealed class StreamPump
     {
@@ -454,7 +297,7 @@ public sealed class MsBuildStepHandler : StepHandlerBase
     }
 
     /// <summary>
-    /// A Windows Job Object that binds MSBuild and every descendant it starts, so cancellation can
+    /// A Windows Job Object that binds BuildTool and every descendant it starts, so cancellation can
     /// terminate the whole tree even after the direct child has exited. A copy of the core handler's
     /// helper, which is internal to AutoTest.Core. It deliberately has no KILL_ON_JOB_CLOSE limit.
     /// </summary>

@@ -4,7 +4,7 @@ internal static class BuildContextResolver
 {
 	public static BuildContext Resolve(BuildOptions options, TextWriter log)
 	{
-		string? root = options.Root ?? FindRoot(Environment.CurrentDirectory) ?? FindRoot(AppContext.BaseDirectory);
+		string? root = options.Root ?? FindRoot(AppContext.BaseDirectory);
 		string binaries = root == null ? AppContext.BaseDirectory : Path.Combine(root, "Engine", "Binaries", options.Configuration);
 		// For pack, --output names the package. For all, it names the staged run.
 		string run = options.Command == "pack" ? binaries : options.Output ?? binaries;
@@ -23,7 +23,7 @@ internal static class BuildContextResolver
 		string? path = options.Project;
 		if (path == null)
 		{
-			if (options.Command == "shaders") return null;
+			if (options.Command is "shaders" or "compile" or "generate" || options.Manifest is { EngineRuntime: false }) return null;
 			path = Path.Combine(assembly, ProjectDescriptor.ProjectDirectoryName, ProjectDescriptor.ConfigFileName);
 			if (!File.Exists(path)) return null;
 		}
@@ -31,10 +31,11 @@ internal static class BuildContextResolver
 		return project;
 	}
 
-	private static string? FindRoot(string path)
+	public static string? FindRoot(string path)
 	{
 		for (var directory = new DirectoryInfo(path); directory != null; directory = directory.Parent)
-			if (File.Exists(Path.Combine(directory.FullName, "VspEngine.slnx"))) return directory.FullName;
+			if (File.Exists(Path.Combine(directory.FullName, BuildManifest.FileName)))
+				return directory.FullName;
 		return null;
 	}
 }

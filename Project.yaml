@@ -1,0 +1,355 @@
+# BuildTool reads this file from the project root. Paths in include/exclude
+# are relative to each target's directory. Other paths start at this root.
+name: VspEngine
+platform: x64
+configuration: Debug
+compiler: cl
+standard: c++20
+warningLevel: 3
+warningsAsErrors: false
+optimization:
+  Debug: disabled
+  Release: speed
+
+engineRuntime: true
+memoryBackend: TbbMalloc
+startup: Launch_Editor
+defines:
+  - UNICODE
+  - _UNICODE
+includeDirectories:
+  - Engine/Source/Shared/CPP
+
+native:
+  Core:
+    folder: Runtime
+    type: static
+    directory: Engine/Source/Runtime/Core
+    include:
+      - .
+      - ../../Shared/CPP/Yaml
+    defines:
+      - ENGINE_ENABLE_PROFILER=1
+      - U_STATIC_IMPLEMENTATION
+    includeDirectories:
+      - Engine/Source/Runtime/Core/Public
+      - Engine/Source/Runtime/Core/Internal
+      - Engine/Source/Thirdparty/ICU/icu4c-77_1/include
+      - Engine/Source/Thirdparty/oneTBB/include
+      - Engine/Source/Thirdparty/fmt/include
+
+  Platforms:
+    folder: Runtime
+    type: static
+    directory: Engine/Source/Runtime/Platforms
+    include: .
+    dependencies:
+      - Core
+    defines:
+      - ENGINE_ENABLE_PROFILER=1
+      - U_STATIC_IMPLEMENTATION
+    includeDirectories:
+      - Engine/Source/Runtime/Platforms/Public
+      - Engine/Source/Runtime/Platforms/Internal
+      - Engine/Source/Runtime/Core/Public
+      - Engine/Source/Thirdparty/ICU/icu4c-77_1/include
+      - Engine/Source/Thirdparty/fmt/include
+
+  RHI:
+    folder: Runtime
+    type: static
+    directory: Engine/Source/Runtime/RHI
+    include: .
+    dependencies:
+      - Core
+    defines:
+      - ENGINE_ENABLE_PROFILER=1
+      - U_STATIC_IMPLEMENTATION
+    includeDirectories:
+      - Engine/Source/Runtime/RHI/Public
+      - Engine/Source/Runtime/RHI/Internal
+      - Engine/Source/Runtime/Core/Public
+      - Engine/Source/Thirdparty/Vulkan/Include
+      - Engine/Source/Thirdparty/glm
+      - Engine/Source/Thirdparty/ICU/icu4c-77_1/include
+      - Engine/Source/Thirdparty/fmt/include
+
+  Resource:
+    folder: Runtime
+    type: static
+    directory: Engine/Source/Runtime/Resource
+    include: .
+    dependencies:
+      - Core
+      - RHI
+    defines:
+      - ENGINE_ENABLE_PROFILER=1
+      - U_STATIC_IMPLEMENTATION
+    includeDirectories:
+      - Engine/Source/Runtime/Resource/Public
+      - Engine/Source/Runtime/Core/Public
+      - Engine/Source/Runtime/RHI/Public
+      - Engine/Source/Thirdparty/ICU/icu4c-77_1/include
+      - Engine/Source/Thirdparty/fmt/include
+
+  Physics:
+    folder: Runtime
+    type: static
+    directory: Engine/Source/Runtime/Physics
+    include: .
+    dependencies:
+      - Core
+      - Resource
+    defines:
+      - ENGINE_ENABLE_PROFILER=1
+      - U_STATIC_IMPLEMENTATION
+    includeDirectories:
+      - Engine/Source/Runtime/Physics/Public
+      - Engine/Source/Runtime/Core/Public
+      - Engine/Source/Runtime/Resource/Public
+      - Engine/Source/Thirdparty/ICU/icu4c-77_1/include
+      - Engine/Source/Thirdparty/fmt/include
+
+  Renderer:
+    folder: Runtime
+    type: static
+    directory: Engine/Source/Runtime/Renderer
+    include: .
+    dependencies:
+      - Core
+      - Resource
+      - RHI
+    defines:
+      - ENGINE_ENABLE_PROFILER=1
+      - U_STATIC_IMPLEMENTATION
+    includeDirectories:
+      - Engine/Source/Runtime/Renderer/Public
+      - Engine/Source/Runtime/Renderer/Internal
+      - Engine/Source/Runtime/Core/Public
+      - Engine/Source/Runtime/Resource/Public
+      - Engine/Source/Runtime/RHI/Public
+      - Engine/Source/Thirdparty/fmt/include
+
+  ScriptBackend:
+    folder: Runtime
+    type: static
+    directory: Engine/Source/Runtime/ScriptBackend
+    include: .
+    dependencies:
+      - Core
+      - Resource
+      - RHI
+      - Renderer
+      - Physics
+    defines:
+      - ENGINE_ENABLE_PROFILER=1
+      - U_STATIC_IMPLEMENTATION
+    includeDirectories:
+      - Engine/Source/Runtime/ScriptBackend/Public
+      - Engine/Source/Runtime/ScriptBackend/Internal
+      - Engine/Source/Runtime/Core/Public
+      - Engine/Source/Runtime/Resource/Public
+      - Engine/Source/Runtime/RHI/Public
+      - Engine/Source/Runtime/Renderer/Public
+      - Engine/Source/Runtime/Physics/Public
+      - Engine/Source/Thirdparty/FreeType2/freetype-2.14.3/include
+      - Engine/Source/Thirdparty/dotnet/runtime10.0.10
+      - Engine/Source/Thirdparty/ICU/icu4c-77_1/include
+      - Engine/Source/Thirdparty/fmt/include
+
+  Engine.Native:
+    folder: Runtime
+    type: dll
+    directory: Engine/Source/Runtime/Engine.Native
+    include: .
+    dependencies:
+      - ScriptBackend
+      - Core
+      - Resource
+      - RHI
+      - Renderer
+      - Physics
+      - Platforms
+    wholeArchive: ScriptBackend
+    defines:
+      - ENGINE_ENABLE_PROFILER=1
+      - U_STATIC_IMPLEMENTATION
+      - ENGINE_RUNTIME_EXPORTS
+    includeDirectories:
+      - Engine/Source/Runtime/Engine.Native/Public
+      - Engine/Source/Runtime/Engine.Native/Internal
+      - Engine/Source/Runtime/ScriptBackend/Public
+      - Engine/Source/Runtime/Core/Public
+      - Engine/Source/Runtime/Resource/Public
+      - Engine/Source/Runtime/RHI/Public
+      - Engine/Source/Runtime/Renderer/Public
+      - Engine/Source/Runtime/Physics/Public
+      - Engine/Source/Runtime/Platforms/Public
+      - Engine/Source/Thirdparty/ICU/icu4c-77_1/include
+      - Engine/Source/Thirdparty/FreeType2/freetype-2.14.3/include
+      - Engine/Source/Thirdparty/Vulkan/Include
+      - Engine/Source/Thirdparty/glm
+      - Engine/Source/Thirdparty/fmt/include
+      - Engine/Source/Thirdparty/dotnet/runtime10.0.10
+    libraries:
+      - Engine/Binaries/Vulkun/vulkan-1.lib
+      - user32.lib
+      - gdi32.lib
+      - shell32.lib
+      - advapi32.lib
+      - ole32.lib
+      - dbghelp.lib
+    debugLibraries:
+      - Engine/Binaries/ICU/icud.lib
+      - Engine/Binaries/freetype/freetyped.lib
+    releaseLibraries:
+      - Engine/Binaries/ICU/icu.lib
+      - Engine/Binaries/freetype/freetype.lib
+
+  VspEngine.Tests:
+    folder: Tests
+    type: console
+    directory: Engine/Source/Tests/VspEngine.Tests
+    include: ..
+    dependencies:
+      - ScriptBackend
+      - Core
+      - Resource
+      - RHI
+      - Renderer
+      - Physics
+      - Platforms
+    defines:
+      - U_STATIC_IMPLEMENTATION
+    includeDirectories:
+      - Engine/Source/Tests
+      - Engine/Source/Runtime/Engine.Native/Public
+      - Engine/Source/Runtime/Engine.Native/Internal
+      - Engine/Source/Runtime/ScriptBackend/Public
+      - Engine/Source/Runtime/Core/Public
+      - Engine/Source/Runtime/Resource/Public
+      - Engine/Source/Runtime/RHI/Public
+      - Engine/Source/Runtime/Renderer/Public
+      - Engine/Source/Runtime/Physics/Public
+      - Engine/Source/Runtime/Platforms/Public
+      - Engine/Source/Thirdparty/ICU/icu4c-77_1/include
+      - Engine/Source/Thirdparty/FreeType2/freetype-2.14.3/include
+      - Engine/Source/Thirdparty/Vulkan/Include
+      - Engine/Source/Thirdparty/glm
+      - Engine/Source/Thirdparty/fmt/include
+      - Engine/Source/Thirdparty/dotnet/runtime10.0.10
+    libraries:
+      - Engine/Binaries/Vulkun/vulkan-1.lib
+      - user32.lib
+      - gdi32.lib
+      - shell32.lib
+      - advapi32.lib
+      - ole32.lib
+      - dbghelp.lib
+    debugLibraries:
+      - Engine/Binaries/ICU/icud.lib
+      - Engine/Binaries/freetype/freetyped.lib
+    releaseLibraries:
+      - Engine/Binaries/ICU/icu.lib
+      - Engine/Binaries/freetype/freetype.lib
+
+  Launch_Editor:
+    folder: Launch
+    type: windows
+    directory: Engine/Source/Launch
+    include:
+      - Src
+      - Public
+      - Resource/resource.h
+      - Resource/LaunchEditor.rc
+      - Resource/LaunchEditor.ico
+    dependencies:
+      - Core
+      - Engine.Native
+    defines: _WINDOWS
+    includeDirectories:
+      - Engine/Source/Launch/Public
+      - Engine/Source/Runtime/Engine.Native/Public
+      - Engine/Source/Runtime/Core/Public
+      - Engine/Source/Runtime/Core/Internal
+    libraries:
+      - user32.lib
+      - shell32.lib
+      - advapi32.lib
+    copy:
+      - Engine/Source/Launch/Manifests/editor.manifest
+      - Engine/Source/Launch/Config/Launch.runtimeconfig.json
+
+  Launch_Game:
+    folder: Launch
+    type: windows
+    directory: Engine/Source/Launch
+    include:
+      - Src
+      - Public
+      - Resource/resource.h
+      - Resource/LaunchGame.rc
+      - Resource/LaunchGame.ico
+    dependencies:
+      - Core
+      - Engine.Native
+    defines: _WINDOWS
+    includeDirectories:
+      - Engine/Source/Launch/Public
+      - Engine/Source/Runtime/Engine.Native/Public
+      - Engine/Source/Runtime/Core/Public
+      - Engine/Source/Runtime/Core/Internal
+    libraries:
+      - user32.lib
+      - shell32.lib
+      - advapi32.lib
+    copy:
+      - Engine/Source/Launch/Manifests/game.manifest
+      - Engine/Source/Launch/Config/Launch.runtimeconfig.json
+
+  HLSLCCLib:
+    folder: Programs
+    type: static
+    directory: Engine/Source/Programs/HLSLCC
+    include: .
+    exclude: HLSLCC.cpp
+    defines:
+      - _HAS_EXCEPTIONS=0
+      - _CRT_SECURE_NO_WARNINGS
+    includeDirectories:
+      - Engine/Source/Programs/HLSLCC
+      - Engine/Source
+      - Engine/Source/Thirdparty/dxc/inc
+      - Engine/Source/Runtime/Core/Public
+
+  HLSLCC:
+    folder: Programs
+    type: console
+    directory: Engine/Source/Programs/HLSLCC
+    include:
+      - HLSLCC.cpp
+      - "*.h"
+    dependencies: HLSLCCLib
+    defines:
+      - _HAS_EXCEPTIONS=0
+      - _CRT_SECURE_NO_WARNINGS
+      - _CONSOLE
+    includeDirectories:
+      - Engine/Source/Programs/HLSLCC
+      - Engine/Source
+      - Engine/Source/Thirdparty/dxc/inc
+    copy: Engine/Resources/Shaders/Builtin
+
+managed:
+  Runtime/Managed:
+    include: Engine/Source/Runtime/Managed
+  Programs:
+    include:
+      - Engine/Source/Editor/Editor.csproj
+      - Engine/Source/Programs/BuildTool/BuildTool.csproj
+  Game:
+    include: Assembly/Assembly.csproj
+  Tests:
+    include:
+      - Engine/Source/Tests/VspTests/VspTests.csproj
+      - Engine/Source/Tests/EditorRegression/EditorRegression.csproj

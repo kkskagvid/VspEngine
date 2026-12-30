@@ -15,7 +15,7 @@ public sealed class VspChecksExtension : IAutoTestExtension
         registry.RegisterStepHandler(new ShaderVerifyStepHandler());
         registry.RegisterStepHandler(new ContainerPatchStepHandler());
         registry.RegisterStepHandler(new VulkanValidationStepHandler());
-        registry.RegisterStepHandler(new MsBuildStepHandler());
+        registry.RegisterStepHandler(new BuildToolStepHandler());
         registry.RegisterStepHandler(new StagedRunDirAssertStepHandler());
         registry.RegisterStepHandler(new InteropSurfaceAssertStepHandler());
     }

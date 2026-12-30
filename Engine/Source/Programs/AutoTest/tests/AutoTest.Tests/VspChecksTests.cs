@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Xml.Linq;
 using AutoTest.Core.Extensions;
 using AutoTest.Core.Model;
 
@@ -25,8 +26,38 @@ internal static class VspChecksTests
         yield return new("vsp_staged_run_dir_assert accepts a Portable-backend run directory without tbbmalloc", StagedRunDirPortablePasses);
         yield return new("vsp_interop_surface_assert matches native exports to managed P/Invokes by name and arity", InteropSurfacePasses);
         yield return new("vsp_interop_surface_assert reports unbound, dead and arity-mismatched declarations", InteropSurfaceFailures);
-        yield return new("vsp_msbuild rejects a missing solution without launching MSBuild", MsBuildMissingSolution);
-        yield return new("vsp_msbuild never falls back to a direct compiler when BuildTool is missing", MsBuildStartFailure);
+        yield return new("vsp_build rejects a missing solution without launching BuildTool", BuildMissingSolution);
+        yield return new("vsp_build never falls back to a direct compiler when BuildTool is missing", BuildStartFailure);
+        yield return new("root Visual Studio solution routes one full build through BuildTool", RootSolutionBuild);
+    }
+
+    private static void RootSolutionBuild()
+    {
+        DirectoryInfo? directory = new(AppContext.BaseDirectory);
+        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "VspEngine.slnx")))
+            directory = directory.Parent;
+        string root = directory?.FullName ?? throw new Exception("Cannot locate VspEngine.slnx.");
+        var projects = XDocument.Load(Path.Combine(root, "VspEngine.slnx")).Descendants("Project").ToArray();
+        var entry = projects.Single(p => (string?)p.Element("Build")?.Attribute("Project") != "false");
+        AssertEx.Equal("Launch_Editor.vcxproj", Path.GetFileName((string)entry.Attribute("Path")!));
+
+        XNamespace ms = "http://schemas.microsoft.com/developer/msbuild/2003";
+        string sheet = Path.Combine(root, "MSBuild", "VspEngine.props");
+        foreach (var project in projects)
+        {
+            string path = Path.Combine(root, (string)project.Attribute("Path")!);
+            if (!path.EndsWith(".vcxproj", StringComparison.OrdinalIgnoreCase)) continue;
+            var xml = XDocument.Load(path);
+            AssertEx.Equal("Makefile", xml.Descendants(ms + "ConfigurationType").Single().Value, path);
+            var import = xml.Descendants(ms + "Import").Select(i => (string)i.Attribute("Project")!)
+                .Single(p => p.EndsWith("VspEngine.props", StringComparison.Ordinal));
+            AssertEx.Equal(sheet, Path.GetFullPath(import.Replace('\\', '/'), Path.GetDirectoryName(path)!), path);
+        }
+
+        var props = XDocument.Load(sheet);
+        AssertEx.True(!props.Descendants(ms + "Error").Any(), "The IDE must be able to bootstrap BuildTool.");
+        AssertEx.Contains("BuildTool.dll", props.Descendants(ms + "NMakeBuildCommandLine").Single().Value);
+        AssertEx.Contains("--clean", props.Descendants(ms + "NMakeReBuildCommandLine").Single().Value);
     }
 
     private static string VspChecksPluginPath()
@@ -49,7 +80,7 @@ internal static class VspChecksTests
         ExtensionRegistry registry = BuiltInComponents.CreateRegistry();
         int builtInCount = registry.HandlerKinds.Count;
         PluginLoader.LoadForPlan(plan, registry);
-        string[] kinds = ["vsp_shot_assert", "vsp_game_behaviour_assert", "vsp_shader_verify", "vsp_container_patch", "vsp_enable_vulkan_validation", "vsp_msbuild", "vsp_staged_run_dir_assert", "vsp_interop_surface_assert"];
+        string[] kinds = ["vsp_shot_assert", "vsp_game_behaviour_assert", "vsp_shader_verify", "vsp_container_patch", "vsp_enable_vulkan_validation", "vsp_build", "vsp_staged_run_dir_assert", "vsp_interop_surface_assert"];
         foreach (string kind in kinds)
             AssertEx.True(registry.HandlerKinds.Contains(kind, StringComparer.Ordinal), "the extension registered " + kind);
         AssertEx.Equal(builtInCount + kinds.Length, registry.HandlerKinds.Count, "the extension adds exactly its eight VspChecks handlers");
@@ -763,68 +794,41 @@ internal static class VspChecksTests
         AssertEx.Contains("  arity mismatch: VspAlpha native=2 managed=1 (Interop.cs)", content);
     }
 
-    // ---- MSBuild step: failure paths only; unit tests never start a real solution build ----
-
-    private static async Task MsBuildMissingSolution()
+    private static async Task<StepResult> RunBuild(TempWorkspace workspace)
     {
-        using var workspace = new TempWorkspace();
-        string fakeMsBuild = workspace.Write("fake-msbuild/MSBuild.exe", "not a real executable");
-        string? previous = Environment.GetEnvironmentVariable("MSBUILD");
-        try
-        {
-            Environment.SetEnvironmentVariable("MSBUILD", fakeMsBuild);
-            string toml = VspToml("[[cases]]\nid = \"build\"\n[[cases.steps]]\nid = \"msbuild\"\nuses = \"vsp_msbuild\"\nrepository_root = \".\"\n");
-            var observation = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, toml), reports: false);
-            AssertEx.Equal(1, observation.Result.ExitCode, observation.ConsoleText);
-            StepResult step = TestSupport.OnlyStep(observation);
-            AssertEx.Equal(StepFailureKind.Assertion, step.FailureKind);
-            AssertEx.Equal(2, step.Checks.Count, "MSBuild was found and only the missing solution check failed");
-            AssertEx.Equal("MSBuild found", step.Checks[0].Name);
-            AssertEx.True(step.Checks[0].Passed, "the MSBUILD override resolves the fake MSBuild.exe");
-            AssertEx.Equal("solution exists", step.FailedChecks.Single().Name);
-            AssertEx.Contains("VspEngine.slnx does not exist", step.FailedChecks.Single().Message!);
-            AssertEx.Equal(workspace.PathOf("fake-msbuild/MSBuild.exe"), step.Data["msbuild"]);
-            AssertEx.Equal("MSBUILD environment variable", step.Data["msbuild_source"]);
-            AssertEx.True(step.Data["exit_code"] is null, "no MSBuild process was started");
-            AssertEx.Equal(0L, step.Data["duration_ms"]);
-            AssertEx.Equal(0, step.Data["warning_count"]);
-            AssertEx.Equal(0, step.Data["error_count"]);
-            AssertEx.Equal(string.Empty, step.Data["stdout"]);
-            AssertEx.Equal(string.Empty, step.Data["stderr"]);
-            string transcript = (string)step.Data["transcript"]!;
-            AssertEx.True(File.Exists(transcript), "a diagnostic transcript is written even when the build cannot start");
-            string transcriptText = File.ReadAllText(transcript);
-            AssertEx.Contains("MSBuild was not run", transcriptText);
-            AssertEx.Contains("does not exist", transcriptText);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("MSBUILD", previous);
-        }
+        string toml = VspToml("[[cases]]\nid = \"build\"\n[[cases.steps]]\nid = \"build\"\nuses = \"vsp_build\"\nrepository_root = \".\"\n");
+        var observation = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, toml), reports: false);
+        AssertEx.Equal(1, observation.Result.ExitCode, observation.ConsoleText);
+        StepResult step = TestSupport.OnlyStep(observation);
+        AssertEx.Equal(StepFailureKind.Assertion, step.FailureKind);
+        return step;
     }
 
-    private static async Task MsBuildStartFailure()
+    private static async Task BuildMissingSolution()
     {
         using var workspace = new TempWorkspace();
-        string fakeMsBuild = workspace.Write("fake-msbuild/MSBuild.exe", "this file is not a Windows executable");
-        workspace.Write("VspEngine.slnx", "<Solution />");
-        string? previous = Environment.GetEnvironmentVariable("MSBUILD");
-        try
-        {
-            Environment.SetEnvironmentVariable("MSBUILD", fakeMsBuild);
-            string toml = VspToml("[[cases]]\nid = \"build\"\n[[cases.steps]]\nid = \"msbuild\"\nuses = \"vsp_msbuild\"\nrepository_root = \".\"\n");
-            var observation = await TestSupport.RunAsync(TestSupport.LoadToml(workspace, toml), reports: false);
-            AssertEx.Equal(1, observation.Result.ExitCode, observation.ConsoleText);
-            StepResult step = TestSupport.OnlyStep(observation);
-            AssertEx.Equal(StepFailureKind.Assertion, step.FailureKind);
-            AssertEx.True(step.FailedChecks.Any(check => check.Name == "BuildTool invoked MSBuild"), "no compiler ran without BuildTool");
-            AssertEx.True(step.FailedChecks.Any(check => check.Name == "exit code is 0"), "dotnet rejected the missing BuildTool project");
-            AssertEx.Contains("BuildTool.csproj", File.ReadAllText((string)step.Data["transcript"]!));
-            AssertEx.Contains("BuildTool exited", step.Summary);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("MSBUILD", previous);
-        }
+        StepResult step = await RunBuild(workspace);
+        AssertEx.Equal("solution exists", step.FailedChecks.Single().Name);
+        AssertEx.Contains("Project.yaml does not exist", step.FailedChecks.Single().Message!);
+        AssertEx.True(step.Data["exit_code"] is null, "no process was started");
+        AssertEx.Equal(0L, step.Data["duration_ms"]);
+        AssertEx.Equal(0, step.Data["warning_count"]);
+        AssertEx.Equal(0, step.Data["error_count"]);
+        AssertEx.Equal(string.Empty, step.Data["stdout"]);
+        AssertEx.Equal(string.Empty, step.Data["stderr"]);
+        string transcript = (string)step.Data["transcript"]!;
+        AssertEx.True(File.Exists(transcript), "diagnostic transcript written even when the build cannot start");
+        AssertEx.Contains("BuildTool was not run", File.ReadAllText(transcript));
+    }
+
+    private static async Task BuildStartFailure()
+    {
+        using var workspace = new TempWorkspace();
+        workspace.Write("Project.yaml", "native:\n  Demo:\n    include: src\n");
+        StepResult step = await RunBuild(workspace);
+        AssertEx.True(step.FailedChecks.Any(check => check.Name == "BuildTool launched the expected tools directly"), "no compiler ran without BuildTool");
+        AssertEx.True(step.FailedChecks.Any(check => check.Name == "exit code is 0"), "dotnet rejected the missing BuildTool project");
+        AssertEx.Contains("BuildTool.csproj", File.ReadAllText((string)step.Data["transcript"]!));
+        AssertEx.Contains("BuildTool exited", step.Summary);
     }
 }

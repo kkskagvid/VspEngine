@@ -1,20 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <!--
-    HLSLCCLib - the HLSL cross compiler as a library: shader reflection, SPIR-V binding assignment and container writing.
-
-    This is the Visual Studio project of the module: the ONE description of how the
-    module builds, where its outputs go and what it depends on.
-
-    Everything the module SHARES with every other native project - the toolset contract, the
-    output directories and the third-party include/library paths - lives in
-    MSBuild/VspEngine.props. This file names only what is unique to the module: its sources,
-    the modules it DEPENDS on, and the defines and libraries that dependency implies. The
-    include directories below are the module's own Public/Internal folders plus the PUBLIC
-    folders and third-party include paths of its dependencies - the same propagation an
-    imported library target gives the target.
-  -->
-
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
       <Configuration>Debug</Configuration>
@@ -28,50 +13,23 @@
 
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
-    <Keyword>Win32Proj</Keyword>
+    <Keyword>MakeFileProj</Keyword>
     <ProjectGuid>{C6120F30-7A8C-33CB-92D1-1F17134E1814}</ProjectGuid>
     <RootNamespace>HLSLCCLib</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
-
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
-
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
-    <UseDebugLibraries>true</UseDebugLibraries>
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
     <PlatformToolset>v145</PlatformToolset>
-    <CharacterSet>Unicode</CharacterSet>
+    <VspOutputExtension>.lib</VspOutputExtension>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
-    <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
-    <CharacterSet>Unicode</CharacterSet>
-  </PropertyGroup>
-
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <ImportGroup Label="ExtensionSettings">
-  </ImportGroup>
-  <ImportGroup Label="Shared">
-  </ImportGroup>
-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-    <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
-  </ImportGroup>
-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-    <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
-  </ImportGroup>
-  <PropertyGroup Label="UserMacros" />
-
-  <ItemDefinitionGroup>
-    <ClCompile>
-      <MultiProcessorCompilation>false</MultiProcessorCompilation>
-      <PreprocessorDefinitions>_HAS_EXCEPTIONS=0;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(VspSourceRoot);$(VspRuntimeRoot)Core\Public;$(VspThirdPartyRoot)dxc\inc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
-  </ItemDefinitionGroup>
-
+  <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
+  <PropertyGroup>
+    <NMakeIncludeSearchPath>$(VspSourceRoot)Programs\HLSLCC;$(VspSourceRoot);$(VspSourceRoot)Thirdparty\dxc\inc;$(VspSourceRoot)Runtime\Core\Public;$(VspSourceRoot)Shared\CPP;$(IncludePath)</NMakeIncludeSearchPath>
+    <NMakePreprocessorDefinitions>UNICODE;_UNICODE;_HAS_EXCEPTIONS=0;_CRT_SECURE_NO_WARNINGS;$(NMakePreprocessorDefinitions)</NMakePreprocessorDefinitions>
+  </PropertyGroup>
   <ItemGroup>
     <ClCompile Include="CommandLine.cpp" />
     <ClCompile Include="Compiler.cpp" />
@@ -89,7 +47,6 @@
     <ClCompile Include="VspShaderFile.cpp" />
     <ClCompile Include="VsfoWriter.cpp" />
   </ItemGroup>
-
   <ItemGroup>
     <ClInclude Include="CommandLine.h" />
     <ClInclude Include="Compiler.h" />
@@ -107,8 +64,5 @@
     <ClInclude Include="VsfoWriter.h" />
     <ClInclude Include="VspShaderFile.h" />
   </ItemGroup>
-
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <ImportGroup Label="ExtensionTargets">
-  </ImportGroup>
 </Project>

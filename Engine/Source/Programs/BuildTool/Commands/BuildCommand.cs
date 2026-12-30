@@ -5,6 +5,11 @@ internal sealed class BuildCommand(IBuildCommand import, IBuildCommand compile, 
 {
 	protected override IEnumerable<IBuildCommand> Steps(BuildOptions options)
 	{
+		if (options.Manifest is { EngineRuntime: false })
+		{
+			yield return compile;
+			yield break;
+		}
 		yield return import;
 		yield return compile;
 		yield return stage;

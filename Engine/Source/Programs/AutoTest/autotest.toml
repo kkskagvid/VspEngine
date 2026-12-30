@@ -34,6 +34,7 @@ configuration = "Debug"
 # Memory backend to build and stage: TbbMalloc (default) or Portable.
 # Override together with a build gate: -D memory_backend=Portable.
 memory_backend = "TbbMalloc"
+compiler = "cl"
 run_dir = "{{ repo_root }}/Engine/Binaries/{{ configuration }}"
 vsp_shader_assets = "{{ configDir }}/assets/vsp-shader-tests"
 
@@ -94,7 +95,7 @@ enabled = false
 [[stages]]
 id = "build"
 title = "Build and staging verification (old VerifyVisualStudioBuild.ps1 + RunAcceptance.ps1 build half)"
-description = "Full VspEngine.slnx MSBuild build, staged run-directory artifact and interop-surface checks, and a 120-frame smoke run (build.solution, build.stage-artifacts, build.interop-surface, build.verify-smoke); also builds the six managed projects through MSBuild. This is the AutoTest replacement for the removed PowerShell build/staging verifier."
+description = "Full BuildTool build, staged run-directory artifact and interop-surface checks, and a 120-frame smoke run (build.solution, build.stage-artifacts, build.interop-surface, build.verify-smoke); also builds the six managed projects through dotnet. This is the AutoTest replacement for the removed PowerShell build/staging verifier."
 enabled = false
 
 # ---------------------------------------------------------------------------
@@ -764,6 +765,202 @@ min_size_bytes = 1
 # buildtool: old RunAcceptance.BuildTool.ps1 and Test-BuildToolPipeline.ps1
 # ---------------------------------------------------------------------------
 [[cases]]
+id = "buildtool.manifest"
+stage = "buildtool"
+title = "Discover a standalone Project.yaml and share source selection with Visual Studio"
+tags = ["buildtool", "projects"]
+timeout = "120s"
+
+[[cases.steps]]
+id = "manifest"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/Project.yaml"
+content = "name: Tiny\nplatform: x86\nconfiguration: Release\ncompiler: {{ compiler }}\noptimization: size\nstandard: c++17\nwarningLevel: 4\ndefines: SAMPLE=42\nnative:\n  Tiny:\n    include:\n      - src\n      - src/main.cpp\n      - extra/helper.cpp\n      - src/ignored/error.cpp\n    exclude:\n      - src/ignored\n      - src/broken.cpp\n      - \"src/**/*.skip.cpp\"\n"
+
+[[cases.steps]]
+id = "main"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/src/main.cpp"
+content = "int helper(); int nested(); static_assert(sizeof(void*) == 4); int main() { return helper() + nested() - SAMPLE; }\n"
+
+[[cases.steps]]
+id = "helper"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/extra/helper.cpp"
+content = "int helper() { return 21; }\n"
+
+[[cases.steps]]
+id = "nested"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/src/sub/nested.cpp"
+content = "int nested() { return 21; }\n"
+
+[[cases.steps]]
+id = "excluded-directory"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/src/ignored/error.cpp"
+content = "#error excluded directory"
+
+[[cases.steps]]
+id = "excluded-file"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/src/broken.cpp"
+content = "#error excluded file"
+
+[[cases.steps]]
+id = "excluded-pattern"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/src/sub/test.skip.cpp"
+content = "#error excluded pattern"
+
+[[cases.steps]]
+id = "unselected"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/extra/unselected.cpp"
+content = "#error unselected file"
+
+[[cases.steps]]
+id = "compile"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["--verbose"]
+working_directory = "{{ caseDir }}/Small Project/src/sub"
+expected_exit_codes = [0]
+stdout = { contains = ["Release x86", "3 sources", "/O1", "/W4", "/std:c++17", "/MACHINE:x86", "helper.cpp", "nested.cpp"], not_matches = ["error[.]cpp|broken[.]cpp|skip[.]cpp|unselected[.]cpp"] }
+
+[[cases.steps]]
+id = "run"
+uses = "process"
+command = "{{ caseDir }}/Small Project/Engine/Binaries/Release/Tiny.exe"
+working_directory = "{{ caseDir }}/Small Project"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "new-source"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/src/sub/added.cpp"
+content = "int added() { return 0; }"
+
+[[cases.steps]]
+id = "rescan"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["compile", "--config", "Debug", "--platform", "x64", "--dry-run"]
+working_directory = "{{ caseDir }}/Small Project"
+expected_exit_codes = [0]
+stdout = { contains = ["Debug x64", "added.cpp"], not_matches = ["BuildTool compile ->"] }
+
+[[cases.steps]]
+id = "generate"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["generate"]
+working_directory = "{{ caseDir }}/Small Project"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "verify"
+uses = "read_file"
+path = "{{ caseDir }}/Small Project/Engine/Intermediate/VisualStudio/Tiny.vcxproj"
+content = { contains = ["Release|Win32", "main.cpp", "nested.cpp", "helper.cpp", "added.cpp", "/O1", "SAMPLE=42"], not_matches = ["error[.]cpp|broken[.]cpp|skip[.]cpp|unselected[.]cpp"] }
+
+[[cases.steps]]
+id = "managed-manifest"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/Project.yaml"
+content = "name: ManagedSample\nplatform: x64\noptimization: disabled\nmanaged:\n  ManagedSample:\n    type: console\n    include: code\n    exclude: code/unused.cs\n"
+
+[[cases.steps]]
+id = "managed-main"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/code/main.cs"
+content = "Console.WriteLine(\"Managed selection OK\");"
+
+[[cases.steps]]
+id = "managed-excluded"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/code/unused.cs"
+content = "#error Unexpected source"
+
+[[cases.steps]]
+id = "managed-build"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["build", "--target", "ManagedSample", "--verbose"]
+working_directory = "{{ caseDir }}/Small Project"
+expected_exit_codes = [0]
+stdout = { contains = ["BuildTool compile -> dotnet", "ManagedSample.csproj", "-p:PlatformTarget=x64", "-p:Optimize=False"] }
+
+[[cases.steps]]
+id = "managed-run"
+uses = "process"
+command = "dotnet"
+args = ["Engine/Binaries/Debug/ManagedSample.dll"]
+working_directory = "{{ caseDir }}/Small Project"
+expected_exit_codes = [0]
+stdout = { contains = ["Managed selection OK"] }
+
+[[cases.steps]]
+id = "bad-optimization"
+uses = "write_file"
+path = "{{ caseDir }}/Small Project/Project.yaml"
+content = "optimization: invalid\nnative:\n  Tiny:\n    include: src\n"
+
+[[cases.steps]]
+id = "reject"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["compile"]
+working_directory = "{{ caseDir }}/Small Project"
+expected_exit_codes = [1]
+stderr = { contains = ["Project.yaml", "optimization"] }
+stdout = { not_matches = ["BuildTool compile ->"] }
+
+[[cases]]
+id = "buildtool.generate"
+stage = "buildtool"
+title = "Generate a Visual Studio solution and build a native target from it"
+tags = ["buildtool", "projects"]
+timeout = "120s"
+
+[[cases.steps]]
+id = "generate"
+uses = "process"
+command = "{{ run_dir }}/BuildTool.exe"
+args = ["generate", "--root", "{{ repo_root }}", "--output", "{{ caseDir }}/VS Projects", "--compiler", "{{ compiler }}"]
+working_directory = "{{ repo_root }}"
+expected_exit_codes = [0]
+
+[[cases.steps]]
+id = "load-solution"
+uses = "process"
+command = "dotnet"
+args = ["sln", "{{ caseDir }}/VS Projects/VspEngine.slnx", "list"]
+working_directory = "{{ repo_root }}"
+expected_exit_codes = [0]
+stdout = { contains = ["Launch_Editor.vcxproj", "Core.vcxproj", "HLSLCCLib.vcxproj", "Assembly.csproj", "Engine.Managed.csproj"] }
+
+[[cases.steps]]
+id = "project"
+uses = "read_file"
+path = "{{ caseDir }}/VS Projects/HLSLCCLib.vcxproj"
+content = { contains = ["Debug|x64", "Release|x64", "NMakeBuildCommandLine", "BuildTool.dll", "Compiler.cpp"], not_matches = ["MSBuild[.]exe"] }
+
+[[cases.steps]]
+id = "filters"
+uses = "assert_file"
+paths = ["{{ caseDir }}/VS Projects/HLSLCCLib.vcxproj.filters", "{{ caseDir }}/VS Projects/Launch_Editor.vcxproj.filters"]
+min_size_bytes = 1
+
+[[cases.steps]]
+id = "compile"
+uses = "vsp_build"
+repository_root = "{{ repo_root }}"
+solution = "{{ caseDir }}/VS Projects/HLSLCCLib.vcxproj"
+configuration = "{{ configuration }}"
+compiler = "{{ compiler }}"
+
+[[cases]]
 id = "buildtool.shader-build"
 stage = "buildtool"
 title = "BuildTool --shaders compiles a project shader directory into a scratch tree and refuses a missing source"
@@ -943,6 +1140,18 @@ path = "{{ caseDir }}/Test Project/Assembly/Project/Config.yaml"
 content = "project:\n  name: Acceptance\npackaging:\n  outputDirectory: Package\n  files:\n    - source: sample.txt\n      destination: Data/item.txt\n"
 
 [[cases.steps]]
+id = "build-manifest"
+uses = "write_file"
+path = "{{ caseDir }}/Test Project/Project.yaml"
+content = "name: Acceptance\nengineRuntime: true\nnative:\n  Sample:\n    include: Sample.cpp\n"
+
+[[cases.steps]]
+id = "build-source"
+uses = "write_file"
+path = "{{ caseDir }}/Test Project/Sample.cpp"
+content = "int main() { return 0; }"
+
+[[cases.steps]]
 id = "dry-run"
 uses = "process"
 command = "{{ run_dir }}/BuildTool.exe"
@@ -986,7 +1195,7 @@ equals = 0
 id = "failed-build"
 uses = "process"
 command = "{{ run_dir }}/BuildTool.exe"
-args = ["build", "--root", "{{ caseDir }}/Test Project", "--msbuild", "{{ caseDir }}/Test Project/missing.exe"]
+args = ["build", "--root", "{{ caseDir }}/Test Project", "--target", "{{ caseDir }}/Test Project/missing.csproj"]
 working_directory = "{{ repo_root }}"
 timeout = "60s"
 expected_exit_codes = [1]
@@ -996,7 +1205,7 @@ id = "failed-build-message"
 uses = "assert"
 label = "failed build output"
 actual = "{{ steps.failed-build.stdout }}{{ steps.failed-build.stderr }}"
-expect = { matches = ["missing\\.exe"], not_matches = ["Staging|Compiling"] }
+expect = { matches = ["missing\\.csproj"], not_matches = ["Staging|Compiling"] }
 
 [[cases.steps]]
 id = "import"
@@ -1253,19 +1462,19 @@ continue_on_error = true
 [[cases]]
 id = "build.solution"
 stage = "build"
-title = "MSBuild builds VspEngine.slnx (restore, -m:1, selected configuration)"
+title = "BuildTool invokes the native compiler and dotnet for Project.yaml"
 tags = ["build", "verify"]
 timeout = "900s"
 
 [[cases.steps]]
-id = "msbuild"
-uses = "vsp_msbuild"
+id = "build"
+uses = "vsp_build"
 repository_root = "{{ repo_root }}"
-solution = "{{ repo_root }}/VspEngine.slnx"
+solution = "{{ repo_root }}/Project.yaml"
 configuration = "{{ configuration }}"
 platform = "x64"
-verbosity = "minimal"
-extra_args = ["-p:VspMemoryBackend={{ memory_backend }}"]
+compiler = "{{ compiler }}"
+memory_backend = "{{ memory_backend }}"
 timeout = "880s"
 
 [[cases]]
@@ -1277,13 +1486,13 @@ timeout = "600s"
 
 [[cases.steps]]
 id = "build"
-uses = "vsp_msbuild"
+uses = "vsp_build"
 repository_root = "{{ repo_root }}"
 solution = "{{ repo_root }}/Assembly/Assembly.csproj"
 configuration = "{{ configuration }}"
 platform = "x64"
-verbosity = "minimal"
-extra_args = ["-p:VspMemoryBackend={{ memory_backend }}", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+compiler = "{{ compiler }}"
+memory_backend = "{{ memory_backend }}"
 timeout = "580s"
 
 [[cases]]
@@ -1295,13 +1504,13 @@ timeout = "600s"
 
 [[cases.steps]]
 id = "build"
-uses = "vsp_msbuild"
+uses = "vsp_build"
 repository_root = "{{ repo_root }}"
 solution = "{{ repo_root }}/Engine/Source/Editor/Editor.csproj"
 configuration = "{{ configuration }}"
 platform = "x64"
-verbosity = "minimal"
-extra_args = ["-p:VspMemoryBackend={{ memory_backend }}", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+compiler = "{{ compiler }}"
+memory_backend = "{{ memory_backend }}"
 timeout = "580s"
 
 [[cases]]
@@ -1313,13 +1522,13 @@ timeout = "600s"
 
 [[cases.steps]]
 id = "build"
-uses = "vsp_msbuild"
+uses = "vsp_build"
 repository_root = "{{ repo_root }}"
 solution = "{{ repo_root }}/Engine/Source/Tests/VspTests/VspTests.csproj"
 configuration = "{{ configuration }}"
 platform = "x64"
-verbosity = "minimal"
-extra_args = ["-p:VspMemoryBackend={{ memory_backend }}", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+compiler = "{{ compiler }}"
+memory_backend = "{{ memory_backend }}"
 timeout = "580s"
 
 [[cases]]
@@ -1331,13 +1540,13 @@ timeout = "600s"
 
 [[cases.steps]]
 id = "build"
-uses = "vsp_msbuild"
+uses = "vsp_build"
 repository_root = "{{ repo_root }}"
 solution = "{{ repo_root }}/Engine/Source/Runtime/Managed/Engine.Managed/Engine.Managed.csproj"
 configuration = "{{ configuration }}"
 platform = "x64"
-verbosity = "minimal"
-extra_args = ["-p:VspMemoryBackend={{ memory_backend }}", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+compiler = "{{ compiler }}"
+memory_backend = "{{ memory_backend }}"
 timeout = "580s"
 
 [[cases]]
@@ -1349,13 +1558,13 @@ timeout = "600s"
 
 [[cases.steps]]
 id = "build"
-uses = "vsp_msbuild"
+uses = "vsp_build"
 repository_root = "{{ repo_root }}"
 solution = "{{ repo_root }}/Engine/Source/Runtime/Managed/Engine.Managed.UI/Engine.Managed.UI.csproj"
 configuration = "{{ configuration }}"
 platform = "x64"
-verbosity = "minimal"
-extra_args = ["-p:VspMemoryBackend={{ memory_backend }}", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+compiler = "{{ compiler }}"
+memory_backend = "{{ memory_backend }}"
 timeout = "580s"
 
 [[cases]]
@@ -1367,13 +1576,13 @@ timeout = "600s"
 
 [[cases.steps]]
 id = "build"
-uses = "vsp_msbuild"
+uses = "vsp_build"
 repository_root = "{{ repo_root }}"
 solution = "{{ repo_root }}/Engine/Source/Runtime/Managed/Engine.Managed.Profiler/Engine.Managed.Profiler.csproj"
 configuration = "{{ configuration }}"
 platform = "x64"
-verbosity = "minimal"
-extra_args = ["-p:VspMemoryBackend={{ memory_backend }}", "-p:UseSharedCompilation=false", "-p:EngineBinariesRoot={{ run_dir }}/"]
+compiler = "{{ compiler }}"
+memory_backend = "{{ memory_backend }}"
 timeout = "580s"
 
 [[cases]]

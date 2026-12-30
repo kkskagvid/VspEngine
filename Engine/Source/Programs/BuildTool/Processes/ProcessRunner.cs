@@ -14,8 +14,16 @@ internal sealed class ProcessRunner : IProcessRunner
 			RedirectStandardError = request.CaptureOutput
 		};
 		if (request.WorkingDirectory != null) start.WorkingDirectory = request.WorkingDirectory;
+		if (request.ToolDirectory != null)
+			start.Environment["PATH"] = request.ToolDirectory + Path.PathSeparator + start.Environment["PATH"];
 		foreach (string argument in request.Arguments) start.ArgumentList.Add(argument);
 		using var process = Process.Start(start) ?? throw new IOException($"Could not start '{request.Executable}'.");
+		if (request.BuildLog != null)
+		{
+			string? arguments = request.Verbose ? string.Join(' ', request.Arguments.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))
+				: request.Arguments.LastOrDefault();
+			request.BuildLog.WriteLine($"BuildTool compile -> {Path.GetFileName(request.Executable)} [{process.Id}] {arguments}");
+		}
 
 		// Drain both pipes while the child runs, including large compiler diagnostics.
 		var output = request.CaptureOutput ? process.StandardOutput.ReadToEndAsync() : null;

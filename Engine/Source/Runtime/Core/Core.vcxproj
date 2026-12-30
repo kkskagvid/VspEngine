@@ -1,13 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <!--
-    Core - the runtime leaf module: device output, strings, diagnostics, math, logging, file I/O, platform
-    contracts (Window, PlatformMisc) and the shared infrastructure every module uses: allocation, service
-    lifetime, time, jobs, events/input, configuration readers and the native profiler data.
-
-    Core declares the platform contracts and calls the Windows definitions that compile into Platforms; the
-    two link together only in the final product. A Core-to-Platforms reference would be a build cycle.
-  -->
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
       <Configuration>Debug</Configuration>
@@ -20,44 +12,23 @@
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
-    <Keyword>Win32Proj</Keyword>
+    <Keyword>MakeFileProj</Keyword>
     <ProjectGuid>{39EB890A-96A4-1FCA-4255-BC8C17235E90}</ProjectGuid>
     <RootNamespace>VspCore</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
-    <UseDebugLibraries>true</UseDebugLibraries>
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
     <PlatformToolset>v145</PlatformToolset>
-    <CharacterSet>Unicode</CharacterSet>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
-    <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
-    <CharacterSet>Unicode</CharacterSet>
+    <VspOutputExtension>.lib</VspOutputExtension>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <ImportGroup Label="ExtensionSettings">
-  </ImportGroup>
-  <ImportGroup Label="Shared">
-  </ImportGroup>
-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-    <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
-  </ImportGroup>
-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-    <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
-  </ImportGroup>
-  <PropertyGroup Label="UserMacros" />
-  <ItemDefinitionGroup>
-    <ClCompile>
-      <PreprocessorDefinitions>ENGINE_ENABLE_PROFILER=1;U_STATIC_IMPLEMENTATION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)Core\Internal;$(VspThirdPartyRoot)ICU\icu4c-77_1\include;$(VspThirdPartyRoot)fmt\include;$(VspThirdPartyRoot)oneTBB\include;$(VspSourceRoot)Shared\CPP;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
-  </ItemDefinitionGroup>
+  <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
+  <PropertyGroup>
+    <NMakeIncludeSearchPath>$(VspSourceRoot)Runtime\Core\Public;$(VspSourceRoot)Runtime\Core\Internal;$(VspSourceRoot)Thirdparty\ICU\icu4c-77_1\include;$(VspSourceRoot)Thirdparty\oneTBB\include;$(VspSourceRoot)Thirdparty\fmt\include;$(VspSourceRoot)Shared\CPP;$(IncludePath)</NMakeIncludeSearchPath>
+    <NMakePreprocessorDefinitions>UNICODE;_UNICODE;ENGINE_ENABLE_PROFILER=1;U_STATIC_IMPLEMENTATION;$(NMakePreprocessorDefinitions)</NMakePreprocessorDefinitions>
+  </PropertyGroup>
   <ItemGroup>
     <ClCompile Include="..\..\Shared\CPP\Yaml\YamlReader.cpp" />
     <ClCompile Include="..\..\Shared\CPP\Yaml\YamlScalar.cpp" />
@@ -78,8 +49,8 @@
     <ClCompile Include="Src\Math\Matrix4x4.cpp" />
     <ClCompile Include="Src\Math\Quaternion.cpp" />
     <ClCompile Include="Src\Memory\MemoryBackend.cpp" />
-    <ClCompile Include="Src\Memory\TbbMallocMemoryBackend.cpp" Condition="'$(VspMemoryBackend)' != 'Portable'" />
-    <ClCompile Include="Src\Memory\PortableMemoryBackend.cpp" Condition="'$(VspMemoryBackend)' == 'Portable'" />
+    <ClCompile Include="Src\Memory\TbbMallocMemoryBackend.cpp" />
+    <ClCompile Include="Src\Memory\PortableMemoryBackend.cpp" />
     <ClCompile Include="Src\Output\OutputDevice.cpp" />
     <ClCompile Include="Src\Profiler.cpp" />
     <ClCompile Include="Src\String\String.cpp" />
@@ -138,6 +109,4 @@
     <ClInclude Include="Public\Core\Window.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <ImportGroup Label="ExtensionTargets">
-  </ImportGroup>
 </Project>

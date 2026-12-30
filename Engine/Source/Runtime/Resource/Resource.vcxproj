@@ -1,15 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <!--
-    Resource - file/YAML resource access, path configuration, localization, subsystem configuration
-    validation and the shader library/cache, plus the SCENE its assets live in.
-
-    The scene (Public/Resource/Scene, Src/Scene) owns the object registry, game objects, transforms,
-    components, camera/light, mesh/material/shader data, shader container/reflection, rigidbody/collider
-    records and the shared collision value types. Scene allocates and resolves all nine object kinds in ONE
-    table with its handle encoding, creation/destruction cascade, slot reuse and stale-handle checks intact.
-  -->
-
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
       <Configuration>Debug</Configuration>
@@ -23,49 +13,23 @@
 
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
-    <Keyword>Win32Proj</Keyword>
+    <Keyword>MakeFileProj</Keyword>
     <ProjectGuid>{43ABC41D-0C21-D8B5-C378-9B991A82282A}</ProjectGuid>
     <RootNamespace>VspResource</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
-
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
-
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
-    <UseDebugLibraries>true</UseDebugLibraries>
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
     <PlatformToolset>v145</PlatformToolset>
-    <CharacterSet>Unicode</CharacterSet>
+    <VspOutputExtension>.lib</VspOutputExtension>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
-    <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
-    <CharacterSet>Unicode</CharacterSet>
-  </PropertyGroup>
-
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <ImportGroup Label="ExtensionSettings">
-  </ImportGroup>
-  <ImportGroup Label="Shared">
-  </ImportGroup>
-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-    <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
-  </ImportGroup>
-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-    <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
-  </ImportGroup>
-  <PropertyGroup Label="UserMacros" />
-
-  <ItemDefinitionGroup>
-    <ClCompile>
-      <PreprocessorDefinitions>ENGINE_ENABLE_PROFILER=1;U_STATIC_IMPLEMENTATION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(VspRuntimeRoot)Resource\Public;$(VspRuntimeRoot)Core\Public;$(VspRuntimeRoot)RHI\Public;$(VspThirdPartyRoot)ICU\icu4c-77_1\include;$(VspThirdPartyRoot)fmt\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
-  </ItemDefinitionGroup>
-
+  <Import Project="..\..\..\..\MSBuild\VspEngine.props" />
+  <PropertyGroup>
+    <NMakeIncludeSearchPath>$(VspSourceRoot)Runtime\Resource\Public;$(VspSourceRoot)Runtime\Core\Public;$(VspSourceRoot)Runtime\RHI\Public;$(VspSourceRoot)Thirdparty\ICU\icu4c-77_1\include;$(VspSourceRoot)Thirdparty\fmt\include;$(VspSourceRoot)Shared\CPP;$(IncludePath)</NMakeIncludeSearchPath>
+    <NMakePreprocessorDefinitions>UNICODE;_UNICODE;ENGINE_ENABLE_PROFILER=1;U_STATIC_IMPLEMENTATION;$(NMakePreprocessorDefinitions)</NMakePreprocessorDefinitions>
+  </PropertyGroup>
   <ItemGroup>
     <ClCompile Include="Src\I18N.cpp" />
     <ClCompile Include="Src\Resource.cpp" />
@@ -86,7 +50,6 @@
     <ClCompile Include="Src\Scene\Transform.cpp" />
     <ClCompile Include="Src\ShaderLibrary.cpp" />
   </ItemGroup>
-
   <ItemGroup>
     <ClInclude Include="Public\Resource\I18N.h" />
     <ClInclude Include="Public\Resource\Resource.h" />
@@ -109,23 +72,5 @@
     <ClInclude Include="Public\Resource\Scene\Transform.h" />
     <ClInclude Include="Public\Resource\ShaderLibrary.h" />
   </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\Core\Core.vcxproj">
-      <Project>{39EB890A-96A4-1FCA-4255-BC8C17235E90}</Project>
-      <!-- Build ORDER only: the link line is explicit, so a referenced library is not
-           injected a second time. -->
-      <LinkLibraryDependencies>false</LinkLibraryDependencies>
-    </ProjectReference>
-    <ProjectReference Include="..\RHI\RHI.vcxproj">
-      <Project>{C510F48C-D8AC-89A8-E6AA-45B096DF9021}</Project>
-      <!-- Build ORDER only: the link line is explicit, so a referenced library is not
-           injected a second time. -->
-      <LinkLibraryDependencies>false</LinkLibraryDependencies>
-    </ProjectReference>
-  </ItemGroup>
-
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <ImportGroup Label="ExtensionTargets">
-  </ImportGroup>
 </Project>
