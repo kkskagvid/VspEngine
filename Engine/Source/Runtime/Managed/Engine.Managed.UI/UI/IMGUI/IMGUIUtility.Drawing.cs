@@ -32,6 +32,153 @@ namespace VspEngine.UI.IMGUI
 			drawList!.AddRectangle(rect, UiTheme.ToVector(color), solidTextureBindlessSlot, projection);
 		}
 
+		/// <summary>A filled solid-coloured triangle in pixel space.</summary>
+		public void Triangle(Vector2 p0, Vector2 p1, Vector2 p2, Color color)
+		{
+			if (!CanDraw())
+			{
+				return;
+			}
+
+			drawList!.AddTriangle(p0, p1, p2, UiTheme.ToVector(color), solidTextureBindlessSlot, projection);
+		}
+
+		/// <summary>A filled convex polygon in pixel space.</summary>
+		public void Polygon(ReadOnlySpan<Vector2> points, Color color)
+		{
+			if (!CanDraw())
+			{
+				return;
+			}
+
+			drawList!.AddPolygon(points, UiTheme.ToVector(color), solidTextureBindlessSlot, projection);
+		}
+
+		/// <summary>A line segment with explicit thickness in pixel space.</summary>
+		public void Line(Vector2 start, Vector2 end, float thickness, Color color)
+		{
+			if (!CanDraw() || thickness <= 0.0f)
+			{
+				return;
+			}
+
+			Vector2 vDelta = end - start;
+			float fLength = vDelta.Length();
+			if (fLength <= 0.001f)
+			{
+				return;
+			}
+
+			Vector2 vNormal = new Vector2(-vDelta.Y, vDelta.X) * (thickness * 0.5f / fLength);
+			ReadOnlySpan<Vector2> vCorners = stackalloc Vector2[]
+			{
+				start - vNormal,
+				end - vNormal,
+				end + vNormal,
+				start + vNormal,
+			};
+			drawList!.AddPolygon(vCorners, UiTheme.ToVector(color), solidTextureBindlessSlot, projection);
+		}
+
+		/// <summary>A filled disc approximated with <paramref name="segments"/> edges.</summary>
+		public void Circle(Vector2 center, float radius, Color color, int segments = 12)
+		{
+			if (!CanDraw() || radius <= 0.0f)
+			{
+				return;
+			}
+
+			int iCount = Math.Clamp(segments, 6, 24);
+			Span<Vector2> vPoints = stackalloc Vector2[iCount];
+			float fStep = (MathF.PI * 2.0f) / iCount;
+			for (int iIndex = 0; iIndex < iCount; ++iIndex)
+			{
+				float fAngle = iIndex * fStep;
+				vPoints[iIndex] = center + new Vector2(MathF.Cos(fAngle) * radius, MathF.Sin(fAngle) * radius);
+			}
+			drawList!.AddPolygon(vPoints, UiTheme.ToVector(color), solidTextureBindlessSlot, projection);
+		}
+
+		/// <summary>A crisp ring outline built from <paramref name="segments"/> trapezoidal quads.</summary>
+		public void Ring(Vector2 center, float outerRadius, float innerRadius, Color color, int segments = 12)
+		{
+			if (!CanDraw() || outerRadius <= innerRadius || innerRadius <= 0.0f)
+			{
+				return;
+			}
+
+			int iCount = Math.Clamp(segments, 6, 24);
+			float fStep = (MathF.PI * 2.0f) / iCount;
+			Vector4 vColor = UiTheme.ToVector(color);
+			Span<Vector2> vQuad = stackalloc Vector2[4];
+			for (int iIndex = 0; iIndex < iCount; ++iIndex)
+			{
+				float fA0 = iIndex * fStep;
+				float fA1 = (iIndex + 1) * fStep;
+				Vector2 vDir0 = new Vector2(MathF.Cos(fA0), MathF.Sin(fA0));
+				Vector2 vDir1 = new Vector2(MathF.Cos(fA1), MathF.Sin(fA1));
+				vQuad[0] = center + (vDir0 * outerRadius);
+				vQuad[1] = center + (vDir1 * outerRadius);
+				vQuad[2] = center + (vDir1 * innerRadius);
+				vQuad[3] = center + (vDir0 * innerRadius);
+				drawList!.AddPolygon(vQuad, vColor, solidTextureBindlessSlot, projection);
+			}
+		}
+
+		/// <summary>A crisp vector checkmark centred inside <paramref name="bounds"/>.</summary>
+		public void Checkmark(UiRect bounds, Color color, float thickness = 1.6f)
+		{
+			if (!CanDraw() || bounds.Width <= 2.0f || bounds.Height <= 2.0f)
+			{
+				return;
+			}
+
+			Vector2 vStart = new Vector2(bounds.Left + bounds.Width * 0.14f, bounds.Top + bounds.Height * 0.52f);
+			Vector2 vMid = new Vector2(bounds.Left + bounds.Width * 0.42f, bounds.Top + bounds.Height * 0.80f);
+			Vector2 vEnd = new Vector2(bounds.Left + bounds.Width * 0.88f, bounds.Top + bounds.Height * 0.22f);
+			Line(vStart, vMid, thickness, color);
+			Line(vMid - new Vector2(thickness * 0.25f, 0.0f), vEnd, thickness, color);
+		}
+
+		/// <summary>A crisp diagonal cross inside <paramref name="bounds"/>.</summary>
+		public void Cross(UiRect bounds, float thickness, Color color)
+		{
+			if (!CanDraw() || bounds.Width <= 2.0f || bounds.Height <= 2.0f)
+			{
+				return;
+			}
+
+			Line(new Vector2(bounds.Left, bounds.Top), new Vector2(bounds.Right, bounds.Bottom), thickness, color);
+			Line(new Vector2(bounds.Right, bounds.Top), new Vector2(bounds.Left, bounds.Bottom), thickness, color);
+		}
+
+		/// <summary>A vector disclosure triangle pointing down or right.</summary>
+		public void Chevron(UiRect bounds, bool pointDown, Color color)
+		{
+			if (!CanDraw() || bounds.Width <= 2.0f || bounds.Height <= 2.0f)
+			{
+				return;
+			}
+
+			Vector2 vCenter = bounds.Center;
+			float fHalf = MathF.Min(bounds.Width, bounds.Height) * 0.34f;
+			if (pointDown)
+			{
+				Triangle(
+					new Vector2(vCenter.X - fHalf, vCenter.Y - fHalf * 0.55f),
+					new Vector2(vCenter.X + fHalf, vCenter.Y - fHalf * 0.55f),
+					new Vector2(vCenter.X, vCenter.Y + fHalf * 0.75f),
+					color);
+				return;
+			}
+
+			Triangle(
+				new Vector2(vCenter.X - fHalf * 0.55f, vCenter.Y - fHalf),
+				new Vector2(vCenter.X + fHalf * 0.75f, vCenter.Y),
+				new Vector2(vCenter.X - fHalf * 0.55f, vCenter.Y + fHalf),
+				color);
+		}
+
 		/// <summary>A hairline inside a rectangle, as four thin quads.</summary>
 		public void Border(UiRect rect, Color color, float thickness)
 		{

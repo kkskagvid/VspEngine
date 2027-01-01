@@ -64,7 +64,19 @@ namespace VspEngine.UI.IMGUI
 			bool isEnabled = true) =>
 			DrawInputField(id, bounds, ref value, font, placeholder, isEnabled, false);
 
-		private bool DrawInputField(int id, UiRect bounds, ref string value, Font? font, string placeholder, bool isEnabled, bool buffered)
+		/// <summary>Input field with extra inner padding reserved for inline icons or badges.</summary>
+		public bool InputFieldControl(
+			int id,
+			UiRect bounds,
+			ref string value,
+			Font? font,
+			string placeholder,
+			bool isEnabled,
+			float leftInset,
+			float rightInset) =>
+			DrawInputField(id, bounds, ref value, font, placeholder, isEnabled, false, leftInset, rightInset);
+
+		private bool DrawInputField(int id, UiRect bounds, ref string value, Font? font, string placeholder, bool isEnabled, bool buffered, float leftInset = 0.0f, float rightInset = 0.0f)
 		{
 			value ??= string.Empty;
 			bool isFocused = UpdateFocus(id, bounds, isEnabled);
@@ -82,19 +94,25 @@ namespace VspEngine.UI.IMGUI
 			bool wasSubmitted = isFocused && (ApplyTypedText(ref value) || (submitId != InvalidId && submitId == id));
 
 			bool isHovered = IsPointerOver(bounds, isEnabled);
-			Rectangle(bounds, ResolveSurfaceColor(isEnabled, isHovered, false));
+			Color vFill = !isEnabled
+				? theme.SurfaceDisabledColor
+				: (isFocused ? theme.InputColor : (isHovered ? theme.InputHoverColor : theme.InputColor));
+			Rectangle(bounds, vFill);
 
 			// The frame doubles as the focus indicator: the accent while the field
-			// takes typed characters, the usual hairline otherwise.
-			Border(bounds, isFocused ? theme.AccentColor : theme.BorderColor, theme.LineThickness);
+			// takes typed characters, a softened accent on hover, hairline otherwise.
+			Color vBorder = !isEnabled
+				? theme.BorderColor
+				: (isFocused ? theme.AccentColor : (isHovered ? theme.AccentMutedColor : theme.BorderColor));
+			Border(bounds, vBorder, theme.LineThickness);
 
 			if (font != null && font.IsValid)
 			{
 				float textTop = bounds.Top + MathF.Max(0.0f, (bounds.Height - font.LineHeight) * 0.5f);
-				float textLeft = bounds.Left + theme.ControlPaddingX;
+				float textLeft = bounds.Left + theme.ControlPaddingX + MathF.Max(0.0f, leftInset);
 
 				bool showPlaceholder = value.Length == 0 && (buffered || !isFocused);
-				float width = MathF.Max(0, bounds.Width - theme.ControlPaddingX * 2);
+				float width = MathF.Max(0, bounds.Width - (theme.ControlPaddingX * 2) - MathF.Max(0.0f, leftInset) - MathF.Max(0.0f, rightInset));
 				string visibleText = showPlaceholder ? Ellipsize(font, placeholder, width) : ClipToBounds(font, value, width);
 				var textColor = showPlaceholder && (!buffered || isFocused) ? theme.TextMutedColor : theme.TextColor;
 				Label(font, visibleText, new System.Numerics.Vector2(textLeft, textTop),
@@ -103,12 +121,12 @@ namespace VspEngine.UI.IMGUI
 				if (isFocused)
 				{
 					float caretLeft = MathF.Min(
-						textLeft + MeasureTextWidth(font, value),
-						bounds.Right - theme.ControlPaddingX);
+						textLeft + MeasureTextWidth(font, visibleText),
+						bounds.Right - theme.ControlPaddingX - MathF.Max(0.0f, rightInset));
 					Rectangle(
 						new UiRect(caretLeft, bounds.Top + theme.ControlPaddingY, theme.LineThickness,
 							MathF.Max(0.0f, bounds.Height - (theme.ControlPaddingY * 2.0f))),
-						theme.TextColor);
+						theme.AccentColor);
 				}
 			}
 

@@ -205,25 +205,7 @@ namespace VspEngine.UI
 			}
 			int firstIndex = indices.Count;
 
-			// A run of quads that sample the same texture stays one draw.
-			if (commands.Count > 0)
-			{
-				UiDrawCommand lastCommand = commands[commands.Count - 1];
-				if (lastCommand.TextureBindlessSlot == textureBindlessSlot &&
-					lastCommand.FirstIndex + lastCommand.IndexCount == firstIndex)
-				{
-					commands[commands.Count - 1] = new UiDrawCommand(
-						lastCommand.FirstIndex, lastCommand.IndexCount + 6, textureBindlessSlot);
-				}
-				else
-				{
-					commands.Add(new UiDrawCommand(firstIndex, 6, textureBindlessSlot));
-				}
-			}
-			else
-			{
-				commands.Add(new UiDrawCommand(firstIndex, 6, textureBindlessSlot));
-			}
+			AppendDrawCommand(firstIndex, 6, textureBindlessSlot);
 
 			uint baseVertex = (uint)vertices.Count;
 			vertices.Add(new UiVertex(Project(min.X, min.Y, projection), new Vector2(uvMin.X, uvMin.Y), topLeftColor));
@@ -245,6 +227,144 @@ namespace VspEngine.UI
 		public void AddRectangle(UiRect rectangle, Vector4 color, int textureBindlessSlot, Matrix4x4 projection)
 		{
 			AddQuad(rectangle.Min, rectangle.Max, Vector2.Zero, Vector2.One, color, color, color, color, textureBindlessSlot, projection);
+		}
+
+		/// <summary>Appends a solid-coloured triangle, clipped to the active clip stack while keeping 4-vertex stride alignment.</summary>
+		public void AddTriangle(Vector2 p0, Vector2 p1, Vector2 p2, Vector4 color, int textureBindlessSlot, Matrix4x4 projection)
+		{
+			ReadOnlySpan<Vector2> vPoints = stackalloc Vector2[] { p0, p1, p2 };
+			AddPolygon(vPoints, color, textureBindlessSlot, projection);
+		}
+
+		/// <summary>Appends a solid-coloured convex polygon, clipped to the active clip stack.</summary>
+		public void AddPolygon(ReadOnlySpan<Vector2> points, Vector4 color, int textureBindlessSlot, Matrix4x4 projection)
+		{
+			if (points.Length < 3 || points.Length > 24) return;
+
+			Span<Vector2> vBufferA = stackalloc Vector2[32];
+			Span<Vector2> vBufferB = stackalloc Vector2[32];
+			int iCount = points.Length;
+			for (int iIndex = 0; iIndex < iCount; ++iIndex)
+			{
+				vBufferA[iIndex] = points[iIndex];
+			}
+
+			if (m_vClips.TryPeek(out UiRect pClip))
+			{
+				if (pClip.Width <= 0.0f || pClip.Height <= 0.0f) return;
+				iCount = ClipAgainstEdge(vBufferA, iCount, vBufferB, 0, pClip.Left);
+				if (iCount < 3) return;
+				iCount = ClipAgainstEdge(vBufferB, iCount, vBufferA, 1, pClip.Right);
+				if (iCount < 3) return;
+				iCount = ClipAgainstEdge(vBufferA, iCount, vBufferB, 2, pClip.Top);
+				if (iCount < 3) return;
+				iCount = ClipAgainstEdge(vBufferB, iCount, vBufferA, 3, pClip.Bottom);
+				if (iCount < 3) return;
+			}
+
+			if (iCount == 4)
+			{
+				AppendDrawCommand(indices.Count, 6, textureBindlessSlot);
+				uint uBaseVertex = (uint)vertices.Count;
+				Vector2 vUv = new Vector2(0.5f, 0.5f);
+				vertices.Add(new UiVertex(Project(vBufferA[0].X, vBufferA[0].Y, projection), vUv, color));
+				vertices.Add(new UiVertex(Project(vBufferA[1].X, vBufferA[1].Y, projection), vUv, color));
+				vertices.Add(new UiVertex(Project(vBufferA[2].X, vBufferA[2].Y, projection), vUv, color));
+				vertices.Add(new UiVertex(Project(vBufferA[3].X, vBufferA[3].Y, projection), vUv, color));
+				indices.Add(uBaseVertex + 0);
+				indices.Add(uBaseVertex + 1);
+				indices.Add(uBaseVertex + 2);
+				indices.Add(uBaseVertex + 0);
+				indices.Add(uBaseVertex + 2);
+				indices.Add(uBaseVertex + 3);
+				return;
+			}
+
+			Vector2 vFanAnchor = vBufferA[0];
+			Vector2 vSolidUv = new Vector2(0.5f, 0.5f);
+			for (int iTriangle = 1; iTriangle < iCount - 1; ++iTriangle)
+			{
+				AppendDrawCommand(indices.Count, 3, textureBindlessSlot);
+				uint uBaseVertex = (uint)vertices.Count;
+				Vector2 v1 = vBufferA[iTriangle];
+				Vector2 v2 = vBufferA[iTriangle + 1];
+				// Keep vertices aligned on 4-vertex boundaries so QuadCount strides stay consistent.
+				vertices.Add(new UiVertex(Project(vFanAnchor.X, vFanAnchor.Y, projection), vSolidUv, color));
+				vertices.Add(new UiVertex(Project(v1.X, v1.Y, projection), vSolidUv, color));
+				vertices.Add(new UiVertex(Project(v2.X, v2.Y, projection), vSolidUv, color));
+				vertices.Add(new UiVertex(Project(v2.X, v2.Y, projection), vSolidUv, color));
+				indices.Add(uBaseVertex + 0);
+				indices.Add(uBaseVertex + 1);
+				indices.Add(uBaseVertex + 2);
+			}
+		}
+
+		private void AppendDrawCommand(int iFirstIndex, int iIndexCount, int iTextureBindlessSlot)
+		{
+			if (commands.Count > 0)
+			{
+				UiDrawCommand pLastCommand = commands[commands.Count - 1];
+				if (pLastCommand.TextureBindlessSlot == iTextureBindlessSlot &&
+					pLastCommand.FirstIndex + pLastCommand.IndexCount == iFirstIndex)
+				{
+					commands[commands.Count - 1] = new UiDrawCommand(
+						pLastCommand.FirstIndex, pLastCommand.IndexCount + iIndexCount, iTextureBindlessSlot);
+					return;
+				}
+			}
+			commands.Add(new UiDrawCommand(iFirstIndex, iIndexCount, iTextureBindlessSlot));
+		}
+
+		private static int ClipAgainstEdge(ReadOnlySpan<Vector2> vInput, int iInputCount, Span<Vector2> vOutput, int iEdge, float fBound)
+		{
+			int iOutCount = 0;
+			if (iInputCount <= 0) return 0;
+			Vector2 vPrev = vInput[iInputCount - 1];
+			bool bPrevInside = IsInsideClipEdge(vPrev, iEdge, fBound);
+
+			for (int iIndex = 0; iIndex < iInputCount; ++iIndex)
+			{
+				Vector2 vCurr = vInput[iIndex];
+				bool bCurrInside = IsInsideClipEdge(vCurr, iEdge, fBound);
+				if (bCurrInside)
+				{
+					if (!bPrevInside && iOutCount < vOutput.Length)
+					{
+						vOutput[iOutCount++] = IntersectClipEdge(vPrev, vCurr, iEdge, fBound);
+					}
+					if (iOutCount < vOutput.Length)
+					{
+						vOutput[iOutCount++] = vCurr;
+					}
+				}
+				else if (bPrevInside && iOutCount < vOutput.Length)
+				{
+					vOutput[iOutCount++] = IntersectClipEdge(vPrev, vCurr, iEdge, fBound);
+				}
+				vPrev = vCurr;
+				bPrevInside = bCurrInside;
+			}
+			return iOutCount;
+		}
+
+		private static bool IsInsideClipEdge(Vector2 vPoint, int iEdge, float fBound) => iEdge switch
+		{
+			0 => vPoint.X >= fBound,
+			1 => vPoint.X <= fBound,
+			2 => vPoint.Y >= fBound,
+			_ => vPoint.Y <= fBound,
+		};
+
+		private static Vector2 IntersectClipEdge(Vector2 vStart, Vector2 vEnd, int iEdge, float fBound)
+		{
+			Vector2 vDelta = vEnd - vStart;
+			if (iEdge is 0 or 1)
+			{
+				float fT = MathF.Abs(vDelta.X) > 1e-6f ? (fBound - vStart.X) / vDelta.X : 0.0f;
+				return new Vector2(fBound, vStart.Y + vDelta.Y * fT);
+			}
+			float fTy = MathF.Abs(vDelta.Y) > 1e-6f ? (fBound - vStart.Y) / vDelta.Y : 0.0f;
+			return new Vector2(vStart.X + vDelta.X * fTy, fBound);
 		}
 
 		/// <summary>

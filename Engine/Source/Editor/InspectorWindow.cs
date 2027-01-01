@@ -67,8 +67,6 @@ namespace VspEditor
 
 		private static readonly string[] BuiltinMeshNames = new[] { "Cube", "Sphere", "Plane" };
 
-		private static readonly float AxisLetterWidth = 12f;
-
 		private readonly List<Collider> colliderBuffer = new List<Collider>(4);
 
 		private float cursorTop;
@@ -136,7 +134,17 @@ namespace VspEditor
 			GameObject? target = SelectedObject;
 			if (target == null || !target.IsValid || !target.HasValidTransform)
 			{
-				Ui.Label(Font, "Select an object in the Hierarchy", new Vector2(content.Left + 6.0f, content.Top + 20.0f), EditorColors.TextDim);
+				float fCardW = MathF.Min(260.0f, content.Width - 16.0f);
+				float fCardH = 88.0f;
+				UiRect pEmptyCard = new UiRect(
+					content.Left + ((content.Width - fCardW) * 0.5f),
+					content.Top + MathF.Min(48.0f, MathF.Max(12.0f, (content.Height - fCardH) * 0.25f)),
+					fCardW, fCardH);
+				Ui.Rectangle(pEmptyCard, EditorColors.TitleBackground);
+				Ui.Border(pEmptyCard, EditorColors.Border, 1.0f);
+				EditorIcons.Draw(Ui, EditorIcon.Inspector, new UiRect(pEmptyCard.Center.X - 10.0f, pEmptyCard.Top + 16.0f, 20.0f, 20.0f), EditorColors.Accent);
+				Ui.LabelCentered(Font, "No Object Selected", new UiRect(pEmptyCard.Left + 8.0f, pEmptyCard.Top + 42.0f, pEmptyCard.Width - 16.0f, 18.0f), EditorColors.Text);
+				Ui.LabelCentered(Font, "Select in Hierarchy or Scene", new UiRect(pEmptyCard.Left + 8.0f, pEmptyCard.Top + 60.0f, pEmptyCard.Width - 16.0f, 18.0f), EditorColors.TextFaint);
 				return;
 			}
 
@@ -205,7 +213,7 @@ namespace VspEditor
 			}
 
 			UiRect nameRow = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, "Name", new Vector2(nameRow.Left + 4.0f, nameRow.Top + 3.0f), EditorColors.TextDim);
+			DrawFieldLabel(nameRow, "Name");
 			UiRect nameField = FieldBounds(nameRow);
 			FieldCount++;
 			if (Ui.InputFieldControl(NameFieldId, nameField, ref nameText, Font, "Name"))
@@ -216,9 +224,9 @@ namespace VspEditor
 			}
 
 			UiRect activeRow = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, "Active", new Vector2(activeRow.Left + 4.0f, activeRow.Top + 3.0f), EditorColors.TextDim);
+			DrawFieldLabel(activeRow, "Active");
 			bool isActive = target.ActiveSelf;
-			UiRect activeBox = new UiRect(activeRow.Left + EditorColors.FieldNameWidth, activeRow.Top + 2.0f, 16.0f, 16.0f);
+			UiRect activeBox = new UiRect(activeRow.Left + EditorColors.FieldNameWidth, activeRow.Top + 4.0f, 16.0f, 16.0f);
 			FieldCount++;
 			if (Ui.ToggleControl(ActiveToggleId, activeBox, ref isActive))
 			{
@@ -226,7 +234,7 @@ namespace VspEditor
 			}
 
 			UiRect layerRow = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, "Layer", new Vector2(layerRow.Left + 4.0f, layerRow.Top + 3.0f), EditorColors.TextDim);
+			DrawFieldLabel(layerRow, "Layer");
 			int layer = target.Layer;
 			UiRect layerField = FieldBounds(layerRow);
 			FieldCount++;
@@ -239,7 +247,7 @@ namespace VspEditor
 		/// <summary>The transform: position, rotation and scale, in the object's own space.</summary>
 		private void DrawTransformSection(UiRect content, GameObject target)
 		{
-			if (!DrawSectionHeader(content, "Transform")) return;
+			if (!DrawSectionHeader(content, "Transform", EditorIcon.Transform)) return;
 			Transform transform = target.Transform;
 
 			Vector3 position = transform.LocalPosition;
@@ -268,7 +276,7 @@ namespace VspEditor
 		/// <summary>A mesh filter: which mesh it holds, and the engine's own primitives to give it.</summary>
 		private void DrawMeshFilterSection(UiRect content, MeshFilter? meshFilter)
 		{
-			if (!DrawSectionHeader(content, "Mesh Filter")) return;
+			if (!DrawSectionHeader(content, "Mesh Filter", EditorIcon.Mesh)) return;
 			if (meshFilter == null) return;
 			string current = meshFilter.Mesh?.Name ?? "Mesh";
 			int index = Array.IndexOf(meshNames, current);
@@ -290,11 +298,11 @@ namespace VspEditor
 
 		private void DrawMeshRendererSection(UiRect content, GameObject target)
 		{
-			if (!DrawSectionHeader(content, "Mesh Renderer") || target.Renderer is not { } renderer) return;
+			if (!DrawSectionHeader(content, "Mesh Renderer", EditorIcon.Material) || target.Renderer is not { } renderer) return;
 			string? current = renderer.Material?.Shader?.FileName;
 			int index = current == null ? 0 : Array.IndexOf(shaderNames, current, 1);
 			UiRect row = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, "Shader", row.Min + new Vector2(4, 3), EditorColors.TextDim);
+			DrawFieldLabel(row, "Shader");
 			FieldCount++;
 			if (!Ui.DropdownControl(9301, FieldBounds(row), shaderNames, ref index, Font, current ?? "Default")) return;
 			if (index == 0) renderer.Material = null;
@@ -326,7 +334,7 @@ namespace VspEditor
 		/// <summary>A camera: its lens, its clipping planes and whether it is the one the run renders through.</summary>
 		private void DrawCameraSection(UiRect content, Camera? camera)
 		{
-			if (!DrawSectionHeader(content, "Camera")) return;
+			if (!DrawSectionHeader(content, "Camera", EditorIcon.Camera)) return;
 			if (camera == null || !camera.IsValid)
 			{
 				DrawReadOnlyRow(content, "Camera", "(not available)");
@@ -334,7 +342,7 @@ namespace VspEditor
 			}
 
 			UiRect projectionRow = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, "Projection", new Vector2(projectionRow.Left + 4.0f, projectionRow.Top + 3.0f), EditorColors.TextDim);
+			DrawFieldLabel(projectionRow, "Projection");
 			FieldCount++;
 			int projectionIndex = camera.ProjectionMode == CameraProjectionMode.Orthographic ? 1 : 0;
 			if (Ui.DropdownControl(ProjectionDropdownId, FieldBounds(projectionRow), s_vProjections, ref projectionIndex, Font))
@@ -372,10 +380,10 @@ namespace VspEditor
 			}
 
 			UiRect mainRow = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, "Main Camera", new Vector2(mainRow.Left + 4.0f, mainRow.Top + 3.0f), EditorColors.TextDim);
+			DrawFieldLabel(mainRow, "Main Camera");
 			bool isMain = camera.IsMain;
 			FieldCount++;
-			UiRect mainBox = new UiRect(mainRow.Left + EditorColors.FieldNameWidth, mainRow.Top + 2.0f, 16.0f, 16.0f);
+			UiRect mainBox = new UiRect(mainRow.Left + EditorColors.FieldNameWidth, mainRow.Top + 4.0f, 16.0f, 16.0f);
 			if (Ui.ToggleControl(MainCameraToggleId, mainBox, ref isMain)) camera.IsMain = isMain;
 		}
 
@@ -388,7 +396,7 @@ namespace VspEditor
 				return;
 			}
 
-			if (!DrawSectionHeader(content, "Directional Light")) return;
+			if (!DrawSectionHeader(content, "Directional Light", EditorIcon.Light)) return;
 
 			Vector3 direction = light.Direction;
 			if (DrawVectorRow(content, "Direction", LightDirectionFieldIdBase, ref direction, -1.0f, 1.0f))
@@ -403,7 +411,7 @@ namespace VspEditor
 			}
 
 			UiRect colorRow = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, "Color", new Vector2(colorRow.Left + 4.0f, colorRow.Top + 3.0f), EditorColors.TextDim);
+			DrawFieldLabel(colorRow, "Color");
 			Color color = light.Color;
 			FieldCount++;
 			if (Ui.ColorFieldControl(LightColorFieldId, FieldBounds(colorRow), ref color, Font))
@@ -412,20 +420,20 @@ namespace VspEditor
 			}
 
 			UiRect transformRow = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, "Use Rotation", new Vector2(transformRow.Left + 4.0f, transformRow.Top + 3.0f), EditorColors.TextDim);
+			DrawFieldLabel(transformRow, "Use Rotation");
 			bool useTransformRotation = light.UseTransformRotation;
 			FieldCount++;
-			UiRect transformBox = new UiRect(transformRow.Left + EditorColors.FieldNameWidth, transformRow.Top + 2.0f, 16.0f, 16.0f);
+			UiRect transformBox = new UiRect(transformRow.Left + EditorColors.FieldNameWidth, transformRow.Top + 4.0f, 16.0f, 16.0f);
 			if (Ui.ToggleControl(LightTransformToggleId, transformBox, ref useTransformRotation))
 			{
 				light.UseTransformRotation = useTransformRotation;
 			}
 
 			UiRect mainRow = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, "Main Light", new Vector2(mainRow.Left + 4.0f, mainRow.Top + 3.0f), EditorColors.TextDim);
+			DrawFieldLabel(mainRow, "Main Light");
 			bool isMain = light.IsMain;
 			FieldCount++;
-			UiRect mainBox = new UiRect(mainRow.Left + EditorColors.FieldNameWidth, mainRow.Top + 2.0f, 16.0f, 16.0f);
+			UiRect mainBox = new UiRect(mainRow.Left + EditorColors.FieldNameWidth, mainRow.Top + 4.0f, 16.0f, 16.0f);
 			if (Ui.ToggleControl(LightMainToggleId, mainBox, ref isMain)) light.IsMain = isMain;
 		}
 
@@ -442,7 +450,7 @@ namespace VspEditor
 			for (int colliderIndex = 0; colliderIndex < colliderBuffer.Count; ++colliderIndex)
 			{
 				Collider collider = colliderBuffer[colliderIndex];
-				if (!DrawSectionHeader(content, collider.Shape + " Collider " + (colliderIndex + 1))) continue;
+				if (!DrawSectionHeader(content, collider.Shape + " Collider " + (colliderIndex + 1), EditorIcon.Physics)) continue;
 
 				if (collider is BoxCollider boxCollider)
 				{
@@ -490,7 +498,7 @@ namespace VspEditor
 				return;
 			}
 
-			if (!DrawSectionHeader(content, "Rigidbody")) return;
+			if (!DrawSectionHeader(content, "Rigidbody", EditorIcon.Physics)) return;
 
 			float mass = rigidbody.Mass;
 			if (DrawFloatRow(content, "Mass", MassFieldId, ref mass, 0.0001f, 100000.0f))
@@ -499,20 +507,20 @@ namespace VspEditor
 			}
 
 			UiRect gravityRow = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, "Use Gravity", new Vector2(gravityRow.Left + 4.0f, gravityRow.Top + 3.0f), EditorColors.TextDim);
+			DrawFieldLabel(gravityRow, "Use Gravity");
 			bool useGravity = rigidbody.UseGravity;
 			FieldCount++;
-			UiRect gravityBox = new UiRect(gravityRow.Left + EditorColors.FieldNameWidth, gravityRow.Top + 2.0f, 16.0f, 16.0f);
+			UiRect gravityBox = new UiRect(gravityRow.Left + EditorColors.FieldNameWidth, gravityRow.Top + 4.0f, 16.0f, 16.0f);
 			if (Ui.ToggleControl(UseGravityToggleId, gravityBox, ref useGravity))
 			{
 				rigidbody.UseGravity = useGravity;
 			}
 
 			UiRect kinematicRow = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, "Is Kinematic", new Vector2(kinematicRow.Left + 4.0f, kinematicRow.Top + 3.0f), EditorColors.TextDim);
+			DrawFieldLabel(kinematicRow, "Is Kinematic");
 			bool isKinematic = rigidbody.IsKinematic;
 			FieldCount++;
-			UiRect kinematicBox = new UiRect(kinematicRow.Left + EditorColors.FieldNameWidth, kinematicRow.Top + 2.0f, 16.0f, 16.0f);
+			UiRect kinematicBox = new UiRect(kinematicRow.Left + EditorColors.FieldNameWidth, kinematicRow.Top + 4.0f, 16.0f, 16.0f);
 			if (Ui.ToggleControl(IsKinematicToggleId, kinematicBox, ref isKinematic))
 			{
 				rigidbody.IsKinematic = isKinematic;
@@ -528,20 +536,23 @@ namespace VspEditor
 		private void DrawScripts(UiRect content, GameObject target, SceneObjectRecord? record)
 		{
 			if (record == null || (scriptNames.Length == 0 && !HasRecordedComponent(record, SceneComponentRecord.ScriptType))) return;
-			if (!DrawSectionHeader(content, "Scripts")) return;
+			if (!DrawSectionHeader(content, "Scripts", EditorIcon.Script)) return;
 			uint index = 0;
 			foreach (var component in record.Components)
 			{
 				if (component.ComponentType != SceneComponentRecord.ScriptType) continue;
 				UiRect row = TakeRow(content, EditorColors.RowHeight);
+				Ui.Rectangle(row, EditorColors.TitleBackground);
+				Ui.Border(row, EditorColors.SubtleDivider, 1.0f);
 				int id = ScriptRowIdBase + (int)index * 2;
 				bool enabled = component.Enabled;
 				if (Ui.ToggleControl(id, new UiRect(row.Left + 4, row.Top + 4, 16, 16), ref enabled)
 					&& !target.SetAttachedScriptEnabled(index, enabled))
 					Debug.LogError($"Could not update '{component.ScriptTypeName}'.");
-				Ui.LabelControl(IMGUIUtility.InvalidId, new UiRect(row.Left + 22, row.Top, row.Width - 88, row.Height),
+				Ui.LabelControl(IMGUIUtility.InvalidId, new UiRect(row.Left + 22, row.Top, row.Width - 92, row.Height),
 					component.ScriptTypeName, Font, EditorColors.Text);
-				if (Ui.ButtonControl(id + 1, new UiRect(row.Right - 64, row.Top, 64, row.Height), "Remove", Font)
+				if (EditorWidgets.IconButton(Ui, id + 1, new UiRect(row.Right - 66, row.Top + 1, 65, row.Height - 2),
+					EditorIcon.Trash, "Remove", Font, true, false, null, null, EditorColors.AccentStop)
 					&& !target.DetachScript(index))
 					Debug.LogError($"Could not remove '{component.ScriptTypeName}'.");
 				FieldCount++;
@@ -594,29 +605,54 @@ namespace VspEditor
 			else collapsedComponents.Add(sTitle);
 		}
 
-		private bool DrawSectionHeader(UiRect content, string title)
+		private bool DrawSectionHeader(UiRect content, string title, EditorIcon eIcon = EditorIcon.None)
 		{
 			cursorTop += 8;
 			UiRect row = TakeRow(content, 26);
 			bool bExpanded = IsSectionExpanded(title);
-			if (Ui.ButtonControl(18000 + m_iSectionIndex++, row))
+			bool bClicked = Ui.InteractiveRegion(18000 + m_iSectionIndex++, row, true, out bool bHovered, out bool _);
+			if (bClicked)
 			{
 				bExpanded = !bExpanded;
 				SetSectionExpanded(title, bExpanded);
 			}
-			Ui.Rectangle(row, EditorColors.HeaderBackground);
-			Ui.Label(Font, bExpanded ? "v" : ">", new Vector2(row.Left + 6, row.Top + 5), EditorColors.TextDim);
-			Ui.Label(Font, title, new Vector2(row.Left + 22, row.Top + 5), EditorColors.TextBright);
+			Color pIconColor = EditorColors.ForIcon(eIcon);
+			Ui.Rectangle(row, bHovered ? EditorColors.Hover : EditorColors.HeaderBackground);
+			Ui.Border(row, EditorColors.Border, 1.0f);
+			Ui.Rectangle(new UiRect(row.Left, row.Top, 2.0f, row.Height), pIconColor);
+			Ui.Chevron(new UiRect(row.Left + 6.0f, row.Top + 7.0f, 12.0f, 12.0f), bExpanded, EditorColors.TextDim);
+			float fTitleLeft = row.Left + 21.0f;
+			if (eIcon != EditorIcon.None)
+			{
+				EditorIcons.Draw(Ui, eIcon, new UiRect(fTitleLeft, row.Top + 6.5f, 13.0f, 13.0f), pIconColor);
+				fTitleLeft += 18.0f;
+			}
+			if (Font != null && Font.IsValid)
+			{
+				float fTextTop = row.Top + MathF.Max(0.0f, (row.Height - Font.LineHeight) * 0.5f);
+				Ui.Label(Font, title, new Vector2(fTitleLeft, fTextTop), EditorColors.TextBright);
+			}
 			FieldCount++;
 			return bExpanded;
+		}
+
+		private void DrawFieldLabel(UiRect row, string sLabel)
+		{
+			if (Font == null || !Font.IsValid) return;
+			float fTextTop = row.Top + MathF.Max(0.0f, (row.Height - Font.LineHeight) * 0.5f);
+			Ui.Label(Font, sLabel, new Vector2(row.Left + 4.0f, fTextTop), EditorColors.TextDim);
 		}
 
 		/// <summary>A row whose value cannot be edited here.</summary>
 		private void DrawReadOnlyRow(UiRect content, string label, string value)
 		{
 			UiRect row = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, label, new Vector2(row.Left + 4.0f, row.Top + 3.0f), EditorColors.TextDim);
-			Ui.Label(Font, value, new Vector2(row.Left + EditorColors.FieldNameWidth, row.Top + 3.0f), EditorColors.Text);
+			DrawFieldLabel(row, label);
+			if (Font != null && Font.IsValid)
+			{
+				float fTextTop = row.Top + MathF.Max(0.0f, (row.Height - Font.LineHeight) * 0.5f);
+				Ui.Label(Font, value, new Vector2(row.Left + EditorColors.FieldNameWidth, fTextTop), EditorColors.Text);
+			}
 			FieldCount++;
 		}
 
@@ -624,7 +660,7 @@ namespace VspEditor
 		private bool DrawFloatRow(UiRect content, string label, int id, ref float value, float minimum, float maximum)
 		{
 			UiRect row = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, label, new Vector2(row.Left + 4.0f, row.Top + 3.0f), EditorColors.TextDim);
+			DrawFieldLabel(row, label);
 			FieldCount++;
 			return Ui.FloatFieldControl(id, FieldBounds(row), ref value, minimum, maximum, 3, Font);
 		}
@@ -633,21 +669,23 @@ namespace VspEditor
 		private bool DrawVectorRow(UiRect content, string label, int idBase, ref Vector3 value, float minimum, float maximum)
 		{
 			UiRect row = TakeRow(content, EditorColors.RowHeight);
-			Ui.Label(Font, label, new Vector2(row.Left + 4.0f, row.Top + 3.0f), EditorColors.TextDim);
+			DrawFieldLabel(row, label);
 
-			float axisLetterWidth = AxisLetterWidth;
+			float axisPillWidth = 14f;
 			float fieldsLeft = row.Left + MathF.Min(EditorColors.FieldNameWidth, row.Width * 0.30f);
 			float fieldsWidth = MathF.Max(30.0f, row.Right - fieldsLeft - 4.0f);
-			float fieldWidth = MathF.Max(20.0f, (fieldsWidth - (axisLetterWidth * 3.0f)) / 3.0f);
+			float slotWidth = MathF.Max(20.0f, (fieldsWidth - 4.0f) / 3.0f);
+			float fieldWidth = MathF.Max(14.0f, slotWidth - axisPillWidth);
 
 			Span<float> components = stackalloc float[] { value.X, value.Y, value.Z };
 			bool wasChanged = false;
 			for (int axis = 0; axis < 3; ++axis)
 			{
-				float fieldLeft = fieldsLeft + (axis * (fieldWidth + axisLetterWidth));
-				Ui.Label(Font, ((char)('X' + axis)).ToString(),
-					new Vector2(fieldLeft, row.Top + 3.0f), AxisColor(axis));
-				UiRect fieldBounds = new UiRect(fieldLeft + axisLetterWidth, row.Top, fieldWidth, row.Height);
+				float slotLeft = fieldsLeft + (axis * (slotWidth + 2.0f));
+				UiRect pillBounds = new UiRect(slotLeft, row.Top + 1.0f, axisPillWidth, row.Height - 2.0f);
+				Ui.Rectangle(pillBounds, AxisColor(axis));
+				Ui.LabelCentered(Font, ((char)('X' + axis)).ToString(), pillBounds, EditorColors.TextBright);
+				UiRect fieldBounds = new UiRect(slotLeft + axisPillWidth, row.Top, fieldWidth, row.Height);
 				FieldCount++;
 				if (Ui.FloatFieldControl(idBase + axis, fieldBounds, ref components[axis], minimum, maximum, 3, Font))
 				{
@@ -664,9 +702,9 @@ namespace VspEditor
 
 		private static Color AxisColor(int axis) => axis switch
 		{
-			0 => new Color(0.88f, 0.42f, 0.42f, 1.0f),
-			1 => new Color(0.56f, 0.88f, 0.42f, 1.0f),
-			_ => new Color(0.42f, 0.61f, 0.88f, 1.0f),
+			0 => EditorColors.AxisX,
+			1 => EditorColors.AxisY,
+			_ => EditorColors.AxisZ,
 		};
 
 		// -----------------------------------------------------------------

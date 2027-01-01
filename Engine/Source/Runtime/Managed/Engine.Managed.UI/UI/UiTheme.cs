@@ -42,6 +42,15 @@ namespace VspEngine.UI
 		/// <summary>A control that cannot be used.</summary>
 		public Color SurfaceDisabledColor;
 
+		/// <summary>A recessed text or numeric input well at rest.</summary>
+		public Color InputColor;
+
+		/// <summary>A recessed input well when the pointer hovers over it.</summary>
+		public Color InputHoverColor;
+
+		/// <summary>Soft drop shadow behind floating menus and popups.</summary>
+		public Color ShadowColor;
+
 		// -------- Accent --------
 		/// <summary>The one accent colour: what the interface wants the eye on.</summary>
 		public Color AccentColor;
@@ -101,6 +110,9 @@ namespace VspEngine.UI
 			theme.SurfaceHoverColor = ReadColor("theme.surfaceHoverColor");
 			theme.SurfacePressedColor = ReadColor("theme.surfacePressedColor");
 			theme.SurfaceDisabledColor = ReadColor("theme.surfaceDisabledColor");
+			theme.InputColor = theme.SurfacePressedColor;
+			theme.InputHoverColor = theme.SurfaceColor;
+			theme.ShadowColor = new Color(0.0f, 0.0f, 0.0f, 0.45f);
 
 			theme.AccentColor = ReadColor("theme.accentColor");
 			theme.AccentMutedColor = ReadColor("theme.accentMutedColor");

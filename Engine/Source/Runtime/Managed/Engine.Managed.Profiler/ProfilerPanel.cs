@@ -89,14 +89,14 @@ namespace VspEngine.Profiler
 
 			SampleFrame();
 
-			UiRect content = ui.PanelControl(bounds, Title, font);
+			UiRect content = ui.PanelControl(bounds, string.Empty, font, showBorder: true, padding: 8.0f);
 			if (content.Width <= 0.0f || content.Height <= 0.0f)
 			{
 				return;
 			}
 
 			float rowLeft = content.Left + RowInset;
-			float rowTop = content.Top + 4.0f;
+			float rowTop = content.Top + 2.0f;
 			float rowWidth = MathF.Max(0.0f, content.Width - (RowInset * 2.0f));
 
 			Color textColor = ui.Theme.TextColor;
@@ -118,17 +118,22 @@ namespace VspEngine.Profiler
 			rowTop += RowHeight + BarRowGap;
 			float barWidth = MathF.Max(0.0f, rowWidth);
 			float usedShare = Math.Clamp(smoothedFrameMilliseconds / BudgetMilliseconds, 0.0f, 1.0f);
-			ui.Rectangle(new UiRect(rowLeft, rowTop, barWidth, BarHeight), ui.Theme.SurfaceColor);
-			ui.Rectangle(new UiRect(rowLeft, rowTop, barWidth * usedShare, BarHeight), ui.Theme.AccentColor);
+			Color barColor = usedShare > 0.90f
+				? new Color(0.88f, 0.36f, 0.36f, 1.0f)
+				: (usedShare > 0.65f ? new Color(0.92f, 0.70f, 0.33f, 1.0f) : new Color(0.30f, 0.76f, 0.48f, 1.0f));
+			UiRect barRect = new UiRect(rowLeft, rowTop, barWidth, MathF.Max(BarHeight, 6.0f));
+			ui.Rectangle(barRect, ui.Theme.InputColor);
+			ui.Rectangle(new UiRect(rowLeft, rowTop, barWidth * usedShare, barRect.Height), barColor);
+			ui.Border(barRect, ui.Theme.DividerColor, 1.0f);
 
 			// THE RESET: the peak is a property of a session, so the one thing a person
 			// wants to do with it is start it again.
 			UiRect resetBounds = new UiRect(
 				rowLeft,
 				content.Top + content.Height - ResetButtonBottomInset,
-				ResetButtonWidth,
-				ResetButtonHeight);
-			if (resetBounds.Top > rowTop + 8.0f && ui.ButtonControl(ResetButtonId, resetBounds, ResetLabel, font))
+				MathF.Max(ResetButtonWidth, 72.0f),
+				MathF.Max(ResetButtonHeight, 22.0f));
+			if (resetBounds.Top > barRect.Bottom + 6.0f && ui.ButtonControl(ResetButtonId, resetBounds, ResetLabel, font))
 			{
 				peakFrameMilliseconds = smoothedFrameMilliseconds;
 			}

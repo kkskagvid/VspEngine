@@ -5,6 +5,7 @@ using System.Numerics;
 
 using VspEngine;
 using VspEngine.Assets;
+using VspEngine.Rendering;
 using VspEngine.Serialization;
 using VspEngine.UI;
 using VspEngine.UI.IMGUI;
@@ -147,7 +148,7 @@ namespace VspEditor
 			DrawActionRow(actionRow);
 
 			UiRect searchRow = new UiRect(content.Left, actionRow.Bottom + 2.0f, content.Width, EditorColors.RowHeight);
-			Ui.InputFieldControl(SearchFieldId, searchRow, ref searchText, Font, "Search assets");
+			EditorWidgets.SearchField(Ui, SearchFieldId, SearchFieldId + 1, searchRow, ref searchText, Font, "Search assets");
 
 			UiRect pBreadcrumb = new UiRect(content.Left, searchRow.Bottom + 3, content.Width, 24);
 			UiRect listArea = new UiRect(content.Left, pBreadcrumb.Bottom + 2, content.Width, MathF.Max(0, content.Bottom - pBreadcrumb.Bottom - 2));
@@ -161,34 +162,65 @@ namespace VspEditor
 			UiRect assetArea = new UiRect(folderArea.Right + 2.0f, listArea.Top, MathF.Max(20.0f, listArea.Right - folderArea.Right - 2.0f), listArea.Height);
 
 			Ui.Rectangle(folderArea, EditorColors.InputBackground);
+			Ui.Border(folderArea, EditorColors.Border, 1.0f);
 			Ui.Rectangle(assetArea, EditorColors.InputBackground);
+			Ui.Border(assetArea, EditorColors.Border, 1.0f);
 
 			DrawFolderList(folderArea);
 			FilterRows();
-			string path = selectedFolder == "." ? "Assets" : "Assets / " + selectedFolder;
-			Ui.Label(Font, path + "   (" + (visibleChildFolders.Count + visibleAssets.Count) + ")", pBreadcrumb.Min + new Vector2(6, 4), EditorColors.TextDim);
+			DrawBreadcrumb(pBreadcrumb);
 			DrawAssetList(assetArea);
+		}
+
+		private void DrawBreadcrumb(UiRect pBreadcrumb)
+		{
+			Ui.Rectangle(pBreadcrumb, EditorColors.TitleBackground);
+			Ui.Rectangle(new UiRect(pBreadcrumb.Left, pBreadcrumb.Bottom - 1.0f, pBreadcrumb.Width, 1.0f), EditorColors.Border);
+			EditorIcons.Draw(Ui, EditorIcon.Folder, new UiRect(pBreadcrumb.Left + 6.0f, pBreadcrumb.Top + 6.0f, 12.0f, 12.0f),
+				EditorColors.ForIcon(EditorIcon.Folder));
+			if (Font == null || !Font.IsValid)
+			{
+				return;
+			}
+
+			string sPath = selectedFolder == "." ? "Assets" : "Assets  /  " + selectedFolder.Replace("/", "  /  ");
+			string sCount = (visibleChildFolders.Count + visibleAssets.Count) + " items";
+			float fCountWidth = IMGUIUtility.MeasureTextWidth(Font, sCount) + 12.0f;
+			float fTextTop = pBreadcrumb.Top + MathF.Max(0.0f, (pBreadcrumb.Height - Font.LineHeight) * 0.5f);
+			string sFittedPath = IMGUIUtility.Ellipsize(Font, sPath, MathF.Max(0.0f, pBreadcrumb.Width - fCountWidth - 30.0f));
+			Ui.Label(Font, sFittedPath, new Vector2(pBreadcrumb.Left + 24.0f, fTextTop), EditorColors.Text);
+			Ui.Label(Font, sCount, new Vector2(pBreadcrumb.Right - fCountWidth + 4.0f, fTextTop), EditorColors.TextFaint);
 		}
 
 		/// <summary>The three actions a browser offers: create, delete and refresh.</summary>
 		private void DrawActionRow(UiRect row)
 		{
-			UiRect dropdown = new UiRect(row.Left, row.Top, MathF.Min(130.0f, Math.Max(50, row.Width - 190)), row.Height);
-			UiRect createButton = new UiRect(dropdown.Right + 3.0f, row.Top, 54.0f, row.Height);
-			UiRect deleteButton = new UiRect(createButton.Right + 3.0f, row.Top, 54.0f, row.Height);
-			UiRect refreshButton = new UiRect(deleteButton.Right + 3.0f, row.Top, 62.0f, row.Height);
+			bool bWide = row.Width >= 380.0f;
+			float fCreateWidth = bWide ? 82.0f : 58.0f;
+			float fDeleteWidth = bWide ? 82.0f : 58.0f;
+			float fRefreshWidth = bWide ? 88.0f : 64.0f;
+			float fButtonArea = fCreateWidth + fDeleteWidth + fRefreshWidth + 16.0f;
+			float fDropdownWidth = MathF.Min(138.0f, MathF.Max(50.0f, row.Width - fButtonArea));
+
+			UiRect dropdown = new UiRect(row.Left, row.Top, fDropdownWidth, row.Height);
+			UiRect createButton = new UiRect(dropdown.Right + 4.0f, row.Top, fCreateWidth, row.Height);
+			UiRect deleteButton = new UiRect(createButton.Right + 4.0f, row.Top, fDeleteWidth, row.Height);
+			UiRect refreshButton = new UiRect(deleteButton.Right + 4.0f, row.Top, fRefreshWidth, row.Height);
 
 			Ui.DropdownControl(ActionButtonIdBase, dropdown, AssetTypes, ref createTypeIndex, Font, "Type");
-			FieldCountingButton(ActionButtonIdBase + 1, createButton, "Create");
-			FieldCountingButton(ActionButtonIdBase + 2, deleteButton, m_bConfirmDelete ? "Sure?" : "Delete");
-			FieldCountingButton(ActionButtonIdBase + 3, refreshButton, "Refresh");
+			FieldCountingButton(ActionButtonIdBase + 1, createButton, EditorIcon.Create, "Create", true, false, null, null, EditorColors.AccentPlay);
+			bool bCanDelete = SelectedAsset != null || m_bConfirmDelete;
+			FieldCountingButton(ActionButtonIdBase + 2, deleteButton, EditorIcon.Trash, m_bConfirmDelete ? "Sure?" : "Delete",
+				bCanDelete, m_bConfirmDelete, EditorColors.AccentStopSurface, EditorColors.AccentStop, EditorColors.AccentStop);
+			FieldCountingButton(ActionButtonIdBase + 3, refreshButton, EditorIcon.Refresh, "Refresh", true, false, null, null, EditorColors.ForIcon(EditorIcon.Refresh));
 		}
 
 		/// <summary>A button that also counts as a drawn item, so the report follows the rows.</summary>
-		private void FieldCountingButton(int id, UiRect bounds, string label)
+		private void FieldCountingButton(int id, UiRect bounds, EditorIcon eIcon, string label,
+			bool bEnabled, bool bActive, Color? pActiveFill, Color? pActiveBorder, Color? pIconColor)
 		{
 			ItemCount++;
-			if (!Ui.ButtonControl(id, bounds, label, Font))
+			if (!EditorWidgets.IconButton(Ui, id, bounds, eIcon, label, Font, bEnabled, bActive, pActiveFill, pActiveBorder, pIconColor))
 			{
 				return;
 			}
@@ -238,6 +270,7 @@ namespace VspEditor
 				if (isSelected)
 				{
 					Ui.Rectangle(rowBounds, EditorColors.Selection);
+					Ui.Rectangle(new UiRect(rowBounds.Left, rowBounds.Top, 2.0f, rowBounds.Height), EditorColors.Accent);
 				}
 				else if (rowBounds.Contains(Ui.FrameInput.MousePosition))
 				{
@@ -246,15 +279,22 @@ namespace VspEditor
 
 				float fIndent = 6.0f + entry.Depth * 16.0f;
 				float iconLeft = rowBounds.Left + fIndent + 14;
-				var icon = entry.IsDirectory ? EditorColors.ForIcon(EditorIcon.Project) : EditorColors.TextDim;
-				Ui.Rectangle(new UiRect(iconLeft, rowTop + 8, entry.IsDirectory ? 13 : 9, 10), icon);
-				if (entry.IsDirectory) Ui.Rectangle(new UiRect(iconLeft, rowTop + 6, 6, 2), icon);
 				if (entry.HasChildren)
 				{
-					Ui.Label(Font, searchText.Length == 0 && collapsedTreePaths.Contains(entry.RelativePath) ? ">" : "v", new Vector2(rowBounds.Left + fIndent, rowTop + 3.0f), EditorColors.TextDim);
+					bool bExpanded = searchText.Length > 0 || !collapsedTreePaths.Contains(entry.RelativePath);
+					UiRect pChevronBounds = new UiRect(rowBounds.Left + fIndent, rowTop + ((EditorColors.RowHeight - 11.0f) * 0.5f), 11.0f, 11.0f);
+					Ui.Chevron(pChevronBounds, bExpanded, EditorColors.TextDim);
 				}
-				Ui.Label(Font, entry.Name, new Vector2(iconLeft + 19, rowTop + 3.0f),
-					isSelected ? EditorColors.TextBright : EditorColors.Text);
+				EditorIcon eEntryIcon = ResolveTreeEntryIcon(entry);
+				EditorIcons.Draw(Ui, eEntryIcon, new UiRect(iconLeft, rowTop + ((EditorColors.RowHeight - 12.0f) * 0.5f), 12.0f, 12.0f));
+				if (Font != null && Font.IsValid)
+				{
+					float fTextLeft = iconLeft + 17.0f;
+					float fMaxWidth = MathF.Max(0.0f, area.Right - ScrollbarWidth - fTextLeft - 4.0f);
+					float fTextTop = rowTop + MathF.Max(0.0f, (EditorColors.RowHeight - Font.LineHeight) * 0.5f);
+					Ui.Label(Font, IMGUIUtility.Ellipsize(Font, entry.Name, fMaxWidth), new Vector2(fTextLeft, fTextTop),
+						isSelected ? EditorColors.TextBright : EditorColors.Text);
+				}
 				ItemCount++;
 
 				if (Ui.FrameInput.WasMouseButtonPressed && rowBounds.Contains(Ui.FrameInput.MousePosition) && Ui.FrameInput.MousePosition.X < area.Right - ScrollbarWidth)
@@ -332,24 +372,26 @@ namespace VspEditor
 				if (isSelected)
 				{
 					Ui.Rectangle(rowBounds, EditorColors.Selection);
+					Ui.Rectangle(new UiRect(rowBounds.Left, rowBounds.Top, 2.0f, rowBounds.Height), EditorColors.Accent);
 				}
 				else if (rowBounds.Contains(Ui.FrameInput.MousePosition))
 				{
 					Ui.Rectangle(rowBounds, EditorColors.Hover);
 				}
 
-				float left = rowBounds.Left + 6;
-				if (isFolder)
-				{
-					var icon = EditorColors.ForIcon(EditorIcon.Project);
-					Ui.Rectangle(new UiRect(left, rowTop + 8, 13, 10), icon);
-					Ui.Rectangle(new UiRect(left, rowTop + 6, 6, 2), icon);
-				}
+				float left = rowBounds.Left + 8;
+				EditorIcon eIcon = isFolder ? EditorIcon.Folder : ResolveAssetIcon(entry!);
+				EditorIcons.Draw(Ui, eIcon, new UiRect(left, rowTop + ((EditorColors.RowHeight - 12.0f) * 0.5f), 12.0f, 12.0f));
 				string name = isFolder ? visibleChildFolders[assetRowIndex].Name : entry!.FileName;
 				float typeLeft = rowBounds.Left + MathF.Max(90, rowBounds.Width * 0.55f);
-				Ui.LabelControl(IMGUIUtility.InvalidId, new UiRect(left + 19, rowTop, MathF.Max(0, typeLeft - left - 23), EditorColors.RowHeight),
-					name, Font, isSelected ? EditorColors.TextBright : EditorColors.Text);
-				Ui.Label(Font, isFolder ? "Folder" : entry!.AssetType, new Vector2(typeLeft, rowTop + 3), EditorColors.TextDim);
+				if (Font != null && Font.IsValid)
+				{
+					float fTextTop = rowTop + MathF.Max(0.0f, (EditorColors.RowHeight - Font.LineHeight) * 0.5f);
+					Ui.Label(Font, IMGUIUtility.Ellipsize(Font, name, MathF.Max(0, typeLeft - left - 24)),
+						new Vector2(left + 18, fTextTop), isSelected ? EditorColors.TextBright : EditorColors.Text);
+					string sType = isFolder ? "Folder" : entry!.AssetType;
+					Ui.Label(Font, sType, new Vector2(typeLeft, fTextTop), isSelected ? EditorColors.Text : EditorColors.TextDim);
+				}
 				ItemCount++;
 
 				if (Ui.FrameInput.WasMouseButtonPressed && rowBounds.Contains(Ui.FrameInput.MousePosition) && Ui.FrameInput.MousePosition.X < area.Right - ScrollbarWidth)
@@ -367,7 +409,7 @@ namespace VspEditor
 
 			if (totalRows == 0)
 			{
-				Ui.Label(Font, errorText.Length > 0 ? errorText : "No assets", new Vector2(area.Left + 6.0f, area.Top + 3.0f), EditorColors.TextFaint);
+				Ui.Label(Font, errorText.Length > 0 ? errorText : "No assets", new Vector2(area.Left + 8.0f, area.Top + 6.0f), EditorColors.TextFaint);
 			}
 
 			if (contentHeight > area.Height + 0.5f)
@@ -379,6 +421,29 @@ namespace VspEditor
 					assetScroll = scrollFraction * maximumScroll;
 				}
 			}
+		}
+
+		private static EditorIcon ResolveTreeEntryIcon(ProjectTreeEntry pEntry)
+		{
+			if (pEntry.IsDirectory) return EditorIcon.Folder;
+			return ResolveIconByExtension(pEntry.Name, null);
+		}
+
+		private static EditorIcon ResolveAssetIcon(AssetEntry pEntry) =>
+			ResolveIconByExtension(pEntry.FileName, pEntry.AssetType);
+
+		private static EditorIcon ResolveIconByExtension(string sFileName, string? sAssetType)
+		{
+			string sExt = Path.GetExtension(sFileName).ToLowerInvariant();
+			return sExt switch
+			{
+				".vsf" or ".hlsl" => EditorIcon.FileShader,
+				".cs" => EditorIcon.Script,
+				".yaml" => EditorIcon.FileConfig,
+				".assets" => string.Equals(sAssetType, "Material", StringComparison.OrdinalIgnoreCase) ? EditorIcon.Material : EditorIcon.FileScene,
+				".fbx" or ".obj" or ".usdc" or ".gltf" or ".glb" => EditorIcon.Mesh,
+				_ => EditorIcon.FileText,
+			};
 		}
 
 		/// <summary>Reads the asset directory through the project's own walk.</summary>

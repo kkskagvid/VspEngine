@@ -99,28 +99,7 @@ namespace VspEngine.UI.IMGUI
 		private void DrawTreeCaret(UiRect caretBounds, bool isExpanded, bool isEnabled)
 		{
 			Color caretColor = isEnabled ? theme.TextMutedColor : theme.TextDisabledColor;
-			float centreY = caretBounds.Center.Y;
-			float centreX = caretBounds.Center.X;
-
-			if (isExpanded)
-			{
-				for (int step = 0; step < 4; ++step)
-				{
-					float halfWidth = 4.0f - step;
-					Rectangle(
-						new UiRect(centreX - halfWidth, centreY - 2.0f + step, halfWidth * 2.0f, 1.0f),
-						caretColor);
-				}
-				return;
-			}
-
-			for (int step = 0; step < 4; ++step)
-			{
-				float halfHeight = 4.0f - step;
-				Rectangle(
-					new UiRect(centreX - 2.0f + step, centreY - halfHeight, 1.0f, halfHeight * 2.0f),
-					caretColor);
-			}
+			Chevron(caretBounds, isExpanded, caretColor);
 		}
 	}
 }

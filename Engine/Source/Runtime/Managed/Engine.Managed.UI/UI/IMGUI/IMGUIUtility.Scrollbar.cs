@@ -104,11 +104,17 @@ namespace VspEngine.UI.IMGUI
 				}
 			}
 
-			Rectangle(bounds, theme.SurfacePressedColor);
+			Rectangle(bounds, theme.InputColor);
 			Color thumbColor = !isEnabled
 				? theme.SurfaceDisabledColor
 				: ((draggingScrollbarId == id || isHovered) ? theme.AccentColor : theme.SurfaceHoverColor);
-			Rectangle(GetScrollbarThumb(bounds, trackLength, thumbFraction, value, isVertical), thumbColor);
+			UiRect pThumb = GetScrollbarThumb(bounds, trackLength, thumbFraction, value, isVertical);
+			UiRect pInsetThumb = isVertical && pThumb.Width > 5.0f
+				? new UiRect(pThumb.Left + 2.0f, pThumb.Top + 1.0f, pThumb.Width - 4.0f, MathF.Max(2.0f, pThumb.Height - 2.0f))
+				: (!isVertical && pThumb.Height > 5.0f
+					? new UiRect(pThumb.Left + 1.0f, pThumb.Top + 2.0f, MathF.Max(2.0f, pThumb.Width - 2.0f), pThumb.Height - 4.0f)
+					: pThumb);
+			Rectangle(pInsetThumb, thumbColor);
 			return wasChanged;
 		}
 

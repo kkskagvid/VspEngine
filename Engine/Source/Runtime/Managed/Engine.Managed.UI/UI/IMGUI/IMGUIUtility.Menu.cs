@@ -117,12 +117,19 @@ namespace VspEngine.UI.IMGUI
 
 				// The bar's own fill goes over the button's surface: a menu bar is a
 				// flat strip, so what a person sees is the title, not a button.
-				Rectangle(titleBounds, isOpen
-					? theme.AccentMutedColor
-					: (HotId == titleId ? theme.SurfaceHoverColor : theme.PanelColor));
+				UiRect pillBounds = new UiRect(titleBounds.Left, titleBounds.Top + 1.0f, titleBounds.Width, MathF.Max(0.0f, titleBounds.Height - 2.0f));
+				Rectangle(titleBounds, theme.PanelColor);
+				if (isOpen || HotId == titleId)
+				{
+					Rectangle(pillBounds, isOpen ? theme.AccentMutedColor : theme.SurfaceHoverColor);
+					if (isOpen)
+					{
+						Border(pillBounds, theme.AccentColor, theme.LineThickness);
+					}
+				}
 				if (font != null && font.IsValid)
 				{
-					LabelCentered(font, menu.Title, titleBounds, theme.TextColor);
+					LabelCentered(font, menu.Title, titleBounds, isOpen ? theme.TextOnAccentColor : theme.TextColor);
 				}
 
 				++DrawnMenuItemCount;
@@ -140,7 +147,7 @@ namespace VspEngine.UI.IMGUI
 			}
 
 			Menu openMenu = menus[OpenMenuIndex];
-			float panelWidth = MathF.Min(widestMenuItem + 24.0f, MathF.Max(60.0f, barBounds.Width));
+			float panelWidth = MathF.Min(widestMenuItem + 28.0f, MathF.Max(60.0f, barBounds.Width));
 			float panelHeight = (openMenu.Items.Count * MenuRowHeight) + 6.0f;
 			float panelLeft = barBounds.Left + 4.0f;
 			for (int menuIndex = 0; menuIndex < OpenMenuIndex; ++menuIndex)
@@ -153,6 +160,7 @@ namespace VspEngine.UI.IMGUI
 			}
 
 			UiRect panelBounds = new UiRect(panelLeft, barBounds.Bottom, panelWidth, panelHeight);
+			Rectangle(new UiRect(panelBounds.Left + 3.0f, panelBounds.Top + 3.0f, panelBounds.Width, panelBounds.Height), theme.ShadowColor);
 			Rectangle(panelBounds, theme.PanelColor);
 			Border(panelBounds, theme.BorderColor, theme.LineThickness);
 
@@ -193,7 +201,11 @@ namespace VspEngine.UI.IMGUI
 			if (item.Action == null)
 			{
 				Rectangle(bounds, theme.PanelColor);
-				if (font != null && font.IsValid)
+				if (string.IsNullOrWhiteSpace(item.Label) || item.Label == "-")
+				{
+					Rectangle(new UiRect(bounds.Left + 6.0f, bounds.Center.Y, MathF.Max(0.0f, bounds.Width - 12.0f), theme.LineThickness), theme.DividerColor);
+				}
+				else if (font != null && font.IsValid)
 				{
 					Label(font, Ellipsize(font, item.Label, MathF.Max(0.0f, bounds.Width - (theme.ControlPaddingX * 2.0f))),
 						new System.Numerics.Vector2(bounds.Left + theme.ControlPaddingX, bounds.Top + MathF.Max(0.0f, (bounds.Height - font.LineHeight) * 0.5f)),
@@ -205,17 +217,18 @@ namespace VspEngine.UI.IMGUI
 			bool isHovered = UpdateInteraction(id, bounds, item.IsEnabled, out bool isPressed);
 			bool wasClicked = CompleteClick(id, isHovered, isPressed);
 
-			Rectangle(bounds, isHovered && item.IsEnabled ? theme.AccentMutedColor : theme.PanelColor);
+			bool bHighlighted = isHovered && item.IsEnabled;
+			Rectangle(bounds, bHighlighted ? theme.AccentMutedColor : theme.PanelColor);
 			if (item.IsChecked)
 			{
-				Rectangle(new UiRect(bounds.Left + 3.0f, bounds.Center.Y - 2.0f, 5.0f, 5.0f), theme.TextColor);
+				Checkmark(new UiRect(bounds.Left + 5.0f, bounds.Center.Y - 4.5f, 9.0f, 9.0f), theme.AccentColor, 1.7f);
 			}
 
 			if (font != null && font.IsValid)
 			{
-				Label(font, Ellipsize(font, item.Label, MathF.Max(0.0f, bounds.Width - (theme.ControlPaddingX * 2.0f) - 8.0f)),
-					new System.Numerics.Vector2(bounds.Left + theme.ControlPaddingX + 6.0f, bounds.Top + MathF.Max(0.0f, (bounds.Height - font.LineHeight) * 0.5f)),
-					item.IsEnabled ? theme.TextColor : theme.TextDisabledColor);
+				Label(font, Ellipsize(font, item.Label, MathF.Max(0.0f, bounds.Width - (theme.ControlPaddingX * 2.0f) - 10.0f)),
+					new System.Numerics.Vector2(bounds.Left + theme.ControlPaddingX + 10.0f, bounds.Top + MathF.Max(0.0f, (bounds.Height - font.LineHeight) * 0.5f)),
+					item.IsEnabled ? (bHighlighted ? theme.TextOnAccentColor : theme.TextColor) : theme.TextDisabledColor);
 			}
 
 			if (wasClicked && item.IsEnabled)

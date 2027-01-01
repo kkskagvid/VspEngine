@@ -44,6 +44,36 @@ namespace VspEditor
 		Stop,
 		Save,
 		Create,
+		Step,
+		Console,
+		Profiler,
+		Scene,
+		Game,
+		Camera,
+		Light,
+		Mesh,
+		EmptyObject,
+		Script,
+		Physics,
+		Folder,
+		FileText,
+		FileShader,
+		FileScene,
+		FileConfig,
+		Search,
+		Refresh,
+		Trash,
+		Clear,
+		Frame,
+		Maximize,
+		Restore,
+		Perspective,
+		Orthographic,
+		Warning,
+		Error,
+		Info,
+		Transform,
+		Material,
 	}
 
 	/// <summary>
@@ -119,12 +149,23 @@ namespace VspEditor
 		// which and what switches it.
 		private readonly System.Collections.Generic.List<string> tabTitles = new System.Collections.Generic.List<string>();
 		private readonly System.Collections.Generic.List<EditorIcon> tabIcons = new System.Collections.Generic.List<EditorIcon>();
+		private readonly System.Collections.Generic.List<Color?> m_vTabBadges = new System.Collections.Generic.List<Color?>();
 
 		/// <summary>Adds a tab. A window with two or more tabs draws a tab bar instead of its title.</summary>
 		public void AddTab(string title, EditorIcon icon)
 		{
 			tabTitles.Add(title ?? string.Empty);
 			tabIcons.Add(icon);
+			m_vTabBadges.Add(null);
+		}
+
+		/// <summary>Sets or clears a status indicator dot on a dock tab.</summary>
+		internal void SetTabBadge(int iTabIndex, Color? pColor)
+		{
+			if (iTabIndex >= 0 && iTabIndex < m_vTabBadges.Count)
+			{
+				m_vTabBadges[iTabIndex] = pColor;
+			}
 		}
 
 		/// <summary>How many tabs the window offers.</summary>
@@ -259,7 +300,9 @@ namespace VspEditor
 			UiRect closeBox = CloseBoxBounds();
 			UiRect resizeGrip = ResizeGripBounds();
 
-			bool closeClicked = ShowCloseBox && ui.ButtonControl(windowId + 2, closeBox);
+			bool bCloseHovered = false;
+			bool bClosePressed = false;
+			bool closeClicked = ShowCloseBox && ui.InteractiveRegion(windowId + 2, closeBox, true, out bCloseHovered, out bClosePressed);
 			WasCloseClicked = closeClicked;
 			if (closeClicked)
 			{
@@ -279,7 +322,7 @@ namespace VspEditor
 
 			if (ShowCloseBox)
 			{
-				DrawCloseMark(ui, closeBox);
+				DrawCloseMark(ui, closeBox, bCloseHovered, bClosePressed);
 			}
 			DrawResizeGrip(ui, resizeGrip);
 
@@ -308,35 +351,88 @@ namespace VspEditor
 		{
 			if (tabTitles.Count > 1)
 			{
-				ui.Rectangle(titleBar, EditorColors.TitleBackground);
+				ui.Rectangle(titleBar, EditorColors.ChromeBackground);
+				ui.Rectangle(new UiRect(titleBar.Left, titleBar.Bottom - 1.0f, titleBar.Width, 1.0f), EditorColors.Border);
 				DidChangeTab = false;
-				float fTabWidth = Math.Min(116, Math.Max(0, titleBar.Width - (ShowCloseBox ? TitleBarHeight : 0)) / tabTitles.Count);
+				float fAvailable = Math.Max(0.0f, titleBar.Width - (ShowCloseBox ? TitleBarHeight : 0.0f));
+				float fTabWidth = Math.Min(128.0f, fAvailable / tabTitles.Count);
 				for (int iTab = 0; iTab < tabTitles.Count; ++iTab)
 				{
-					UiRect pTab = new UiRect(titleBar.Left + iTab * fTabWidth, titleBar.Top, fTabWidth, titleBar.Height);
-					if (ui.ButtonControl(windowId + 4 + iTab, pTab, tabTitles[iTab], font))
+					UiRect pTab = new UiRect(titleBar.Left + (iTab * fTabWidth), titleBar.Top, fTabWidth, titleBar.Height);
+					bool bTabClicked = ui.InteractiveRegion(windowId + 4 + iTab, pTab, true, out bool bTabHovered, out bool _);
+					if (bTabClicked)
 					{
 						DidChangeTab = ActiveTabIndex != iTab;
 						ActiveTabIndex = iTab;
 					}
-					if (iTab == ActiveTabIndex) ui.Rectangle(new UiRect(pTab.Left, pTab.Bottom - 2, pTab.Width, 2), EditorColors.Selection);
+
+					bool bActive = iTab == ActiveTabIndex;
+					if (bActive)
+					{
+						ui.Rectangle(pTab, EditorColors.PanelBackground);
+						ui.Rectangle(new UiRect(pTab.Left, pTab.Top, pTab.Width, 2.0f), EditorColors.Accent);
+						if (iTab > 0)
+						{
+							ui.Rectangle(new UiRect(pTab.Left, pTab.Top + 2.0f, 1.0f, pTab.Height - 2.0f), EditorColors.Border);
+						}
+						ui.Rectangle(new UiRect(pTab.Right - 1.0f, pTab.Top + 2.0f, 1.0f, pTab.Height - 2.0f), EditorColors.Border);
+					}
+					else if (bTabHovered)
+					{
+						ui.Rectangle(new UiRect(pTab.Left, pTab.Top, pTab.Width, pTab.Height - 1.0f), EditorColors.TitleBackground);
+					}
+
+					EditorIcon eTabIcon = iTab < tabIcons.Count ? tabIcons[iTab] : EditorIcon.None;
+					float fContentLeft = pTab.Left + 10.0f;
+					if (eTabIcon != EditorIcon.None && pTab.Width > 42.0f)
+					{
+						UiRect pIconBounds = new UiRect(fContentLeft, pTab.Top + ((pTab.Height - 12.0f) * 0.5f), 12.0f, 12.0f);
+						EditorIcons.Draw(ui, eTabIcon, pIconBounds, bActive ? EditorColors.ForIcon(eTabIcon) : EditorColors.TextDim);
+						fContentLeft += 18.0f;
+					}
+
+					Color? pBadge = iTab < m_vTabBadges.Count ? m_vTabBadges[iTab] : null;
+					float fBadgeReserve = pBadge.HasValue ? 12.0f : 4.0f;
+					if (font != null && font.IsValid && pTab.Right - fContentLeft > 12.0f)
+					{
+						float fTextTop = pTab.Top + MathF.Max(0.0f, (pTab.Height - font.LineHeight) * 0.5f);
+						string sFitted = IMGUIUtility.Ellipsize(font, tabTitles[iTab], MathF.Max(0.0f, pTab.Right - fContentLeft - fBadgeReserve));
+						ui.Label(font, sFitted, new Vector2(fContentLeft, fTextTop),
+							bActive ? EditorColors.TextBright : (bTabHovered ? EditorColors.Text : EditorColors.TextDim));
+					}
+
+					if (pBadge.HasValue && pTab.Width > 50.0f)
+					{
+						ui.Rectangle(new UiRect(pTab.Right - 13.0f, pTab.Center.Y - 3.0f, 6.0f, 6.0f), pBadge.Value);
+					}
 				}
 				return;
 			}
 
 			DidChangeTab = false;
 			ui.Rectangle(titleBar, EditorColors.TitleBackground);
+			ui.Rectangle(new UiRect(titleBar.Left, titleBar.Bottom - 1.0f, titleBar.Width, 1.0f), EditorColors.Border);
 
-			// The mark first, at the left, then the name: a window that is a mark and
-			// nothing else still says which view it is.
-			float markSize = 9.0f;
-			float markLeft = titleBar.Left + 7.0f;
-			float markTop = titleBar.Top + ((titleBar.Height - markSize) * 0.5f);
-			ui.Rectangle(new UiRect(markLeft, markTop, markSize, markSize), EditorColors.ForIcon(Icon));
+			Color pAccent = EditorColors.ForIcon(Icon);
+			ui.Rectangle(new UiRect(titleBar.Left, titleBar.Top + 6.0f, 2.0f, MathF.Max(0.0f, titleBar.Height - 12.0f)), pAccent);
 
-			Vector2 titlePosition = new Vector2(markLeft + markSize + 6.0f, titleBar.Top + 3.0f);
-			ui.Label(font, Title, titlePosition + new Vector2(0, 4), EditorColors.Text);
-			ui.Rectangle(new UiRect(titleBar.Left, titleBar.Bottom - 2, MathF.Min(120, titleBar.Width), 2), EditorColors.Selection);
+			float fMarkSize = 13.0f;
+			float fMarkLeft = titleBar.Left + 10.0f;
+			float fMarkTop = titleBar.Top + ((titleBar.Height - fMarkSize) * 0.5f);
+			if (Icon != EditorIcon.None)
+			{
+				EditorIcons.Draw(ui, Icon, new UiRect(fMarkLeft, fMarkTop, fMarkSize, fMarkSize), pAccent);
+			}
+			else
+			{
+				ui.Rectangle(new UiRect(fMarkLeft + 2.0f, fMarkTop + 2.0f, 8.0f, 8.0f), pAccent);
+			}
+
+			if (font != null && font.IsValid)
+			{
+				float fTitleTop = titleBar.Top + MathF.Max(0.0f, (titleBar.Height - font.LineHeight) * 0.5f);
+				ui.Label(font, Title, new Vector2(fMarkLeft + fMarkSize + 7.0f, fTitleTop), EditorColors.TextBright);
+			}
 		}
 
 		/// <summary>
@@ -361,23 +457,26 @@ namespace VspEditor
 			new UiRect(bounds.Right - ResizeGripSize, bounds.Bottom - ResizeGripSize, ResizeGripSize, ResizeGripSize);
 
 		/// <summary>
-		/// The close box's mark: a cross drawn from two staircases of pixels, because a
-		/// glyph a font may not carry would leave the box looking like an empty square.
+		/// The close box's mark: a crisp vector cross with subtle hover feedback.
 		/// </summary>
-		private static void DrawCloseMark(IMGUIUtility ui, UiRect closeBox)
+		private static void DrawCloseMark(IMGUIUtility ui, UiRect closeBox, bool bHovered, bool bPressed)
 		{
 			if (!ui.IsFrameOpen || closeBox.Width <= 8.0f)
 			{
 				return;
 			}
 
-			float left = closeBox.Left + ((closeBox.Width - 7.0f) * 0.5f);
-			float top = closeBox.Top + ((closeBox.Height - 7.0f) * 0.5f);
-			for (int step = 0; step < 7; ++step)
+			if (bPressed)
 			{
-				ui.Rectangle(new UiRect(left + step, top + step, 2.0f, 2.0f), EditorColors.TextDim);
-				ui.Rectangle(new UiRect(left + 6.0f - step, top + step, 2.0f, 2.0f), EditorColors.TextDim);
+				ui.Rectangle(closeBox.Deflate(3.0f), EditorColors.ButtonPressed);
 			}
+			else if (bHovered)
+			{
+				ui.Rectangle(closeBox.Deflate(3.0f), EditorColors.AccentStopSurface);
+			}
+
+			UiRect pCrossBounds = new UiRect(closeBox.Center.X - 4.0f, closeBox.Center.Y - 4.0f, 8.0f, 8.0f);
+			ui.Cross(pCrossBounds, 1.4f, bHovered ? EditorColors.AccentStop : EditorColors.TextDim);
 		}
 
 		/// <summary>
@@ -393,9 +492,11 @@ namespace VspEditor
 
 			for (int step = 0; step < 3; ++step)
 			{
-				float length = 4.0f + (step * 4.0f);
-				ui.Rectangle(
-					new UiRect(resizeGrip.Right - length - 2.0f, resizeGrip.Bottom - 3.0f - (step * 4.0f), length, 2.0f),
+				float offset = 3.0f + (step * 3.5f);
+				ui.Line(
+					new Vector2(resizeGrip.Right - offset, resizeGrip.Bottom - 2.0f),
+					new Vector2(resizeGrip.Right - 2.0f, resizeGrip.Bottom - offset),
+					1.2f,
 					EditorColors.TextFaint);
 			}
 		}

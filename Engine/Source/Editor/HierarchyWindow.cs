@@ -32,6 +32,7 @@ namespace VspEditor
 	public sealed class HierarchyWindow : EditorDockWindow
 	{
 		private const int SearchFieldId = 5900;
+		private const int SearchClearButtonId = 5901;
 		private const int ScrollbarId = 5950;
 
 		private static readonly float ExpandMarkerSize = 11f;
@@ -143,7 +144,7 @@ namespace VspEditor
 			// rectangle: it is how a person finds an object in a scene of hundreds.
 			UiRect searchBounds = new UiRect(content.Left, content.Top, content.Width, EditorColors.RowHeight);
 			string sPreviousSearch = searchText;
-			Ui.InputFieldControl(SearchFieldId, searchBounds, ref searchText, Font, "Search objects");
+			EditorWidgets.SearchField(Ui, SearchFieldId, SearchClearButtonId, searchBounds, ref searchText, Font, "Search objects");
 			if (searchText != sPreviousSearch) scroll = 0;
 			BuildRows();
 
@@ -222,10 +223,23 @@ namespace VspEditor
 			if (isSelected)
 			{
 				Ui.Rectangle(rowBounds, EditorColors.Selection);
+				Ui.Rectangle(new UiRect(rowBounds.Left, rowBounds.Top, 2.0f, rowBounds.Height), EditorColors.Accent);
 			}
 			else if (isHovered)
 			{
 				Ui.Rectangle(rowBounds, EditorColors.Hover);
+			}
+
+			if (row.Depth > 0)
+			{
+				int iMaxGuides = Math.Min(row.Depth, 4);
+				int iStartDepth = row.Depth - iMaxGuides;
+				for (int iDepth = iStartDepth; iDepth < row.Depth; ++iDepth)
+				{
+					float fGuideX = rowsArea.Left + 6.0f + (iDepth * IndentPerDepth) + (ExpandMarkerSize * 0.5f);
+					if (fGuideX >= rowBounds.Right - 6.0f) break;
+					Ui.Rectangle(new UiRect(fGuideX, rowBounds.Top, 1.0f, rowBounds.Height), EditorColors.SubtleDivider);
+				}
 			}
 
 			float indent = 6.0f + (row.Depth * IndentPerDepth);
@@ -260,9 +274,20 @@ namespace VspEditor
 
 			labelLeft += ExpandMarkerSize + 4.0f;
 
+			EditorIcon eObjectIcon = ResolveObjectIcon(row.Handle);
+			UiRect pIconBounds = new UiRect(labelLeft, rowTop + ((EditorColors.RowHeight - 12.0f) * 0.5f), 12.0f, 12.0f);
+			Color pIconColor = row.IsActive ? EditorColors.ForIcon(eObjectIcon) : EditorColors.TextFaint;
+			EditorIcons.Draw(Ui, eObjectIcon, pIconBounds, pIconColor);
+			labelLeft += 17.0f;
+
 			string label = NameOf(row.Handle);
-			Color labelColor = row.IsActive ? (isSelected ? EditorColors.TextBright : EditorColors.Text) : EditorColors.TextDim;
-			Ui.Label(Font, label, new Vector2(labelLeft, rowTop + 3.0f), labelColor);
+			Color labelColor = row.IsActive ? (isSelected ? EditorColors.TextBright : EditorColors.Text) : EditorColors.TextFaint;
+			if (Font != null && Font.IsValid)
+			{
+				float fMaxLabelWidth = MathF.Max(0.0f, rowBounds.Right - labelLeft - 6.0f);
+				float fTextTop = rowTop + MathF.Max(0.0f, (EditorColors.RowHeight - Font.LineHeight) * 0.5f);
+				Ui.Label(Font, IMGUIUtility.Ellipsize(Font, label, fMaxLabelWidth), new Vector2(labelLeft, fTextTop), labelColor);
+			}
 
 			if (Ui.FrameInput.WasMouseButtonPressed && rowBounds.Contains(Ui.FrameInput.MousePosition))
 			{
@@ -270,15 +295,35 @@ namespace VspEditor
 			}
 		}
 
-		/// <summary>A plus for a collapsed parent, a minus for an expanded one.</summary>
+		/// <summary>A vector triangle pointing down when expanded and right when collapsed.</summary>
 		private void DrawExpandMark(UiRect bounds, bool isExpanded)
 		{
-			Color markColor = EditorColors.TextDim;
-			Ui.Rectangle(new UiRect(bounds.Left + 2.0f, bounds.Top + 4.0f, 7.0f, 2.0f), markColor);
-			if (!isExpanded)
+			Ui.Chevron(bounds, isExpanded, EditorColors.TextDim);
+		}
+
+		private EditorIcon ResolveObjectIcon(uint uHandle)
+		{
+			if (!recordsByHandle.TryGetValue(uHandle, out SceneObjectRecord? pRecord))
 			{
-				Ui.Rectangle(new UiRect(bounds.Left + 4.5f, bounds.Top + 1.5f, 2.0f, 7.0f), markColor);
+				return EditorIcon.EmptyObject;
 			}
+
+			bool bHasMesh = false;
+			bool bHasScript = false;
+			bool bHasPhysics = false;
+			for (int iIndex = 0; iIndex < pRecord.Components.Count; ++iIndex)
+			{
+				string sType = pRecord.Components[iIndex].ComponentType;
+				if (sType == SceneComponentRecord.CameraType) return EditorIcon.Camera;
+				if (sType == SceneComponentRecord.DirectionalLightType) return EditorIcon.Light;
+				if (sType == SceneComponentRecord.MeshFilterType || sType == SceneComponentRecord.MeshRendererType) bHasMesh = true;
+				else if (sType == SceneComponentRecord.ScriptType) bHasScript = true;
+				else if (sType == SceneComponentRecord.BoxColliderType || sType == SceneComponentRecord.SphereColliderType || sType == SceneComponentRecord.RigidbodyType) bHasPhysics = true;
+			}
+			if (bHasMesh) return EditorIcon.Mesh;
+			if (bHasPhysics) return EditorIcon.Physics;
+			if (bHasScript) return EditorIcon.Script;
+			return EditorIcon.EmptyObject;
 		}
 
 		/// <summary>The name a handle is shown by, or a marker for a record without one.</summary>

@@ -37,7 +37,7 @@ namespace VspEngine.UI.IMGUI
 		/// the answer is only ever used to decide what to draw and never measured
 		/// again.
 		/// </summary>
-		internal static string Ellipsize(Font? font, string text, float maximumWidth)
+		public static string Ellipsize(Font? font, string text, float maximumWidth)
 		{
 			if (font == null || !font.IsValid || string.IsNullOrEmpty(text) || maximumWidth <= 0.0f)
 			{

@@ -235,6 +235,16 @@ namespace VspEngine.UI.IMGUI
 			UiRect swatchBounds = new UiRect(bounds.Left, bounds.Top, swatchWidth, bounds.Height);
 			UiRect fieldBounds = new UiRect(swatchBounds.Right + 4.0f, bounds.Top, MathF.Max(0.0f, bounds.Width - swatchWidth - 4.0f), bounds.Height);
 
+			if (color.A < 0.999f)
+			{
+				Color vLightCheck = new Color(0.75f, 0.77f, 0.82f, 1.0f);
+				Color vDarkCheck = new Color(0.32f, 0.34f, 0.39f, 1.0f);
+				Rectangle(swatchBounds, vDarkCheck);
+				float fHalfW = swatchBounds.Width * 0.5f;
+				float fHalfH = swatchBounds.Height * 0.5f;
+				Rectangle(new UiRect(swatchBounds.Left, swatchBounds.Top, fHalfW, fHalfH), vLightCheck);
+				Rectangle(new UiRect(swatchBounds.Left + fHalfW, swatchBounds.Top + fHalfH, fHalfW, fHalfH), vLightCheck);
+			}
 			Rectangle(swatchBounds, color);
 			Border(swatchBounds, theme.BorderColor, theme.LineThickness);
 

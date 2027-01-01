@@ -108,6 +108,7 @@ namespace VspEngine.UI.IMGUI
 			UiDrawList? pParentDrawList = drawList;
 			drawList = m_pPopupDrawList;
 			m_bRenderingPopup = true;
+			Rectangle(new UiRect(listBounds.Left + 3.0f, listBounds.Top + 3.0f, listBounds.Width, listBounds.Height), theme.ShadowColor);
 			Rectangle(listBounds, theme.PanelColor);
 			Border(listBounds, theme.BorderColor, theme.LineThickness);
 
@@ -129,7 +130,7 @@ namespace VspEngine.UI.IMGUI
 					float textTop = rowBounds.Top + MathF.Max(0.0f, (rowBounds.Height - font.LineHeight) * 0.5f);
 					Label(font, Ellipsize(font, options[optionIndex], MathF.Max(0.0f, rowBounds.Width - (theme.ControlPaddingX * 2.0f))),
 						new System.Numerics.Vector2(rowBounds.Left + theme.ControlPaddingX, textTop),
-						isEnabled ? theme.TextColor : theme.TextDisabledColor);
+						isEnabled ? (isRowSelected ? theme.TextOnAccentColor : theme.TextColor) : theme.TextDisabledColor);
 				}
 
 				if (CompleteClick(rowId, isRowHovered, isRowPressed) && isEnabled)
@@ -152,11 +153,7 @@ namespace VspEngine.UI.IMGUI
 			Color caretColor = isEnabled ? theme.TextMutedColor : theme.TextDisabledColor;
 			float centreX = bounds.Right - 12.0f;
 			float centreY = bounds.Center.Y;
-			for (int step = 0; step < 4; ++step)
-			{
-				float halfWidth = 4.0f - step;
-				Rectangle(new UiRect(centreX - halfWidth, centreY - 2.0f + step, halfWidth * 2.0f, 1.0f), caretColor);
-			}
+			Chevron(new UiRect(centreX - 5.0f, centreY - 5.0f, 10.0f, 10.0f), true, caretColor);
 		}
 	}
 }

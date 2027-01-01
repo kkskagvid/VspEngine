@@ -89,6 +89,16 @@ namespace VspEngine.UI.IMGUI
 			return CompleteClick(id, isHovered, isPressed);
 		}
 
+		/// <summary>
+		/// Runs the shared hover/press/click state machine for a custom-rendered control
+		/// without emitting default quads, returning true on click release.
+		/// </summary>
+		public bool InteractiveRegion(int id, UiRect rect, bool isEnabled, out bool isHovered, out bool isPressed)
+		{
+			isHovered = UpdateInteraction(id, rect, isEnabled, out isPressed);
+			return CompleteClick(id, isHovered, isPressed);
+		}
+
 		/// <summary>True when the pointer is over this rectangle and the control is enabled.</summary>
 		internal bool IsPointerOver(UiRect rect, bool isEnabled)
 		{

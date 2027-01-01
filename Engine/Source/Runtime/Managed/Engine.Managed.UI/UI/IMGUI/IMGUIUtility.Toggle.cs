@@ -39,14 +39,28 @@ namespace VspEngine.UI.IMGUI
 				isDraggingActive = false;
 			}
 
-			Rectangle(bounds, ResolveSurfaceColor(isEnabled, isHovered, isPressed));
+			if (bounds.Width > ToggleBoxSize + 8.0f)
+			{
+				Rectangle(bounds, ResolveSurfaceColor(isEnabled, isHovered, isPressed));
+			}
 
+			float fLeftOffset = bounds.Width <= ToggleBoxSize + (theme.ControlPaddingX * 2.0f)
+				? MathF.Max(0.0f, (bounds.Width - ToggleBoxSize) * 0.5f)
+				: theme.ControlPaddingX;
 			float boxTop = bounds.Top + ((bounds.Height - ToggleBoxSize) * 0.5f);
-			UiRect box = new UiRect(bounds.Left + theme.ControlPaddingX, boxTop, ToggleBoxSize, ToggleBoxSize);
-			Rectangle(box, !isEnabled
+			UiRect box = new UiRect(bounds.Left + fLeftOffset, boxTop, ToggleBoxSize, ToggleBoxSize);
+			Color boxFill = !isEnabled
 				? theme.SurfaceDisabledColor
-				: (value ? theme.AccentColor : theme.SurfacePressedColor));
-			Border(box, theme.BorderColor, theme.LineThickness);
+				: (value ? theme.AccentColor : (isHovered ? theme.SurfaceHoverColor : theme.InputColor));
+			Color boxBorder = !isEnabled
+				? theme.BorderColor
+				: (isHovered ? theme.AccentColor : (value ? theme.AccentColor : theme.BorderColor));
+			Rectangle(box, boxFill);
+			Border(box, boxBorder, theme.LineThickness);
+			if (value)
+			{
+				Checkmark(box.Deflate(3.2f), isEnabled ? theme.TextOnAccentColor : theme.TextDisabledColor, 1.8f);
+			}
 			return wasChanged;
 		}
 	}
