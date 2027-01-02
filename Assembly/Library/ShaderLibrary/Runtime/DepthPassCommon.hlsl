@@ -3,8 +3,8 @@
 //
 // The engine ships two depth shaders, and they share exactly this file:
 //
-//   Engine/Shaders/Runtime/ShadowMap.vsf   a caster's depth, rendered FROM THE LIGHT
-//   Engine/Shaders/Runtime/DepthOnly.vsf   the scene's depth, rendered from the camera
+//   Assembly/Library/ShaderLibrary/Runtime/ShadowMap.vsf   a caster's depth, rendered FROM THE LIGHT
+//   Assembly/Library/ShaderLibrary/Runtime/DepthOnly.vsf   the scene's depth, rendered from the camera
 //
 // What differs between them - the transform and the entry points - stays in the
 // .vsf file, which is what makes them two shaders instead of one.

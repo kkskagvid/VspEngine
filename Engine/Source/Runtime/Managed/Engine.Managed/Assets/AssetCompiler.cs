@@ -7,6 +7,17 @@ namespace VspEngine.Assets;
 
 public static class AssetCompiler
 {
+	/// <summary>Replace an authored source atomically and refresh its package without changing identity.</summary>
+	public static void SaveSource(string path, string text, bool create)
+	{
+		byte[]? previous = create ? null : File.ReadAllBytes(path);
+		UAssets.WriteAtomic(path, UAssets.Utf8.GetBytes(text), overwrite: !create);
+		if (Import(path, out string error)) return;
+		if (previous == null) File.Delete(path);
+		else UAssets.WriteAtomic(path, previous);
+		throw new IOException(error);
+	}
+
 	public static bool Import(string path, out string error) => Import(path, out error, null, null);
 
 	internal static bool Import(string path, out string error, string? option, string? data)

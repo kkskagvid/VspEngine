@@ -1,18 +1,12 @@
 namespace VspEngine.Rendering
 {
 	/// <summary>
-	/// The settings a frame is rendered with, as a game reaches them. They describe
-	/// the FRAME rather than a draw: what it clears to and which sky is painted
-	/// behind everything - which is why they live on the engine's frame driver and
-	/// not on any pipeline.
-	///
-	/// The engine paints the sky of every frame itself (see <see cref="Skybox"/>);
-	/// a pipeline records its own passes into the frame it is given and never has to
-	/// know the sky exists.
+	/// The active pipeline supplies the background, sky material and shadow distance.
+	/// Games can override the sky for individual frames.
 	/// </summary>
 	public static class RenderSettings
 	{
-		private static Material? skyboxMaterial;
+		internal static Material? PipelineSkybox { get; set; }
 
 		// What the frame is BEING lit by, as the engine resolved it from the scene's
 		// main directional light: xyz the direction the light travels and w its
@@ -23,27 +17,13 @@ namespace VspEngine.Rendering
 		private static System.Numerics.Vector4 frameLightColor = System.Numerics.Vector4.Zero;
 
 		// The camera's far plane, until a pipeline says how far it wants shadows. The
-		// STARTING value is the engine's configuration (Resource/engine.yaml,
+		// STARTING value is the engine's configuration (Assembly/Library/Config/engine.yaml,
 		// "render.shadowDistance"); a pipeline that cares sets its own.
 		private static float shadowDistance =
 			EngineConfiguration.GetFloat(EngineConfiguration.EngineFileName, "render.shadowDistance");
 
-		/// <summary>
-		/// The material every frame's sky is drawn with, or null for the engine's own
-		/// default sky (see <see cref="SkyboxRenderer.DefaultMaterial"/>).
-		///
-		/// This is the whole of the skybox's configuration: the material names the
-		/// shader that draws the sky and carries the values it is drawn with, so
-		/// replacing the material replaces the sky - a differently TINTED sky is a
-		/// different material of the engine's shader, and a completely different sky
-		/// is a material of a shader that declares the same properties (see
-		/// <see cref="SkyboxRenderer.PropertyNames"/>).
-		/// </summary>
-		public static Material? Skybox
-		{
-			get => skyboxMaterial;
-			set => skyboxMaterial = value;
-		}
+		/// <summary>Optional game override. Clear it to use the active pipeline asset's skybox.</summary>
+		public static Material? Skybox { get; set; }
 
 		/// <summary>
 		/// Whether the engine paints a sky at all. True by default; a game that wants
@@ -109,7 +89,7 @@ namespace VspEngine.Rendering
 		}
 
 		// The colour the frame is cleared to before anything is drawn. It is the
-		// ENGINE's configured clear colour (Resource/engine.yaml, "render.clearColor"),
+		// ENGINE's configured clear colour (Assembly/Library/Config/engine.yaml, "render.clearColor"),
 		// not a second copy of it: the native EngineSettings validates the same key,
 		// and a game that wants another background assigns <see cref="BackgroundColor"/>.
 		private static Color backgroundColor =
@@ -127,20 +107,7 @@ namespace VspEngine.Rendering
 			set => backgroundColor = value;
 		}
 
-		/// <summary>The material the next frame will actually be drawn with: the game's, or the engine's default.</summary>
-		public static Material? ResolvedSkybox =>
-			SkyboxEnabled ? (skyboxMaterial ?? SkyboxRenderer.GetOrCreateDefaultMaterial()) : null;
-
-		/// <summary>
-		/// Creates a material of the engine's sky shader: the starting point of a sky
-		/// of a game's own. Tint it, then put it in <see cref="Skybox"/>.
-		///
-		/// A game that wants a completely different sky writes its own shader instead
-		/// and hands the engine a material of that: the engine reads the same
-		/// properties by name (see <see cref="SkyboxRenderer.PropertyNames"/>) and
-		/// fills the same push-constant block, so any shader that declares them draws
-		/// the engine's sky.
-		/// </summary>
-		public static Material? CreateSkyboxMaterial() => SkyboxRenderer.CreateMaterialFromDefaultShader();
+		/// <summary>The active material, or null when the sky is disabled.</summary>
+		public static Material? ResolvedSkybox => SkyboxEnabled ? Skybox ?? PipelineSkybox : null;
 	}
 }

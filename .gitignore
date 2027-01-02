@@ -60,7 +60,8 @@ BenchmarkDotNet.Artifacts/
 
 # .NET Core
 project.lock.json
-/Assembly/Assets/**/*.uassets
+# Imported sidecars append .uassets to the source extension. Keep standalone scenes.
+/Assembly/Assets/**/*.*.uassets
 project.fragment.lock.json
 artifacts/
 

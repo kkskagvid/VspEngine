@@ -163,7 +163,7 @@ public sealed partial class ShaderVerifyStepHandler
 
         private void VerifyPostProcess()
         {
-            string shaderPath = Path.Combine(_repositoryRoot, "Engine", "Resources", "Shaders", "Runtime", "PostProcess.vsf");
+            string shaderPath = Path.Combine(_repositoryRoot, "Assembly", "Library", "ShaderLibrary", "Runtime", "PostProcess.vsf");
             if (!File.Exists(shaderPath)) { Add("the post-processing shader exists", false, shaderPath); return; }
             string masked = ShaderSourceAnalysis.Mask(File.ReadAllText(shaderPath));
             List<ShaderSourceAnalysis.Block> shaderBlocks = ShaderSourceAnalysis.Blocks(masked, "Shader");
@@ -262,7 +262,7 @@ public sealed partial class ShaderVerifyStepHandler
         private void VerifyBuiltinLibrary()
         {
             string shaderPath = Asset("BuiltinLibraryTest.vsf");
-            Add("the builtin library was staged next to the compiler", File.Exists(Path.Combine(_runDir, "Builtin", "Vsp", "Lighting.hlsl")));
+            Add("the builtin library was staged next to the compiler", File.Exists(Path.Combine(_runDir, "ShaderLibrary", "Vsp", "Lighting.hlsl")));
             if (!File.Exists(shaderPath)) { Add("the builtin library test shader exists", false, shaderPath); return; }
             string outputDirectory = Path.Combine(_variantDirectory, "BuiltinLibrary");
             if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, true);
@@ -288,7 +288,7 @@ public sealed partial class ShaderVerifyStepHandler
 
         private void VerifyMultiviewProbe()
         {
-            string shaderPath = Path.Combine(_repositoryRoot, "Engine", "Resources", "Shaders", "Runtime", "MultiviewProbe.vsf");
+            string shaderPath = Path.Combine(_repositoryRoot, "Assembly", "Library", "ShaderLibrary", "Runtime", "MultiviewProbe.vsf");
             string source = File.Exists(shaderPath) ? File.ReadAllText(shaderPath) : "";
             Add("the engine's multiview probe shader exists", File.Exists(shaderPath));
             Add("the probe declares the view index semantic (SV_ViewID) in its fragment stage", source.Contains("SV_ViewID", StringComparison.Ordinal));

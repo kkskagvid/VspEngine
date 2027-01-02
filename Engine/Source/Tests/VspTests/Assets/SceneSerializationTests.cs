@@ -220,7 +220,7 @@ namespace VspTests
 					// A NEW SCENE the editor creates is ALREADY the scene document: the
 					// create operation goes through the same codec, so the empty scene loads
 					// with the current version instead of being a kind-only container.
-					string newScenePath = Path.Combine(scratchDirectory, "Created.assets");
+					string newScenePath = Path.Combine(scratchDirectory, "Created.uassets");
 					bool didCreateScene = ProjectAssets.Create("Scene", newScenePath, out string createError);
 					bool didLoadCreated = didCreateScene &&
 						SceneSerializer.TryLoadScene(newScenePath, out SceneRecord createdRecord, out string createdLoadError) &&

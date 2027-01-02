@@ -11,9 +11,9 @@ namespace VspEngine.Rendering
 	/// frame in the wrapped graphics API, hands the context to the active
 	/// pipeline and makes sure the frame gets closed.
 	///
-	/// The built-in renderer loads project assets unless the game installs a custom pipeline.
+	/// The project's graphics settings select a script-backed pipeline asset.
 	/// </summary>
-	public static class RenderPipelineManager
+	public static partial class RenderPipelineManager
 	{
 		private static readonly List<RenderDrawItem> frameDrawItems = new List<RenderDrawItem>();
 		private static readonly ScriptableRenderContext renderContext = new ScriptableRenderContext();
@@ -22,9 +22,6 @@ namespace VspEngine.Rendering
 		// gathering a frame allocates nothing.
 		private static readonly float[] positionXyzScratch = new float[3];
 		private static readonly float[] worldMatrixScratch = new float[16];
-
-		private static RenderPipeline? activePipeline;
-		private static Func<RenderPipeline>? defaultPipelineFactory;
 
 		// Scratch buffers the native light resolver fills, and what the last frame
 		// reported, so the transition between "lit by the scene's sun" and "the scene
@@ -87,24 +84,6 @@ namespace VspEngine.Rendering
 		}
 
 		/// <summary>
-		/// The pipeline the next frame runs. The
-		/// getter builds the pipeline the game registered as its default, so a
-		/// game can keep a fresh pipeline per graphics device.
-		/// </summary>
-		public static RenderPipeline? ActivePipeline
-		{
-			get => activePipeline ??= defaultPipelineFactory?.Invoke() ?? new BuiltinRenderPipeline();
-			set
-			{
-				if (!ReferenceEquals(activePipeline, value))
-				{
-					activePipeline?.Dispose();
-					activePipeline = value;
-				}
-			}
-		}
-
-		/// <summary>
 		/// A hook the ENGINE calls once per frame, AFTER the active pipeline's own
 		/// off-screen prepasses and before the frame's render pass is opened.
 		///
@@ -124,27 +103,12 @@ namespace VspEngine.Rendering
 		public static event Action<ScriptableRenderContext>? BeforeFrame;
 
 		/// <summary>
-		/// Sets the factory used while no pipeline was installed explicitly. A game
-		/// assembly calls this during startup to install its own default; null restores the built-in renderer.
-		/// </summary>
-		public static void SetDefaultPipelineFactory(Func<RenderPipeline>? pipelineFactory)
-		{
-			defaultPipelineFactory = pipelineFactory;
-			if (activePipeline != null)
-			{
-				activePipeline.Dispose();
-				activePipeline = null;
-			}
-		}
-
-		/// <summary>
-		/// Runs one frame. The ENGINE frames it - it gathers the draw list, hands the
-		/// frame its camera, opens its render pass and paints the sky into it - and the
-		/// active pipeline records its own passes inside that frame. A frame nobody
-		/// installed a pipeline for is still a frame: it shows the engine's sky.
+		/// Apply pending asset changes, gather the scene and record the active script's
+		/// passes. The interface can still render when the project has no usable pipeline.
 		/// </summary>
 		public static void Render()
 		{
+			PreparePipeline();
 			RenderPipeline? pipeline = ActivePipeline;
 			try { pipeline?.PrepareFrame(); }
 			catch (Exception error) { Debug.LogError($"Pipeline preparation failed. {error.Message}"); }
@@ -417,8 +381,12 @@ namespace VspEngine.Rendering
 			s_pSceneOutput = null;
 			s_iOutputWidth = s_iOutputHeight = 0;
 			s_pPreviewView = null;
-			activePipeline?.Dispose();
-			activePipeline = null;
+			ActivePipeline?.Dispose();
+			ActivePipeline = null;
+			ActiveName = string.Empty;
+			dependencies.Clear();
+			nextCheck = 0;
+			lastError = null;
 			SkyboxRenderer.ReleaseResources();
 
 			// The interface is the engine's, so its device resources are released

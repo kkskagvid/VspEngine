@@ -4,13 +4,15 @@ using System.Linq;
 using System.Numerics;
 using VspEditor;
 using VspEngine;
+using VspEngine.Assets;
+using System.Threading;
 using VspEngine.UI;
 using VspEngine.UI.IMGUI;
 
 // Run only in the isolated runtime fixture, with the default workspace dimensions.
 internal static class EditorSceneRun
 {
-	public static void Check()
+	public static void Check(bool sceneOnly = false)
 	{
 		var editor = new EditorGameModule();
 		var ui = new IMGUIUtility();
@@ -54,15 +56,75 @@ internal static class EditorSceneRun
 			if (EditorApplication.SelectedGameObjectHandle != 0) throw new Exception("Delete left a selection.");
 		}
 
-		Directory.CreateDirectory("Assets/Nested/Inner");
-		File.WriteAllText("Assets/Nested/Inner/deep.txt", "Nested file");
-		File.WriteAllText("Assets/Nested/item.txt", "Project file");
-		if (!VspEngine.Assets.AssetCompiler.Import("Assets", out string error)) throw new Exception(error);
+		string workspace = Path.GetFullPath("../../..");
+		if (!Path.GetFileName(workspace).StartsWith("UAssetsRun-", StringComparison.Ordinal))
+			throw new Exception("Editor tests require an isolated workspace.");
+		string assets = Path.Combine(workspace, "Assembly", "Assets");
+		string Asset(string path) => Path.GetFullPath(path, assets);
+
+		if (sceneOnly)
+		{
+			Directory.CreateDirectory(assets);
+			editor.OnGameLoad();
+			try
+			{
+				if (ProjectAssets.AssetDirectoryPath != assets) throw new Exception("Expected an isolated project.");
+				Frame(default);
+				Click(24, 14);
+				Click(65, 94); // File > New Scene
+				Type("Level", true);
+				string level = Asset("Level.uassets");
+				if (EditorApplication.ActiveScenePath != level || Application.GameObjectCount != 0 ||
+					!Directory.GetFiles(assets).SequenceEqual([level]))
+					throw new Exception("New Scene did not create a single Level.uassets package.");
+
+				// Reopen from disk through Project in a new editor session.
+				editor.OnGameUnload();
+				editor.OnGameLoad();
+				Frame(default);
+				if (Application.GameObjectCount == 0 || EditorApplication.ProjectAssetsSnapshot.Single().FilePath != level)
+					throw new Exception("Expected the startup scene and a single scene in Project.");
+				Click(350, 762);
+				Click(350, 762);
+				Click(890, 518); // Confirm Open
+				if (EditorApplication.ActiveScenePath != level || Application.GameObjectCount != 0)
+					throw new Exception("Editor did not load the created scene.");
+				Debug.Log("Editor scene creation and loading passed.");
+			}
+			finally { editor.OnGameUnload(); }
+			return;
+		}
+
+		// Resolve both build configurations before Assets even exists. A packaged
+		// copy in the same workspace must keep using its own sibling directory.
+		string config = Path.GetFullPath("Project/Config.yaml");
+		foreach (string run in new[] { "Engine/Binaries/Debug", "Engine/Binaries/Release", "Package" })
+		{
+			string root = Path.GetFullPath(run, workspace);
+			string copy = Path.Combine(root, "Project", "Config.yaml");
+			Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+			if (!string.Equals(config, copy, StringComparison.OrdinalIgnoreCase)) File.Copy(config, copy);
+			string expected = run == "Package" ? Path.Combine(root, "Assets") : assets;
+			if (!ProjectFile.TryLoad(copy, out var project, out _) || project.Clone().GetAssetDirectoryPath() != expected)
+				throw new Exception($"Incorrect asset directory for {run}.");
+			project.AssetDirectory = Path.Combine(workspace, "Override");
+			if (project.GetAssetDirectoryPath() != project.AssetDirectory)
+				throw new Exception("An absolute asset directory was overridden.");
+		}
+
+		Directory.CreateDirectory(Asset("Nested/Inner"));
+		File.WriteAllText(Asset("Nested/Inner/deep.txt"), "Nested file");
+		File.WriteAllText(Asset("Nested/item.txt"), "Project file");
+		// Leave both source files unimported. Startup must create their References.
 		editor.OnGameLoad();
 		try
 		{
+			if (ProjectAssets.AssetDirectoryPath != assets || SceneSerializer.AssetDirectory != assets ||
+				EditorApplication.ProjectAssetCount != 2 || !File.Exists(Asset("Nested/Inner/deep.txt.uassets")) ||
+				File.Exists("Assets/staged.txt.uassets"))
+				throw new Exception("Startup did not scan the source project's Assets exclusively.");
 			string path = Project.Current.GetDefaultScenePath();
-			if (File.Exists(path) || !Path.GetFullPath(path).StartsWith(Path.GetFullPath("Assets") + Path.DirectorySeparatorChar))
+			if (File.Exists(path) || !Path.GetFullPath(path).StartsWith(assets + Path.DirectorySeparatorChar))
 				throw new Exception("Expected a fresh fixture scene.");
 			Frame(default);
 			int expanded = EditorApplication.ProjectItemCount;
@@ -196,6 +258,101 @@ internal static class EditorSceneRun
 			editor.OnGameUnload();
 			editor.OnGameLoad();
 			if (Application.GameObjectCount != 0) throw new Exception("Editor repopulated a saved empty scene.");
+			void WaitForScan(Func<bool> ready)
+			{
+				long deadline = Environment.TickCount64 + 4000;
+				do
+				{
+					Thread.Sleep(40);
+					Frame(default);
+					if (ready()) return;
+				} while (Environment.TickCount64 < deadline);
+				throw new Exception("Assets change did not reach the editor.");
+			}
+
+			Frame(default);
+			int initial = EditorApplication.ProjectAssetCount;
+			string raw = Asset("Nested/Inner/raw.custom");
+			File.WriteAllBytes(raw, [255, 0, 128]);
+			File.WriteAllText(raw + ".tmp", "ignored");
+			File.WriteAllText(raw + ".meta", "ignored");
+			WaitForScan(() => EditorApplication.ProjectAssetCount == initial + 1);
+			var reference = UAssets.Load(raw + ".uassets").ReadReference();
+			File.WriteAllBytes(raw, [0, 1, 2, 3]);
+			WaitForScan(() => EditorApplication.ProjectAssetsSnapshot.Any(entry => entry.FilePath == raw && entry.NeedsImport));
+			if (UAssets.Load(raw + ".uassets").AssetId != reference.AssetId)
+				throw new Exception("Editing a source changed its identity.");
+			File.WriteAllBytes(raw + ".uassets", [12, 34]);
+			WaitForScan(() => EditorApplication.ProjectAssetsSnapshot.Any(entry => entry.MetadataProblem.Length > 0));
+			if (new FileInfo(raw + ".uassets").Length != 2) throw new Exception("Scan replaced a corrupt package.");
+			File.Delete(raw + ".uassets");
+			WaitForScan(() => File.Exists(raw + ".uassets"));
+			reference = UAssets.Load(raw + ".uassets").ReadReference();
+			if (reference.AssetType != "custom" || File.Exists(raw + ".tmp.uassets")) throw new Exception("Incorrect Reference scan.");
+			string moved = raw + ".moved";
+			File.Move(raw, moved);
+			WaitForScan(() => File.Exists(moved + ".uassets"));
+			if (UAssets.Load(moved + ".uassets").AssetId != reference.AssetId)
+				throw new Exception("Source rename lost identity.");
+			File.Delete(moved);
+			WaitForScan(() => EditorApplication.ProjectAssetCount == initial);
+
+			string model = Asset("Nested/triangle.obj");
+			File.Copy("Fixtures/triangle.obj", model);
+			WaitForScan(() => File.Exists(model + ".uassets"));
+			var modelId = UAssets.Load(model + ".uassets").ReadReference().AssetId;
+			Click(350, 682); // Project > Refresh
+			WaitForScan(() => EditorApplication.ProjectAssetsSnapshot.Any(entry =>
+				entry.FilePath == model && entry.PackageType == ResourceType.Mesh));
+			if (UAssets.Load(model + ".uassets").AssetId != modelId)
+				throw new Exception("Import lost reference identity.");
+			byte[] originalScene = File.ReadAllBytes(path);
+			Click(24, 14);
+			Click(65, 94); // File > New Scene
+			Type("Level", true);
+			string level = Asset("Level.uassets");
+			if (EditorApplication.ActiveScenePath != level || !File.Exists(level) || Application.GameObjectCount != 0)
+				throw new Exception("New Scene did not select a new file.");
+			var levelId = UAssets.Load(level).AssetId;
+			var newOwner = GameObject.Create("Saved in Level")!;
+			MeshFilter.Create(newOwner)!.Mesh = SceneSerializer.LoadMeshAsset("Nested/triangle.obj.uassets");
+			Click(34, 49);
+			if (UAssets.Load(level).AssetId != levelId || !File.ReadAllBytes(path).SequenceEqual(originalScene))
+				throw new Exception("Saving a new scene changed the default or replaced its ID.");
+			File.Move(model, Asset("Nested/moved.obj"));
+			WaitForScan(() => File.Exists(Asset("Nested/moved.obj.uassets")));
+			SceneSerializer.DestroyAllGameObjects();
+			EditorApplication.ReloadScene();
+			var restored = SceneSerializer.CaptureScene().Objects.Single();
+			if (restored.Name != "Saved in Level" || !restored.Components.Exists(c =>
+				c.MeshAssetGuid == modelId && c.MeshAsset == "Nested/moved.obj.uassets"))
+				throw new Exception("Scene mesh reference failed after rename.");
+			Click(24, 14);
+			Click(65, 148); // File > Save Scene As
+			Type("Second", true);
+			if (EditorApplication.ActiveScenePath != Asset("Second.uassets"))
+				throw new Exception("Save Scene As did not change the active scene.");
+			Click(24, 14);
+			Click(65, 94);
+			Type("Level", true);
+			if (Application.GameObjectCount != 1 || UAssets.Load(level).AssetId != levelId)
+				throw new Exception("Creating a duplicate scene was destructive.");
+			Click(760, 518); // Cancel
+			SceneSerializer.DestroyAllGameObjects();
+			WaitForScan(() => EditorApplication.ProjectAssetCount == initial + 3);
+			Click(350, 811); // Level after Nested and Scenes
+			Click(350, 811);
+			Click(890, 518); // Open
+			if (EditorApplication.ActiveScenePath != level || Application.GameObjectCount != 1)
+				throw new Exception("Opening a scene from Project failed.");
+			File.Move(level, Asset("Renamed.uassets"));
+			WaitForScan(() => EditorApplication.ActiveScenePath == Asset("Renamed.uassets"));
+			if (!EditorApplication.SaveScene() || File.Exists(level)) throw new Exception("Saving recreated a moved scene.");
+			string renamed = EditorApplication.ActiveScenePath;
+			File.Delete(renamed);
+			WaitForScan(() => EditorApplication.ProjectAssetCount == initial + 2);
+			if (EditorApplication.SaveScene() || File.Exists(renamed)) throw new Exception("Saving recreated a deleted scene.");
+			SceneSerializer.DestroyAllGameObjects();
 			Debug.Log("Editor scene controls passed.");
 		}
 		finally { editor.OnGameUnload(); }

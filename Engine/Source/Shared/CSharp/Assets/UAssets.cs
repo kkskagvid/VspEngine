@@ -8,7 +8,7 @@ using System.Text.Json;
 
 namespace VspEngine.Assets;
 
-public enum ResourceType : uint { Mesh = 1, Texture, Audio, Video, Scene, Text }
+public enum ResourceType : uint { Mesh = 1, Texture, Audio, Video, Scene, Text, Reference = 7 }
 public enum DependencyType : uint { Required = 1, Optional }
 public readonly record struct AssetDependency(Guid AssetId, DependencyType Type, int LoadOrder);
 
@@ -16,6 +16,7 @@ public readonly record struct AssetDependency(Guid AssetId, DependencyType Type,
 public sealed record UAsset(Guid AssetId, ResourceType Type, string Metadata, JsonElement Descriptor,
 	ReadOnlyMemory<byte> Data, AssetDependency[] Dependencies)
 {
+	internal static object ReferenceDescriptor(string assetType) => new { format = "Reference", assetType };
 	internal static object SceneDescriptor => new { format = "Scene", encoding = "UTF-8" };
 
 	internal static object TextDescriptor(string text, IReadOnlyDictionary<string, string> settings) => new
@@ -83,6 +84,7 @@ public static class UAssets
 			var asset = assets[i];
 			Require(asset.AssetId != Guid.Empty && ids.Add(asset.AssetId) && Enum.IsDefined(asset.Type));
 			byte[] metadata = Utf8.GetBytes(asset.Metadata);
+			Require(asset.Type != ResourceType.Reference || asset.Data.IsEmpty);
 			Require(metadata.Length > 0 && asset.Descriptor.ValueKind == JsonValueKind.Object);
 			stream.Position = cursor;
 			writer.Write(metadata);
@@ -135,16 +137,32 @@ public static class UAssets
 
 	public static void Save(string path, params UAsset[] assets) => WriteAtomic(path, Encode(assets));
 
-	internal static void WriteAtomic(string path, byte[] bytes)
+	internal static void WriteAtomic(string path, byte[] bytes, bool overwrite = true)
 	{
 		Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
 		string temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
 		try
 		{
 			File.WriteAllBytes(temp, bytes);
-			File.Move(temp, path, true);
+			File.Move(temp, path, overwrite);
 		}
 		finally { File.Delete(temp); }
+	}
+
+	// Directory scans can skip orphaned sidecars without decoding large payloads.
+	// This is only a candidate check. Load still validates the complete package.
+	internal static bool IsScenePackage(string path)
+	{
+		try
+		{
+			using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+			Span<byte> header = stackalloc byte[HeaderSize + 20];
+			return stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length &&
+				header[..8].SequenceEqual(Magic) && BinaryPrimitives.ReadUInt32LittleEndian(header[8..]) == Version &&
+				BinaryPrimitives.ReadInt32LittleEndian(header[24..]) == 1 &&
+				BinaryPrimitives.ReadUInt32LittleEndian(header[(HeaderSize + 16)..]) == (uint)ResourceType.Scene;
+		}
+		catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
 	}
 
 	public static UAsset Load(string path, Guid? id = null)
@@ -188,6 +206,7 @@ public static class UAssets
 			int index = reader.ReadInt32(), n = reader.ReadInt32();
 			if (i == 0) firstPayload = payload = start;
 			Require(id != Guid.Empty && ids.Add(id) && Enum.IsDefined(type)
+				&& (type != ResourceType.Reference || length == descriptorSize)
 				&& start == payload && start >= metadata && start % Alignment == 0
 				&& descriptorSize > 0 && length >= descriptorSize && length <= dependencies - start
 				&& metaStart == metadata && metaSize > 0 && metaSize <= firstPayload - metadata

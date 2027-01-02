@@ -5,11 +5,7 @@ namespace VspEngine
 	/// (GameAssembly.dll) and, right after loading it, calls <see cref="OnGameLoad"/>
 	/// on the single type that implements this interface.
 	///
-	/// This is where a game takes over: it installs the render pipeline it wants
-	/// (<see cref="Rendering.RenderPipelineManager.ActivePipeline"/>) and loads
-	/// the shaders that pipeline draws with (<see cref="Shader.Load"/>). The
-	/// engine installs no pipeline and loads no shader of its own, so nothing is
-	/// rendered - and no shader asset is read from disk - until a game says so.
+	/// The project graphics asset chooses the pipeline script before the first frame.
 	/// </summary>
 	public interface IGameModule
 	{

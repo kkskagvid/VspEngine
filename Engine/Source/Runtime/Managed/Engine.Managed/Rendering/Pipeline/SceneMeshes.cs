@@ -13,7 +13,7 @@ internal sealed class SceneMeshes : IDisposable
 
 	/// <summary>The colour a mesh is drawn in when nothing says what it is made of (render.managed.yaml).</summary>
 	private static readonly Vector4 DefaultMeshColor = EngineConfiguration.GetVector4(
-		EngineConfiguration.ManagedRenderFileName, "builtinPipeline.defaultMeshColor");
+		EngineConfiguration.ManagedRenderFileName, "rendering.defaultMeshColor");
 
 	private readonly Dictionary<uint, MeshGpuBuffers> buffersByMesh = new();
 	private readonly List<uint> releasedMeshes = new();
@@ -70,7 +70,7 @@ internal sealed class SceneMeshes : IDisposable
 			var buffers = GetOrCreateMeshBuffers(mesh);
 			if (buffers == null) continue;
 			var material = item.Material;
-			var selected = pass is { PassName: not "Outline" } && material?.Shader is { } shader
+			var selected = pass is { UseMaterialShader: true } && material?.Shader is { } shader
 				? SelectPipeline(pipeline, pass, material, shader) : pipeline;
 			if (bound != selected)
 			{
@@ -80,7 +80,8 @@ internal sealed class SceneMeshes : IDisposable
 			var data = new DrawData { World = item.WorldMatrix };
 			if (pass != null)
 			{
-				Vector4 color = material?.GetVector("_BaseColor", DefaultMeshColor) ?? DefaultMeshColor;
+				Vector4 color = material?.GetVector("_BaseColor", material.GetVector("_Color", DefaultMeshColor))
+					?? DefaultMeshColor;
 				data.Color = color * new Vector4(pass.Red, pass.Green, pass.Blue, pass.Alpha);
 				if (material != null)
 				{

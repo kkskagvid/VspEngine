@@ -866,18 +866,22 @@ namespace VspEngine
 		// Editor discovery must not run the game's module or auto-create its scripts.
 		private static readonly Dictionary<string, Type> projectScripts = new(StringComparer.Ordinal);
 
+		internal static IEnumerable<Type> ProjectTypes<T>(string assemblyPath)
+		{
+			if (!System.IO.File.Exists(assemblyPath)) yield break;
+			var context = AssemblyLoadContext.GetLoadContext(typeof(NativeBridge).Assembly)!;
+			var assembly = context.LoadFromAssemblyPath(System.IO.Path.GetFullPath(assemblyPath));
+			foreach (var type in GetLoadableTypes(assembly))
+				if (!type.IsAbstract && !type.ContainsGenericParameters && typeof(T).IsAssignableFrom(type)
+					&& type.GetConstructor(Type.EmptyTypes) != null && type.FullName != null)
+					yield return type;
+		}
+
 		public static string[] DiscoverProjectScripts(string assemblyPath)
 		{
 			projectScripts.Clear();
-			if (System.IO.File.Exists(assemblyPath))
-			{
-				var context = AssemblyLoadContext.GetLoadContext(typeof(NativeBridge).Assembly)!;
-				var assembly = context.LoadFromAssemblyPath(System.IO.Path.GetFullPath(assemblyPath));
-				foreach (var type in GetLoadableTypes(assembly))
-					if (!type.IsAbstract && !type.ContainsGenericParameters && typeof(ScriptBehaviour).IsAssignableFrom(type)
-						&& type.GetConstructor(Type.EmptyTypes) != null && type.FullName != null)
-						projectScripts[type.FullName] = type;
-			}
+			foreach (var type in ProjectTypes<ScriptBehaviour>(assemblyPath))
+				projectScripts[type.FullName!] = type;
 			return projectScripts.Keys.Order(StringComparer.Ordinal).ToArray();
 		}
 

@@ -17,9 +17,10 @@ Use `--dry-run` to decode and compare without writing. The importer appends `.ua
 | Audio | WAV, MP3, Ogg, FLAC | Signed 16-bit little-endian interleaved PCM with source sample rate and channel layout |
 | Text | TXT, YAML, JSON, script and shader sources | UTF-8 without BOM. Original line endings and inline markup remain in the text. |
 | Scene | .sceneasset, .assets of kind Scene | UTF-8 scene document with parent record indices, transforms and components |
+| Reference | Files awaiting import and sources without a decoder | GUID, source type, importer settings and dependencies. No source bytes. |
 | Mesh | OBJ, FBX, glTF, GLB, DAE, Blend | Triangle lists with world transforms baked into the vertices, followed by unsigned 32-bit indices |
 
-Unknown extensions are skipped. Use verbose output to see them. The importer and loader buffer complete files in memory. Decoded videos must fit in a managed byte array, including the descriptor and tables.
+Files without a decoder receive a Reference package. Hidden and temporary files, existing packages and legacy .meta files are excluded from directory imports. The importer and loader buffer complete files in memory. Decoded videos must fit in a managed byte array, including the descriptor and tables.
 
 ## Runtime
 
@@ -44,9 +45,17 @@ BuildTool writes the imported packages. Read them with `UAssets.ReadAll(path)` o
 
 ## Editor
 
-Use **GameObject** to add an object and **Edit → Delete Selection** to remove it. In the Inspector, choose a built-in or imported mesh under **Mesh Filter** and a compiled forward shader under **Mesh Renderer**. **Attach Script** lists concrete script types from the configured game assembly. Use **Project → Refresh** after adding imported mesh files. Attached scripts run during play.
+Use **GameObject** to add an object and **Edit → Delete Selection** to remove it. In the Inspector, choose a built-in or imported mesh under **Mesh Filter** and a compiled forward shader under **Mesh Renderer**. **Attach Script** lists concrete script types from the configured game assembly. Attached scripts run during play.
 
-**Ctrl+S** invokes BuildTool to write the configured scene and its package. A default scene path ending in `.uassets` writes the package directly. **File → Reload Scene** restores objects, materials and scripts. Script references store the full type name and enabled state.
+The Editor scans `Assembly/Assets` at startup and watches it recursively. When launched from `Engine/Binaries/<configuration>`, it resolves `paths.sourceDirectory` from the workspace root and `paths.assetDirectory` from that source project. Scene saves, mesh lookups and manual imports use the same directory. An absolute asset path takes precedence. A standalone run without the source project uses its local Assets directory.
+
+The Editor updates Project and Inspector after changes. It creates a lightweight `.uassets` sidecar only for a source without one. A Reference descriptor contains `format` set to `Reference` and `assetType` set to the logical type in the YAML metadata. The source is the adjacent file with the final `.uassets` suffix removed. A successful import of a supported file replaces the Reference with a decoded package under the same GUID. **Project → Refresh** runs the full importer. Selecting a new or modified mesh in the Inspector imports that mesh on demand.
+
+Use `UAssets.Load(path).ReadReference()` to read a Reference. Use `AssetDatabase.Resolve(EditorApplication.ProjectAssetsSnapshot, id)` in the editor to find a source by GUID. A missing or ambiguous ID returns null. Imported meshes in scenes store their GUID and a relative path hint. Existing path-only scenes remain readable.
+
+Keep the sidecar with its source when moving files while the editor is closed or when copying between projects. The editor follows rename events within the watched directory when the destination has no sidecar. It leaves orphaned packages on disk after external deletion. Git ignores generated sidecars such as `mesh.obj.uassets`. Keep them separately to share GUIDs across checkouts. Standalone scenes such as `Level.uassets` can be committed directly.
+
+Use **File → New Scene** or **Save Scene As** to choose a name in the selected Project folder. Entering `Level` creates a single `Level.uassets` file containing the scene document, GUID and metadata. Double-click it in Project and confirm to open it. **Ctrl+S** updates the active package and preserves its GUID. Existing `.assets` and `.sceneasset` files still open and save with their sidecars. The project default stays unchanged. **File → Reload Scene** restores objects, materials and scripts. Script references store the full type name and enabled state.
 
 ## Binary layout
 
@@ -60,11 +69,11 @@ All numbers are little-endian. All file offsets are absolute. GUIDs use the 16 b
 | Payloads | Each starts on a 16-byte boundary. UTF-8 JSON descriptor followed by the logical data. Length excludes alignment padding. |
 | Dependencies, 24 bytes each | Table starts on a 16-byte boundary. Each entry holds a GUID, type (1 required, 2 optional) and nonnegative signed load order. |
 
-Unmarked integer fields use u32. Resource type IDs 1–6 are Mesh, Texture, Audio, Video, Scene and Text respectively. Mesh vertices contain 16 float32 values in 64 bytes. Byte offsets are 0 for position, 12 for normal, 24 for tangent including handedness, 40 for UV0 and 48 for RGBA color. The index offset is relative to the vertex data.
+Unmarked integer fields use u32. Resource type IDs 1–7 are Mesh, Texture, Audio, Video, Scene, Text and Reference respectively. A Reference payload contains only the descriptor. Mesh vertices contain 16 float32 values in 64 bytes. Byte offsets are 0 for position, 12 for normal, 24 for tangent including handedness, 40 for UV0 and 48 for RGBA color. The index offset is relative to the vertex data.
 
 ## Verification
 
-After a Debug build through BuildTool, run the following commands from the project root.
+After a Debug build through BuildTool, use `pwsh -File Engine/Source/Tests/EditorRegression/RunUAssets.ps1 -EditorSceneOnly` to check only scene creation and loading through the Editor. The full suite can be run from the project root.
 
 ```powershell
 ./Engine/Binaries/Debug/EditorRegression.exe

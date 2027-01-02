@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// SkyboxCommon.hlsl - what Engine/Shaders/Runtime/Skybox.vsf declares.
+// SkyboxCommon.hlsl - what Assembly/Library/ShaderLibrary/Runtime/Skybox.vsf declares.
 //
 // The sky needs NO geometry. A box, a sphere or a cube map would all be ways of
 // answering one question - "which direction does this pixel look along?" - so

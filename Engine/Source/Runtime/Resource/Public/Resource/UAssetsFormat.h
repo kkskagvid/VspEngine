@@ -9,7 +9,7 @@ namespace Vsp
 	inline constexpr uint32_t UAssetsVersion = 2;
 	using AssetId = std::array<uint8_t, 16>;
 
-	enum class UAssetsFileType : uint32_t { Unknown = 0, Mesh, Texture, Audio, Video, Scene, Text };
+	enum class UAssetsFileType : uint32_t { Unknown = 0, Mesh, Texture, Audio, Video, Scene, Text, Reference = 7 };
 
 #pragma pack(push, 1)
 	struct UAssetsHeader

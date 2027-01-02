@@ -69,6 +69,8 @@ namespace VspEditor
 		private static HierarchyWindow? hierarchyWindow;
 		private static InspectorWindow? inspectorWindow;
 		private static ProjectWindow? projectWindow;
+		private static AssetWatcher? assetWatcher;
+		internal static bool IsAssetRefreshPending => assetWatcher?.Pending == true;
 
 		private static readonly List<Menu> menus = new List<Menu>();
 
@@ -141,6 +143,7 @@ namespace VspEditor
 
 		/// <summary>Assets the asset browser found.</summary>
 		public static int ProjectAssetCount => projectWindow?.AssetCount ?? 0;
+		public static IReadOnlyList<AssetEntry> ProjectAssetsSnapshot => projectWindow?.Assets ?? Array.Empty<AssetEntry>();
 
 		/// <summary>Rows the menu bar drew last frame (its titles, and an open drop-down).</summary>
 		public static int MenuRowCount => lastMenuRowCount;
@@ -185,13 +188,18 @@ namespace VspEditor
 
 
 			bool didLoadProject = LoadDefaultProject();
+			SetActiveScene(Project.Current.GetDefaultScenePath());
 			PlayMode.Reset();
 			savedEditorScale = Time.TimeScale;
 			Time.TimeScale = 0;
 			NativeBridge.SetAttachedScriptsRunning(false);
 			SceneSerializer.AssetDirectory = Project.Current.GetAssetDirectoryPath();
-			inspectorWindow.RefreshResources();
-			PipelineFiles.DirectoryPath = Path.Combine(Project.Current.GetAssetDirectoryPath(), "Rendering");
+			assetWatcher = new AssetWatcher(SceneSerializer.AssetDirectory);
+			assetWatcher.Tick();
+			PipelineFiles.OpenProject(Project.Current.SourceRootDirectory.Length > 0
+				? Project.Current.SourceRootDirectory : VspEngine.Application.ExecutableDirectory,
+				SceneSerializer.AssetDirectory, VspEngine.Application.GetExecutableFilePath(Project.Current.GameAssemblyFileName));
+			projectWindow.RefreshIfNeeded();
 			BuildChrome();
 
 			// Open the scene the project names. The live scene is only replaced when it
@@ -241,6 +249,10 @@ namespace VspEditor
 			if (PlayMode.IsActive) StopPlay();
 			Time.TimeScale = savedEditorScale;
 			ShaderBuild.Shutdown();
+			assetWatcher?.Dispose();
+			assetWatcher = null;
+			sceneDialog = null;
+			activeSceneProject = null;
 			NativeBridge.SetAttachedScriptsRunning(true);
 			ShutdownWorkspace();
 			hierarchyWindow = null;
@@ -284,6 +296,9 @@ namespace VspEditor
 			Menu fileMenu = new Menu("File");
 			fileMenu.Items.Add(new MenuItem("Save Scene   Ctrl+S", () => SaveScene()));
 			fileMenu.Items.Add(new MenuItem("Reload Scene", ReloadScene));
+			fileMenu.Items.Add(new MenuItem("New Scene...", () => ShowSceneDialog(SceneAction.New)));
+			fileMenu.Items.Add(new MenuItem("Open Selected Scene...", () => ShowSceneDialog(SceneAction.Open)));
+			fileMenu.Items.Add(new MenuItem("Save Scene As...", () => ShowSceneDialog(SceneAction.SaveAs)));
 			fileMenu.Items.Add(new MenuItem("Exit", RequestExit));
 			menus.Add(fileMenu);
 
@@ -301,23 +316,22 @@ namespace VspEditor
 			playMenu.Items.Add(new MenuItem("Step", StepPlay));
 			menus.Add(playMenu);
 
+			menus.Add(RenderingMenu());
+		}
+
+		private static Menu RenderingMenu()
+		{
 			Menu rendering = new Menu("Rendering");
 			foreach (string asset in PipelineFiles.Available())
 			{
 				rendering.Items.Add(new MenuItem(asset, () =>
 				{
-					try
-					{
-						PipelineFiles.Select(asset);
-						(RenderPipelineManager.ActivePipeline as BuiltinRenderPipeline)?.RequestReload();
-					}
+					try { PipelineFiles.Select(asset); }
 					catch (Exception error) { Debug.LogWarning($"Cannot select '{asset}'. {error.Message}"); }
 				}));
 			}
-			rendering.Items.Add(new MenuItem("Reload pipeline", () =>
-				(RenderPipelineManager.ActivePipeline as BuiltinRenderPipeline)?.RequestReload()));
-			menus.Add(rendering);
-
+			rendering.Items.Add(new MenuItem("Reload pipeline", RenderPipelineManager.RequestReload));
+			return rendering;
 		}
 
 		/// <summary>Draws the menu bar and remembers how many rows it drew.</summary>
@@ -325,13 +339,13 @@ namespace VspEditor
 		{
 			// The View menu's ticks follow the windows: a menu that said a window was
 			// shown while it was closed would be lying about the editor's own state.
+			menus[0].Items[3].IsEnabled = projectWindow?.SelectedAsset?.AssetType == "Scene" && PlayMode.IsStopped;
 			menus[1].Items[0].IsChecked = hierarchyWindow?.IsVisible ?? false;
 			menus[1].Items[1].IsChecked = inspectorWindow?.IsVisible ?? false;
 			menus[1].Items[2].IsChecked = s_pBottomDock is { IsVisible: true, ActiveTabIndex: 0 };
 			menus[1].Items[3].IsChecked = s_pBottomDock is { IsVisible: true, ActiveTabIndex: 1 };
-			if (RenderPipelineManager.ActivePipeline is BuiltinRenderPipeline renderer)
-				foreach (var item in menus[3].Items)
-					item.IsChecked = item.Label == renderer.ActiveName;
+			foreach (var item in menus[3].Items)
+				item.IsChecked = item.Label == RenderPipelineManager.ActiveName;
 
 			UiRect barBounds = new UiRect(0.0f, 0.0f, width, EditorColors.MenuBarHeight);
 			ui.MenuBarControl(MenuIdBase, barBounds, menus, editorFont);
@@ -600,101 +614,6 @@ namespace VspEditor
 			}
 		}
 
-		/// <summary>
-		/// Reads the project's default scene. With <paramref name="replaceExistingScene"/>
-		/// the live scene is emptied and restored from the file; without it the file is
-		/// only read and reported, which is what an editor that opened on a scene the game
-		/// just built must do to avoid destroying it.
-		/// </summary>
-		public static bool LoadDefaultScene(bool replaceExistingScene, out string errorText)
-		{
-			errorText = string.Empty;
-			string scenePath = Project.Current.GetDefaultScenePath();
-			if (string.IsNullOrEmpty(scenePath))
-			{
-				errorText = "the project does not name a default scene";
-				Debug.LogError("Editor: " + errorText + ".");
-				return false;
-			}
-
-			if (!File.Exists(scenePath) && File.Exists(AssetMetaDataFile.GetSidecarPath(scenePath)))
-				scenePath = AssetMetaDataFile.GetSidecarPath(scenePath);
-			if (!SceneSerializer.TryLoadScene(scenePath, out SceneRecord record, out errorText))
-			{
-				return false;
-			}
-
-			Debug.Log("Editor: read the project's default scene '" + scenePath + "' (" + record.Objects.Count + " object(s)).");
-
-			if (replaceExistingScene)
-			{
-				if (!SceneSerializer.RestoreScene(record, true, out errorText))
-				{
-					return false;
-				}
-				selectedGameObjectHandle = 0;
-				hierarchyWindow?.ResetView();
-				currentScene = SceneSerializer.CaptureHierarchy();
-				Debug.Log("Editor: the live scene was replaced by the project's default scene.");
-			}
-			else
-			{
-				Debug.Log("Editor: the live scene was left as it is (it already holds objects).");
-			}
-			return true;
-		}
-
-		/// <summary>Writes the LIVE scene to the project's default scene asset.</summary>
-		public static bool SaveSceneToDefaultScene(out string errorText)
-		{
-			errorText = string.Empty;
-			string scenePath = Project.Current.GetDefaultScenePath();
-			if (string.IsNullOrEmpty(scenePath))
-			{
-				errorText = "the project does not name a default scene";
-				Debug.LogError("Editor: " + errorText + ".");
-				return false;
-			}
-
-			if (!SceneSerializer.SaveScene(scenePath, out errorText))
-			{
-				return false;
-			}
-
-			Debug.Log("Editor: the live scene was written to '" + scenePath + "'.");
-			return true;
-		}
-
-		/// <summary>THE SCENE IS SAVED, and the editor says what happened: a save that failed silently is a person's work lost.</summary>
-		public static bool SaveScene()
-		{
-			if (PlayMode.IsActive) { Notify("Stop playing before saving"); return false; }
-			if (!SaveSceneToDefaultScene(out string errorText))
-			{
-				Notify("Save failed. See Console for details");
-				Debug.LogError("Editor: the scene could not be saved: " + errorText);
-				return false;
-			}
-
-			projectWindow?.RequestRefresh();
-			Debug.Log("Editor: saved the scene to the project's default scene.");
-			Notify("Scene saved");
-			return true;
-		}
-
-		/// <summary>Reads the project's default scene back over the live one.</summary>
-		public static void ReloadScene()
-		{
-			if (PlayMode.IsActive) StopPlay();
-			if (!LoadDefaultScene(true, out string errorText))
-			{
-				Debug.LogWarning("Editor: the project's default scene could not be reloaded: " + errorText);
-				Notify("Reload failed. See Console");
-				return;
-			}
-			Notify("Scene reloaded");
-		}
-
 		// -----------------------------------------------------------------
 		// The scene, from the menu and the toolbar
 		// -----------------------------------------------------------------
@@ -715,7 +634,20 @@ namespace VspEditor
 			Debug.Log("Editor: deleted '" + deletedName + "'.");
 		}
 
-		internal static void RefreshInspectorResources() => inspectorWindow?.RefreshResources();
+		internal static void InspectAsset(AssetEntry? asset)
+		{
+			if (asset != null && (ProjectAssets.IsMaterial(asset) || ProjectAssets.IsPipeline(asset)))
+				selectedGameObjectHandle = 0;
+			else asset = null;
+			inspectorWindow?.Inspect(asset);
+		}
+
+		internal static void RefreshInspectorResources()
+		{
+			if (projectWindow == null) return;
+			inspectorWindow?.RefreshResources(projectWindow.Assets);
+			if (menus.Count > 0) menus[^1] = RenderingMenu();
+		}
 
 		private static void CreateEmptyObject() => CreateGameObject("GameObject");
 

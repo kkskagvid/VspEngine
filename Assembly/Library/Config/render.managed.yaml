@@ -4,22 +4,11 @@ rendering:
     - 0
     - 0
     - 1
-builtinPipeline:
-  sceneShader: "SceneView"
-  forwardLightMode: "Forward"
-  unlitLightMode: "Unlit"
   defaultMeshColor:
     - 0.72
     - 0.74
     - 0.78
     - 1
-skybox:
-  shader: "Skybox"
-  sunAngularSizeDegrees: 3.5
-  sunIntensity: 1
-  zenithFalloff: 0.65
-  groundFalloff: 0.5
-  sunGlowFalloff: 32
 postProcess:
   shader: "PostProcess"
   prefilterPass: "BloomPrefilter"

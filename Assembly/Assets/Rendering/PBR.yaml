@@ -1,15 +1,11 @@
-sky: true
+script: Assembly.Rendering.PBRRenderPipeline
+skybox: Library/Materials/DefaultSkybox.mat
+clearColor:
+  - 0.06
+  - 0.06
+  - 0.1
+  - 1
 shadowResolution: 2048
 shadowDistance: 32
 bloomIntensity: 0.24
 bloomThreshold: 0.85
-passes:
-  - name: CookTorrance
-    shader: Surface3D
-    pass: PBR
-    roughness: 0.36
-    metallic: 0.48
-    ambient: 0.48
-    red: 0.72
-    green: 0.91
-    blue: 1.16

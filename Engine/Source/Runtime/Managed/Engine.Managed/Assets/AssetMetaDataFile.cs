@@ -17,8 +17,10 @@ namespace VspEngine.Assets
 		/// <summary>Top-level member that holds the importer and its settings.</summary>
 		public const string ImporterMember = "Importer";
 
+		/// <summary>Standalone packages carry their own metadata.</summary>
 		public static string GetSidecarPath(string assetFilePath) =>
-			string.IsNullOrEmpty(assetFilePath) ? string.Empty : assetFilePath + FileExtension;
+			string.IsNullOrEmpty(assetFilePath) ? string.Empty :
+			assetFilePath.EndsWith(FileExtension, StringComparison.OrdinalIgnoreCase) ? assetFilePath : assetFilePath + FileExtension;
 
 		public static bool TryFindSidecar(string assetFilePath, out string metadataFilePath)
 		{
@@ -26,8 +28,24 @@ namespace VspEngine.Assets
 			return metadataFilePath.Length > 0 && File.Exists(metadataFilePath);
 		}
 
-		public static bool TryLoad(string filePath, out AssetMetaData meta, out string errorText)
+		/// <summary>Assign an identity without decoding the source or replacing a concurrent import.</summary>
+		internal static void CreateReference(string source, string type)
 		{
+			var meta = AssetMetaData.CreateDefault(type);
+			meta.ImporterType = "EditorReference";
+			var reference = UAsset.Create(Guid.Parse(meta.AssetGuid), ResourceType.Reference, ToYaml(meta),
+				UAsset.ReferenceDescriptor(type), [], meta.References);
+			string path = GetSidecarPath(source);
+			try { UAssets.WriteAtomic(path, UAssets.Encode(reference), overwrite: false); }
+			catch (IOException) when (File.Exists(path)) { } // Another writer won. Read its ID.
+		}
+
+		public static bool TryLoad(string filePath, out AssetMetaData meta, out string errorText) =>
+			TryLoad(filePath, out meta, out _, out errorText);
+
+		internal static bool TryLoad(string filePath, out AssetMetaData meta, out ResourceType type, out string errorText)
+		{
+			type = default;
 			meta = new AssetMetaData();
 			errorText = string.Empty;
 
@@ -49,6 +67,9 @@ namespace VspEngine.Assets
 				var asset = UAssets.Load(filePath);
 				if (!TryParse(asset.Metadata, filePath, out meta, out errorText)) return false;
 				if (Guid.Parse(meta.AssetGuid) != asset.AssetId) throw new InvalidDataException("Asset ID mismatch.");
+				if (asset.Type == ResourceType.Reference && asset.ReadReference().AssetType != meta.AssetType)
+					throw new InvalidDataException("Reference type mismatch.");
+				type = asset.Type;
 				return true;
 			}
 			catch (Exception exception)

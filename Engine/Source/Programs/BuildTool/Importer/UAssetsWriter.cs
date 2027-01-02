@@ -8,8 +8,25 @@ internal static class UAssetsWriter
 	public static UAsset Import(MetaDocument document, string source)
 	{
 		Guid id = Guid.Parse(document.AssetGuid);
-		var settings = document.ImportSettings.ToDictionary(x => x.Key, x => x.Value);
 		var profile = ImporterCatalog.ForFile(source);
+		if (profile.ImporterType == "DefaultImporter")
+		{
+			if (!File.Exists(source)) throw new FileNotFoundException("Missing reference source.", source);
+			return UAsset.Create(id, ResourceType.Reference, MetaWriter.ToYaml(document),
+				UAsset.ReferenceDescriptor(document.AssetType), [], document.References);
+		}
+
+		// A scan can assign an identity before the first full import.
+		if (document.ImporterType is "EditorReference" or "DefaultImporter")
+		{
+			document.ImporterType = profile.ImporterType;
+			document.ImporterSerializedVersion = profile.SerializedVersion;
+			if (!Path.GetExtension(source).Equals(".assets", StringComparison.OrdinalIgnoreCase))
+				document.AssetType = profile.AssetType;
+			foreach (var setting in profile.Settings)
+				if (!document.ImportSettings.Exists(s => s.Key == setting.Key)) document.ImportSettings.Add(setting);
+		}
+		var settings = document.ImportSettings.ToDictionary(x => x.Key, x => x.Value);
 		(ResourceType type, object descriptor, byte[] data) = profile.AssetType switch
 		{
 			"Mesh" => MeshImporter.Decode(source, settings),

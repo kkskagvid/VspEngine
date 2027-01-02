@@ -146,6 +146,30 @@ namespace VspEngine
 		/// <summary>Render queue the shader belongs to.</summary>
 		public int RenderQueue => ShaderImpl.VspShaderAsset_GetRenderQueue(NativeHandle);
 
+		/// <summary>Mesh materials use the forward pass and the scene's vertex layout.</summary>
+		public bool SupportsMesh
+		{
+			get
+			{
+				if (RenderQueue != 2000) return false;
+				int pass = FindPassByLightMode(0, DefaultLightMode);
+				return pass >= 0 && GetPassStageReflection(0, pass, ShaderStage.Vertex).InputCount is 2 or 3;
+			}
+		}
+
+		/// <summary>The sky renderer supplies a full-screen triangle without vertex buffers.</summary>
+		public bool SupportsSkybox
+		{
+			get
+			{
+				if (RenderQueue != 1000 || GetPassCount(0) == 0) return false;
+				int pass = ResolvePassIndex(0, DefaultLightMode);
+				return GetPassStageReflection(0, pass, ShaderStage.Vertex).InputCount <= 1 &&
+					GetPassStageSpirvSize(0, pass, ShaderStage.Vertex) > 0 &&
+					GetPassStageSpirvSize(0, pass, ShaderStage.Fragment) > 0;
+			}
+		}
+
 		/// <summary>Number of variants the build kept for this shader.</summary>
 		public int VariantCount => ShaderImpl.VspShaderAsset_GetVariantCount(NativeHandle);
 

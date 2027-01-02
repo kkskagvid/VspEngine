@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Shared declarations of the demo's interface shader.
+// Shared declarations of the engine's interface shader.
 //
 // The UI is drawn the same way everything else is - a mesh through the same
 // camera, culled and depth-tested in the same pass - but its vertices are

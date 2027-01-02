@@ -9,4 +9,7 @@ internal sealed record BuildContext(
 	string ShaderSource,
 	string ShaderCompiler,
 	ProjectDescriptor? Project,
-	TextWriter Log);
+	TextWriter Log)
+{
+	public string Library => Path.Combine(Root!, "Assembly", "Library");
+}

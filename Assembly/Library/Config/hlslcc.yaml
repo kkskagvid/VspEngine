@@ -3,5 +3,5 @@ dxcIncludeRoots:
 compilerBinaryRelativePaths:
   - ../dxc/dxcompiler.dll
 builtinLibraryRelativePaths:
-  - Builtin
-builtinLibraryDirectoryName: Builtin
+  - ShaderLibrary
+builtinLibraryDirectoryName: ShaderLibrary

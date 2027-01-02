@@ -14,7 +14,7 @@ namespace VspEngine.Rendering
 	/// the bloom into the back buffer's pass.
 	///
 	/// Its three steps are three PASSES of the engine's post-processing shader
-	/// (Engine/Shaders/Runtime/PostProcess.vsf):
+	/// (Assembly/Library/ShaderLibrary/Runtime/PostProcess.vsf):
 	///
 	///   1. PREFILTER  keeps only what is brighter than the threshold, with a
 	///                 soft knee so the edge of the glow does not band;
@@ -66,7 +66,7 @@ namespace VspEngine.Rendering
 
 		/// <summary>
 		/// The per-draw block every bloom pass reads. Its layout is the one
-		/// Engine/Shaders/Runtime/PostProcessCommon.hlsl declares, member for member:
+		/// Assembly/Library/ShaderLibrary/Runtime/PostProcessCommon.hlsl declares, member for member:
 		/// 48 bytes, so it fits the block the engine binds with room to spare.
 		/// </summary>
 		[StructLayout(LayoutKind.Sequential)]

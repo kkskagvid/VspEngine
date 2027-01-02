@@ -47,7 +47,7 @@ public sealed class StagedRunDirAssertStepHandler : StepHandlerBase
         "Project",
         "Locales",
         "Ui",
-        "Builtin",
+        "ShaderLibrary",
     };
 
     public override Task<StepOutcome> ExecuteAsync(StepInvocation invocation, CancellationToken cancellationToken)

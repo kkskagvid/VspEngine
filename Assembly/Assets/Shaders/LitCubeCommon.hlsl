@@ -123,7 +123,7 @@ CONSTANT_BUFFER_END
 // RECEIVING THE FRAME'S SHADOW. <Vsp/Shadow.hlsl> declares the engine's VspShadow
 // block - the light's view-projection, the bindless slot of the shadow map and the
 // biases - and the comparison the lit path reads. Its layout is the engine's
-// contract and is written down in Engine/Shaders/Runtime/SHADOW_LAYOUT.md; the
+// contract and is written down in Assembly/Library/ShaderLibrary/Runtime/SHADOW_LAYOUT.md; the
 // forward pass below only has to call GetShadowAttenuation, behind the
 // _SHADOWS_ENABLED keyword, so a build with no shadow map pays nothing for it.
 #include <Vsp/Shadow.hlsl>

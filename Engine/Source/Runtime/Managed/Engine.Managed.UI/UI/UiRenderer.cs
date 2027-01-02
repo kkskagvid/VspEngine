@@ -9,7 +9,7 @@ namespace VspEngine.UI
 {
 	/// <summary>
 	/// The per-draw constant block the UI shader declares. The layout must stay
-	/// identical to the VspUi block in Assembly/Assets/Shaders/UiQuadCommon.hlsl - the
+	/// identical to the VspUi block in Assembly/Library/ShaderLibrary/Runtime/UiQuadCommon.hlsl - the
 	/// reflection HLSLCC produced for that block is what the renderer checks
 	/// itself against.
 	/// </summary>

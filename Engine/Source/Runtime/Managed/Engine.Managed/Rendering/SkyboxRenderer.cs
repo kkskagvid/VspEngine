@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.IO;
+using VspEngine.Assets;
 
 namespace VspEngine.Rendering
 {
@@ -10,7 +12,7 @@ namespace VspEngine.Rendering
 	/// gradient colours, the sun and the falloffs that shape them.
 	///
 	/// The layout must stay identical to the VspSky block in
-	/// Engine/Shaders/Runtime/SkyboxCommon.hlsl - the reflection HLSLCC produced
+	/// Assembly/Library/ShaderLibrary/Runtime/SkyboxCommon.hlsl - the reflection HLSLCC produced
 	/// for that block is what the engine checks the block it fills against.
 	///
 	/// A sky needs no per-draw state of its own (it is one fullscreen triangle), so
@@ -29,26 +31,10 @@ namespace VspEngine.Rendering
 	}
 
 	/// <summary>
-	/// The engine's sky: it loads the sky shader, builds its pipeline and paints the
-	/// sky into every frame, in front of nothing and behind everything.
-	///
-	/// The sky is ONE fullscreen triangle, so the renderer owns no mesh, no vertex
-	/// buffer and no per-object state - only the shader, one pipeline and the
-	/// material the sky is drawn with. The material is the whole configuration
-	/// (<see cref="RenderSettings.Skybox"/>); the engine's default one is created
-	/// here, from the shader it ships, and is used until a game replaces it.
-	///
-	/// A game that supplies its own sky shader has to declare the same constant
-	/// block and the same property names (<see cref="PropertyNames"/>): the engine
-	/// reads the material by name and fills that block, which is the contract between
-	/// the engine's frame and whatever draws its sky.
+	/// Draws a full-screen triangle using the sky material selected by the pipeline or game.
 	/// </summary>
 	internal static class SkyboxRenderer
 	{
-		/// <summary>Name of the sky shader the engine ships and loads by default (render.managed.yaml).</summary>
-		public static string DefaultShaderName =>
-			EngineConfiguration.GetString(EngineConfiguration.ManagedRenderFileName, "skybox.shader");
-
 		/// <summary>
 		/// The properties the engine reads off a sky material, in the order the
 		/// shader's own Properties block declares them. They are the contract a
@@ -74,24 +60,6 @@ namespace VspEngine.Rendering
 		/// <summary>Degrees of arc one radian is worth; the angular size is authored in degrees.</summary>
 		private const float DegreesToRadians = 0.01745329251994329577f;
 
-		// The default sky takes its initial values from the project. Explicit
-		// material edits remain authoritative after creation.
-		private static readonly float DefaultSunAngularSizeDegrees = EngineConfiguration.GetFloat(
-			EngineConfiguration.ManagedRenderFileName, "skybox.sunAngularSizeDegrees");
-		private static readonly float DefaultSunIntensity = EngineConfiguration.GetFloat(
-			EngineConfiguration.ManagedRenderFileName, "skybox.sunIntensity");
-		private static readonly float DefaultZenithFalloff = EngineConfiguration.GetFloat(
-			EngineConfiguration.ManagedRenderFileName, "skybox.zenithFalloff");
-		private static readonly float DefaultGroundFalloff = EngineConfiguration.GetFloat(
-			EngineConfiguration.ManagedRenderFileName, "skybox.groundFalloff");
-		private static readonly float DefaultSunGlowFalloff = EngineConfiguration.GetFloat(
-			EngineConfiguration.ManagedRenderFileName, "skybox.sunGlowFalloff");
-
-		// The shader and material the engine ships, created once and kept while the
-		// graphics backend lives.
-		private static Shader? defaultShader;
-		private static Material? defaultMaterial;
-
 		// One pipeline per sky shader: a game that replaces the material with one of
 		// its own shaders gets a pipeline for it, and the engine's default keeps its
 		// own.
@@ -101,63 +69,32 @@ namespace VspEngine.Rendering
 		// shader is one line in the log rather than one per frame.
 		private static bool hasReportedFailure;
 
-		/// <summary>
-		/// Creates another material of the engine's sky shader: the starting point of
-		/// a game's own sky. Its values begin as the shader's defaults, exactly like
-		/// any other material.
-		/// </summary>
-		public static Material? CreateMaterialFromDefaultShader()
+		internal static Shader Validate(MaterialAsset asset)
 		{
-			Shader? shader = GetOrCreateDefaultShader();
-			return shader != null ? Material.Create(shader) : null;
+			var shader = asset.ResolveShader();
+			if (!shader.SupportsSkybox)
+				throw new InvalidDataException($"'{asset.ShaderName}' is not a full-screen Background shader.");
+			return shader;
 		}
 
-		/// <summary>
-		/// The material the engine's own sky is drawn with, created on first use from
-		/// the shader the engine ships. Returns null - after saying why, once - when
-		/// that shader is not there, which is a build that did not compile the
-		/// engine's shaders into the run directory.
-		/// </summary>
-		public static Material? GetOrCreateDefaultMaterial()
+		internal static Material Load(string relativePath)
 		{
-			if (defaultMaterial != null && defaultMaterial.IsValid)
+			var asset = MaterialAsset.Load(PipelineFiles.SkyboxPath(relativePath));
+			var material = asset.Instantiate(Validate(asset));
+			try
 			{
-				return defaultMaterial;
+				if (GetOrCreatePipeline(material) == null)
+					throw new InvalidOperationException($"Cannot build skybox '{relativePath}'.");
+				Debug.LogInfo($"SkyboxRenderer: the engine's sky is ready ({relativePath}, shader '{asset.ShaderName}').");
+				return material;
 			}
-
-			Shader? shader = GetOrCreateDefaultShader();
-			if (shader == null)
+			catch
 			{
-				return null;
+				material.Destroy();
+				throw;
 			}
-
-			defaultMaterial = Material.Create(shader);
-			if (defaultMaterial == null)
-			{
-				ReportFailure("the engine's default sky material could not be created");
-				return null;
-			}
-
-			defaultMaterial.SetFloat(PropertyNames.SunAngularSize, DefaultSunAngularSizeDegrees);
-			defaultMaterial.SetFloat(PropertyNames.SunIntensity, DefaultSunIntensity);
-			defaultMaterial.SetFloat(PropertyNames.ZenithFalloff, DefaultZenithFalloff);
-			defaultMaterial.SetFloat(PropertyNames.GroundFalloff, DefaultGroundFalloff);
-			defaultMaterial.SetFloat(PropertyNames.SunGlowFalloff, DefaultSunGlowFalloff);
-
-			Debug.LogInfo("SkyboxRenderer: the engine's sky is ready (shader '" + shader.ShaderName
-				+ "', " + shader.VariantCount + " variant(s)); RenderSettings.Skybox replaces it.");
-			return defaultMaterial;
 		}
 
-		/// <summary>
-		/// Paints the frame's sky: whatever <see cref="RenderSettings.Skybox"/> names,
-		/// or the engine's default material, drawn as one fullscreen triangle. Called
-		/// by the engine's frame driver, inside the frame's render pass and BEFORE the
-		/// game's passes, so the sky is behind everything a pipeline draws.
-		///
-		/// A frame with no camera is not drawn into - the shader unprojects with the
-		/// camera block - and no sky is painted for it.
-		/// </summary>
 		public static void DrawSky(CommandBuffer commandBuffer)
 		{
 			Material? material = RenderSettings.ResolvedSkybox;
@@ -183,7 +120,7 @@ namespace VspEngine.Rendering
 		}
 
 		/// <summary>
-		/// Releases the shader, the material and every pipeline. The engine calls it
+		/// Releases the cached sky pipelines. The engine calls it
 		/// while the graphics backend is still alive.
 		/// </summary>
 		public static void ReleaseResources()
@@ -194,9 +131,6 @@ namespace VspEngine.Rendering
 			}
 			pipelinesByShader.Clear();
 
-			defaultMaterial?.Destroy();
-			defaultMaterial = null;
-			defaultShader = null;
 			hasReportedFailure = false;
 		}
 
@@ -303,7 +237,7 @@ namespace VspEngine.Rendering
 			// How large the sun looks is authored in degrees - the unit a person states
 			// an angle in - and carried to the shader as the cosine of that angle,
 			// because the shader compares it with a dot product.
-			float angularSizeDegrees = material.GetFloat(PropertyNames.SunAngularSize, DefaultSunAngularSizeDegrees);
+			float angularSizeDegrees = material.GetFloat(PropertyNames.SunAngularSize, 3.5f);
 			float cosAngularRadius = MathF.Cos(angularSizeDegrees * DegreesToRadians);
 			if (cosAngularRadius < 0.0f)
 			{
@@ -321,33 +255,13 @@ namespace VspEngine.Rendering
 			drawConstants.SunColor.W = cosAngularRadius;
 			drawConstants.SunDirection = new Vector4(
 				normalizedSunDirection,
-				material.GetFloat(PropertyNames.SunIntensity, DefaultSunIntensity));
+				material.GetFloat(PropertyNames.SunIntensity, 1f));
 			drawConstants.SkyShape = new Vector4(
-				material.GetFloat(PropertyNames.ZenithFalloff, DefaultZenithFalloff),
-				material.GetFloat(PropertyNames.GroundFalloff, DefaultGroundFalloff),
-				material.GetFloat(PropertyNames.SunGlowFalloff, DefaultSunGlowFalloff),
+				material.GetFloat(PropertyNames.ZenithFalloff, 0.65f),
+				material.GetFloat(PropertyNames.GroundFalloff, 0.5f),
+				material.GetFloat(PropertyNames.SunGlowFalloff, 32f),
 				0.0f);
 			return drawConstants;
-		}
-
-		/// <summary>
-		/// Loads the shader the engine ships for its sky, once. The container is read
-		/// from the run directory's Shaders folder, exactly like a game's would be.
-		/// </summary>
-		private static Shader? GetOrCreateDefaultShader()
-		{
-			if (defaultShader != null && defaultShader.IsValid)
-			{
-				return defaultShader;
-			}
-
-			defaultShader = Shader.Load(DefaultShaderName);
-			if (defaultShader == null || !defaultShader.IsValid)
-			{
-				ReportFailure("the engine's sky shader '" + DefaultShaderName + "' could not be loaded");
-				return null;
-			}
-			return defaultShader;
 		}
 
 		private static void ReportFailure(string reason)

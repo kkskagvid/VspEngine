@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// UiQuad - the demo's interface shader (.vsf).
+// UiQuad - the engine's interface shader (.vsf).
 //
 // Draws the flat interface: one textured, per-vertex coloured quad per shape,
 // with the texture's alpha used as coverage. Solid fills sample a 1x1 white
@@ -19,7 +19,7 @@ Properties
     _Tint ("Tint", Color) = (1, 1, 1, 1)
 }
 
-Shader "Assembly/UiQuad"
+Shader "Vsp/UiQuad"
 {
     // A queue of its own: the interface is drawn after the scene, whatever the
     // game's own geometry says about its queue.

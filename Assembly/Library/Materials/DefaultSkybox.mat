@@ -1,0 +1,32 @@
+shader: Skybox
+properties:
+  _ZenithColor:
+    - 0.16
+    - 0.34
+    - 0.66
+    - 1
+  _HorizonColor:
+    - 0.62
+    - 0.74
+    - 0.90
+    - 1
+  _GroundColor:
+    - 0.26
+    - 0.31
+    - 0.40
+    - 1
+  _SunColor:
+    - 1
+    - 0.95
+    - 0.84
+    - 1
+  _SunDirection:
+    - 0
+    - 1
+    - 0
+    - 0
+  _SunIntensity: 1
+  _SunAngularSize: 3.5
+  _ZenithFalloff: 0.65
+  _GroundFalloff: 0.5
+  _SunGlowFalloff: 32

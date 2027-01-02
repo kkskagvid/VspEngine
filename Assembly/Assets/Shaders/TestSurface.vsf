@@ -4,24 +4,16 @@ Properties
     _Metallic ("Metallic Override", Float) = -1
     _Roughness ("Roughness Override", Float) = -1
 }
-Shader "Vsp/Surface3D"
+Shader "Assembly/TestSurface"
 {
     Queue = "Geometry"
-
-    Pass "Forward"
-    {
-        LightMode = "Forward"
-        #pragma vertex SurfaceVertex
-        #pragma fragment ForwardFragment
-        #include "Surface3D.hlsl"
-    }
 
     Pass "Outline"
     {
         LightMode = "Unlit"
         #pragma vertex SurfaceVertex
         #pragma fragment OutlineFragment
-        #include "Surface3D.hlsl"
+        #include "TestSurface.hlsl"
     }
 
     Pass "Toon"
@@ -29,7 +21,7 @@ Shader "Vsp/Surface3D"
         LightMode = "Forward"
         #pragma vertex SurfaceVertex
         #pragma fragment ToonFragment
-        #include "Surface3D.hlsl"
+        #include "TestSurface.hlsl"
     }
 
     Pass "PBR"
@@ -37,6 +29,6 @@ Shader "Vsp/Surface3D"
         LightMode = "Forward"
         #pragma vertex SurfaceVertex
         #pragma fragment PbrFragment
-        #include "Surface3D.hlsl"
+        #include "TestSurface.hlsl"
     }
 }

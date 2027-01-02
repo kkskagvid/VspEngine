@@ -338,7 +338,9 @@ native:
       - Engine/Source/Programs/HLSLCC
       - Engine/Source
       - Engine/Source/Thirdparty/dxc/inc
-    copy: Engine/Resources/Shaders/Builtin
+    copy:
+      - Assembly/Library/ShaderLibrary
+      - Assembly/Library/Config/hlslcc.yaml
 
 managed:
   Runtime/Managed:

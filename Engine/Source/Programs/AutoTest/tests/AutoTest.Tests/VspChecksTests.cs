@@ -573,7 +573,7 @@ internal static class VspChecksTests
         "Shaders/LitCube.vsfo",
     };
 
-    private static readonly string[] StagedDirectories = { "Shaders", "Assets", "Project", "Locales", "Ui", "Builtin" };
+    private static readonly string[] StagedDirectories = { "Shaders", "Assets", "Project", "Locales", "Ui", "ShaderLibrary" };
 
     private static void CreateStagedRunDir(TempWorkspace workspace, string relativeRunDir, string configuration)
     {

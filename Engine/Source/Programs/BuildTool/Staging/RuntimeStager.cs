@@ -11,12 +11,11 @@ internal sealed class RuntimeStager : IStagingStep
 				DirectoryCopier.CopyTree(source, Path.Combine(context.RunDirectory, destination), context.Log);
 		}
 
-		var resources = Path.Combine(root, "Engine", "Resources");
-		Copy(Path.Combine(resources, "Shaders", "Builtin"), "Builtin");
-		string compilerConfig = Path.Combine(resources, "hlslcc.yaml");
+		Copy(Path.Combine(context.Library, "ShaderLibrary"), "ShaderLibrary");
+		Copy(Path.Combine(context.Library, "Materials"), Path.Combine("Library", "Materials"));
+		Copy(Path.Combine(context.Library, "Config"), "Config");
+		string compilerConfig = Path.Combine(context.Library, "Config", "hlslcc.yaml");
 		if (File.Exists(compilerConfig)) File.Copy(compilerConfig, Path.Combine(context.RunDirectory, "hlslcc.yaml"), true);
-		foreach (string folder in new[] { "Resource", "Config", "Locales" })
-			Copy(Path.Combine(resources, folder), folder);
 		Copy(context.Assets, "Assets");
 		foreach (string folder in new[] { "Config", "Locales", "Ui" })
 			Copy(Path.Combine(context.Assets, "Resource", folder), folder);

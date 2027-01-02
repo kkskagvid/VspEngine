@@ -1,7 +1,7 @@
 # VspShadow - the constant-buffer layout Shadow.hlsl relies on
 
 This file is the CONTRACT between the engine (which writes the block) and
-`Engine/Shaders/Builtin/Vsp/Shadow.hlsl` (which reads it). The two must agree
+`Assembly/Library/ShaderLibrary/Vsp/Shadow.hlsl` (which reads it). The two must agree
 byte for byte; `Shadow.hlsl` repeats the same table in its header.
 
 ## The block
@@ -55,7 +55,7 @@ slot 0 is a legal texture slot - so a frame without a shadow map must write
 * It is a **bindless texture slot** in the engine's existing sampled-image array:
   `Texture2D<float4> BindlessTextures[]` at set 0 binding 2, read with
   `SamplerState BindlessSampler` at set 0 binding 3 (see
-  `Engine/Shaders/Builtin/Vsp/Texture.hlsl` and
+  `Assembly/Library/ShaderLibrary/Vsp/Texture.hlsl` and
   `VspCore/Graphics/ShaderBindings.h`).
 * The map is read with a **TEXEL FETCH**, never with a sampler:
   `BindlessTextures[slot].Load(int3(texel, 0))` (wrapped as `Vsp/Texture.hlsl`'s

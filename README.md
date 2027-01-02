@@ -176,9 +176,14 @@ pre-play scene. See [Editor controls](Documents/Editor-Workspace.md) for navigat
 ## Configure the demo
 
 [Project settings](Assembly/Project/Config.yaml) select the [startup scene](Assembly/Assets/Scenes/Demo.assets).
-Edit [runtime settings](Assembly/Assets/Resource/Config) or [render pipelines](Assembly/Assets/Rendering)
-in the source project, then rerun the build stage. Builds can overwrite changes
-in the staged directory. See [UAssets](Documents/UAssets.md) for asset import and loading.
+[Graphics settings](Assembly/Project/Graphics.yaml) select an asset in [Rendering](Assembly/Assets/Rendering).
+Each asset names a `RenderPipeline` script. [PBR](Assembly/Assets/Scripts/Rendering/PBRRenderPipeline.cs)
+and [Cartoon](Assembly/Assets/Scripts/Rendering/CartoonRenderPipeline.cs) are project examples.
+See [the editor guide](Documents/Editor-Workspace.md#materials-and-render-pipeline-assets) for switching pipelines.
+
+[Assembly/Library](Assembly/Library) contains engine settings, materials, the default pipeline
+and the shader library. Edit the source project and rebuild to update the staged game.
+See [UAssets](Documents/UAssets.md) for asset import and loading.
 
 ## Rebuild and test AutoTest itself
 

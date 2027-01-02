@@ -30,7 +30,7 @@ namespace VspEditor
 	/// Nothing throws: no selection, a dead object or a component the engine no
 	/// longer has draws what there is and reports zeros.
 	/// </summary>
-	public sealed class InspectorWindow : EditorDockWindow
+	public sealed partial class InspectorWindow : EditorDockWindow
 	{
 		private const int NameFieldId = 9001;
 		private const int ActiveToggleId = 9002;
@@ -79,23 +79,20 @@ namespace VspEditor
 		private uint nameTextHandle;
 		private string[] shaderNames = ["Default"];
 		private string[] meshNames = BuiltinMeshNames;
+		private AssetEntry[] meshEntries = [];
 		private string[] scriptNames = [];
 
-		internal void RefreshResources()
+		internal void RefreshResources(IReadOnlyList<AssetEntry> assets)
 		{
 			try
 			{
 				string directory = VspEngine.Application.ExecutableDirectory;
-				string shaders = Path.Combine(directory, "Shaders");
-				shaderNames = Directory.Exists(shaders) ? Directory.GetFiles(shaders, "*.vsfo")
-					.Select(path => Path.GetFileNameWithoutExtension(path)).Where(IsMeshShader).Order().Prepend("Default").ToArray() : ["Default"];
+				RefreshRenderingAssets(assets, Path.Combine(directory, "Shaders"));
 				scriptNames = NativeBridge.DiscoverProjectScripts(Path.Combine(directory, Project.Current.GameAssemblyFileName));
+				meshEntries = assets.Where(entry => entry.PackageType == ResourceType.Mesh ||
+					(entry.PackageType == ResourceType.Reference && entry.AssetType == "Mesh")).ToArray();
 				string root = ProjectAssets.AssetDirectoryPath;
-				meshNames = !Directory.Exists(root) ? BuiltinMeshNames : BuiltinMeshNames.Concat(
-					Directory.EnumerateFiles(root, "*.uassets", SearchOption.AllDirectories)
-						.Where(path => Path.GetExtension(Path.GetFileNameWithoutExtension(path)).ToLowerInvariant()
-							is ".fbx" or ".obj" or ".gltf" or ".glb" or ".dae" or ".blend")
-						.Select(path => Path.GetRelativePath(root, path)).Order()).ToArray();
+				meshNames = BuiltinMeshNames.Concat(meshEntries.Select(entry => Path.GetRelativePath(root, entry.MetadataPath))).ToArray();
 			}
 			catch (Exception error) { Debug.LogError("Inspector resource discovery failed. " + error.Message); }
 		}
@@ -132,7 +129,7 @@ namespace VspEditor
 			}
 
 			GameObject? target = SelectedObject;
-			if (target == null || !target.IsValid || !target.HasValidTransform)
+			if (inspectedAsset == null && (target == null || !target.IsValid || !target.HasValidTransform))
 			{
 				float fCardW = MathF.Min(260.0f, content.Width - 16.0f);
 				float fCardH = 88.0f;
@@ -148,7 +145,7 @@ namespace VspEditor
 				return;
 			}
 
-			if (m_uScrollTarget != target.NativeHandle)
+			if (inspectedAsset == null && target != null && m_uScrollTarget != target.NativeHandle)
 			{
 				m_uScrollTarget = target.NativeHandle;
 				m_fScroll = 0;
@@ -162,6 +159,20 @@ namespace VspEditor
 			content = new UiRect(content.Left, content.Top, Math.Max(0, content.Width - 12), content.Height);
 			cursorTop = content.Top - m_fScroll;
 			Ui.DrawList?.PushClip(content);
+			if (inspectedAsset != null) DrawRenderingAsset(content);
+			else if (target != null) DrawGameObject(content, target);
+			Ui.DrawList?.PopClip();
+			m_fContentHeight = cursorTop - content.Top + m_fScroll;
+			fMaximumScroll = Math.Max(0, m_fContentHeight - content.Height);
+			if (fMaximumScroll > 0)
+			{
+				float fFraction = m_fScroll / fMaximumScroll;
+				if (Ui.ScrollbarControl(9600, new UiRect(pViewport.Right - 10, pViewport.Top, 10, pViewport.Height), ref fFraction, pViewport.Height / m_fContentHeight)) m_fScroll = fFraction * fMaximumScroll;
+			}
+		}
+
+		private void DrawGameObject(UiRect content, GameObject target)
+		{
 			DrawObjectHeader(content, target);
 			DrawTransformSection(content, target);
 
@@ -188,14 +199,6 @@ namespace VspEditor
 			DrawRigidbodySection(content, target);
 			DrawScripts(content, target, record);
 			DrawAddComponentSection(content, target);
-			Ui.DrawList?.PopClip();
-			m_fContentHeight = cursorTop - content.Top + m_fScroll;
-			fMaximumScroll = Math.Max(0, m_fContentHeight - content.Height);
-			if (fMaximumScroll > 0)
-			{
-				float fFraction = m_fScroll / fMaximumScroll;
-				if (Ui.ScrollbarControl(9600, new UiRect(pViewport.Right - 10, pViewport.Top, 10, pViewport.Height), ref fFraction, pViewport.Height / m_fContentHeight)) m_fScroll = fFraction * fMaximumScroll;
-			}
 		}
 
 		// -----------------------------------------------------------------
@@ -285,6 +288,12 @@ namespace VspEditor
 				meshNames, ref index, Font, current)) return;
 			try
 			{
+				if (index >= BuiltinMeshNames.Length)
+				{
+					var entry = meshEntries[index - BuiltinMeshNames.Length];
+					if ((entry.PackageType == ResourceType.Reference || entry.NeedsImport) &&
+						!AssetCompiler.Import(entry.FilePath, out _)) return;
+				}
 				meshFilter.Mesh = index switch
 				{
 					0 => Mesh.CreateCube(1),
@@ -299,7 +308,22 @@ namespace VspEditor
 		private void DrawMeshRendererSection(UiRect content, GameObject target)
 		{
 			if (!DrawSectionHeader(content, "Mesh Renderer", EditorIcon.Material) || target.Renderer is not { } renderer) return;
-			string? current = renderer.Material?.Shader?.FileName;
+			var assigned = renderer.Material;
+			string source = SceneSerializer.MaterialSource(assigned);
+			if (meshMaterials.Length > 1 || source.Length > 0)
+			{
+				if (Dropdown(content, "Material", 9302, meshMaterials, source.Length > 0 ? source : "None", out var path))
+				{
+					try { renderer.Material = path == "None" ? null : SceneSerializer.LoadMaterialAsset(path); }
+					catch (Exception error) { Debug.LogError($"Cannot assign material. {error.Message}"); }
+				}
+				if (source.Length > 0)
+				{
+					DrawReadOnlyRow(content, "Shader", assigned?.Shader?.FileName ?? "Missing");
+					return;
+				}
+			}
+			string? current = assigned?.Shader?.FileName;
 			int index = current == null ? 0 : Array.IndexOf(shaderNames, current, 1);
 			UiRect row = TakeRow(content, EditorColors.RowHeight);
 			DrawFieldLabel(row, "Shader");
@@ -310,18 +334,10 @@ namespace VspEditor
 				Debug.LogError($"Could not apply '{shaderNames[index]}' to '{target.Name}'.");
 		}
 
-		internal static bool IsMeshShader(string name)
-		{
-			var shader = VspEngine.Shader.Load(name);
-			if (shader == null || shader.RenderQueue != 2000) return false;
-			int pass = shader.FindPassByLightMode(0, "Forward");
-			return pass >= 0 && shader.GetPassStageReflection(0, pass, ShaderStage.Vertex).InputCount is 2 or 3;
-		}
-
 		internal static bool ApplyShader(MeshRenderer renderer, string name)
 		{
 			var shader = VspEngine.Shader.Load(name);
-			if (shader == null) return false;
+			if (shader == null || !shader.SupportsMesh) return false;
 			// A shared material may be in use on another object.
 			var material = Material.Create(shader);
 			if (material == null) return false;

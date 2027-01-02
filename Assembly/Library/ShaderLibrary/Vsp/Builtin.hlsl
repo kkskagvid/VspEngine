@@ -14,7 +14,7 @@
 //     #include <Vsp/Lighting.hlsl>
 //
 // HLSLCC resolves <...> includes against its builtin directory, which is
-// staged next to the compiler (Engine/Shaders/Builtin) and can be pointed
+// staged as ShaderLibrary next to the compiler and can be pointed
 // elsewhere with --builtin-directory.
 // ---------------------------------------------------------------------------
 

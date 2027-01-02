@@ -142,7 +142,7 @@ Shader "Assembly/LitCube"
         };
 
         // The engine's shadow block, declared once for the whole engine
-        // (Engine/Shaders/Runtime/SHADOW_LAYOUT.md). It is included rather than
+        // (Assembly/Library/ShaderLibrary/Runtime/SHADOW_LAYOUT.md). It is included rather than
         // repeated, so a caster can never disagree with the lit path about the
         // light's matrix.
         #include <Vsp/Shadow.hlsl>

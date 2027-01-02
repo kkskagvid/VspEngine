@@ -25,7 +25,7 @@ internal sealed class BuildCommand(IBuildCommand import, IBuildCommand compile, 
 		public string Name => "runtime shaders";
 		public void Execute(BuildContext context) => shaders.Execute(context with
 		{
-			ShaderSource = Path.Combine(context.Root!, "Engine", "Resources", "Shaders", "Runtime")
+			ShaderSource = Path.Combine(context.Library, "ShaderLibrary", "Runtime")
 		});
 	}
 }

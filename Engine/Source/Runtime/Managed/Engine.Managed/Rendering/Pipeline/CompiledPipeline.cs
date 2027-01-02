@@ -10,18 +10,17 @@ internal sealed class CompiledPipeline : IDisposable
 	private readonly List<GraphicsPipeline> pipelines = new();
 	private readonly ShadowMapRenderer? shadows;
 	private readonly GraphicsPipeline? caster;
-	private readonly SceneMeshes meshes;
-	public RenderPipelineAsset Asset { get; }
+	private readonly SceneMeshes meshes = new();
+	public Material? Skybox { get; }
 	public PostProcessStack Effects { get; } = new();
 
-	public CompiledPipeline(RenderPipelineAsset asset, SceneMeshes meshes)
+	public CompiledPipeline(string name, RenderPipelineAsset asset, IReadOnlyList<MeshPass> passes)
 	{
-		this.meshes = meshes;
-		Asset = asset;
-		graph = new RenderGraph(asset.Name);
+		graph = new RenderGraph(name);
 		try
 		{
-			foreach (var pass in asset.Passes)
+			if (asset.Skybox != null) Skybox = SkyboxRenderer.Load(asset.Skybox);
+			foreach (var pass in passes)
 			{
 				var pipeline = MeshPassCompiler.Build(pass);
 				pipelines.Add(pipeline);
@@ -66,6 +65,8 @@ internal sealed class CompiledPipeline : IDisposable
 
 	public void Dispose()
 	{
+		meshes.Dispose();
+		Skybox?.Destroy();
 		Effects.Dispose();
 		shadows?.Dispose();
 		foreach (var pipeline in pipelines) pipeline.Dispose();

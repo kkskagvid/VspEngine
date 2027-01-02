@@ -375,7 +375,7 @@ namespace VspEngine.Rendering
 
 		/// <summary>
 		/// The per-draw block the multiview draw sets. Its layout is the one every
-		/// full-screen pass of this engine fills (Engine/Shaders/Runtime/
+		/// full-screen pass of this engine fills (Assembly/Library/ShaderLibrary/Runtime/
 		/// PostProcessCommon.hlsl), member for member, and the probe's fragment
 		/// stage reads the FIRST member as the step its view index is multiplied
 		/// by - so what a view reads back as is decided here and checked against

@@ -29,6 +29,10 @@ namespace VspEngine.Assets
 
 		/// <summary>Whether a .uassets package was found and read.</summary>
 		public bool HasMetadata { get; set; }
+		public ResourceType PackageType { get; set; }
+		internal long PackageLength { get; set; }
+		internal DateTime PackageModified { get; set; }
+		public bool NeedsImport { get; internal set; }
 
 		/// <summary>The type the metadata names, or one derived from the extension.</summary>
 		public string AssetType { get; set; } = "Unknown";
@@ -48,8 +52,38 @@ namespace VspEngine.Assets
 	/// <summary>Lists source files together with metadata from their imported packages.</summary>
 	public static class AssetDatabase
 	{
+		/// <summary>A copied sidecar with a duplicate ID is ambiguous. Never pick one by sort order.</summary>
+		public static AssetEntry? Resolve(IEnumerable<AssetEntry> entries, Guid id)
+		{
+			if (id == Guid.Empty) return null;
+			AssetEntry? match = null;
+			foreach (var entry in entries)
+			{
+				if (!Guid.TryParse(entry.AssetGuid, out var candidate) || id != candidate) continue;
+				if (match != null) return null;
+				match = entry;
+			}
+			return match;
+		}
+
 		/// <summary>Walks an asset directory and reads every asset's metadata sidecar.</summary>
-		public static List<AssetEntry> List(string assetDirectory, out string errorText)
+		public static List<AssetEntry> List(string assetDirectory, out string errorText) =>
+			Walk(assetDirectory, null, null, out errorText);
+
+		/// <summary>Editor scan. Only missing sidecars get a new identity.</summary>
+		public static List<AssetEntry> Scan(string assetDirectory, out List<string> folders, out string errorText,
+			IEnumerable<AssetEntry>? previous = null)
+		{
+			folders = new();
+			var cache = new Dictionary<string, AssetEntry>(StringComparer.Ordinal);
+			if (previous != null)
+				foreach (var entry in previous)
+					if (entry.HasMetadata) cache[entry.FilePath] = entry;
+			return Walk(assetDirectory, folders, cache, out errorText);
+		}
+
+		private static List<AssetEntry> Walk(string assetDirectory, List<string>? folders,
+			Dictionary<string, AssetEntry>? cache, out string errorText)
 		{
 			List<AssetEntry> entries = new List<AssetEntry>();
 			errorText = string.Empty;
@@ -70,17 +104,32 @@ namespace VspEngine.Assets
 					return entries;
 				}
 
-				string[] filePaths = Directory.GetFiles(assetDirectory, "*", SearchOption.AllDirectories);
-				Array.Sort(filePaths, StringComparer.OrdinalIgnoreCase);
+				var paths = new List<string>();
+				var pending = new Stack<string>();
+				pending.Push(assetDirectory);
+				var options = new EnumerationOptions { AttributesToSkip = FileAttributes.Hidden | FileAttributes.ReparsePoint };
+				while (pending.TryPop(out string? directory))
+				{
+					folders?.Add(directory);
+					foreach (var item in new DirectoryInfo(directory).EnumerateFileSystemInfos("*", options))
+					{
+						if (item.Name[0] is '.' or '~') continue;
+						if (item is DirectoryInfo) pending.Push(item.FullName);
+						else if (item.Extension.Equals(AssetMetaDataFile.FileExtension, StringComparison.OrdinalIgnoreCase))
+						{
+							// A paired package is already represented by its source.
+							if (!File.Exists(item.FullName[..^item.Extension.Length]) && UAssets.IsScenePackage(item.FullName))
+								paths.Add(item.FullName);
+						}
+						else if (IsSource(item.Name)) paths.Add(item.FullName);
+					}
+				}
+				paths.Sort(StringComparer.OrdinalIgnoreCase);
 
-				foreach (string filePath in filePaths)
+				foreach (string filePath in paths)
 				{
 					string relativePath = Path.GetRelativePath(assetDirectory, filePath);
 					string extension = Path.GetExtension(filePath);
-					if (string.Equals(extension, AssetMetaDataFile.FileExtension, StringComparison.OrdinalIgnoreCase))
-					{
-						continue;
-					}
 					AssetEntry entry = new AssetEntry
 					{
 						FilePath = filePath,
@@ -89,12 +138,40 @@ namespace VspEngine.Assets
 						Folder = DescribeFolder(Path.GetDirectoryName(relativePath)),
 					};
 
-					string metadataPath = AssetMetaDataFile.GetSidecarPath(filePath);
-					if (File.Exists(metadataPath))
+					string metadataPath = entry.MetadataPath;
+					bool standalone = metadataPath == filePath;
+					if (!standalone && folders != null && !File.Exists(metadataPath) && File.Exists(filePath))
 					{
-						if (AssetMetaDataFile.TryLoad(metadataPath, out AssetMetaData metadata, out string metadataError))
+						string type = TypeFromExtension(extension);
+						if (type == "Assets" && AssetDocumentFile.TryLoad(filePath, out var document, out _)
+							&& !string.IsNullOrWhiteSpace(document.Kind)) type = document.Kind;
+						try { AssetMetaDataFile.CreateReference(filePath, type); }
+						catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+						{
+							entry.MetadataProblem = error.Message;
+							Debug.LogWarning($"Cannot create reference for {relativePath}. {error.Message}");
+						}
+					}
+					var info = new FileInfo(metadataPath);
+					if (info.Exists)
+					{
+						entry.PackageLength = info.Length;
+						entry.PackageModified = info.LastWriteTimeUtc;
+						entry.NeedsImport = !standalone && File.GetLastWriteTimeUtc(filePath) > entry.PackageModified;
+						if (cache != null && cache.TryGetValue(filePath, out var cached)
+							&& cached.PackageLength == entry.PackageLength && cached.PackageModified == entry.PackageModified)
 						{
 							entry.HasMetadata = true;
+							entry.AssetType = cached.AssetType;
+							entry.PackageType = cached.PackageType;
+							entry.AssetGuid = cached.AssetGuid;
+							entries.Add(entry);
+							continue;
+						}
+						if (AssetMetaDataFile.TryLoad(metadataPath, out AssetMetaData metadata, out ResourceType packageType, out string metadataError))
+						{
+							entry.HasMetadata = true;
+							entry.PackageType = packageType;
 							entry.AssetType = metadata.AssetType;
 							entry.AssetGuid = metadata.AssetGuid;
 						}
@@ -167,6 +244,12 @@ namespace VspEngine.Assets
 			return count;
 		}
 
+		private static bool IsSource(string name)
+		{
+			string extension = Path.GetExtension(name).ToLowerInvariant();
+			return extension is not (".meta" or ".tmp" or ".bak" or ".swp") && !extension.StartsWith(".tmp-");
+		}
+
 		private static string DescribeFolder(string? folder)
 		{
 			if (string.IsNullOrEmpty(folder))
@@ -188,6 +271,7 @@ namespace VspEngine.Assets
 			".wav" or ".mp3" or ".ogg" or ".flac" => "Audio",
 			".mp4" or ".mov" or ".webm" or ".avi" => "Video",
 			".txt" => "Text",
+			".mat" or ".material" => "Material",
 			".cs" => "Script",
 			".obj" or ".fbx" or ".gltf" or ".glb" or ".dae" or ".blend" => "Mesh",
 			_ => extension.Length > 1 ? extension.Substring(1) : "Unknown"

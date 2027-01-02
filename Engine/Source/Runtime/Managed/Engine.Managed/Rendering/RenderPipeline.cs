@@ -1,71 +1,74 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 
-namespace VspEngine.Rendering
+namespace VspEngine.Rendering;
+
+/// <summary>A pipeline asset creates one script instance for each successfully loaded revision.</summary>
+public abstract class RenderPipeline : IDisposable
 {
-	/// <summary>
-	/// Base class of every render pipeline. A pipeline owns the rendering flow of
-	/// a frame: it decides which passes run, which state they set and what they
-	/// draw, using only the wrapped graphics API through the command buffer of
-	/// the context it is handed.
-	///
-	/// The active pipeline is chosen by <see cref="RenderPipelineManager"/>; the
-	/// engine installs a default one at startup, and a game assembly replaces it
-	/// whenever it wants its own flow.
-	/// </summary>
-	public abstract class RenderPipeline : IDisposable
+	private CompiledPipeline? compiled;
+
+	/// <summary>Describe the ordered mesh passes. The editor also calls this during validation.</summary>
+	protected abstract MeshPass[] Configure(RenderPipelineAsset asset);
+
+	internal MeshPass[] GetPasses(RenderPipelineAsset asset)
 	{
-		/// <summary>
-		/// The camera this pipeline renders the frame from, or null for a frame
-		/// nobody looks at.
-		///
-		/// The engine asks for it BEFORE it opens the frame, because the frame needs
-		/// it: the camera block a shader reads is filled from it, and the sky is
-		/// painted with it. A pipeline that creates its resources on demand is
-		/// therefore asked once before its first Render - which is exactly when it
-		/// should build them.
-		/// </summary>
-		public virtual Camera? Camera => null;
+		var passes = Configure(asset);
+		if (passes is not { Length: > 0 and <= 64 })
+			throw new InvalidDataException("Expected 1 to 64 mesh passes.");
+		var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		foreach (var pass in passes)
+		{
+			if (pass == null || string.IsNullOrWhiteSpace(pass.Name) || !names.Add(pass.Name))
+				throw new InvalidDataException("Mesh passes require unique, non-empty names.");
+			if (string.IsNullOrEmpty(pass.Shader) || !PipelineFiles.ValidName(pass.Shader) ||
+				string.IsNullOrWhiteSpace(pass.PassName) || pass.Layer is < -1 or > 31 ||
+				!Enum.IsDefined(pass.Cull) || !Enum.IsDefined(pass.Depth) ||
+				!InRange(pass.Metallic, 0, 1) || !InRange(pass.Roughness, 0.04f, 1) ||
+				!InRange(pass.Ambient, 0, 4) || !InRange(pass.Bands, 2, 16) ||
+				!InRange(pass.Extrusion, 0, 1) || !InRange(pass.Rim, 0, 4) ||
+				!InRange(pass.Red, 0, 8) || !InRange(pass.Green, 0, 8) ||
+				!InRange(pass.Blue, 0, 8) || !InRange(pass.Alpha, 0, 1))
+				throw new InvalidDataException($"Invalid mesh pass '{pass.Name}'.");
+		}
+		return passes;
 
-		public virtual bool DrawSky => true;
+		static bool InRange(float value, float min, float max) => value >= min && value <= max;
+	}
 
-		// Runs before gathering the draw list, choosing the camera and allocating frame targets.
-		public virtual void PrepareFrame() { }
+	internal void Initialize(string name, RenderPipelineAsset asset)
+	{
+		var passes = GetPasses(asset);
+		compiled = new CompiledPipeline(name, asset, passes);
+		RenderSettings.ShadowDistance = asset.ShadowResolution > 0 ? asset.ShadowDistance : 0;
+		RenderSettings.BackgroundColor = asset.ClearColor;
+		RenderSettings.PipelineSkybox = compiled.Skybox;
+		Debug.Log($"3D pipeline '{name}' active ({passes.Length} mesh passes). Script '{asset.Script}', skybox '{asset.Skybox ?? "None"}'.");
+	}
 
-		/// <summary>
-		/// The POST-PROCESSING chain the frame runs after this pipeline's own
-		/// passes, or null for a pipeline that draws straight into the frame.
-		///
-		/// When there is one, the engine renders the pipeline's passes into an
-		/// OFFSCREEN target instead of the back buffer and hands that target to the
-		/// chain, so an effect can sample what the pipeline drew. The chain's own
-		/// intermediate passes run on targets of its own, and its last step draws
-		/// into the frame's back buffer - which the engine opens for it, exactly as
-		/// it opens the pass the pipeline's passes ran in.
-		/// </summary>
-		public virtual PostProcessStack? PostProcess => null;
+	public virtual Camera? Camera => VspEngine.Camera.GetMainCamera();
+	public virtual bool DrawSky => true;
+	public virtual PostProcessStack? PostProcess => compiled?.Effects;
 
-		/// <summary>
-		/// Runs the frame's OFF-SCREEN prepasses, BEFORE the engine opens the frame's
-		/// own render pass. A shadow map is the reason this exists: it is a pass of
-		/// its own on a render target, and a pass may only be opened while no other
-		/// pass is, so it has to happen before the frame's pass - which is exactly
-		/// where the engine calls this.
-		///
-		/// What a prepass leaves behind is frame state, not pixels: the shadow pass
-		/// hands its map to the frame (<see cref="CommandBuffer.SetShadowMap"/>), and
-		/// every lit draw of the frame then reads it. A pipeline without prepasses
-		/// does nothing here, which is the default.
-		/// </summary>
-		public virtual void RenderPrepasses(ScriptableRenderContext context) { }
+	/// <summary>Called before gathering the draw list, choosing the camera and allocating frame targets.</summary>
+	public virtual void PrepareFrame() { }
 
-		/// <summary>
-		/// Builds and records the frame's passes into whatever target the engine
-		/// chose: the back buffer for a pipeline with no post-processing chain, or
-		/// an offscreen target its chain then reads.
-		/// </summary>
-		public abstract void Render(ScriptableRenderContext context);
+	public virtual void RenderPrepasses(ScriptableRenderContext context)
+	{
+		if (RenderPipelineManager.HasPreviewView || Camera != null) compiled?.RenderShadows(context);
+	}
 
-		/// <summary>Releases the graphics resources the pipeline created.</summary>
-		public virtual void Dispose() { }
+	public virtual void Render(ScriptableRenderContext context)
+	{
+		if (RenderPipelineManager.HasPreviewView || Camera != null) compiled?.Render(context);
+	}
+
+	public virtual void Dispose()
+	{
+		if (compiled == null) return;
+		if (ReferenceEquals(RenderSettings.PipelineSkybox, compiled.Skybox)) RenderSettings.PipelineSkybox = null;
+		compiled.Dispose();
+		compiled = null;
 	}
 }

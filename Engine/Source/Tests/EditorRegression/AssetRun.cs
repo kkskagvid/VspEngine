@@ -19,6 +19,19 @@ public sealed class AssetRun : IGameModule
 
 	private static void Test()
 	{
+		if (File.Exists("Fixtures/RenderingOnly"))
+		{
+			RenderingAssetTests.Run();
+			return;
+		}
+		if (File.Exists("Fixtures/EditorSceneOnly"))
+		{
+			EditorSceneRun.Check(sceneOnly: true);
+			Application.RequestExit();
+			return;
+		}
+		VspEngine.Rendering.PipelineFiles.OpenProject(Application.ExecutableDirectory, "RenderAssets", "GameAssembly.dll");
+		VspEngine.Rendering.RenderPipelineManager.PreparePipeline();
 		var owner = GameObject.Create("External settings probe")!;
 		if (Physics.Gravity.Y != -6 || Rigidbody.Create(owner)?.Mass != 3
 			|| BoxCollider.Create(owner)?.HalfExtents.X != 0.75f
@@ -30,6 +43,9 @@ public sealed class AssetRun : IGameModule
 		owner.Destroy();
 		Debug.Log("External settings passed.");
 		static UAsset Load(string name) => UAssets.Load(Path.Combine("Fixtures", name + ".uassets"));
+		var reference = Load("opaque.bin");
+		if (reference.ReadReference().AssetType != "bin" || !reference.Data.IsEmpty)
+			throw new Exception("Unsupported binary was not imported as a Reference.");
 		using var texture = Load("pixel.png").CreateTexture();
 		var mesh = Load("triangle.obj").ReadMesh();
 		using var buffers = mesh.CreateGpuBuffers();

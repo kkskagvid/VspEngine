@@ -165,8 +165,9 @@ namespace VspEngine
 
 		// -------- MeshFilter --------
 
-		/// <summary>Name the rebuilt mesh is given (a mesh has no other identity here).</summary>
+		/// <summary>Path hint and persistent identity. Older documents only store the path.</summary>
 		public string MeshAsset { get; set; } = string.Empty;
+		public Guid MeshAssetGuid { get; set; }
 		public string MeshName { get; set; } = string.Empty;
 
 		public Vector3[] MeshVertices { get; set; } = System.Array.Empty<Vector3>();
@@ -184,6 +185,7 @@ namespace VspEngine
 		/// it overrides. Null while the object has no material.
 		/// </summary>
 		public SceneMaterialRecord? Material { get; set; }
+		public string MaterialAssetPath { get; set; } = string.Empty;
 
 		// -------- Camera --------
 
@@ -367,7 +369,9 @@ namespace VspEngine
 		// materials may be shared by the application and retain their own lifetime.
 		private static readonly List<Mesh> sceneMeshes = new();
 		private static readonly List<Material> sceneMaterials = new();
-		private static readonly Dictionary<uint, string> meshSources = new();
+		private static readonly Dictionary<string, Material> sharedMaterials = new(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<uint, string> materialSources = new();
+		private static readonly Dictionary<uint, (string Path, Guid Id)> meshSources = new();
 
 		/// <summary>Records the live scene, every component kind included.</summary>
 		public static SceneRecord CaptureScene() => CaptureScene(true);
@@ -544,13 +548,18 @@ namespace VspEngine
 			if (meshFilter != null && meshFilter.IsValid)
 				CaptureFilter(meshFilter, objectRecord, bIncludeAssets);
 			if (renderer != null)
+			{
+				var material = bIncludeAssets ? renderer.Material : null;
+				var source = MaterialSource(material);
 				objectRecord.Components.Add(new SceneComponentRecord
 				{
 					ComponentType = SceneComponentRecord.MeshRendererType,
 					Enabled = renderer.Enabled,
 					RendererIsRenderable = renderer.IsRenderable,
-					Material = bIncludeAssets ? CaptureMaterial(renderer.Material) : null,
+					MaterialAssetPath = source,
+					Material = source.Length == 0 ? CaptureMaterial(material) : null,
 				});
+			}
 		}
 
 		private static void CaptureFilter(MeshFilter meshFilter, SceneObjectRecord objectRecord, bool bIncludeAssets)
@@ -565,9 +574,10 @@ namespace VspEngine
 			if (bIncludeAssets && mesh != null && mesh.IsValid)
 			{
 				filterRecord.MeshName = mesh.Name;
-				if (meshSources.TryGetValue(mesh.NativeHandle, out string? source))
+				if (meshSources.TryGetValue(mesh.NativeHandle, out var source))
 				{
-					filterRecord.MeshAsset = source;
+					filterRecord.MeshAsset = source.Path;
+					filterRecord.MeshAssetGuid = source.Id;
 					objectRecord.Components.Add(filterRecord);
 					return;
 				}
@@ -846,6 +856,31 @@ namespace VspEngine
 			return string.Empty;
 		}
 
+		/// <summary>Creates a standalone Scene package without replacing an existing asset.</summary>
+		public static bool CreateScenePackage(string path, SceneRecord record, out string errorText)
+		{
+			if (!path.EndsWith(SceneAssetCodec.FileExtension, StringComparison.OrdinalIgnoreCase))
+			{
+				errorText = "Expected a .uassets scene path.";
+				return false;
+			}
+			if (!SceneAssetCodecs.Current!.TryWrite(record, out string document, out errorText)) return false;
+			try
+			{
+				var meta = AssetMetaData.CreateDefault(SceneAssetCodec.SceneDocumentKind);
+				meta.ImporterType = "SceneImporter";
+				var scene = UAsset.Create(Guid.Parse(meta.AssetGuid), ResourceType.Scene, AssetMetaDataFile.ToYaml(meta),
+					UAsset.SceneDescriptor, UAssets.Utf8.GetBytes(document), meta.References);
+				UAssets.WriteAtomic(path, UAssets.Encode(scene), overwrite: false);
+				return true;
+			}
+			catch (Exception exception)
+			{
+				errorText = "Cannot create scene '" + path + "'. " + exception.Message;
+				return false;
+			}
+		}
+
 		/// <summary>
 		/// Saves the live scene to a file as the scene document. The destination
 		/// directory is created when it does not exist yet, because a project that
@@ -981,6 +1016,8 @@ namespace VspEngine
 			foreach (var material in sceneMaterials) if (material.IsValid) material.Destroy();
 			foreach (var mesh in sceneMeshes) if (mesh.IsValid) mesh.Destroy();
 			sceneMaterials.Clear();
+			sharedMaterials.Clear();
+			materialSources.Clear();
 			sceneMeshes.Clear();
 			meshSources.Clear();
 		}
@@ -1119,7 +1156,16 @@ namespace VspEngine
 
 					renderer.Enabled = componentRecord.Enabled;
 					renderer.IsRenderable = componentRecord.RendererIsRenderable;
-					RestoreMaterial(renderer, componentRecord.Material);
+					if (componentRecord.MaterialAssetPath.Length == 0) RestoreMaterial(renderer, componentRecord.Material);
+					else
+					{
+						try { renderer.Material = LoadMaterialAsset(componentRecord.MaterialAssetPath); }
+						catch (Exception error)
+						{
+							Debug.LogError($"Cannot restore material '{componentRecord.MaterialAssetPath}'. {error.Message}");
+							return false;
+						}
+					}
 					break;
 				}
 
@@ -1260,13 +1306,47 @@ namespace VspEngine
 			return true;
 		}
 
-		/// <summary>
-		/// Rebuilds the material a renderer draws with: loads the shader the record
-		/// NAMES, creates a material from it and puts the record's overrides back on it.
-		/// A shader this run cannot load is a WARNING and the renderer keeps no
-		/// material, because the rest of the scene loaded and a missing shader is a
-		/// staged-asset problem rather than a scene problem.
-		/// </summary>
+		public static string MaterialSource(Material? material) =>
+			material != null && materialSources.TryGetValue(material.NativeHandle, out string? path) ? path : string.Empty;
+
+		/// <summary>All renderers using one asset share a single scene-owned instance.</summary>
+		public static Material LoadMaterialAsset(string relativePath)
+		{
+			string path = MaterialAsset.ResolvePath(AssetDirectory, relativePath);
+			if (sharedMaterials.TryGetValue(path, out var existing) && existing.IsValid) return existing;
+			var asset = MaterialAsset.Load(path);
+			var shader = asset.ResolveShader();
+			if (!shader.SupportsMesh) throw new InvalidDataException($"'{asset.ShaderName}' is not a mesh shader.");
+			var material = asset.Instantiate(shader);
+			sceneMaterials.Add(material);
+			sharedMaterials[path] = material;
+			materialSources[material.NativeHandle] = relativePath.Replace('\\', '/');
+			return material;
+		}
+
+		public static void RefreshMaterialAsset(string path, MaterialAsset asset)
+		{
+			var shader = asset.ResolveShader();
+			path = Path.GetFullPath(path);
+			if (!sharedMaterials.TryGetValue(path, out var material) || !material.IsValid) return;
+			if (!shader.SupportsMesh)
+			{
+				for (uint i = 0; i < SceneImpl.VspScene_GetLiveGameObjectCount(); i++)
+				{
+					var owner = GameObject.FromHandle(SceneImpl.VspScene_GetGameObjectHandle(i));
+					if (owner?.Renderer?.Material?.NativeHandle == material.NativeHandle)
+						throw new InvalidDataException("A mesh renderer uses this material. Select a mesh shader.");
+				}
+				sharedMaterials.Remove(path);
+				materialSources.Remove(material.NativeHandle);
+				sceneMaterials.Remove(material);
+				material.Destroy();
+				return;
+			}
+			material.Shader = shader;
+			asset.ApplyProperties(material);
+		}
+
 		private static void RestoreMaterial(MeshRenderer renderer, SceneMaterialRecord? materialRecord)
 		{
 			if (materialRecord == null || string.IsNullOrEmpty(materialRecord.ShaderName))
@@ -1326,15 +1406,28 @@ namespace VspEngine
 
 
 		/// <summary>Load a project mesh and preserve its relative source on scene save.</summary>
-		public static Mesh LoadMeshAsset(string relativePath)
+		public static Mesh LoadMeshAsset(string relativePath) => LoadMeshAsset(relativePath, Guid.Empty);
+
+		private static Mesh LoadMeshAsset(string relativePath, Guid assetId)
 		{
 			string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AssetDirectory)) + Path.DirectorySeparatorChar;
 			string path = Path.GetFullPath(relativePath, root);
 			if (Path.IsPathRooted(relativePath) || !path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
 				throw new InvalidDataException("Mesh path must be inside the project assets.");
-			var imported = UAssets.Load(path).ReadMesh().CreateMesh(Path.GetRelativePath(root, path));
+			var package = File.Exists(path) ? UAssets.Load(path) : null;
+			if (assetId != Guid.Empty && package?.AssetId != assetId)
+			{
+				// Only scan when the old path disappeared or has been reused.
+				var entry = AssetDatabase.Resolve(AssetDatabase.List(root, out _), assetId)
+					?? throw new InvalidDataException($"Cannot resolve mesh {assetId}.");
+				path = entry.MetadataPath;
+				package = UAssets.Load(path, assetId);
+			}
+			if (package == null) throw new FileNotFoundException("Mesh package not found.", path);
+			string resolved = Path.GetRelativePath(root, path);
+			var imported = package.ReadMesh().CreateMesh(resolved);
 			sceneMeshes.Add(imported);
-			meshSources[imported.NativeHandle] = relativePath.Replace('\\', '/');
+			meshSources[imported.NativeHandle] = (resolved.Replace('\\', '/'), package.AssetId);
 			return imported;
 		}
 
@@ -1349,7 +1442,7 @@ namespace VspEngine
 			{
 				try
 				{
-					meshFilter.Mesh = LoadMeshAsset(componentRecord.MeshAsset);
+					meshFilter.Mesh = LoadMeshAsset(componentRecord.MeshAsset, componentRecord.MeshAssetGuid);
 					return true;
 				}
 				catch (Exception error)

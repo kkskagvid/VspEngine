@@ -1,3 +1,5 @@
+using VspEngine.Assets;
+
 namespace BuildTool;
 
 public static class SourceImporter
@@ -15,7 +17,11 @@ public static class SourceImporter
 		string[] paths;
 		try
 		{
-			paths = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
+			paths = Directory.GetFiles(root, "*", new EnumerationOptions
+			{
+				RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden,
+				IgnoreInaccessible = false
+			});
 		}
 		catch (Exception error)
 		{
@@ -33,15 +39,11 @@ public static class SourceImporter
 			string extension = Path.GetExtension(path);
 			if (extension.Equals(MetaDocument.FileExtension, StringComparison.OrdinalIgnoreCase))
 			{
-				if (!File.Exists(path[..^extension.Length]))
+				if (!File.Exists(path[..^extension.Length]) && !UAssets.IsScenePackage(path))
 					orphaned.Add(Path.GetRelativePath(root, path).Replace('\\', '/'));
 				continue;
 			}
-			if (ImporterCatalog.ForFile(path).ImporterType == "DefaultImporter")
-			{
-				log?.Invoke($"Skipped unsupported source {Path.GetRelativePath(root, path)}");
-				continue;
-			}
+			if (extension.Equals(".meta", StringComparison.OrdinalIgnoreCase) || extension.StartsWith(".tmp-", StringComparison.OrdinalIgnoreCase)) continue;
 			SidecarImporter.ImportOneFile(root, path, dryRun, result, created, updated, log);
 		}
 

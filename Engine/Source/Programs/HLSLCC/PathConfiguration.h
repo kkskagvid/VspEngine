@@ -21,7 +21,7 @@ namespace Hlslcc
 	// exist on one developer's machine.
 	//
 	// The ONE name that keeps a default is the builtin library DIRECTORY name
-	// ("Builtin"), because that is where the compiler's own build stages the
+	// ("ShaderLibrary"), because that is where the compiler's own build stages the
 	// library, next to the compiler itself.
 	//
 	// An environment variable (VSP_DXC_ROOT, DXC_ROOT, VULKAN_SDK) and the

@@ -1,14 +1,24 @@
-using System;
-using System.Collections.Generic;
+using System.Numerics;
+using VspEngine.Assets;
+using VspEngine.Serialization;
 
 namespace VspEngine.Rendering;
 
-/// <summary>A validated sequence of 3D mesh passes, loaded independently of the graphics device.</summary>
-public sealed record RenderPipelineAsset(string Name, bool Sky, int ShadowResolution, float ShadowDistance,
-	float BloomIntensity, float BloomThreshold, IReadOnlyList<MeshPass> Passes)
+/// <summary>Frame settings and references to a RenderPipeline script and an optional sky material.</summary>
+public sealed record RenderPipelineAsset(string Script, string? Skybox, Color ClearColor,
+	int ShadowResolution, float ShadowDistance, float BloomIntensity, float BloomThreshold)
 {
-	public static RenderPipelineAsset Default { get; } = new("Default", true, 0, 0, 0, 0.62f,
-		Array.AsReadOnly(new[] { new MeshPass("Forward", "SceneView", "Forward") }));
+	public static RenderPipelineAsset Default { get; } = new(typeof(DefaultRenderPipeline).FullName!, MaterialAsset.DefaultSkybox,
+		new Color(0.06f, 0.06f, 0.1f), 1024, 24, 0.35f, 0.72f);
 
-	public static RenderPipelineAsset Parse(string name, string yaml) => PipelineReader.Parse(name, yaml);
+	public static RenderPipelineAsset Parse(string yaml) => PipelineReader.Parse(yaml);
+
+	public string ToYaml() => YamlWriter.ToYaml(YamlValue.NewMapping()
+		.Set("script", YamlValue.NewString(Script))
+		.Set("skybox", Skybox == null ? YamlValue.NewNull() : YamlValue.NewString(Skybox))
+		.Set("clearColor", MaterialAsset.WriteVector(new Vector4(ClearColor.R, ClearColor.G, ClearColor.B, ClearColor.A)))
+		.Set("shadowResolution", YamlValue.NewInteger(ShadowResolution))
+		.Set("shadowDistance", YamlValue.NewNumber(ShadowDistance))
+		.Set("bloomIntensity", YamlValue.NewNumber(BloomIntensity))
+		.Set("bloomThreshold", YamlValue.NewNumber(BloomThreshold)));
 }

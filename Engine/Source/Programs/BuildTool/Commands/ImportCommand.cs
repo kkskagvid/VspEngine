@@ -26,6 +26,8 @@ internal sealed class ImportCommand : IBuildCommand
 		string source = options.Assets ?? throw new ArgumentException("Specify --assets FILE.");
 		if (options.SceneStdin && options.MetadataStdin) throw new ArgumentException("Choose one stdin format.");
 		bool packaged = options.SceneStdin && source.EndsWith(MetaDocument.FileExtension, StringComparison.OrdinalIgnoreCase);
+		if (!packaged && source.EndsWith(MetaDocument.FileExtension, StringComparison.OrdinalIgnoreCase))
+			throw new InvalidDataException("Import the source file, not its .uassets sidecar.");
 		string path = packaged ? source : source + MetaDocument.FileExtension;
 		var previous = File.Exists(path) ? UAssets.Load(path) : null;
 		var meta = MetaDocument.CreateFor(packaged ? source + ".assets" : source);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 
 using VspEngine;
@@ -18,9 +19,7 @@ namespace VspEditor
 	/// create/delete actions a browser needs.
 	///
 	/// THE DRAWING IS <see cref="OnGUI"/>: the base class draws the window's chrome
-	/// and then calls it. The listing is what the DISK says, read on demand: a file
-	/// added outside the editor shows up when the browser is refreshed, and nothing
-	/// is cached between refreshes.
+	/// and then calls it. The tree and file list share the latest asset scan.
 	///
 	/// Nothing throws: an unreadable asset directory is reported once and the window
 	/// draws its chrome with no rows.
@@ -34,9 +33,9 @@ namespace VspEditor
 		private static readonly float ScrollbarWidth = 10f;
 		private static readonly float FolderColumnWidth = 270f;
 
-		private static readonly string[] AssetTypes = new[] { "Scene", "Material", "Text" };
+		private static readonly string[] AssetTypes = new[] { "Scene", "Material", ProjectAssets.PipelineKind, "Text" };
 
-		private readonly List<AssetEntry> assets = new List<AssetEntry>();
+		private List<AssetEntry> assets = new();
 		private readonly List<int> visibleAssets = new List<int>();
 		private readonly List<ProjectTreeEntry> visibleChildFolders = new();
 		private sealed class ProjectTreeEntry
@@ -60,12 +59,15 @@ namespace VspEditor
 		private string searchText = string.Empty;
 		private string errorText = string.Empty;
 		private bool needsRefresh = true;
+		private bool importRequested;
 		private int selectedAssetIndex = -1;
+		private string? createdPath;
 		private string selectedFolder = ".";
 		private int createTypeIndex;
 		private float folderScroll;
 		private float assetScroll;
 		private bool m_bConfirmDelete;
+		private long lastAssetClick;
 
 		/// <summary>Opens the window at a rectangle. The application places it.</summary>
 		public ProjectWindow(string title, UiRect initialBounds)
@@ -79,6 +81,8 @@ namespace VspEditor
 
 		/// <summary>Assets the last walk found.</summary>
 		public int AssetCount => assets.Count;
+		internal IReadOnlyList<AssetEntry> Assets => assets;
+		internal string SelectedFolder => selectedFolder;
 
 		/// <summary>The asset the browser has selected, or null.</summary>
 		public AssetEntry? SelectedAsset =>
@@ -101,6 +105,29 @@ namespace VspEditor
 		public bool CreateSelectedType()
 		{
 			string type = AssetTypes[Math.Clamp(createTypeIndex, 0, AssetTypes.Length - 1)];
+			if (type == "Scene" && EditorApplication.IsRunning)
+				return EditorApplication.ShowSceneDialog(EditorApplication.SceneAction.New);
+			if (type is "Material" or ProjectAssets.PipelineKind)
+			{
+				bool pipeline = type == ProjectAssets.PipelineKind;
+				string folder = pipeline ? "Rendering" : selectedFolder;
+				string stem = pipeline ? "Pipeline" : "Material";
+				string ext = pipeline ? ".yaml" : MaterialAsset.Extension;
+				string relative;
+				int number = 0;
+				do
+				{
+					string name = stem + (number == 0 ? "" : number.ToString()) + ext;
+					relative = folder == "." ? name : folder + "/" + name;
+					number++;
+				}
+				while (File.Exists(Path.Combine(ProjectAssets.AssetDirectoryPath, relative)) ||
+					File.Exists(Path.Combine(ProjectAssets.AssetDirectoryPath, relative + AssetMetaDataFile.FileExtension)));
+				if (!ProjectAssets.Create(type, relative, out errorText)) return false;
+				createdPath = relative;
+				RequestRefresh();
+				return true;
+			}
 			string file = type + (type == "Text" ? ".txt" : AssetDocumentFile.FileExtension);
 			bool bCreated = ProjectAssets.Create(type, Path.Combine(selectedFolder, file), out errorText);
 			if (bCreated) RequestRefresh();
@@ -139,10 +166,7 @@ namespace VspEditor
 				return;
 			}
 
-			if (needsRefresh)
-			{
-				Refresh();
-			}
+			if (!EditorApplication.IsAssetRefreshPending) RefreshIfNeeded();
 
 			UiRect actionRow = new UiRect(content.Left, content.Top, content.Width, EditorColors.RowHeight);
 			DrawActionRow(actionRow);
@@ -235,7 +259,7 @@ namespace VspEditor
 					else m_bConfirmDelete = SelectedAsset != null;
 					break;
 				default:
-					if (!AssetCompiler.Import(ProjectAssets.AssetDirectoryPath, out errorText)) break;
+					importRequested = true;
 					RequestRefresh();
 					break;
 			}
@@ -305,9 +329,10 @@ namespace VspEditor
 						appliedTreeSearch = null;
 						continue;
 					}
+					bool secondClick = !entry.IsDirectory && isSelected;
 					OpenFolder(entry.IsDirectory ? entry.RelativePath : ParentPath(entry.RelativePath));
 					if (!entry.IsDirectory)
-						selectedAssetIndex = assets.FindIndex(asset => asset.RelativePath == entry.RelativePath);
+						SelectAsset(assets.FindIndex(asset => asset.RelativePath == entry.RelativePath), secondClick);
 				}
 			}
 			Ui.DrawList?.PopClip();
@@ -327,6 +352,7 @@ namespace VspEditor
 		{
 			selectedFolder = path;
 			selectedAssetIndex = -1;
+			EditorApplication.InspectAsset(null);
 			m_bConfirmDelete = false;
 			assetScroll = 0;
 			searchText = string.Empty;
@@ -389,8 +415,11 @@ namespace VspEditor
 					float fTextTop = rowTop + MathF.Max(0.0f, (EditorColors.RowHeight - Font.LineHeight) * 0.5f);
 					Ui.Label(Font, IMGUIUtility.Ellipsize(Font, name, MathF.Max(0, typeLeft - left - 24)),
 						new Vector2(left + 18, fTextTop), isSelected ? EditorColors.TextBright : EditorColors.Text);
-					string sType = isFolder ? "Folder" : entry!.AssetType;
-					Ui.Label(Font, sType, new Vector2(typeLeft, fTextTop), isSelected ? EditorColors.Text : EditorColors.TextDim);
+					string sType = isFolder ? "Folder" : ProjectAssets.IsPipeline(entry!) ? ProjectAssets.PipelineKind : entry!.AssetType;
+					if (entry?.PackageType == ResourceType.Reference) sType += " (Reference)";
+					else if (entry?.NeedsImport == true) sType += " (Modified)";
+					if (entry?.MetadataProblem.Length > 0) sType += " (Invalid metadata)";
+					Ui.Label(Font, IMGUIUtility.Ellipsize(Font, sType, MathF.Max(0, rowBounds.Right - typeLeft - ScrollbarWidth)), new Vector2(typeLeft, fTextTop), isSelected ? EditorColors.Text : EditorColors.TextDim);
 				}
 				ItemCount++;
 
@@ -401,8 +430,7 @@ namespace VspEditor
 						OpenFolder(visibleChildFolders[assetRowIndex].RelativePath);
 						break;
 					}
-					selectedAssetIndex = assetIndex;
-					m_bConfirmDelete = false;
+					SelectAsset(assetIndex, isSelected);
 				}
 			}
 			Ui.DrawList?.PopClip();
@@ -423,6 +451,17 @@ namespace VspEditor
 			}
 		}
 
+		private void SelectAsset(int index, bool alreadySelected)
+		{
+			long now = Environment.TickCount64;
+			selectedAssetIndex = index;
+			EditorApplication.InspectAsset(SelectedAsset);
+			m_bConfirmDelete = false;
+			if (alreadySelected && SelectedAsset?.AssetType == "Scene" && now - lastAssetClick < 450)
+				EditorApplication.ShowSceneDialog(EditorApplication.SceneAction.Open);
+			lastAssetClick = now;
+		}
+
 		private static EditorIcon ResolveTreeEntryIcon(ProjectTreeEntry pEntry)
 		{
 			if (pEntry.IsDirectory) return EditorIcon.Folder;
@@ -439,83 +478,80 @@ namespace VspEditor
 			{
 				".vsf" or ".hlsl" => EditorIcon.FileShader,
 				".cs" => EditorIcon.Script,
+				".mat" => EditorIcon.Material,
 				".yaml" => EditorIcon.FileConfig,
-				".assets" => string.Equals(sAssetType, "Material", StringComparison.OrdinalIgnoreCase) ? EditorIcon.Material : EditorIcon.FileScene,
+				".uassets" or ".sceneasset" or ".assets" => string.Equals(sAssetType, "Material", StringComparison.OrdinalIgnoreCase) ? EditorIcon.Material : EditorIcon.FileScene,
 				".fbx" or ".obj" or ".usdc" or ".gltf" or ".glb" => EditorIcon.Mesh,
 				_ => EditorIcon.FileText,
 			};
 		}
 
 		/// <summary>Reads the asset directory through the project's own walk.</summary>
-		private void Refresh()
+		internal void RefreshIfNeeded()
 		{
+			if (!needsRefresh) return;
 			needsRefresh = false;
-			EditorApplication.RefreshInspectorResources();
+			AssetEntry? selected = SelectedAsset;
+			string root = ProjectAssets.AssetDirectoryPath;
+			if (importRequested && Directory.Exists(root)) AssetCompiler.Import(root, out _);
+			var found = AssetDatabase.Scan(root, out var folders, out errorText, importRequested ? null : assets);
+			importRequested = false;
+			assets = found;
+			BuildFileTree(root, folders);
 			m_sAppliedSearch = null;
-			string? sSelectedPath = SelectedAsset?.RelativePath;
-			assets.Clear();
-
-			List<AssetEntry> found = ProjectAssets.List(out errorText);
-			assets.AddRange(found);
-			if (errorText.Length > 0)
-			{
-				Debug.LogError("Editor: the project's assets could not be listed: " + errorText + ".");
-			}
-
-			BuildFileTree(ProjectAssets.AssetDirectoryPath);
 			if (!treeEntries.Exists(entry => entry.IsDirectory && entry.RelativePath == selectedFolder))
 				OpenFolder(".");
-			selectedAssetIndex = sSelectedPath == null ? -1 : assets.FindIndex(pEntry =>
-				string.Equals(pEntry.RelativePath, sSelectedPath, StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(pEntry.FilePath, sSelectedPath, StringComparison.OrdinalIgnoreCase));
+			selectedAssetIndex = selected == null ? -1 : assets.FindIndex(entry => entry.RelativePath == selected.RelativePath
+				&& entry.AssetGuid == selected.AssetGuid);
+			if (selectedAssetIndex < 0 && Guid.TryParse(selected?.AssetGuid, out var id)
+				&& AssetDatabase.Resolve(assets, id) is { } moved)
+			{
+				selectedFolder = moved.Folder;
+				selectedAssetIndex = assets.IndexOf(moved);
+			}
+			m_bConfirmDelete = false;
+			EditorApplication.OnAssetsScanned(assets);
+			if (createdPath != null)
+			{
+				int index = assets.FindIndex(entry => entry.RelativePath == createdPath);
+				createdPath = null;
+				if (index >= 0)
+				{
+					OpenFolder(assets[index].Folder);
+					SelectAsset(index, false);
+				}
+			}
 		}
 
-		private void BuildFileTree(string sAssetDirectory)
+		// Build both panes from one snapshot, including empty directories.
+		private void BuildFileTree(string root, List<string> folders)
 		{
 			treeEntries.Clear();
 			visibleTreeRows.Clear();
 			appliedTreeSearch = null;
-			if (!Directory.Exists(sAssetDirectory)) return;
-
-			Stack<ProjectTreeEntry> pending = new Stack<ProjectTreeEntry>();
+			if (folders.Count == 0) return;
+			var children = folders.Skip(1).OrderDescending(StringComparer.OrdinalIgnoreCase)
+				.ToLookup(path => Path.GetDirectoryName(path)!, StringComparer.OrdinalIgnoreCase);
+			var files = assets.AsEnumerable().Reverse().ToLookup(asset => asset.Folder);
+			Stack<ProjectTreeEntry> pending = new();
 			pending.Push(new ProjectTreeEntry
 			{
-				Name = Path.GetFileName(Path.TrimEndingDirectorySeparator(sAssetDirectory)),
+				Name = Path.GetFileName(Path.TrimEndingDirectorySeparator(root)),
 				RelativePath = ".",
-				FullPath = sAssetDirectory,
+				FullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)),
 				IsDirectory = true,
 			});
-			while (pending.Count > 0)
+			while (pending.TryPop(out var entry))
 			{
-				ProjectTreeEntry entry = pending.Pop();
-				int iParent = treeEntries.Count;
+				int parent = treeEntries.Count;
 				treeEntries.Add(entry);
 				if (!entry.IsDirectory) continue;
-				try
-				{
-					string[] directories = Directory.GetDirectories(entry.FullPath);
-					string[] files = Directory.GetFiles(entry.FullPath);
-					Array.Sort(directories, StringComparer.OrdinalIgnoreCase);
-					Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-					for (int iFile = files.Length - 1; iFile >= 0; --iFile)
-					{
-						string extension = Path.GetExtension(files[iFile]);
-						if (string.Equals(extension, AssetMetaDataFile.FileExtension, StringComparison.OrdinalIgnoreCase) ||
-							string.Equals(extension, ".meta", StringComparison.OrdinalIgnoreCase)) continue;
-						pending.Push(CreateTreeChild(files[iFile], entry, iParent, false));
-						entry.HasChildren = true;
-					}
-					for (int iDirectory = directories.Length - 1; iDirectory >= 0; --iDirectory)
-					{
-						if ((File.GetAttributes(directories[iDirectory]) & FileAttributes.ReparsePoint) != 0) continue;
-						pending.Push(CreateTreeChild(directories[iDirectory], entry, iParent, true));
-						entry.HasChildren = true;
-					}
-				}
-				catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-				{
-					errorText = error.Message;
-				}
+				int before = pending.Count;
+				foreach (var file in files[entry.RelativePath])
+					pending.Push(CreateTreeChild(file.FilePath, entry, parent, false));
+				foreach (string directory in children[entry.FullPath])
+					pending.Push(CreateTreeChild(directory, entry, parent, true));
+				entry.HasChildren = pending.Count > before;
 			}
 		}
 
@@ -585,7 +621,6 @@ namespace VspEditor
 			for (int assetIndex = 0; assetIndex < assets.Count; ++assetIndex)
 			{
 				AssetEntry entry = assets[assetIndex];
-				if (entry.FileName.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
 				bool matchesFolder = entry.Folder == selectedFolder || (searchText.Length > 0 &&
 					(selectedFolder == "." || entry.Folder.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
 				bool matchesSearch = searchText.Length == 0 ||

@@ -4,10 +4,10 @@ namespace VspEngine.Rendering;
 
 internal static class MeshPassCompiler
 {
-	public static GraphicsPipeline Build(MeshPass pass)
+	internal static (Shader Shader, int Index) Resolve(MeshPass pass)
 	{
 		var shader = Shader.Load(pass.Shader) ?? throw new InvalidOperationException($"Missing shader '{pass.Shader}'.");
-		if (pass.Variant >= shader.VariantCount) throw new InvalidOperationException($"Unknown variant for '{pass.Name}'.");
+		if (pass.Variant < 0 || pass.Variant >= shader.VariantCount) throw new InvalidOperationException($"Unknown variant for '{pass.Name}'.");
 		int index = -1;
 		for (int i = 0; i < shader.GetPassCount(pass.Variant); i++)
 		{
@@ -17,6 +17,14 @@ internal static class MeshPassCompiler
 		}
 		if (index < 0) throw new InvalidOperationException($"'{pass.Shader}' has no '{pass.PassName}' pass.");
 
+		if (shader.GetPassStageReflection(pass.Variant, index, ShaderStage.Vertex).InputCount is not (2 or 3))
+			throw new InvalidOperationException($"'{pass.Name}' does not accept the scene mesh layout.");
+		return (shader, index);
+	}
+
+	public static GraphicsPipeline Build(MeshPass pass)
+	{
+		var (shader, index) = Resolve(pass);
 		using var vertex = Stage(ShaderStage.Vertex);
 		using var fragment = Stage(ShaderStage.Fragment);
 		using var builder = new GraphicsPipelineBuilder();

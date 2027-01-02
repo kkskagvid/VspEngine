@@ -285,9 +285,9 @@ reporters  json, junit, markdown
 | `vspengine` | 启用 | 1 | 120 帧游戏运行并拍两张 1280x720 捕获：引擎日志（shader、sky、UI、3D pipeline、Bloom、offscreen target、render batcher、退出）；`vsp_shot_assert` 对两张 `shot*.bmp` 各做 5 项像素检查（共 10 项；天空材质替换检查只在 `assembly`） |
 | `assembly` | 启用 | 4 | `assembly.full-run`（640 帧：按键/鼠标/resize 调度、10 张捕获；10 张都做存在/非空断言，7 张 `shot*.bmp` 的 37 项像素检查含天空材质替换；`vsp_game_behaviour_assert` 26 项数值/状态重算）；两个 `assembly.tamper-*`（改坏容器后应被拒绝，再恢复并核对 SHA-256）；`assembly.cursor-lock`（不传 `--no-cursor-lock`，验证锁定与释放） |
 | `editor` | 禁用 | 2 | `editor.main`（180 帧、F5/F6 播放控制、窗口/chrome/层级（含 inspector / project 计数）/资产类型/重建 shader）；`editor.scene-roundtrip`（F2 保存场景后再次启动读回）。**不**再断言编辑器里的 VspTests 套件（产品已不再加载） |
-| `hlslcc` | 禁用 | 1 | `hlslcc.verify`：`vsp_shader_verify` 用已 staged 的 `HLSLCC.exe` 验证 9 个游戏/引擎 shader 的编译、反射、manifest、容器、变体、`assets/vsp-shader-tests` 夹具、SPIR-V 校验与 multiview probe，并把新容器安装进运行树 |
+| `hlslcc` | 禁用 | 1 | `hlslcc.verify`：`vsp_shader_verify` 用已 staged 的 `HLSLCC.exe` 验证 10 个游戏/引擎 shader 的编译、反射、manifest、容器、变体、`assets/vsp-shader-tests` 夹具、SPIR-V 校验与 multiview probe，并把新容器安装进运行树 |
 | `buildtool` | 禁用 | 5 | `buildtool.manifest`（从子目录发现 `Project.yaml`，编译并运行 x86 原生程序和 C# 程序，检查目录扫描、排除规则、编译参数与工程生成）、 `buildtool.generate`（生成 VS 工程、读取解决方案并编译原生项目）、 `buildtool.shader-build`（shader-only 编译与缺源拒绝）、`buildtool.pipeline-shaders`（失败批次隔离、容器不变、不残留 scratch、重名拒绝）、`buildtool.pipeline-project`（`all --dry-run`、失败构建、幂等 import、pack 失败回滚） |
-| `render-pipeline` | 禁用 | 1 | `render-pipeline.live-switch`：`start_process` 启动 2400 帧游戏，`wait_for_file` 等首帧，`sleep` 等切换，写 `Active.txt` / 无效 `Probe-AutoTest.yaml`，`wait_process` 收尾，最后恢复 `Active.txt` 并清理探针与捕获 |
+| `render-pipeline` | 禁用 | 2 | `render-pipeline.assets` 验证脚本、材质与天空盒， `render-pipeline.live-switch`：`start_process` 启动 2400 帧游戏，`wait_for_file` 等首帧，`sleep` 等切换，写 `Project/Graphics.yaml` / 无效 `Probe-AutoTest.yaml`，`wait_process` 收尾，最后恢复 `Project/Graphics.yaml` 并清理探针与捕获 |
 | `build` | 禁用 | 10 | `build.solution` 用 `vsp_build` 构建引擎并检查实际启动的工具，另有六个托管项目构建用例。`build.stage-artifacts` 检查运行目录，`build.interop-surface` 核对原生导出与托管声明，`build.verify-smoke` 启动游戏并验证 120 帧日志。 |
 
 `build.verify-smoke` 带 `debug-only` 标签：`--silent`、`--frames`、`--fixed-delta-time`、`--no-cursor-lock` 这类 Launch 自动化开关只在 Debug
@@ -350,7 +350,7 @@ bindless-capacity 的运行期 PASS 行。**托管自测不在 `VspEngine.Tests.
 也不会运行（`OffscreenRenderingTests` / `MultiviewRenderingTests` 编译进 `VspTests.dll` 但没在 `RegisteredTests.RegisterAll()`
 里，未来即使有 `TestHost.RunAll()` 宿主也不会跑它们）。编辑器不再加载 VspTests 套件。旧脚本会设置 `VK_LAYER_PATH`
 让 Debug 构建的 Vulkan validation layer 可见，新计划通过 `vsp_enable_vulkan_validation` 步骤在 10 个用例
-（9 个 game/editor 用例加 `build.verify-smoke`）启动前恢复了这一点（仅 `render-pipeline.live-switch` 除外）。`Resource/engine.yaml` 与 `Engine/Resources/hlslcc.yaml` 已移除，原本基于它们的强制 bindless 容量与
+（9 个 game/editor 用例加 `build.verify-smoke`）启动前恢复了这一点（仅 `render-pipeline.live-switch` 除外）。引擎配置已迁到 `Assembly/Library/Config`。原有的强制 bindless 容量与
 `hlslcc.yaml` 校验不再存在。新计划改为断言当前产品真实可观察的行为。完整对照、未覆盖清单（含托管套件这一最大
 缺口）见 [`docs/migration.md`](docs/migration.md)。
 

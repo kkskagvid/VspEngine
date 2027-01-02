@@ -7,6 +7,7 @@ using VspEngine.Rendering;
 
 namespace VspEngine.Assets;
 
+public readonly record struct AssetReference(Guid AssetId, string AssetType);
 public sealed record TexturePixels(int Width, int Height, ReadOnlyMemory<byte> Rgba);
 public sealed record AudioSamples(int SampleRate, int Channels, string ChannelLayout, double Timestamp, ReadOnlyMemory<byte> Pcm);
 public sealed record VideoFrame(int FrameIndex, int Offset, int Length, double Pts, double Dts, double Duration);
@@ -97,6 +98,14 @@ public static class ResourceLoader
 		if (!d.Field(key, JsonValueKind.Number).TryGetInt32(out int n) || n <= 0)
 			throw new InvalidDataException($"Invalid {key}.");
 		return n;
+	}
+
+	public static AssetReference ReadReference(this UAsset asset)
+	{
+		var d = asset.Require(ResourceType.Reference);
+		string type = d.Label("assetType");
+		UAssets.Require(asset.Data.IsEmpty && d.Label("format") == "Reference" && !string.IsNullOrWhiteSpace(type));
+		return new(asset.AssetId, type);
 	}
 
 	public static string ReadText(this UAsset asset)

@@ -10,7 +10,7 @@
 //     float3 litColor = baseColor * fLight * fShadow;
 //
 // THE BLOCK LAYOUT IS A CONTRACT WITH THE ENGINE. It is repeated in
-// Engine/Shaders/Runtime/SHADOW_LAYOUT.md for the engine side; both must say the
+// Assembly/Library/ShaderLibrary/Runtime/SHADOW_LAYOUT.md for the engine side; both must say the
 // same thing. VspShadow is one of the engine's FIXED block names, so HLSLCC
 // places it on set 0, binding 7 whatever order a Pass declares its blocks in
 // (see SpirvBindingAssigner). It is laid out by NATURAL ALIGNMENT, so every

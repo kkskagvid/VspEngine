@@ -4,6 +4,7 @@
         <AssemblyName>GameAssembly</AssemblyName>
     </PropertyGroup>
     <ItemGroup>
+        <Compile Remove="Library/**/*.cs" />
         <ProjectReference Include="../Engine/Source/Runtime/Managed/Engine.Managed/Engine.Managed.csproj" />
         <ProjectReference Include="../Engine/Source/Runtime/Managed/Engine.Managed.UI/Engine.Managed.UI.csproj" />
     </ItemGroup>

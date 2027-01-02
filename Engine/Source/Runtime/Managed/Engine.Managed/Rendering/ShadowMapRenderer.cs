@@ -19,7 +19,7 @@ namespace VspEngine.Rendering
 	/// with its LightMode, and the engine reads that instead of guessing.
 	///
 	/// The map is a DEPTH attachment read with a texel fetch, so no comparison
-	/// sampler is involved; see Engine/Shaders/Builtin/Vsp/Shadow.hlsl.
+	/// sampler is involved; see Assembly/Library/ShaderLibrary/Vsp/Shadow.hlsl.
 	/// </summary>
 	public sealed class ShadowMapRenderer : IDisposable
 	{

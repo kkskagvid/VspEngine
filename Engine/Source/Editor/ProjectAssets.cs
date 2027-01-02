@@ -1,22 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Numerics;
 
 using VspEngine;
 using VspEngine.Assets;
-using VspEngine.Serialization;
-using VspEngine.UI;
-using VspEngine.UI.IMGUI;
+using VspEngine.Rendering;
 
 namespace VspEditor
 {
 	/// <summary>
 	/// THE OPERATIONS THAT MAKE THE PROJECT BROWSER AN EDITOR TOOL: list the
 	/// project's assets, create one and delete one.
-	///
-	/// Every operation reports through a bool and an <c>errorText</c>, and each
-	/// failure is LOGGED where it is detected. Nothing throws.
 	///
 	/// THERE IS NO "SAVE PROJECT": the editor does not create or write the project
 	/// file, so it has no operation that could generate one.
@@ -30,10 +24,46 @@ namespace VspEditor
 		public static List<AssetEntry> List(out string errorText) =>
 			AssetDatabase.List(AssetDirectoryPath, out errorText);
 
-		/// <summary>
-		/// Creates a new asset: an .assets document of the given type plus the
-		/// .uassets package that gives it an identity.
-		/// </summary>
+		internal static string ScenePackagePath(string name)
+		{
+			string extension = Path.GetExtension(name);
+			return SceneAssetCodec.IsSceneExtension(extension)
+				? Path.ChangeExtension(name, SceneAssetCodec.FileExtension)
+				: name + SceneAssetCodec.FileExtension;
+		}
+
+		internal static bool CreateScene(string path, SceneRecord record, out string errorText)
+		{
+			// An adjacent file without the suffix would claim this package as its sidecar.
+			if (File.Exists(path[..^SceneAssetCodec.FileExtension.Length]))
+			{
+				errorText = "This name is reserved for another asset's metadata.";
+				return false;
+			}
+			return SceneSerializer.CreateScenePackage(path, record, out errorText);
+		}
+
+		internal static void SaveMaterial(string path, MaterialAsset asset)
+		{
+			SceneSerializer.RefreshMaterialAsset(path, asset);
+			try { AssetCompiler.SaveSource(path, asset.ToYaml(), create: false); }
+			catch
+			{
+				SceneSerializer.RefreshMaterialAsset(path, MaterialAsset.Load(path));
+				throw;
+			}
+		}
+
+		internal const string PipelineKind = "Render Pipeline";
+
+		internal static bool IsPipeline(AssetEntry entry) =>
+			entry.Folder.Equals("Rendering", StringComparison.OrdinalIgnoreCase) &&
+			entry.FileName.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase);
+
+		internal static bool IsMaterial(AssetEntry entry) =>
+			entry.FileName.EndsWith(MaterialAsset.Extension, StringComparison.OrdinalIgnoreCase);
+
+		/// <summary>Creates a standalone scene or a source asset with an imported package.</summary>
 		public static bool Create(string assetType, string fileName, out string errorText)
 		{
 			errorText = string.Empty;
@@ -51,11 +81,20 @@ namespace VspEditor
 				errorText = "Import a source file with BuildTool to create a " + safeType + " asset.";
 				return false;
 			}
-			string safeFileName = string.IsNullOrEmpty(fileName) ? safeType + (safeType == "Text" ? ".txt" : AssetDocumentFile.FileExtension) : fileName;
+			string safeFileName = string.IsNullOrEmpty(fileName) ? safeType switch
+			{
+				"Material" => "Material.mat",
+				PipelineKind => "Rendering/Pipeline.yaml",
+				"Text" => "Text.txt",
+				_ => safeType + AssetDocumentFile.FileExtension
+			} : fileName;
 
 			try
 			{
 				string assetPath = Path.Combine(assetDirectory, safeFileName);
+				if (string.Equals(safeType, SceneAssetCodec.SceneDocumentKind, StringComparison.OrdinalIgnoreCase))
+					return CreateScene(ScenePackagePath(assetPath), new SceneRecord(), out errorText);
+
 				if (File.Exists(assetPath) || File.Exists(AssetMetaDataFile.GetSidecarPath(assetPath)))
 				{
 					errorText = "the asset '" + assetPath + "' already exists";
@@ -63,21 +102,22 @@ namespace VspEditor
 					return false;
 				}
 
-				// A SCENE IS CREATED AS A SCENE DOCUMENT. A Scene asset goes through the
-				// engine's scene codec, so the file the editor creates is already the
-				// versioned document a save writes and a game reads - not a generic empty
-				// container that only LOOKS like a scene by its kind.
-				if (string.Equals(safeType, SceneAssetCodec.SceneDocumentKind, StringComparison.OrdinalIgnoreCase))
+				if (safeType is "Material" or PipelineKind)
 				{
-					SceneAssetCodec sceneCodec = new SceneAssetCodec();
-					if (!sceneCodec.TryWrite(new SceneRecord(), out string sceneDocumentText, out errorText))
+					if (safeType == "Material")
+						assetPath = MaterialAsset.ResolvePath(assetDirectory, safeFileName);
+					else
 					{
-						Debug.LogError("Editor: the new scene asset could not be written: " + errorText + ".");
-						return false;
+						string expected = PipelineFiles.AssetPath(Path.GetFileNameWithoutExtension(assetPath));
+						if (!Path.GetFullPath(assetPath).Equals(expected, StringComparison.OrdinalIgnoreCase))
+							throw new InvalidDataException("Create pipeline assets in Rendering with a .yaml extension.");
 					}
-					File.WriteAllText(assetPath, sceneDocumentText);
+					string source = safeType == "Material" ? new MaterialAsset("Surface3D").ToYaml() : RenderPipelineAsset.Default.ToYaml();
+					AssetCompiler.SaveSource(assetPath, source, create: true);
+					return true;
 				}
-				else if (safeType == "Text")
+
+				if (safeType == "Text")
 				{
 					File.WriteAllText(assetPath, string.Empty);
 				}
@@ -131,8 +171,8 @@ namespace VspEditor
 					didDelete = true;
 				}
 
-				string metadataPath = assetFilePath + AssetMetaDataFile.FileExtension;
-				if (File.Exists(metadataPath))
+				string metadataPath = AssetMetaDataFile.GetSidecarPath(assetFilePath);
+				if (metadataPath != assetFilePath && File.Exists(metadataPath))
 				{
 					File.Delete(metadataPath);
 					didDelete = true;

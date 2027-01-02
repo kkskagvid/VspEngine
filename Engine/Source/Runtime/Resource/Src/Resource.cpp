@@ -205,7 +205,8 @@ namespace Vsp
 				std::memcpy(&e, bytes.data() + sizeof(h) + i * sizeof(e), sizeof(e));
 				if (!i) payload = firstPayload = e.Offset;
 				if (e.Id == AssetId{} || !ids.insert(e.Id).second ||
-					e.Type < UAssetsFileType::Mesh || e.Type > UAssetsFileType::Text ||
+					e.Type < UAssetsFileType::Mesh || e.Type > UAssetsFileType::Reference ||
+					(e.Type == UAssetsFileType::Reference && e.Length != e.DescriptorLength) ||
 					e.Offset != payload || payload % 16 || payload > h.DependencyOffset ||
 					e.Length > h.DependencyOffset - payload || !e.DescriptorLength || e.DescriptorLength > e.Length ||
 					e.MetadataOffset != metadata || metadata > firstPayload || !e.MetadataLength ||

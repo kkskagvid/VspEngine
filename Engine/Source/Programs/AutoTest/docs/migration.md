@@ -35,7 +35,7 @@
 | `RunAcceptance.VspEngine.ps1` + `AnalyzeShots.ps1`（引擎段） | `vspengine` | `vspengine.render` | 启用 | 120 帧、两张 1280x720 捕获；引擎日志 + 每张 5 项像素检查（共 10 项；不检查天空材质替换） |
 | `RunAcceptance.Assembly.ps1` + `RunAcceptance.ps1` 游戏段 + `AnalyzeShots.ps1` | `assembly` | `assembly.full-run`、`assembly.tamper-camera-binding`、`assembly.tamper-stale-binding`、`assembly.cursor-lock` | 启用 | 640 帧输入/捕获/resize 调度 + 37 项像素检查 + 26 项数值行为重算；两个容器拒绝用例来自旧 `RunAcceptance.ps1`；光标锁定/释放来自旧 `RunAcceptance.ps1` |
 | `RunAcceptance.VspEditor.ps1` + `RunAcceptance.ps1` 编辑器段 | `editor` | `editor.main`、`editor.scene-roundtrip` | 禁用 | 保留编辑器当前仍会报告的 chrome/层级/资产类型/播放控制/场景往返；**不再**断言编辑器里的 VspTests 套件（产品已不再加载） |
-| `RunAcceptance.HLSLCC.ps1` + `VerifyShaderCompilation.ps1` | `hlslcc` | `hlslcc.verify` | 禁用 | `vsp_shader_verify` 用 staged `HLSLCC.exe` 验证 9 个游戏/引擎 shader 的反射、manifest、容器、变体、夹具、SPIR-V 与 multiview probe，并安装新容器 |
+| `RunAcceptance.HLSLCC.ps1` + `VerifyShaderCompilation.ps1` | `hlslcc` | `hlslcc.verify` | 禁用 | `vsp_shader_verify` 用 staged `HLSLCC.exe` 验证 10 个游戏/引擎 shader 的反射、manifest、容器、变体、夹具、SPIR-V 与 multiview probe，并安装新容器 |
 | `RunAcceptance.BuildTool.ps1` + `Test-BuildToolPipeline.ps1` | `buildtool` | `buildtool.shader-build`、`buildtool.pipeline-shaders`、`buildtool.pipeline-project` | 禁用 | shader-only 编译与缺源拒绝、失败批次隔离与重名拒绝、`all --dry-run` / 失败构建 / 幂等 import / pack 回滚 |
 | `Test-RenderPipeline.ps1` | `render-pipeline` | `render-pipeline.live-switch` | 禁用 | 用 `start_process` / `wait_for_file` / `sleep` / `wait_process` 实时切换管线、喂入无效探针、恢复；使用独立探针文件名 `Probe-AutoTest.yaml` 并在结束时清理 |
 | `RunAcceptance.ps1` 的构建段（六个托管项目） | `build` | `build.game`、`build.editor`、`build.tests`、`build.engine`、`build.engine-ui`、`build.engine-profiler` | 禁用 | `vsp_build` 运行 BuildTool，由它直接调用 `dotnet build`。 |
@@ -46,7 +46,7 @@
 | `AnalyzeShots.ps1` | `vspengine`、`assembly` 的 `shots` 步骤 | — | — | 逻辑移植为 VspChecks 的 `vsp_shot_assert`：每张 `shot*.bmp` 5 项检查（天空、cube 在屏、cube 灰、顶面更亮、界面），`expect_sky_material_replacement` 再加 2 项跨图检查 |
 | 旧 `Test-SuiteReport` 的“marker + summary 在同一报告块”判定 | 内置步骤 `log_block_assert` | — | — | 判定逻辑已进入 Core（1 个步骤），但当前计划没有可用的套件日志，因此未使用 |
 | `AcceptanceTestHelpers.ps1` 的 `Enable-VulkanValidationWhenAvailable` | `smoke`、`vspcore`、`vspengine`、`assembly`、`editor` 的 `vulkan-validation` 步骤 | — | — | VspChecks 的 `vsp_enable_vulkan_validation`：从 `VULKAN_SDK` / 仓库 Thirdparty / `C:\VulkanSDK\*` 找到 `VkLayer_khronos_validation.json` 并设置 `VK_LAYER_PATH`；10 个 case 使用（9 个 game/editor 加 `build.verify-smoke`，见 §5） |
-| `Engine/Resources/hlslcc.yaml`、`Resource/engine.yaml` 相关的检查 | — | — | — | 两个配置文件已从产品移除；对应的 `hlslcc.yaml` 校验与强制 bindless 容量检查未移植，见下 |
+| `Assembly/Library/Config/hlslcc.yaml`、`Resource/engine.yaml` 相关的检查 | — | — | — | 引擎配置位于 Assembly/Library/Config。对应的 `hlslcc.yaml` 校验与强制 bindless 容量检查未移植，见下 |
 
 ## 旧断言无法逐条移植的部分
 
@@ -122,7 +122,7 @@ chrome / 菜单 / 工具栏、资产类型计数、F5/F6 播放控制、BuildToo
 
 ### 4. `hlslcc.yaml` 与强制 bindless 容量
 
-- `Engine/Resources/hlslcc.yaml` 已不存在；`vsp_shader_verify` 的注释说明它省略了旧脚本的 `hlslcc.yaml` 检查，其余
+- `Assembly/Library/Config/hlslcc.yaml` 由构建工具复制到编译器目录。`vsp_shader_verify` 的注释说明它省略了旧脚本的 `hlslcc.yaml` 检查，其余
   sections（`.vsf` 结构、容器、变体、夹具）均已移植。
 - `Resource/engine.yaml` 与其中的 `graphics.bindlessTextureCapacity` 配置路径已不存在（`Engine/Binaries/<Configuration>/Resource`
   目录不再被 staged）。旧 `RunAcceptance.ps1` 里强制 4096 / 8192 容量、以及容量 5000 被拒绝的检查未移植；旧的拒绝
@@ -164,7 +164,7 @@ layer。新计划把这个逻辑移植为 VspChecks 的 `vsp_enable_vulkan_valid
    `Rendering/MultiviewRenderingTests.cs`），且未注册进 `VspTests.RegisteredTests`——即使 `TestHost.RunAll()`
    有人调用也不会运行它们（孤立套件），当前无任何断言。
 3. **强制 bindless 容量（4096 / 8192 真实运行、5000 拒绝）**：配置路径已移除，未移植（纯分支算术由 native 覆盖）。
-4. **`hlslcc.yaml` 校验**：文件已移除，未移植。
+4. **`hlslcc.yaml` 校验**：目前通过着色器编译间接验证。
 5. **RenderGraph / culled 日志断言**：产品不再打印，未移植。
 6. **render batcher 至少复用 1 次 material block**：新正则放宽为任意数字；当前日志是 0，未保留旧强度。
 7. **Vulkan validation layer 不覆盖 `render-pipeline.live-switch`**：该用例的启动步骤前没有 `vulkan-validation` 步骤
@@ -290,7 +290,7 @@ not_matches = ['\[ERROR\]', '\[WARNING\]', '\[FATAL\]']
 | `stop_process` | 通用收尾；当前计划未使用（用例尝试结束会自动清理后台进程） |
 | `vsp_shot_assert` | `vspengine.render`（2 张 = 10 项）与 `assembly.full-run`（7 张 + 2 项天空替换 = 37 项） |
 | `vsp_game_behaviour_assert` | `assembly.full-run`：26 项时钟 / 生命周期 / PlayerController 数值状态重算 |
-| `vsp_shader_verify` | `hlslcc.verify`：9 个 shader 的编译、反射、manifest、容器、变体、夹具、SPIR-V、multiview；上一次验证 857 项检查全过 |
+| `vsp_shader_verify` | `hlslcc.verify`：10 个 shader 的编译、反射、manifest、容器、变体、夹具、SPIR-V、multiview |
 | `vsp_container_patch` | `assembly.tamper-*`：把 `VspPerCamera` 的 binding 改成 5 / 把采样图从 set 1 binding 0 改成 set 0 binding 2 |
 | `vsp_build` | 构建引擎或指定项目。必填 `repository_root`，可选 `solution`、`configuration`、`platform`、`compiler` 和 `memory_backend`。 |
 | `vsp_staged_run_dir_assert` | `build.stage-artifacts`：staged 运行目录必需文件/目录齐全（按 configuration 选择 tbbmalloc DLL）且无 stale `lib/`；逐项 CheckResult 共 26 项（19 个文件 = 18 个共享 + 按配置匹配的 tbbmalloc DLL、6 个目录、1 项 stale `lib/`），报告 `<stepId>.staged-run-dir.txt` |
@@ -330,10 +330,10 @@ Release 要用 `--stage build --exclude build.verify-smoke`（或 `--skip-tag de
 
 旧脚本会清理它写进运行树的捕获并恢复被篡改的容器（用 `try/finally`）；新计划把这些恢复写成 TOML 步骤：
 `assembly.tamper-*` 先备份 `Shaders/Surface3D.vsfo`、篡改、运行、再从备份恢复，并用 `hash_file` 断言恢复后的
-SHA-256 与篡改前一致；`render-pipeline.live-switch` 保存并恢复 `Assets/Rendering/Active.txt`，删除探针 YAML 与
+SHA-256 与篡改前一致；`render-pipeline.live-switch` 保存并恢复 `Project/Graphics.yaml`，删除探针 YAML 与
 `probe.bmp`。**但这些恢复/清理步骤只是普通的 `continue_on_error` 步骤，不是 `finally`**：用例正常完成时会执行，
 如果整个用例超时（如 `assembly.tamper-*` 90s、`render-pipeline` 120s）或被取消，恢复步骤可能还没执行，
-运行树里的 `Shaders/*.vsfo` 或 `Assets/Rendering/Active.txt` 就会留下被改写的状态，需要手工恢复。
+运行树里的 `Shaders/*.vsfo` 或 `Project/Graphics.yaml` 就会留下被改写的状态，需要手工恢复。
 
 但可选环节并非全部只读：`hlslcc` 会把刷新后的容器/模块装进运行树的 `Shaders/`；`editor.scene-roundtrip` 会让
 编辑器保存 `Assets/Scenes/Demo.assets`；`build` 会写 `Engine/Binaries/<Configuration>`。运行前后需要干净运行树时请留意。

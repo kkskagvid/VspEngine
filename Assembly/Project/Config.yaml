@@ -23,6 +23,8 @@ packaging:
       destination: Config
     - source: Shaders
       destination: Shaders
+    - source: Library/Materials
+      destination: Library/Materials
     - source: Assets
       destination: Assets
     - source: Project

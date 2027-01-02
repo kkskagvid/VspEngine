@@ -17,6 +17,8 @@ public sealed class Game : IGameModule
 		string scene = root.GetMember("project")?.GetMember("defaultScene")?.GetString()
 			?? throw new InvalidDataException("Missing project.defaultScene");
 		SceneSerializer.AssetDirectory = Path.GetFullPath(assets, Application.ExecutableDirectory);
+		VspEngine.Rendering.PipelineFiles.OpenProject(Application.ExecutableDirectory,
+			SceneSerializer.AssetDirectory, typeof(Game).Assembly.Location);
 		string path = Path.Combine(SceneSerializer.AssetDirectory, scene);
 		if (!path.EndsWith(AssetMetaDataFile.FileExtension, System.StringComparison.OrdinalIgnoreCase))
 			path = AssetMetaDataFile.GetSidecarPath(path);

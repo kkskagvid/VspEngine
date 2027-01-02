@@ -181,6 +181,9 @@ namespace VspEditor
 		/// <summary>The absolute path of the project's file, or empty while it has none.</summary>
 		public string FilePath { get; set; } = string.Empty;
 
+		/// <summary>Base for relative asset paths, resolved once when the project is loaded.</summary>
+		internal string SourceRootDirectory { get; set; } = string.Empty;
+
 		/// <summary>Whether a loaded project states a non-empty identity.</summary>
 		public bool IsValid => !string.IsNullOrEmpty(ProjectName);
 
@@ -210,14 +213,9 @@ namespace VspEditor
 				return AssetDirectory;
 			}
 
-			// Relative asset paths start at the executable directory. The project file sits under it
-			// (Project\Config.yaml), so resolving against the file's directory would
-			// put "Assets" under "Project".
-			string baseDirectory = VspEngine.Application.ExecutableDirectory;
-			if (string.IsNullOrEmpty(baseDirectory) && !string.IsNullOrEmpty(FilePath))
-			{
-				baseDirectory = Path.GetDirectoryName(FilePath) ?? string.Empty;
-			}
+			string baseDirectory = string.IsNullOrEmpty(SourceRootDirectory)
+				? VspEngine.Application.ExecutableDirectory
+				: SourceRootDirectory;
 			return Path.GetFullPath(Path.Combine(baseDirectory, AssetDirectory));
 		}
 
@@ -261,6 +259,7 @@ namespace VspEditor
 			Resources = Resources.Clone(),
 			Packaging = Packaging.Clone(),
 			FilePath = FilePath,
+			SourceRootDirectory = SourceRootDirectory,
 		};
 	}
 

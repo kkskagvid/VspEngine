@@ -154,10 +154,6 @@ internal static class ImporterCatalog
 				{
 					AssetType = "Material",
 					ImporterType = "MaterialImporter",
-					Settings = new[]
-					{
-						Pair("defaultShader", "Standard"),
-					},
 				};
 
 			default:

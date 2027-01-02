@@ -985,8 +985,8 @@ namespace Vsp
 		// TARGET the pipeline rendered the casters' depth into; what a shader
 		// needs to read it is its BINDLESS SLOT, so that is what goes into the
 		// block - at offset 128, the first uint of ShadowParameters, which is the
-		// layout Engine/Shaders/Builtin/Vsp/Shadow.hlsl declares and the contract
-		// between the engine and a shader (see Engine/Shaders/Runtime/SHADOW_LAYOUT.md).
+		// layout Assembly/Library/ShaderLibrary/Vsp/Shadow.hlsl declares and the contract
+		// between the engine and a shader (see Assembly/Library/ShaderLibrary/Runtime/SHADOW_LAYOUT.md).
 		//
 		// k_nNoShadowMapSlot is what a frame with no map says: ZERO would name the
 		// first texture of the bindless array, so "there is no shadow map" has to

@@ -34,5 +34,6 @@
 
     <ItemGroup>
         <Compile Include="../../../Shared/CSharp/Assets/*.cs" />
+        <Compile Include="../../../../../Assembly/Library/Rendering/*.cs" Link="Rendering/Library/%(Filename)%(Extension)" />
     </ItemGroup>
 </Project>

@@ -88,8 +88,8 @@ enabled = false
 
 [[stages]]
 id = "render-pipeline"
-title = "Live render pipeline switch (old Test-RenderPipeline.ps1)"
-description = "Runs the game, switches the 3D pipeline while it is running, feeds an invalid probe and recovers."
+title = "Rendering assets and live pipeline switch"
+description = "Exercises material editing, skybox replacement, render settings, and live pipeline switching with recovery."
 enabled = false
 
 [[stages]]
@@ -173,7 +173,7 @@ content = {
     "Vulkan context ready",
     "Swapchain created",
     "Renderer ready",
-    "UiRenderer: shader 'Assembly/UiQuad' ready",
+    "UiRenderer: shader 'Vsp/UiQuad' ready",
     "Exit requested \\(reason: frame budget reached\\)",
   ],
   not_matches = ["\\[ERROR\\]", "\\[WARNING\\]", "\\[FATAL\\]"],
@@ -227,7 +227,7 @@ content = {
     "Renderer ready",
     "External physics settings: gravity Y -9[.]81",
     "Loaded shader 'Vsp/Surface3D'",
-    "UiRenderer: shader 'Assembly/UiQuad' ready",
+    "UiRenderer: shader 'Vsp/UiQuad' ready",
     "UiSystem: the layout '[^']*DemoHud[.]yaml' is loaded \\([1-9][0-9]* element\\(s\\)\\) and is drawn by the engine",
     "Game loaded Scenes/Demo[.]assets with 4 objects",
     "Player started on Player, speed 2[.]4, spin 65, mass 1",
@@ -292,7 +292,7 @@ content = {
     "Loaded shader 'Vsp/ShadowMap'",
     "Loaded shader 'Vsp/PostProcess'",
     "Loaded shader 'Vsp/Skybox'",
-    "UiRenderer: shader 'Assembly/UiQuad' ready",
+    "UiRenderer: shader 'Vsp/UiQuad' ready",
     "SkyboxRenderer: the engine's sky is ready",
     "UiSystem: the layout '[^']*DemoHud[.]yaml' is loaded \\([1-9][0-9]* element\\(s\\)\\) and is drawn by the engine",
     "Game loaded Scenes/Demo[.]assets with 4 objects",
@@ -362,7 +362,7 @@ content = {
     "Loaded shader 'Vsp/ShadowMap'",
     "Loaded shader 'Vsp/PostProcess'",
     "Loaded shader 'Vsp/Skybox'",
-    "UiRenderer: shader 'Assembly/UiQuad' ready",
+    "UiRenderer: shader 'Vsp/UiQuad' ready",
     "SkyboxRenderer: the engine's sky is ready",
     "UiSystem: the layout '[^']*DemoHud[.]yaml' is loaded \\([1-9][0-9]* element\\(s\\)\\) and is drawn by the engine",
     "Game loaded Scenes/Demo[.]assets with 4 objects",
@@ -643,7 +643,8 @@ content = {
     "AssetDatabase: the asset directory .* holds [0-9]+ asset\\(s\\) .*: .*Configuration [1-9][0-9]*",
     "AssetDatabase: .*Script [1-9][0-9]*",
     "AssetDatabase: .*Shader [1-9][0-9]*",
-    "Editor: read the project's default scene|created a default scene",
+    "Editor opened scene '.*Scenes[/\\\\]Demo[.]assets([.]uassets)?'",
+    "3D pipeline 'Default' active .*Script 'VspEngine[.]Rendering[.]DefaultRenderPipeline'",
   ],
   not_matches = ["\\[FATAL\\]", "\\[(ERROR|WARNING|FATAL)\\] .*\\[VulkanValidation\\]", "cannot read the shader container"],
 }
@@ -651,7 +652,7 @@ content = {
 [[cases.steps]]
 id = "staged-project"
 uses = "assert_file"
-paths = ["{{ run_dir }}/Project/Config.yaml", "{{ run_dir }}/Assets/Scripts/Game.cs", "{{ run_dir }}/Assets/Shaders/LitCube.vsf", "{{ run_dir }}/Assets/Resource/Config/DemoProject.yaml"]
+paths = ["{{ run_dir }}/Project/Config.yaml", "{{ run_dir }}/Project/Graphics.yaml", "{{ run_dir }}/Library/Materials/DefaultSkybox.mat", "{{ run_dir }}/ShaderLibrary/Vsp/Surface.hlsl", "{{ run_dir }}/Assets/Scripts/Game.cs", "{{ run_dir }}/Assets/Shaders/LitCube.vsf", "{{ run_dir }}/Assets/Resource/Config/DemoProject.yaml"]
 min_size_bytes = 1
 
 [[cases.steps]]
@@ -754,12 +755,12 @@ repository_root = "{{ repo_root }}"
 run_dir = "{{ run_dir }}"
 assets_dir = "{{ vsp_shader_assets }}"
 scratch_dir = "{{ artifactDir }}/shader-variants"
-shader_files = ["Assembly/Assets/Shaders/LitCube.vsf", "Assembly/Assets/Shaders/UiQuad.vsf", "Engine/Resources/Shaders/Runtime/Skybox.vsf", "Engine/Resources/Shaders/Runtime/ShadowMap.vsf", "Engine/Resources/Shaders/Runtime/DepthOnly.vsf", "Engine/Resources/Shaders/Runtime/PostProcess.vsf", "Engine/Resources/Shaders/Runtime/SceneView.vsf", "Engine/Resources/Shaders/Runtime/MultiviewProbe.vsf", "Engine/Resources/Shaders/Runtime/Surface3D.vsf"]
+shader_files = ["Assembly/Assets/Shaders/LitCube.vsf", "Assembly/Assets/Shaders/TestSurface.vsf", "Assembly/Library/ShaderLibrary/Runtime/UiQuad.vsf", "Assembly/Library/ShaderLibrary/Runtime/Skybox.vsf", "Assembly/Library/ShaderLibrary/Runtime/ShadowMap.vsf", "Assembly/Library/ShaderLibrary/Runtime/DepthOnly.vsf", "Assembly/Library/ShaderLibrary/Runtime/PostProcess.vsf", "Assembly/Library/ShaderLibrary/Runtime/SceneView.vsf", "Assembly/Library/ShaderLibrary/Runtime/MultiviewProbe.vsf", "Assembly/Library/ShaderLibrary/Runtime/Surface3D.vsf"]
 
 [[cases.steps]]
 id = "installed"
 uses = "assert_file"
-paths = ["{{ run_dir }}/Shaders/LitCube.vsfo", "{{ run_dir }}/Shaders/UiQuad.vsfo", "{{ run_dir }}/Shaders/Skybox.vsfo", "{{ run_dir }}/Shaders/ShadowMap.vsfo", "{{ run_dir }}/Shaders/DepthOnly.vsfo", "{{ run_dir }}/Shaders/PostProcess.vsfo", "{{ run_dir }}/Shaders/SceneView.vsfo", "{{ run_dir }}/Shaders/MultiviewProbe.vsfo", "{{ run_dir }}/Shaders/Surface3D.vsfo"]
+paths = ["{{ run_dir }}/Shaders/LitCube.vsfo", "{{ run_dir }}/Shaders/UiQuad.vsfo", "{{ run_dir }}/Shaders/TestSurface.vsfo", "{{ run_dir }}/Shaders/Skybox.vsfo", "{{ run_dir }}/Shaders/ShadowMap.vsfo", "{{ run_dir }}/Shaders/DepthOnly.vsfo", "{{ run_dir }}/Shaders/PostProcess.vsfo", "{{ run_dir }}/Shaders/SceneView.vsfo", "{{ run_dir }}/Shaders/MultiviewProbe.vsfo", "{{ run_dir }}/Shaders/Surface3D.vsfo"]
 min_size_bytes = 1
 # ---------------------------------------------------------------------------
 # buildtool: old RunAcceptance.BuildTool.ps1 and Test-BuildToolPipeline.ps1
@@ -980,7 +981,7 @@ stdout = { contains = ["BuildTool shader build finished: 2 shader(s) compiled in
 [[cases.steps]]
 id = "outputs"
 uses = "assert_file"
-paths = ["{{ caseDir }}/scratch/Shaders/LitCube.vsfo", "{{ caseDir }}/scratch/Shaders/UiQuad.vsfo", "{{ caseDir }}/scratch/Shaders/LitCube.shader.json", "{{ caseDir }}/scratch/Shaders/UiQuad.shader.json", "{{ caseDir }}/scratch/Shaders/LitCube.vsf", "{{ caseDir }}/scratch/Shaders/LitCubeCommon.hlsl"]
+paths = ["{{ caseDir }}/scratch/Shaders/LitCube.vsfo", "{{ caseDir }}/scratch/Shaders/TestSurface.vsfo", "{{ caseDir }}/scratch/Shaders/LitCube.shader.json", "{{ caseDir }}/scratch/Shaders/TestSurface.shader.json", "{{ caseDir }}/scratch/Shaders/LitCube.vsf", "{{ caseDir }}/scratch/Shaders/LitCubeCommon.hlsl"]
 min_size_bytes = 1
 
 [[cases.steps]]
@@ -1030,9 +1031,9 @@ uses = "hash_file"
 path = "{{ caseDir }}/scratch/Shaders/LitCube.vsfo"
 
 [[cases.steps]]
-id = "break-ui"
+id = "break-test-surface"
 uses = "write_file"
-path = "{{ caseDir }}/scratch/Shaders/UiQuad.vsf"
+path = "{{ caseDir }}/scratch/Shaders/TestSurface.vsf"
 content = "invalid shader"
 
 [[cases.steps]]
@@ -1043,7 +1044,7 @@ args = ["--shaders", "--shader-source", "{{ caseDir }}/scratch/Shaders", "--outp
 working_directory = "{{ repo_root }}"
 timeout = "90s"
 expected_exit_codes = [1]
-stderr = { matches = ["HLSLCC failed.*UiQuad"] }
+stderr = { matches = ["HLSLCC failed.*TestSurface"] }
 
 [[cases.steps]]
 id = "hash-after"
@@ -1314,6 +1315,23 @@ equals = "{{ steps.manifest-before-failure.hash }}"
 # render-pipeline: old Test-RenderPipeline.ps1, using start_process / wait_for_file / sleep
 # ---------------------------------------------------------------------------
 [[cases]]
+id = "render-pipeline.assets"
+stage = "render-pipeline"
+title = "Edit materials, replace the skybox and apply a render pipeline asset"
+tags = ["render-pipeline", "editor", "material", "skybox"]
+timeout = "90s"
+
+[[cases.steps]]
+id = "rendering-assets"
+uses = "process"
+command = "pwsh"
+args = ["-NoProfile", "-File", "{{ repo_root }}/Engine/Source/Tests/EditorRegression/RunUAssets.ps1", "-Configuration", "{{ configuration }}", "-RenderingOnly"]
+working_directory = "{{ repo_root }}"
+timeout = "75s"
+expected_exit_codes = [0]
+stdout = { contains = ["Rendering assets passed"] }
+
+[[cases]]
 id = "render-pipeline.live-switch"
 stage = "render-pipeline"
 title = "Live 3D pipeline selection: switch, reject an invalid probe, recover, restore the selection"
@@ -1323,7 +1341,7 @@ timeout = "120s"
 [[cases.steps]]
 id = "active-original"
 uses = "read_file"
-path = "{{ run_dir }}/Assets/Rendering/Active.txt"
+path = "{{ run_dir }}/Project/Graphics.yaml"
 
 [[cases.steps]]
 id = "clear-probe-yaml"
@@ -1340,8 +1358,8 @@ missing_ok = true
 [[cases.steps]]
 id = "select-default"
 uses = "write_file"
-path = "{{ run_dir }}/Assets/Rendering/Active.txt"
-content = "Default"
+path = "{{ run_dir }}/Project/Graphics.yaml"
+content = "renderPipeline: Rendering/Default.yaml"
 
 [[cases.steps]]
 id = "start-game"
@@ -1362,8 +1380,8 @@ continue_on_error = true
 [[cases.steps]]
 id = "select-cartoon"
 uses = "write_file"
-path = "{{ run_dir }}/Assets/Rendering/Active.txt"
-content = "Cartoon"
+path = "{{ run_dir }}/Project/Graphics.yaml"
+content = "renderPipeline: Rendering/Cartoon.yaml"
 continue_on_error = true
 
 [[cases.steps]]
@@ -1376,14 +1394,14 @@ continue_on_error = true
 id = "invalid-probe"
 uses = "write_file"
 path = "{{ run_dir }}/Assets/Rendering/Probe-AutoTest.yaml"
-content = "passes: []"
+content = "script: Assembly.MissingPipeline"
 continue_on_error = true
 
 [[cases.steps]]
 id = "select-probe"
 uses = "write_file"
-path = "{{ run_dir }}/Assets/Rendering/Active.txt"
-content = "Probe-AutoTest"
+path = "{{ run_dir }}/Project/Graphics.yaml"
+content = "renderPipeline: Rendering/Probe-AutoTest.yaml"
 continue_on_error = true
 
 [[cases.steps]]
@@ -1422,12 +1440,12 @@ id = "log"
 uses = "read_file"
 path = "{{ steps.log-file.path }}"
 continue_on_error = true
-content = { matches = ["(?s)3D pipeline 'Default' active.*3D pipeline 'Cartoon' active.*Pipeline reload failed.*3D pipeline 'Probe-AutoTest' active"], not_matches = ["\\[ERROR\\]"] }
+content = { matches = ["(?s)3D pipeline 'Default' active.*3D pipeline 'Cartoon' active.*Pipeline reload failed.*3D pipeline 'Probe-AutoTest' active.*Assembly[.]Rendering[.]PBRRenderPipeline"], not_matches = ["\\[ERROR\\]"] }
 
 [[cases.steps]]
 id = "restore-active"
 uses = "write_file"
-path = "{{ run_dir }}/Assets/Rendering/Active.txt"
+path = "{{ run_dir }}/Project/Graphics.yaml"
 content = "{{ steps.active-original.content }}"
 continue_on_error = true
 
@@ -1448,7 +1466,7 @@ continue_on_error = true
 [[cases.steps]]
 id = "cleaned-up"
 uses = "assert_file"
-paths = ["{{ run_dir }}/Assets/Rendering/Active.txt"]
+paths = ["{{ run_dir }}/Project/Graphics.yaml"]
 min_size_bytes = 1
 continue_on_error = true
 

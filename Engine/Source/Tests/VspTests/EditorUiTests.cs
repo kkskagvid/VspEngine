@@ -238,7 +238,7 @@ namespace VspTests
 					Project.Publish(scratchProject);
 
 					// 14 - the browser lists what the directory holds.
-					ProjectAssets.Create("Material", "Red.assets", out string _);
+					ProjectAssets.Create("Material", "Red.mat", out string _);
 					ProjectAssets.Create("Texture", "Brick.assets", out string _);
 					project.RequestRefresh();
 					DrawWindow(project, IdleAt(new Vector2(-5.0f, -5.0f)), 3000);
@@ -256,11 +256,11 @@ namespace VspTests
 					didFilterRows = filteredItemCount >= 1 && filteredItemCount < project.ItemCount;
 
 					// 17 - creating an asset through the editor's own operation adds it.
-					didCreateAsset = ProjectAssets.Create("Scene", "Level.assets", out string _) &&
+					didCreateAsset = ProjectAssets.Create("Scene", "Level.uassets", out string _) &&
 						AssetDatabase.List(assetDirectory, out string _).Count == 3;
 
-					// 18 - and deleting one removes the asset and its sidecar.
-					string createdPath = Path.Combine(assetDirectory, "Level.assets");
+					// 18 - and deleting a scene removes its package.
+					string createdPath = Path.Combine(assetDirectory, "Level.uassets");
 					didDeleteAsset = ProjectAssets.Delete(createdPath, out string _) &&
 						!File.Exists(createdPath) &&
 						!File.Exists(createdPath + AssetMetaDataFile.FileExtension) &&
@@ -276,8 +276,8 @@ namespace VspTests
 			Check(didListAssets, "the project browser lists the assets of the project's asset directory");
 			Check(didDrawRows, "the project browser draws a row for every asset it found");
 			Check(didFilterRows, "the project browser's search filters the rows it draws");
-			Check(didCreateAsset, "the project browser's create operation adds an asset and its .meta");
-			Check(didDeleteAsset, "the project browser's delete operation removes an asset and its .meta");
+			Check(didCreateAsset, "the project browser's create operation adds a scene package");
+			Check(didDeleteAsset, "the project browser's delete operation removes a scene package");
 
 			// -----------------------------------------------------------------
 			// The window chrome, and the editor's own windows

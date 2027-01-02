@@ -90,13 +90,16 @@ public static partial class EditorApplication
 
 	private static void DrawWorkspace(IMGUIUtility pUi, UiInputState pInput, int iWidth, int iHeight)
 	{
-		HandleShortcuts();
-		bool saveRequested = Input.GetKeyDown(KeyCode.F2) || (Input.GetModifier(InputModifier.Control) && Input.GetKeyDown(KeyCode.S));
+		if (assetWatcher?.Tick() == true) projectWindow!.RequestRefresh();
+		if (!IsAssetRefreshPending) projectWindow!.RefreshIfNeeded();
+		bool modal = sceneDialog != null;
+		if (!modal) HandleShortcuts();
+		bool saveRequested = !modal && (Input.GetKeyDown(KeyCode.F2) || (Input.GetModifier(InputModifier.Control) && Input.GetKeyDown(KeyCode.S)));
 		if (saveRequested) pUi.SubmitFocusedField();
 		// Finish any pending edit on its original object before reusing field IDs.
 		uint previousSelection = selectedGameObjectHandle;
-		if (pInput.WasRightMouseButtonPressed) pUi.SetFocus(IMGUIUtility.InvalidId);
-		if (!contextOpen && !pUi.HasFocus && !pUi.IsPopupOpen && pUi.OpenMenuIndex < 0 && selectedGameObjectHandle != 0 && Input.GetKeyDown(KeyCode.Delete))
+		if (!modal && pInput.WasRightMouseButtonPressed) pUi.SetFocus(IMGUIUtility.InvalidId);
+		if (!modal && !contextOpen && !pUi.HasFocus && !pUi.IsPopupOpen && pUi.OpenMenuIndex < 0 && selectedGameObjectHandle != 0 && Input.GetKeyDown(KeyCode.Delete))
 			DeleteSelection();
 		editorFont?.SyncAtlas();
 		currentScene = SceneSerializer.CaptureHierarchy();
@@ -105,13 +108,13 @@ public static partial class EditorApplication
 		if (selectedGameObjectHandle != 0 && GameObject.FromHandle(selectedGameObjectHandle) is not { IsValid: true }) selectedGameObjectHandle = 0;
 		pUi.Rectangle(new UiRect(0, 0, iWidth, iHeight), EditorColors.WindowBackground);
 		// An open menu owns input until it closes. Panels remain visible underneath it.
-		pUi.IsInputBlocked = pUi.OpenMenuIndex >= 0;
+		pUi.IsInputBlocked = modal || pUi.OpenMenuIndex >= 0;
 		s_pLayout = s_pWorkspace.Calculate(iWidth, iHeight,
 			!s_bMaximizeViewport && hierarchyWindow!.IsVisible,
 			!s_bMaximizeViewport && inspectorWindow!.IsVisible,
 			!s_bMaximizeViewport && s_pBottomDock!.IsVisible);
 		bool hierarchyVisible = !s_bMaximizeViewport && hierarchyWindow!.IsVisible && s_pLayout.Hierarchy.Width > 0;
-		if (!hierarchyVisible || pUi.IsPopupOpen || pUi.OpenMenuIndex >= 0 || Input.GetKeyDown(KeyCode.Escape))
+		if (modal || !hierarchyVisible || pUi.IsPopupOpen || pUi.OpenMenuIndex >= 0 || Input.GetKeyDown(KeyCode.Escape))
 			contextOpen = false;
 		else if (pInput.WasRightMouseButtonPressed)
 		{
@@ -134,6 +137,7 @@ public static partial class EditorApplication
 			if (contextOpen && pInput.WasRightMouseButtonPressed)
 				hierarchyWindow.SelectedGameObjectHandle = hierarchyWindow.HitTest(contextOrigin);
 			selectedGameObjectHandle = hierarchyWindow.SelectedGameObjectHandle;
+			if (selectedGameObjectHandle != 0) inspectorWindow!.Inspect(null);
 			inspectorWindow!.Bounds = s_pLayout.Inspector;
 			bool changingSelection = previousSelection != selectedGameObjectHandle && (pUi.HasFocus || pInput.WasRightMouseButtonPressed);
 			inspectorWindow.SelectedObject = GameObject.FromHandle(changingSelection ? previousSelection : selectedGameObjectHandle);
@@ -147,13 +151,14 @@ public static partial class EditorApplication
 		DrawToolbar(pUi, iWidth);
 		NativeBridge.SetAttachedScriptsRunning(PlayMode.IsPlaying || PlayMode.IsStepPending);
 		DrawStatusBar(pUi, iWidth, iHeight, GameObject.FromHandle(selectedGameObjectHandle));
-		pUi.IsInputBlocked = contextOpen;
+		pUi.IsInputBlocked = modal || contextOpen;
 		pUi.MenuBarHeight = EditorColors.MenuBarHeight;
 		pUi.MenuRowHeight = 26;
 		DrawMenuBar(pUi, iWidth);
 		if (iWidth > 850 && editorFont != null && editorFont.IsValid)
 		{
-			string sProjectLabel = Project.Current.ProjectName;
+			string sProjectLabel = IMGUIUtility.Ellipsize(editorFont,
+				Project.Current.ProjectName + "  /  " + Path.GetFileName(ActiveScenePath), iWidth * 0.45f);
 			float fProjectWidth = IMGUIUtility.MeasureTextWidth(editorFont, sProjectLabel);
 			float fChipWidth = 34.0f;
 			float fRight = iWidth - 12.0f;
@@ -169,6 +174,7 @@ public static partial class EditorApplication
 		}
 		pUi.IsInputBlocked = false;
 		if (contextOpen) DrawHierarchyContext(pUi, pInput);
+		if (sceneDialog != null) DrawSceneDialog(pUi, iWidth, iHeight);
 		++drawnFrameCount;
 		ReportWhatTheViewsDrew();
 	}
@@ -473,7 +479,7 @@ public static partial class EditorApplication
 		if (iWidth > 960 && editorFont != null && editorFont.IsValid)
 		{
 			bool bCompiling = ShaderBuild.IsCompiling;
-			string sPipeline = (RenderPipelineManager.ActivePipeline as BuiltinRenderPipeline)?.ActiveName ?? "Default";
+			string sPipeline = RenderPipelineManager.ActiveName;
 			string sRightLabel = bCompiling ? "Compiling shaders..." : $"Pipeline: {sPipeline}";
 			float fBadgeWidth = Math.Min(210.0f, IMGUIUtility.MeasureTextWidth(editorFont, sRightLabel) + 28.0f);
 			UiRect pStatusPill = new UiRect(iWidth - fBadgeWidth - 10.0f, fTop + 3, fBadgeWidth, 22.0f);

@@ -9,11 +9,8 @@ namespace VspEngine.Assets
 	/// THE SCENE DOCUMENT CODEC: the ONE encoding of a scene, and the default codec
 	/// <see cref="SceneAssetCodecs.Current"/> answers with.
 	///
-	/// A scene is saved as a scene asset, and a scene asset file is named
-	/// <c>.sceneasset</c> when a project wants to say what it is; the same document
-	/// written as <c>.assets</c> is the container every other resource uses. Both
-	/// extensions name a scene, and <see cref="FileExtension"/> is the one a new
-	/// scene is given.
+	/// The editor stores this document inside a standalone Scene .uassets package.
+	/// Legacy .sceneasset and .assets source documents remain readable.
 	///
 	/// THE DOCUMENT IS INDEX-BASED AND HAS ONE PARENT LINK. A GameObject record's
 	/// parent is the <c>parentIndex</c> member - its parent's POSITION in the
@@ -26,8 +23,7 @@ namespace VspEngine.Assets
 	///   * a game object's name, activation, layer and both transform spaces;
 	///   * its components, one typed record each: MeshFilter (with the mesh's
 	///     geometry inline, which is what makes a scene self-contained),
-	///     MeshRenderer (with its material: the shader NAME as the reference and the
-	///     values it overrides inline), Camera, DirectionalLight, Rigidbody,
+	///     MeshRenderer (project material path or inline shader and overrides), Camera, DirectionalLight, Rigidbody,
 	///     BoxCollider/SphereCollider/MeshCollider, and a Script record with its managed type.
 	///
 	/// THE DOCUMENT IS VERSIONED. <c>assets.version</c> is the container's version
@@ -47,8 +43,8 @@ namespace VspEngine.Assets
 		public const string GameObjectRecordType = "GameObject";
 		public const string SceneDocumentKind = "Scene";
 
-		/// <summary>The extension a NEW scene file is given. The container's own extension is accepted too, so a scene written by an older tool is still a scene.</summary>
-		public const string FileExtension = ".sceneasset";
+		/// <summary>New scenes are standalone packages.</summary>
+		public const string FileExtension = AssetMetaDataFile.FileExtension;
 
 		// Member names of the document, in one place: the writer and the reader must
 		// agree, and a name typed twice is a name that can drift.
@@ -67,10 +63,11 @@ namespace VspEngine.Assets
 		private const string PropertyFloatMember = "float";
 		private const string PropertyVectorMember = "vector";
 
-		/// <summary>Whether an extension names a scene (either spelling).</summary>
+		/// <summary>Whether a file can hold a scene. A package must also have type Scene.</summary>
 		public static bool IsSceneExtension(string? extension) =>
 			!string.IsNullOrEmpty(extension) &&
 			(string.Equals(extension, FileExtension, StringComparison.OrdinalIgnoreCase) ||
+				string.Equals(extension, ".sceneasset", StringComparison.OrdinalIgnoreCase) ||
 				string.Equals(extension, AssetDocumentFile.FileExtension, StringComparison.OrdinalIgnoreCase));
 
 		/// <summary>Renders a captured scene as an .assets document.</summary>
@@ -284,6 +281,8 @@ namespace VspEngine.Assets
 				if (componentRecord.MeshAsset.Length > 0)
 				{
 					component.Set("meshAsset", YamlValue.NewString(componentRecord.MeshAsset));
+					if (componentRecord.MeshAssetGuid != Guid.Empty)
+						component.Set("meshAssetGuid", YamlValue.NewString(componentRecord.MeshAssetGuid.ToString("D")));
 					break;
 				}
 				component.Set("meshName", YamlValue.NewString(componentRecord.MeshName));
@@ -296,7 +295,9 @@ namespace VspEngine.Assets
 			case SceneComponentRecord.MeshRendererType:
 				WriteEnabled(component, componentRecord);
 				component.Set("renderable", YamlValue.NewBoolean(componentRecord.RendererIsRenderable));
-				if (componentRecord.Material != null)
+				if (componentRecord.MaterialAssetPath.Length > 0)
+					component.Set("materialAsset", YamlValue.NewString(componentRecord.MaterialAssetPath));
+				else if (componentRecord.Material != null)
 				{
 					component.Set(MaterialMember, WriteMaterial(componentRecord.Material));
 				}
@@ -439,6 +440,8 @@ namespace VspEngine.Assets
 			case SceneComponentRecord.MeshFilterType:
 				componentRecord.Enabled = ReadBoolean(componentValue, EnabledMember, true);
 				componentRecord.MeshAsset = componentValue.GetMember("meshAsset")?.GetString() ?? string.Empty;
+				if (Guid.TryParse(componentValue.GetMember("meshAssetGuid")?.GetString(), out Guid id))
+					componentRecord.MeshAssetGuid = id;
 				componentRecord.MeshName = componentValue.GetMember("meshName")?.GetString() ?? string.Empty;
 				componentRecord.MeshVertices = ReadVectorSequence(componentValue.GetMember("vertices"));
 				componentRecord.MeshNormals = ReadVectorSequence(componentValue.GetMember("normals"));
@@ -449,6 +452,7 @@ namespace VspEngine.Assets
 			case SceneComponentRecord.MeshRendererType:
 				componentRecord.Enabled = ReadBoolean(componentValue, EnabledMember, true);
 				componentRecord.RendererIsRenderable = ReadBoolean(componentValue, "renderable", true);
+				componentRecord.MaterialAssetPath = componentValue.GetMember("materialAsset")?.GetString() ?? string.Empty;
 				componentRecord.Material = ReadMaterial(componentValue.GetMember(MaterialMember));
 				break;
 

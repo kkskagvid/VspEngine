@@ -527,12 +527,12 @@ namespace Hlslcc
 		constexpr uint32_t k_nMaxAncestorSearchDepth = 6;
 
 		// THE ONE LOCATION NAME THAT KEEPS A DEFAULT, because it is part of the
-		// COMPILER'S OWN layout: the build stages the builtin library into "Builtin"
+		// COMPILER'S OWN layout: the build stages the builtin library into "ShaderLibrary"
 		// next to HLSLCC.exe. Every other location - the DXC include roots, the
 		// compiler binary and the builtin library itself - is named by the
 		// configuration file and has NO built-in fallback, which is what ApplyDefaults
 		// documents.
-		const char* const k_pDefaultBuiltinLibraryDirectoryName = "Builtin";
+		const char* const k_pDefaultBuiltinLibraryDirectoryName = "ShaderLibrary";
 		const char* const k_pDefaultDxcRootEnvironmentVariables[] = { "VSP_DXC_ROOT", "DXC_ROOT" };
 		const char* const k_pDefaultVulkanSdkEnvironmentVariables[] = { "VULKAN_SDK" };
 		const char* const k_pDefaultDxcIncludeSubdirectories[] = { "inc" };
@@ -560,7 +560,7 @@ namespace Hlslcc
 		m_BuiltinLibraryDirectories.clear();
 
 		// A directory NAME is part of the compiler own layout - the builtin library
-		// is staged into "Builtin" next to the executable by the same build step
+		// is staged into "ShaderLibrary" next to the executable by the same build step
 		// that copies the compiler - so it keeps a default and the file may rename
 		// it.
 		m_sBuiltinLibraryDirectoryName = k_pDefaultBuiltinLibraryDirectoryName;

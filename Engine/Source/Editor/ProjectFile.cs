@@ -145,7 +145,8 @@ namespace VspEditor
 			ReadPackagingEntries(packaging, "directories", project.Packaging.Directories, ref mismatchedMemberCount);
 			ReadPackagingEntries(packaging, "files", project.Packaging.Files, ref mismatchedMemberCount);
 
-			project.FilePath = filePath;
+			project.FilePath = Path.GetFullPath(filePath);
+			project.SourceRootDirectory = ResolveSourceRoot(project.FilePath, project.SourceDirectory);
 
 			if (mismatchedMemberCount > 0)
 			{
@@ -160,6 +161,27 @@ namespace VspEditor
 				+ "|" + project.Build.TargetPlatform + ", resources saved as "
 				+ project.Resources.SaveFormat + ").");
 			return true;
+		}
+
+		// A source project and a standalone run both keep Project/Config.yaml next
+		// to Assets. Only a run staged in Engine/Binaries/<configuration> redirects
+		// edits to the workspace. Anchor that lookup to the config, never the cwd.
+		private static string ResolveSourceRoot(string filePath, string sourceDirectory)
+		{
+			DirectoryInfo config = new FileInfo(filePath).Directory!;
+			DirectoryInfo root = config.Name.Equals(Project.ProjectDirectoryName, StringComparison.OrdinalIgnoreCase)
+				? config.Parent ?? config : config;
+			DirectoryInfo? binaries = root.Parent;
+			DirectoryInfo? engine = binaries?.Parent;
+			if (binaries?.Name.Equals("Binaries", StringComparison.OrdinalIgnoreCase) == true &&
+				engine?.Name.Equals("Engine", StringComparison.OrdinalIgnoreCase) == true &&
+				engine.Parent is { } workspace && File.Exists(Path.Combine(workspace.FullName, "Project.yaml")))
+			{
+				string source = Path.Combine(workspace.FullName, sourceDirectory);
+				if (File.Exists(Path.Combine(source, Project.ProjectDirectoryName, Project.ConfigFileName)))
+					return Path.GetFullPath(source);
+			}
+			return root.FullName;
 		}
 
 		/// <summary>Reads a project file and publishes it as the session's current project.</summary>

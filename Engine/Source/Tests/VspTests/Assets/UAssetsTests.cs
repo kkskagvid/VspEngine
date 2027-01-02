@@ -37,6 +37,20 @@ public static class UAssetsTests
 					pixelFormat = "RGBA8", bitDepth = 8, mipLevels = 1,
 					colorSpace = "sRGB", alphaMode = "straight", premultipliedAlpha = false }), new byte[] { 1, 2, 3, 4 },
 				[new(text.AssetId, DependencyType.Optional, 7)]);
+			var reference = new UAsset(Guid.NewGuid(), ResourceType.Reference, "type: Script\n",
+				JsonSerializer.SerializeToElement(new { format = "Reference", assetType = "Script" }), default,
+				[new(text.AssetId, DependencyType.Required, 0)]);
+			UAssets.Save(path, reference);
+			Check((uint)ResourceType.Reference == 7 && UAssets.Load(path).ReadReference() == new AssetReference(reference.AssetId, "Script"));
+			Check(UAssets.Load(path).Dependencies[0] == reference.Dependencies[0]);
+			Reject(() => UAssets.Encode(reference with { Data = new byte[1] }));
+			Reject(() => text.ReadReference());
+			Reject(() => reference.ReadText());
+			Reject(() => (reference with { Descriptor = text.Descriptor }).ReadReference());
+			var entry = new AssetEntry { AssetGuid = reference.AssetId.ToString() };
+			Check(AssetDatabase.Resolve([entry], reference.AssetId) == entry);
+			Check(AssetDatabase.Resolve([entry, entry], reference.AssetId) == null);
+
 			UAssets.Save(path, texture, text);
 			Check(UAssets.Load(path, text.AssetId).ReadText() == "Hello \u4e16\u754c\r\n");
 			var image = UAssets.Load(path, texture.AssetId);
@@ -69,7 +83,7 @@ public static class UAssetsTests
 		var filter = MeshFilter.Create(owner)!;
 		filter.Mesh = data.CreateMesh("Test");
 		var renderer = MeshRenderer.Create(owner)!;
-		if (!InspectorWindow.IsMeshShader("LitCube") || !InspectorWindow.ApplyShader(renderer, "LitCube") || !owner.AttachScript(script, false))
+		if (Shader.Load("LitCube")?.SupportsMesh != true || !InspectorWindow.ApplyShader(renderer, "LitCube") || !owner.AttachScript(script, false))
 			throw new Exception("Could not attach the scene components.");
 		owner.ActiveSelf = false;
 		if (!SceneSerializer.SaveScene(path, out string error)) throw new Exception(error);

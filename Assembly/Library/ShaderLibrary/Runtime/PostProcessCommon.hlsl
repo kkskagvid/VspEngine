@@ -1,14 +1,14 @@
 // ---------------------------------------------------------------------------
 // PostProcessCommon.hlsl - what the engine's post-processing passes declare.
 //
-// The engine ships ONE post-processing shader - Engine/Shaders/Runtime/PostProcess.vsf -
+// The engine ships ONE post-processing shader - Assembly/Library/ShaderLibrary/Runtime/PostProcess.vsf -
 // whose Shader block holds THREE Pass blocks: a bloom prefilter, a separable
 // bloom blur and the composite. All three share this file.
 //
 //   * THE FULLSCREEN TRIANGLE. PostVertex is the vertex entry point of all three
 //     passes, and it is defined HERE, never in a Pass block: a Pass names it with
 //     "#pragma vertex PostVertex". It is the same trick
-//     Engine/Shaders/Runtime/Skybox.vsf uses - three vertices from SV_VertexID,
+//     Assembly/Library/ShaderLibrary/Runtime/Skybox.vsf uses - three vertices from SV_VertexID,
 //     no vertex buffer, no index buffer - and it is what exercises the compiler's
 //     rule that an entry point may live in an INCLUDED file.
 //
