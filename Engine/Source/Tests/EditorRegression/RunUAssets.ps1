@@ -108,9 +108,18 @@ if (!$EditorSceneOnly) {
 	}
 }
 $capture = ""
+$frames = 12
 if ($RenderingOnly) {
 	[IO.File]::WriteAllText("$fixtures/RenderingOnly", "")
-	$capture = "--capture=3:sky.bmp"
+	$views = @("preview", "ortho", "game")
+	$frames = 5
+	$capture = "--capture=4:sky.bmp"
+	foreach ($view in $views) {
+		foreach ($suffix in @("", "-pan", "-turn")) {
+			$frames += 5
+			$capture += " --capture=$($frames - 1):$view$suffix.bmp"
+		}
+	}
 } elseif ($EditorSceneOnly) {
 	[IO.File]::WriteAllText("$fixtures/EditorSceneOnly", "")
 } else {
@@ -118,7 +127,7 @@ if ($RenderingOnly) {
 }
 
 $runtime = [IO.Path]::GetRelativePath($run, "$engine/Binaries/dotnet/runtime/10.0.10")
-$process = Start-Process -FilePath "$run/Launch_Editor.exe" -WorkingDirectory $run -WindowStyle Hidden -ArgumentList "--silent --dotnet-root=$runtime --frames=12 --no-cursor-lock --width=800 --height=600 $capture" -PassThru
+$process = Start-Process -FilePath "$run/Launch_Editor.exe" -WorkingDirectory $run -WindowStyle Hidden -ArgumentList "--silent --dotnet-root=$runtime --frames=$frames --no-cursor-lock --width=800 --height=600 $capture" -PassThru
 if (!$process.WaitForExit(30000)) {
 	$process.Kill()
 	throw "Test engine timed out in $run"
@@ -133,6 +142,25 @@ if ($RenderingOnly) {
 	$offset = [BitConverter]::ToInt32($shot, 10)
 	if ($shot[$offset] -lt 240 -or $shot[$offset+1] -gt 15 -or $shot[$offset+2] -lt 240) {
 		throw "Expected a magenta sky in $run/sky.bmp"
+	}
+	foreach ($view in $views) {
+		if ((Get-FileHash "$run/$view.bmp").Hash -ne (Get-FileHash "$run/$view-pan.bmp").Hash) {
+			throw "Sky moved when translating the $view camera in $run"
+		}
+		# The sun adds green to a magenta sky. The initial camera faces the sun,
+		# then turns to -Z, placing the sun above and right of the center.
+		$start = [IO.File]::ReadAllBytes("$run/$view.bmp")
+		$turn = [IO.File]::ReadAllBytes("$run/$view-turn.bmp")
+		$width = [BitConverter]::ToInt32($start, 18)
+		$height = [BitConverter]::ToInt32($start, 22)
+		$center = $offset + 4 * (($height -shr 1) * $width + ($width -shr 1)) + 1
+		$halfHeight = if ($view -eq "ortho") { 1 } else { [Math]::Tan(25 * [Math]::PI / 180) }
+		$focal = $height / (2 * $halfHeight)
+		$sun = $center + 4 * ([int](0.4 * $focal) + [int](0.25 * $focal) * $width)
+		if ($start[$center] -lt 240 -or $turn[$center] -gt 40 -or $turn[$sun] -lt 240) {
+			throw "Sky did not follow the $view camera rotation in $run"
+		}
+		Write-Output "$view sky stayed pixel-identical on translation and tracked rotation"
 	}
 	Write-Output "Rendering assets passed"
 	return

@@ -70,7 +70,19 @@ Shader "Vsp/Skybox"
             SkyboxVertexOutput output;
             // z = 1 is the far plane: the sky is as far away as anything can be.
             output.Position = float4(fClipPosition, 1.0f, 1.0f);
-            output.ClipPosition = fClipPosition;
+
+            // Undo the projection scales, including Vulkan's Y flip.
+            float2 scale = float2(ProjectionMatrix[0][0], ProjectionMatrix[1][1]);
+            float2 viewXY = fClipPosition / float2(
+                abs(scale.x) > VSP_EPSILON ? scale.x : 1.0f,
+                abs(scale.y) > VSP_EPSILON ? scale.y : 1.0f);
+
+            // The view rows give the camera axes without the translation column.
+            // Keep the ray linear across the triangle until fragment interpolation.
+            float3 right = SafeNormalize(ViewMatrix[0].xyz, float3(1, 0, 0));
+            float3 up = SafeNormalize(ViewMatrix[1].xyz, float3(0, 1, 0));
+            float3 back = SafeNormalize(ViewMatrix[2].xyz, float3(0, 0, 1));
+            output.WorldDirection = right * viewXY.x + up * viewXY.y - back;
             return output;
         }
 
@@ -79,26 +91,7 @@ Shader "Vsp/Skybox"
         // -------------------------------------------------------------------
         float4 SkyboxFragment(SkyboxFragmentInput input) : SV_Target0
         {
-            // Unproject. The projection maps view space to clip space, so
-            // dividing the clip position by the projection's two scale terms
-            // gives the view-space DIRECTION this pixel looks along; the matrix's
-            // own signs - Vulkan's Y-down clip space included - cancel in the
-            // division, so no convention is repeated here. The -1 is the camera's
-            // forward axis: a camera looks down its local -Z.
-            // A degenerate projection (a zero scale on an axis) would put a NaN
-            // in every pixel, so the two terms are held away from zero.
-            float2 fProjectionScale = float2(ProjectionMatrix[0][0], ProjectionMatrix[1][1]);
-            float2 fSafeProjectionScale = float2(
-                (abs(fProjectionScale.x) > VSP_EPSILON) ? fProjectionScale.x : 1.0f,
-                (abs(fProjectionScale.y) > VSP_EPSILON) ? fProjectionScale.y : 1.0f);
-            float3 fViewDirection = float3(input.ClipPosition / fSafeProjectionScale, -1.0f);
-
-            // Into the world: the camera-to-world matrix is the world transform
-            // of the object the camera belongs to, so its rotation is exactly
-            // what turns a view direction into a world direction.
-            float3 fWorldDirection = SafeNormalize(
-                mul((float3x3)CameraToWorldMatrix, fViewDirection),
-                float3(0.0f, 0.0f, -1.0f));
+            float3 fWorldDirection = SafeNormalize(input.WorldDirection, float3(0, 0, -1));
 
             // -------- The gradient --------
             // The sky is a function of HEIGHT alone: the same colours appear

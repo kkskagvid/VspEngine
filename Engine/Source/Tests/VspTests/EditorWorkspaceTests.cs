@@ -81,6 +81,12 @@ public static class EditorWorkspaceTests
 		Check(float.IsFinite(EditorSceneCamera.IntersectBounds(pCamera.Eye, vDirection, -Vector3.One, Vector3.One)), "Scene picking reaches centered geometry");
 		Check(float.IsPositiveInfinity(EditorSceneCamera.IntersectBounds(pCamera.Eye, -vDirection, -Vector3.One, Vector3.One)), "Scene picking ignores objects behind the camera");
 		Check(float.IsPositiveInfinity(EditorSceneCamera.IntersectBounds(new Vector3(2, 0, 0), Vector3.UnitZ, -Vector3.One, Vector3.One)), "Parallel rays outside the box miss");
+		Vector3 position = new(3, -7, 12);
+		Matrix4x4 view = NativeMath.BuildLookAt(position, position + vDirection, Vector3.UnitY);
+		Check(NativeMath.TryInvert(view, out var cameraToWorld) &&
+			Vector3.Distance(NativeMath.TransformPoint(cameraToWorld, Vector3.Zero), position) < 0.0001f &&
+			Vector3.Distance(NativeMath.TransformDirection(cameraToWorld, -Vector3.UnitZ), vDirection) < 0.0001f,
+			"Inverse view restores the eye and maps camera -Z to the world viewing direction");
 		pCamera.Configure();
 		Vector3 eye = pCamera.Eye;
 		var altPress = new UiInputState(pImage.Min + Vector2.One, true, true, false, "", false, false);

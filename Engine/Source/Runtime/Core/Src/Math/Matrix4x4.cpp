@@ -261,31 +261,30 @@ namespace Vsp
 
 		// Column 0.
 		fInverse[0] = (fM11 * fM22 * fM33) - (fM11 * fM23 * fM32) - (fM21 * fM12 * fM33) + (fM21 * fM13 * fM32) + (fM31 * fM12 * fM23) - (fM31 * fM13 * fM22);
-		fInverse[4] = -((fM10 * fM22 * fM33) - (fM10 * fM23 * fM32) - (fM20 * fM12 * fM33) + (fM20 * fM13 * fM32) + (fM30 * fM12 * fM23) - (fM30 * fM13 * fM22));
-		fInverse[8] = (fM10 * fM21 * fM33) - (fM10 * fM23 * fM31) - (fM20 * fM11 * fM33) + (fM20 * fM13 * fM31) + (fM30 * fM11 * fM23) - (fM30 * fM13 * fM21);
-		fInverse[12] = -((fM10 * fM21 * fM32) - (fM10 * fM22 * fM31) - (fM20 * fM11 * fM32) + (fM20 * fM12 * fM31) + (fM30 * fM11 * fM22) - (fM30 * fM12 * fM21));
+		fInverse[1] = -((fM10 * fM22 * fM33) - (fM10 * fM23 * fM32) - (fM20 * fM12 * fM33) + (fM20 * fM13 * fM32) + (fM30 * fM12 * fM23) - (fM30 * fM13 * fM22));
+		fInverse[2] = (fM10 * fM21 * fM33) - (fM10 * fM23 * fM31) - (fM20 * fM11 * fM33) + (fM20 * fM13 * fM31) + (fM30 * fM11 * fM23) - (fM30 * fM13 * fM21);
+		fInverse[3] = -((fM10 * fM21 * fM32) - (fM10 * fM22 * fM31) - (fM20 * fM11 * fM32) + (fM20 * fM12 * fM31) + (fM30 * fM11 * fM22) - (fM30 * fM12 * fM21));
 
 		// Column 1.
-		fInverse[1] = -((fM01 * fM22 * fM33) - (fM01 * fM23 * fM32) - (fM21 * fM02 * fM33) + (fM21 * fM03 * fM32) + (fM31 * fM02 * fM23) - (fM31 * fM03 * fM22));
+		fInverse[4] = -((fM01 * fM22 * fM33) - (fM01 * fM23 * fM32) - (fM21 * fM02 * fM33) + (fM21 * fM03 * fM32) + (fM31 * fM02 * fM23) - (fM31 * fM03 * fM22));
 		fInverse[5] = (fM00 * fM22 * fM33) - (fM00 * fM23 * fM32) - (fM20 * fM02 * fM33) + (fM20 * fM03 * fM32) + (fM30 * fM02 * fM23) - (fM30 * fM03 * fM22);
-		fInverse[9] = -((fM00 * fM21 * fM33) - (fM00 * fM23 * fM31) - (fM20 * fM01 * fM33) + (fM20 * fM03 * fM31) + (fM30 * fM01 * fM23) - (fM30 * fM03 * fM21));
-		fInverse[13] = (fM00 * fM21 * fM32) - (fM00 * fM22 * fM31) - (fM20 * fM01 * fM32) + (fM20 * fM02 * fM31) + (fM30 * fM01 * fM22) - (fM30 * fM02 * fM21);
+		fInverse[6] = -((fM00 * fM21 * fM33) - (fM00 * fM23 * fM31) - (fM20 * fM01 * fM33) + (fM20 * fM03 * fM31) + (fM30 * fM01 * fM23) - (fM30 * fM03 * fM21));
+		fInverse[7] = (fM00 * fM21 * fM32) - (fM00 * fM22 * fM31) - (fM20 * fM01 * fM32) + (fM20 * fM02 * fM31) + (fM30 * fM01 * fM22) - (fM30 * fM02 * fM21);
 
 		// Column 2.
-		fInverse[2] = (fM01 * fM12 * fM33) - (fM01 * fM13 * fM32) - (fM11 * fM02 * fM33) + (fM11 * fM03 * fM32) + (fM31 * fM02 * fM13) - (fM31 * fM03 * fM12);
-		fInverse[6] = -((fM00 * fM12 * fM33) - (fM00 * fM13 * fM32) - (fM10 * fM02 * fM33) + (fM10 * fM03 * fM32) + (fM30 * fM02 * fM13) - (fM30 * fM03 * fM12));
+		fInverse[8] = (fM01 * fM12 * fM33) - (fM01 * fM13 * fM32) - (fM11 * fM02 * fM33) + (fM11 * fM03 * fM32) + (fM31 * fM02 * fM13) - (fM31 * fM03 * fM12);
+		fInverse[9] = -((fM00 * fM12 * fM33) - (fM00 * fM13 * fM32) - (fM10 * fM02 * fM33) + (fM10 * fM03 * fM32) + (fM30 * fM02 * fM13) - (fM30 * fM03 * fM12));
 		fInverse[10] = (fM00 * fM11 * fM33) - (fM00 * fM13 * fM31) - (fM10 * fM01 * fM33) + (fM10 * fM03 * fM31) + (fM30 * fM01 * fM13) - (fM30 * fM03 * fM11);
-		fInverse[14] = -((fM00 * fM11 * fM32) - (fM00 * fM12 * fM31) - (fM10 * fM01 * fM32) + (fM10 * fM02 * fM31) + (fM30 * fM01 * fM12) - (fM30 * fM02 * fM11));
+		fInverse[11] = -((fM00 * fM11 * fM32) - (fM00 * fM12 * fM31) - (fM10 * fM01 * fM32) + (fM10 * fM02 * fM31) + (fM30 * fM01 * fM12) - (fM30 * fM02 * fM11));
 
 		// Column 3.
-		fInverse[3] = -((fM01 * fM12 * fM23) - (fM01 * fM13 * fM22) - (fM11 * fM02 * fM23) + (fM11 * fM03 * fM22) + (fM21 * fM02 * fM13) - (fM21 * fM03 * fM12));
-		fInverse[7] = (fM00 * fM12 * fM23) - (fM00 * fM13 * fM22) - (fM10 * fM02 * fM23) + (fM10 * fM03 * fM22) + (fM20 * fM02 * fM13) - (fM20 * fM03 * fM12);
-		fInverse[11] = -((fM00 * fM11 * fM23) - (fM00 * fM13 * fM21) - (fM10 * fM01 * fM23) + (fM10 * fM03 * fM21) + (fM20 * fM01 * fM13) - (fM20 * fM03 * fM11));
+		fInverse[12] = -((fM01 * fM12 * fM23) - (fM01 * fM13 * fM22) - (fM11 * fM02 * fM23) + (fM11 * fM03 * fM22) + (fM21 * fM02 * fM13) - (fM21 * fM03 * fM12));
+		fInverse[13] = (fM00 * fM12 * fM23) - (fM00 * fM13 * fM22) - (fM10 * fM02 * fM23) + (fM10 * fM03 * fM22) + (fM20 * fM02 * fM13) - (fM20 * fM03 * fM12);
+		fInverse[14] = -((fM00 * fM11 * fM23) - (fM00 * fM13 * fM21) - (fM10 * fM01 * fM23) + (fM10 * fM03 * fM21) + (fM20 * fM01 * fM13) - (fM20 * fM03 * fM11));
 		fInverse[15] = (fM00 * fM11 * fM22) - (fM00 * fM12 * fM21) - (fM10 * fM01 * fM22) + (fM10 * fM02 * fM21) + (fM20 * fM01 * fM12) - (fM20 * fM02 * fM11);
 
-		// The determinant falls out of the first row dotted with the first
-		// column of the cofactor matrix.
-		const float fDeterminant = (fM00 * fInverse[0]) + (fM01 * fInverse[4]) + (fM02 * fInverse[8]) + (fM03 * fInverse[12]);
+		// Expand along row zero using the first column of the adjugate.
+		const float fDeterminant = (fM00 * fInverse[0]) + (fM01 * fInverse[1]) + (fM02 * fInverse[2]) + (fM03 * fInverse[3]);
 
 		// A singular matrix has no inverse, so the operation reports the empty
 		// value - a zero matrix - after logging why. Callers test with IsZero().

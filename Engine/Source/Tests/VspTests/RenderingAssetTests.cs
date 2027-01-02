@@ -157,7 +157,43 @@ public static class RenderingAssetTests
 			throw new Exception("Disabling the sky did not release it or reveal the clear color.");
 		File.WriteAllText(config.FilePath, asset.ToYaml());
 		RenderPipelineManager.RequestReload();
-		Camera.Main = Camera.Create(GameObject.Create("Camera")!);
+		var camera = Camera.Create(GameObject.Create("Camera")!)!;
+		Camera.Main = camera;
+		camera.ProjectionMode = CameraProjectionMode.Perspective;
+		camera.FieldOfView = 50;
+		// Keep the first capture magenta, then use the sun as a world-space landmark.
+		// RunUAssets.ps1 holds each pose for five frames before swapchain readback.
+		var sunDirection = new Vector3(0.4f, 0.25f, -1);
+		RenderPipelineManager.BeforeFrame += CaptureSky;
+		void CaptureSky(ScriptableRenderContext context)
+		{
+			long frame = Time.FrameCount - 1;
+			if (frame < 5 || frame % 5 != 0) return;
+			if (frame == 5)
+			{
+				var material = RenderSettings.ResolvedSkybox!;
+				material.SetVector("_SunDirection", new Vector4(sunDirection, 0));
+				material.SetVector("_SunColor", Vector4.One);
+				material.SetFloat("_SunIntensity", 1);
+			}
+
+			int pose = (int)(frame / 5 - 1);
+			int step = pose % 3;
+			var eye = step == 0 ? Vector3.Zero : new Vector3(8192, -512, 3072);
+			if (pose < 6)
+			{
+				var forward = step == 2 ? -Vector3.UnitZ : sunDirection;
+				RenderPipelineManager.SetPreviewDirection(eye, forward, pose < 3 ? 0 : 1);
+			}
+			else
+			{
+				RenderPipelineManager.SetPreviewView(null);
+				var transform = camera.OwnerGameObject!.Transform;
+				transform.Position = eye;
+				transform.LocalEulerAngles = step == 2 ? Vector3.Zero : new Vector3(14, -21, 0);
+				if (step == 2) RenderPipelineManager.BeforeFrame -= CaptureSky;
+			}
+		}
 		Debug.Log("Rendering assets passed");
 	}
 }
