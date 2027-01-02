@@ -304,7 +304,7 @@ public static partial class EditorApplication
 			if (!pUi.IsInputBlocked && !pUi.IsPopupOpen)
 			{
 				if (frame || (!pUi.HasFocus && Input.GetKeyDown(KeyCode.F))) s_pSceneCamera.Frame(GameObject.FromHandle(selectedGameObjectHandle), aspect);
-				if (s_pSceneCamera.Update(pImage, pUi.FrameInput, currentScene))
+				if (s_pSceneCamera.Update(pImage, pUi.FrameInput))
 					selectedGameObjectHandle = s_pSceneCamera.Pick(currentScene, pImage, pUi.FrameInput.MousePosition);
 			}
 			else s_pSceneCamera.CancelDrag();

@@ -11,6 +11,26 @@ namespace VspTests;
 
 public static class EditorWorkspaceTests
 {
+	private static void DragOrbit(EditorSceneCamera camera, UiRect image, Vector2 pixel, Vector2 delta)
+	{
+		static bool RightHeld(int button) => button == 1;
+		var press = new UiInputState(pixel, false, false, false, "", false, false, wasRightMouseButtonPressed: true);
+		var move = new UiInputState(pixel + delta, false, false, false, "", false, false);
+		var pose = (camera.Eye, camera.Target, camera.Forward, camera.HalfHeight);
+		if (camera.Update(image, press, new Vector2(180, -90), false, RightHeld) ||
+			pose != (camera.Eye, camera.Target, camera.Forward, camera.HalfHeight))
+			throw new Exception("Right press requested selection or changed the view before dragging.");
+		bool pick = camera.Update(image, move, delta, false, RightHeld);
+		var center = camera.ViewRay(image, image.Center);
+		float radius = Vector3.Distance(pose.Eye, pose.Target);
+		if (pick || camera.Eye == pose.Eye || camera.Target != pose.Target || camera.Forward == pose.Forward ||
+			camera.HalfHeight != pose.HalfHeight || Vector3.Distance(center.Origin + center.Direction * radius, pose.Target) > 0.0001f)
+			throw new Exception("Right drag must move the eye around the screen center at a fixed distance.");
+		Vector3 forward = camera.Forward;
+		if (camera.Update(image, move, delta, false, _ => false) || camera.Forward != forward)
+			throw new Exception("Releasing the right button did not stop navigation.");
+	}
+
 	public static void CheckFocus(GameObject selection)
 	{
 		var camera = new EditorSceneCamera();
@@ -19,12 +39,8 @@ public static class EditorWorkspaceTests
 		var scene = SceneSerializer.CaptureHierarchy();
 		scene.Objects.RemoveAll(item => item.GameObjectHandle != selection.NativeHandle);
 		var image = new UiRect(20, 40, 800, 500);
-		void PressRight(Vector2 pixel)
-		{
-			var input = new UiInputState(pixel, false, false, false, "", false, false, wasRightMouseButtonPressed: true);
-			if (camera.Update(image, input, scene)) throw new Exception("Right-button orbit requested object selection.");
-		}
-
+		var main = Camera.Main!.OwnerGameObject!;
+		Matrix4x4 gamePose = main.Transform.LocalToWorldMatrix;
 		foreach (bool ortho in new[] { false, true })
 		{
 			var up = camera.Up;
@@ -37,41 +53,12 @@ public static class EditorWorkspaceTests
 				Vector3.Distance(camera.Target, selection.Transform.Position) > 0.0001f)
 				throw new Exception("Framing a centered mesh changed the camera axes, projection or focus point.");
 
-			// The fixture is a translated unit cube. Its first box face is the exact surface.
-			Vector3 center = selection.Transform.Position;
-			foreach (float x in new[] { 22f, -38f })
-			{
-				Vector2 pixel = image.Center + new Vector2(x, 7);
-				var ray = camera.ViewRay(image, pixel);
-				float radius = EditorSceneCamera.IntersectBounds(ray.Origin - center, ray.Direction, new(-0.5f), new(0.5f));
-				Vector3 expected = ray.Origin + ray.Direction * radius;
-				float lens = camera.OrthographicSize;
-				PressRight(pixel);
-				if (!float.IsFinite(radius) || Vector3.Distance(camera.Eye, ray.Origin) > 0.0001f ||
-					Vector3.Distance(camera.Target, expected) > 0.0001f || camera.OrthographicSize != lens)
-					throw new Exception("Orbit missed the clicked cube surface or changed the lens.");
-				camera.Rotate(new Vector2(12, 8));
-				camera.Rotate(new Vector2(-7, -12));
-				camera.CancelDrag();
-				if (camera.Eye == ray.Origin || Vector3.Distance(camera.Target, expected) > 0.0001f ||
-					Vector3.Distance(camera.Eye + camera.Forward * radius, expected) > 0.0001f ||
-					camera.Right.Y != 0 || camera.Up.Y <= 0)
-					throw new Exception("Orbit lost its surface target, radius or level horizon.");
-			}
-
-			Vector2 blank = image.Min + Vector2.One;
-			var blankRay = camera.ViewRay(image, blank);
-			float previousRadius = Vector3.Distance(camera.Eye, camera.Target);
-			Vector3 blankTarget = blankRay.Origin + blankRay.Direction * previousRadius;
-			PressRight(blank);
-			if (Vector3.Distance(camera.Target, blankTarget) > 0.0001f ||
-				Vector3.Distance(camera.Eye, blankRay.Origin) > 0.0001f)
-				throw new Exception("Empty-space orbit missed the cursor ray at the previous surface distance.");
-			camera.Rotate(new Vector2(30, 10));
-			if (Vector3.Distance(camera.Eye + camera.Forward * previousRadius, blankTarget) > 0.0001f ||
-				camera.Eye == blankRay.Origin || camera.Right.Y != 0 || camera.Up.Y <= 0)
-				throw new Exception("Empty-space orbit lost its cursor target or tilted the camera.");
-			camera.CancelDrag();
+			Vector2 pixel = image.Center + new Vector2(22, 7);
+			if (camera.Pick(scene, image, pixel) != selection.NativeHandle)
+				throw new Exception("Expected the drag to start over the framed cube.");
+			DragOrbit(camera, image, pixel, new Vector2(12, 8));
+			if (main.Transform.LocalToWorldMatrix != gamePose || EditorApplication.SelectedGameObjectHandle != selection.NativeHandle)
+				throw new Exception("Scene navigation changed the game camera or object selection.");
 		}
 	}
 
@@ -94,42 +81,33 @@ public static class EditorWorkspaceTests
 		Check(float.IsFinite(EditorSceneCamera.IntersectBounds(pCamera.Eye, vDirection, -Vector3.One, Vector3.One)), "Scene picking reaches centered geometry");
 		Check(float.IsPositiveInfinity(EditorSceneCamera.IntersectBounds(pCamera.Eye, -vDirection, -Vector3.One, Vector3.One)), "Scene picking ignores objects behind the camera");
 		Check(float.IsPositiveInfinity(EditorSceneCamera.IntersectBounds(new Vector3(2, 0, 0), Vector3.UnitZ, -Vector3.One, Vector3.One)), "Parallel rays outside the box miss");
-		Vector3[] vertices = [Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, new(1, 0, 1), new(0, 1, 1)];
-		float Surface(float coordinate) => EditorSceneCamera.IntersectTriangles(new(coordinate, coordinate, 3),
-			-Vector3.UnitZ * 0.5f, vertices, [0, 1, 2, 5, 4, 3], 0.01f, float.PositiveInfinity);
-		Check(Surface(0.25f) == 4, "Orbit finds the nearest triangle with reversed winding and a scaled local ray");
-		Check(Surface(0.5f) == 4, "Orbit accepts a hit on a triangle edge");
-		Check(float.IsPositiveInfinity(Surface(0.75f)), "Orbit ignores empty space inside mesh bounds");
 		pCamera.Configure();
 		Vector3 eye = pCamera.Eye;
-		pCamera.Rotate(new Vector2(50, 30));
-		Check(pCamera.Target == Vector3.Zero && pCamera.Eye != eye && Math.Abs(pCamera.Eye.Length() - eye.Length()) < 0.001f,
-			"Orbit keeps the target and radius");
-		eye = pCamera.Eye;
-		var rightPress = new UiInputState(pImage.Center, false, false, false, "", false, false, wasRightMouseButtonPressed: true);
-		pCamera.Update(pImage, rightPress, new SceneRecord());
-		pCamera.Rotate(new Vector2(80, -30));
-		Check(pCamera.Eye != eye && pCamera.Target == Vector3.Zero, "Right drag at the center of an empty view keeps the target");
+		var altPress = new UiInputState(pImage.Min + Vector2.One, true, true, false, "", false, false);
+		bool pick = pCamera.Update(pImage, altPress, Vector2.One, true, button => button == 0);
+		pCamera.Update(pImage, default, new Vector2(50, 30), true, button => button == 0);
+		pCamera.CancelDrag();
+		Check(!pick && pCamera.Target == Vector3.Zero && pCamera.Eye != eye && Math.Abs(pCamera.Eye.Length() - eye.Length()) < 0.001f,
+			"Alt + left drag orbits the current focus regardless of the starting pixel");
 		foreach (bool orthographic in new[] { false, true })
 		{
 			var camera = new EditorSceneCamera();
 			camera.Configure();
-			camera.SetOrthographic(orthographic);
-			var empty = new SceneRecord();
-			float radius = Vector3.Distance(camera.Eye, camera.Target);
+			Vector3? expectedEye = null;
 			bool stable = true;
-			for (int i = 0; i < 64; ++i)
+			foreach (Vector2 start in new[] { pImage.Center, pImage.Min + Vector2.One, pImage.Center + new Vector2(380, 100) })
 			{
-				Vector2 click = pImage.Center + new Vector2(i % 2 == 0 ? 320 : -320, 80);
-				var ray = camera.ViewRay(pImage, click);
-				Vector3 expected = ray.Origin + ray.Direction * radius;
-				camera.Update(pImage, new UiInputState(click, false, false, false, "", false, false, wasRightMouseButtonPressed: true), empty);
-				camera.Rotate(new Vector2(20, -10));
-				stable &= Vector3.Distance(camera.Target, expected) < 0.0001f &&
-					Vector3.Distance(camera.Eye + camera.Forward * radius, expected) < 0.0001f &&
-					camera.Right.Y == 0 && camera.Up.Y > 0;
+				camera.Reset();
+				camera.SetOrthographic(orthographic);
+				camera.Pan(new Vector2(75, -35), pImage.Height);
+				camera.Dolly(new Vector2(35, 0));
+				Vector3 right = camera.Right;
+				float vertical = camera.Forward.Y;
+				DragOrbit(camera, pImage, start, new Vector2(50, -30));
+				expectedEye ??= camera.Eye;
+				stable &= camera.Eye == expectedEye && Vector3.Dot(camera.Forward, right) > 0 && camera.Forward.Y > vertical;
 			}
-			Check(stable, $"Repeated empty-space orbits follow the cursor and preserve radius and horizon (orthographic={orthographic})");
+			Check(stable, $"Right drag orbits the same screen-center pivot from any starting pixel (orthographic={orthographic})");
 		}
 		eye = pCamera.Eye;
 		Vector3 target = pCamera.Target;
@@ -155,7 +133,7 @@ public static class EditorWorkspaceTests
 		Check(Vector3.Distance(pCamera.ViewRay(pImage, pixel).Origin, eye) < 0.0001f, "Orthographic pan tracks the cursor in world units");
 		eye = pCamera.Eye;
 		target = pCamera.Target;
-		pCamera.Update(pImage, new UiInputState(pixel, false, false, false, "", false, false, Vector2.UnitY), new SceneRecord());
+		pCamera.Update(pImage, new UiInputState(pixel, false, false, false, "", false, false, Vector2.UnitY));
 		Check(pCamera.OrthographicSize < halfHeight && pCamera.Eye == eye && pCamera.Target == target, "Orthographic wheel zoom changes only the lens");
 		halfHeight = pCamera.HalfHeight;
 		pCamera.Frame(null);
